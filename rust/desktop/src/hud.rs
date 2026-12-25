@@ -38,6 +38,8 @@ pub struct HudState {
     pub skin: Option<std::sync::Arc<Skin>>,
     pub low: Vec2,
     pub folded: bool,
+    /// Charges set and not yet gone off, yours and those on what is yours.
+    pub charges: Vec<crate::ops::Charge>,
 }
 
 /// The console and where its parts stand this frame.
@@ -679,8 +681,8 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg("Bridge rebuilt.", MsgKind::Good, Some("bridge"));
             }
         }
+        GameEvent::ChargeSet { .. } | GameEvent::Exited { .. } => crate::ops::on_event(m, &ev),
         GameEvent::Entered { .. }
-        | GameEvent::Exited { .. }
         | GameEvent::Fired { .. }
         | GameEvent::Intercepted { .. }
         | GameEvent::RoundDown { .. }
@@ -690,7 +692,6 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::Dropping { .. }
         | GameEvent::Smoke { .. }
         | GameEvent::Spoofed { .. }
-        | GameEvent::ChargeSet { .. }
         | GameEvent::Boosted { .. } => {}
     }
 }
@@ -774,13 +775,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             m.msg(&plan, MsgKind::Info, Some("opening"));
         }
     }
-    announcer(&p, m, screen);
+    let mut top = 52.0;
     if let Some(mode) = &m.mode {
         let (what, how) = match mode {
             Mode::Place { def, .. } => (format!("Place {}", cat::cat().building(def).map_or("", |d| cat::s(d, "name"))), "click where it goes"),
-            Mode::Power(id) => (m.game().power_card(m.me, id).map_or("", |d| cat::s(d, "name")).to_owned(), "click the target"),
+            Mode::Power(id) => (
+                m.game().power_card(m.me, id).map_or("", |d| cat::s(d, "name")).to_owned(),
+                if id == "nightraid" { "click where the team lands and is picked up again" } else { "click the target" },
+            ),
             Mode::Guard => ("Guard area".into(), "click where"),
             Mode::Sweep => ("Sweep for mines".into(), "click an area"),
+            Mode::RopeDown => ("Rope down".into(), "click where, or press the button again for right here"),
             Mode::Mission(doc) => (format!("{} zone", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")), "click where"),
             Mode::AttackMove => ("Attack move".into(), "click the destination"),
             Mode::FireAt => ("Force attack".into(), "click ground, a bridge or a building"),
@@ -801,7 +806,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
         }
         tt.paint(&p, pos2(r.left() + 15.0, r.center().y), Align2::LEFT_CENTER);
         ht.paint(&p, pos2(r.right() - 15.0, r.center().y), Align2::RIGHT_CENTER);
+        top = r.bottom() + 14.0;
     }
+    let top = crate::ops::clocks(ui, &p, m, screen, top, rig.map(|r| r.0));
+    announcer(&p, m, screen, top.max(84.0));
+    crate::ops::draw_hint(&p, m, screen);
     if !m.status.is_empty() && m.src.online() {
         let tt = txt(&m.status, font(W::Regular, 13.0), theme::gold());
         let s = tt.size(&ctx);
@@ -1290,10 +1299,10 @@ fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     ans.paint(p, pos2(r.left() + 20.0, y), Align2::LEFT_TOP);
 }
 
-fn announcer(p: &egui::Painter, m: &mut Match, screen: Rect) {
+fn announcer(p: &egui::Painter, m: &mut Match, screen: Rect, top: f32) {
     let now = Instant::now();
     m.hud.anns.retain(|a| now.duration_since(a.3).as_secs_f32() < 3.2);
-    let mut y = screen.top() + 84.0;
+    let mut y = screen.top() + top;
     for (big, small, cls, at) in &m.hud.anns {
         let t = now.duration_since(*at).as_secs_f32() / 3.2;
         let (alpha, scale) = if t < 0.08 {
@@ -1637,6 +1646,7 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                     press(m, &b, mods.shift);
                 }
             }
+            Action::Unload => unload(m),
             Action::AttackMove | Action::ForceAttack | Action::Guard | Action::Stop => {
                 let units = world::own_units(m);
                 let g = m.game();
@@ -1742,14 +1752,29 @@ fn press(m: &mut Match, b: &Btn, shift: bool) {
             let ids: Vec<EntityId> = world::own_units(m).into_iter().filter(|id| g.entities.get(id).is_some_and(|e| cat::role_of(e) == "hauler")).collect();
             m.submit(Command::Haul { ids, pile: None });
         }
-        Act::UnloadAll => {
-            let g = m.game();
-            let carriers: Vec<EntityId> = m.sel.iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me && g.seats(e) > 0)).copied().collect();
-            for c in carriers {
-                m.submit(Command::Unload { carrier: c, one: None });
-            }
-        }
+        Act::UnloadAll => unload(m),
         Act::None => {}
+    }
+}
+
+/// Everybody out of whatever is selected.
+fn unload(m: &mut Match) {
+    // Those with ropes fly to where they are told; asked twice, it is here and now.
+    if m.mode != Some(Mode::RopeDown) && crate::ops::can_rope(m) {
+        m.mode = Some(Mode::RopeDown);
+        return;
+    }
+    m.mode = None;
+    let g = m.game();
+    let laden = |e: &Entity| e.owner == m.me && g.seats(e) > 0 && !g.occupants(e).is_empty();
+    let carriers: Vec<EntityId> = m.sel.iter().filter(|id| g.entities.get(id).is_some_and(laden)).copied().collect();
+    let mut ashore = false;
+    for c in carriers {
+        m.submit(Command::Unload { carrier: c, one: None });
+        ashore |= m.game().entities.get(&c).is_some_and(|e| e.tac.ashore.is_some());
+    }
+    if ashore {
+        m.msg("Nothing but water below: it flies to the nearest shore to unload.", MsgKind::Info, Some("ashore"));
     }
 }
 
@@ -2365,27 +2390,34 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             Act::Haul,
         ));
     }
-    if units.iter().any(|e| g.seats(e) > 0) {
+    // The helicopters of a night raid follow their own plan.
+    if units.iter().any(|e| g.seats(e) > 0 && !e.tac.raid) {
         let craft = units.iter().filter(|e| g.seats(e) > 0).all(|e| faultline_core::sim::naval::is_naval(e));
         let ropes = units.iter().filter(|e| g.seats(e) > 0).all(|e| cat::def_of(e).is_some_and(|d| cat::n(d, "ropes") > 0.0));
-        out.push(Btn::txt(
+        let word = if ropes { "Rope down" } else { "Unload" };
+        let mut b = Btn::txt(
             "unload",
-            "Unload",
+            word,
             Tip {
-                title: "Unload".into(),
-                cls: if craft { "Landing craft" } else { "Transport" }.into(),
+                title: word.into(),
+                cls: [if craft { "Landing craft" } else { "Transport" }.to_owned(), keys::hint(Action::Unload)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
                 desc: if craft {
                     "Everyone aboard goes down the ramp onto dry ground within 16 m. Right-click the craft with ground units selected to board them from the beach; send it to a point ashore and it lands them there."
                 } else if ropes {
-                    "Everyone goes down by rope right here, then the helicopter flies on with its orders. Right-click it with infantry selected to load them."
+                    "Click where the men go down: it flies there and ropes everyone out. Press twice to let them out right here, even in flight. Over water only SEALs jump, the rest go to the nearest shore. To load it, select soldiers and right-click the helicopter."
                 } else {
                     "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board."
                 }
                 .into(),
+                req: if units.iter().any(|e| g.seats(e) > 0 && !g.occupants(e).is_empty()) { "" } else { "Nobody aboard." }.into(),
                 ..Default::default()
             },
             Act::UnloadAll,
-        ));
+        );
+        b.key = keys::cap(Action::Unload);
+        b.off = !b.tip.req.is_empty();
+        b.on = m.mode == Some(Mode::RopeDown);
+        out.push(b);
     }
     out
 }
@@ -3230,7 +3262,10 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     };
     let (hp, mx) = es.iter().fold((0i64, 0i64), |(a, b), e| (a + i64::from(e.hp.max(0)), b + i64::from(e.spec.hp)));
     let k = if mx > 0 { hp as f32 / mx as f32 } else { 0.0 };
-    let cls = if one.is_some() { cls } else { format!("{cls} · {:.0}% health", k * 100.0) };
+    // How full the transports among them are.
+    let (used, room) = es.iter().filter(|e| e.owner == m.me && e.kind == EntityKind::Unit).map(|e| (g.seats_used(e), g.seats(e))).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let aboard = if room > 0 { format!(" · {used} / {room} aboard") } else { String::new() };
+    let cls = if one.is_some() { cls } else { format!("{cls} · {:.0}% health{aboard}", k * 100.0) };
     // A group on the console has both on one line, which leaves its types more room.
     let beside = (metal.is_some() && one.is_none()).then(|| txt(&cls, font(W::Semi, 11.0), acc));
     let taken = beside.as_ref().map_or(0.0, |t| t.size(&ctx).x + 8.0);
@@ -3320,6 +3355,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                         txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::tx()).width(step - 6.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
                     }
                     theme::outline(p, cr, 5.0, 2.0, if resp.hovered() { acc } else { theme::line() });
+                    if resp.hovered() {
+                        tip = Some((cr, Tip { title: ud.map_or("", |d| cat::s(d, "name")).into(), desc: "Click to let him out here.".into(), ..Default::default() }));
+                    }
                     if resp.clicked() {
                         out = Some(uid);
                     }
@@ -3339,7 +3377,11 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             let w = &d["w"];
             if w.is_object() {
                 let burst = w["burst"].as_f64().map_or(String::new(), |b| format!(" ×{b}"));
-                chips.push((cat::weapon_type(cat::s(w, "type")).into(), format!("{}{}", cat::n(w, "dmg"), burst)));
+                if o.tac.laden {
+                    chips.push(("Guns".into(), "The men aboard shoot".into()));
+                } else {
+                    chips.push((cat::weapon_type(cat::s(w, "type")).into(), format!("{}{}", cat::n(w, "dmg"), burst)));
+                }
                 chips.push(("Range".into(), format!("{}", cat::n(w, "range"))));
                 if cat::n(w, "hill") > 0.0 {
                     chips.push(("Dead ground".into(), format!("{}", cat::n(w, "minRange"))));
@@ -3378,6 +3420,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             let own = g.players[o.owner].team;
             let seen = g.players.iter().any(|p| p.team != own && !g.hidden(p.team, o));
             chips.push(("Ambush".into(), if seen { "Can be seen" } else { "Unseen" }.into()));
+        }
+        if o.owner == m.me {
+            chips.extend(crate::ops::chips(g, o));
         }
         if o.emp_ticks > 0 {
             chips.push(("Disabled".into(), format!("{}s", o.emp_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
@@ -3679,6 +3724,10 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         let dia = |r: f32| vec![pos2(c.x, c.y - r), pos2(c.x + r, c.y), pos2(c.x, c.y + r), pos2(c.x - r, c.y)];
         p.add(egui::Shape::convex_polygon(dia(rr + 1.5), Color32::BLACK, Stroke::NONE));
         p.add(egui::Shape::convex_polygon(dia(rr), theme::gold(), Stroke::NONE));
+    }
+    for (x, z) in crate::ops::pickups(m) {
+        p.circle_stroke(to(x, z), 5.5, Stroke::new(4.0, Color32::BLACK));
+        p.circle_stroke(to(x, z), 5.5, Stroke::new(2.0, theme::sig(0x66ff99)));
     }
     ctx.request_repaint();
     let now = Instant::now();
