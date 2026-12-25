@@ -1303,6 +1303,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let wr = dirt.a;
   let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
   var base = diff * tn * skc * i.tint.rgb * (0.92 + 0.15 * wr);
+  // The asphalt on a bridge is as light as the roads of the map.
+  if (i.kind == 10u && mode > 1.5 && mode < 2.5) {
+    base *= i.pa.rgb;
+  }
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
   // Photo concrete projected along the object axes (buildings).

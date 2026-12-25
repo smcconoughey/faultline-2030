@@ -12,7 +12,7 @@ export function bridgeModel() {
   for (const z of [-2.65, -1.05, 1.05, 2.65]) b.box(L, .012, .62, 0, .042, z, RUT, flat);
   for (const z of [-3.45, -1.2, 1.2, 3.45]) { b.box(L, .52, .3, 0, -.56, z, CON2, flat); b.box(L, .13, .66, 0, -.84, z, CON2, flat); }
   /* paint */
-  for (const g of [-1, 1]) { b.box(L, .014, .13, 0, .044, g * 3.62, 0xcfcabb, flat); b.box(L, .014, .1, 0, .044, g * .13, 0xc39a30, flat); }
+  for (const g of [-1, 1]) { b.box(L, .014, .13, 0, .044, g * 3.62, 0xcfcabb, flat); b.box(L, .014, .1, 0, .044, g * .13, 0xcfcabb, flat); }
   /* steel fingers of the expansion joint in rubber */
   b.box(.34, .016, 7.9, 0, .044, 0, 0x26272a, flat); for (const g of [-1, 1]) b.box(.07, .03, 7.9, g * .1, .046, 0, STEEL, flat);
   for (const g of [-1, 1]) {
