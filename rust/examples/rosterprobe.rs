@@ -128,6 +128,8 @@ fn main() {
         // By minute: cash in hand, army and what came in.
         let mut rows: Vec<Vec<[i64; 3]>> = vec![Vec::new(); n];
         let mut last_in = vec![0i64; n];
+        // Every half minute from 12:30: points held, points on the map, per mille of a win.
+        let mut points: Vec<Vec<[i64; 3]>> = vec![Vec::new(); n];
         // Every four minutes: buildings by job, and what the bot has no room for or misses.
         let mut works: Vec<Vec<serde_json::Value>> = vec![Vec::new(); n];
         let mut poor: Vec<BTreeSet<String>> = vec![BTreeSet::new(); n];
@@ -218,6 +220,13 @@ fn main() {
                     works[i].push(serde_json::json!([roles, b.map(|b| b.no_room.keys().cloned().collect::<Vec<_>>()), b.and_then(|b| b.lack.clone())]));
                 }
             }
+            if g.tick % 900 == 0 && g.tick > 720 * 30 {
+                for i in 0..n {
+                    let team = g.players[i].team;
+                    let v = &g.vp;
+                    points[i].push([v.held.get(&team).copied().unwrap_or(0), v.total, v.score.get(&team).copied().unwrap_or(0) * 1000 / v.goal.max(1)]);
+                }
+            }
             if g.tick % 1800 == 0 {
                 for i in 0..n {
                     let army: f64 = g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Unit && e.spec.damage > 0).filter_map(|e| def(e)?["cost"].as_f64()).sum();
@@ -243,7 +252,7 @@ fn main() {
                     "map": p[0], "seed": seed, "seat": i, "gen": seats[i].1, "f": seats[i].0.key(), "level": seats[i].2,
                     "vs": (0..n).filter(|&q| seats[q].3 != seats[i].3).map(|q| seats[q].1.clone()).collect::<Vec<_>>(),
                     "mins": g.tick as f64 / 1800.0, "over": g.over, "share": share, "income": income[i], "spent": spent[i],
-                    "rows": rows[i], "works": works[i], "kinds": k, "gifts": poor[i], "downed": downed[i],
+                    "rows": rows[i], "points": points[i], "works": works[i], "kinds": k, "gifts": poor[i], "downed": downed[i],
                 })
             );
         }
