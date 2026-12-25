@@ -1901,10 +1901,12 @@ impl Game {
             // Somebody nobody has been at for a while gets a visit even when it
             // is not a full wave yet.
             let due = !late && self.quiet(foe, t) > super::threat::QUIET && strike.len() >= 5;
-            // Until it is about finishing, the second half comes a while after
-            // the first, and there is no third.
+            // The second half comes a while after the first, and there is no
+            // third: whoever stands through one gets to mend. Only some way
+            // into the endgame does everything go that can.
+            let paced = t < super::threat::late(level) + 240.0;
             let out: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
-            if !late && out > 0.0 && t - a.sent_at < 80.0 {
+            if paced && out > 0.0 && t - a.sent_at < 80.0 {
                 false
             } else if waited > 0.0 && defenders.len() >= wave_size && ready || due || late && waited > -gap / 2.0 && beaten(a, foe) && strike.len() >= 4 {
                 let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
@@ -1914,11 +1916,11 @@ impl Game {
                 // a full army there is no point in waiting for more.
                 let calm = waited.max(0.0) * if full { 2.0 } else { 1.0 } / 300.0;
                 let go = force > need * if due { 0.5 } else { (1.1 - calm).max(if late { 0.4 } else { 0.55 }) };
-                let all = (self.bot_need(team, foe, self.bot_match(a, foe), at) * 1.4).max(a.wave_value * 0.6);
-                if go && !late {
+                let all = (self.bot_need(team, foe, self.bot_match(a, foe), at) * if late { 2.0 } else { 1.4 }).max(a.wave_value * 0.6);
+                if go && paced {
                     trim(&mut strike, (all * 0.5).min(all - out));
                 }
-                go && (late || out < all * 0.6)
+                go && (!paced || out < all * 0.6)
             } else {
                 false
             }
@@ -1934,7 +1936,7 @@ impl Game {
         if go && !strike.is_empty() {
             a.last_wave = t;
             a.sent_at = t;
-            if attackers.is_empty() || late {
+            if attackers.is_empty() {
                 a.broke = 0;
                 a.goal = None;
                 a.sent_score = self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0);
