@@ -260,7 +260,10 @@ pub fn clocks(ui: &mut egui::Ui, p: &Painter, m: &mut Match, screen: Rect, top: 
         let tt = txt(&what, font(W::Bold, 14.0), theme::gold());
         let ht = txt(&text, font(W::Semi, 13.0), if bad { hex(0xffb0a0) } else { theme::tx() });
         let (s, hs) = (tt.size(&ctx), ht.size(&ctx));
-        let r = Rect::from_min_size(pos2(screen.center().x - (s.x + hs.x + 42.0) / 2.0, y), Vec2::new(s.x + hs.x + 42.0, s.y + 12.0));
+        let w = s.x + hs.x + 42.0;
+        // In the middle, but clear of the messages on a narrow screen.
+        let x = (screen.center().x - w / 2.0).max(screen.left() + 412.0).min(screen.right() - w - 10.0);
+        let r = Rect::from_min_size(pos2(x, y), Vec2::new(w, s.y + 12.0));
         let resp = ui.interact(r, ui.scope_id().with(("clock", i)), Sense::click());
         m.hud.panels.push(r);
         match skin {
