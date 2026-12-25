@@ -55,6 +55,8 @@ pub struct Staging {
     nights: Vec<[f32; 4]>,
     /// Buildings whose fuses have gone, until the raid is over.
     blown: Vec<EntityId>,
+    /// By day a few of them smoke for as long as the power is gone.
+    fumes: Vec<Vec3>,
     /// Where each man at the pickup point was last seen.
     was: HashMap<EntityId, Vec3>,
     runners: Vec<Runner>,
@@ -77,12 +79,16 @@ impl Staging {
                 self.nights.push([x, z, reach * 1.55 * (0.45 + 0.55 * smooth(0.0, FADE, t)), smooth(0.0, FADE, t) * (1.0 - smooth(DARK - 0.8, DARK, t))]);
             }
             if t < FADE + 0.4 {
-                self.fuses(fx, v, r, t, own);
+                self.fuses(fx, v, r, t);
+            }
+            if t < DARK && night <= 0.0 {
+                self.smoulder(fx, dt);
             }
             self.pickup(fx, v, r, at, own, dt, night);
         }
         if v.g.raids.is_empty() {
             self.blown.clear();
+            self.fumes.clear();
             self.was.clear();
         }
         self.decoys(fx, v, events, dt, night);
@@ -90,20 +96,23 @@ impl Staging {
     }
 
     /// Fuses go: a short blue-white arc at one building after another.
-    fn fuses(&mut self, fx: &mut Fx, v: &View, r: &Raid, t: f32, own: bool) {
+    fn fuses(&mut self, fx: &mut Fx, v: &View, r: &Raid, t: f32) {
         for e in v.g.entities.values().filter(|e| e.emp_ticks > 0 && !self.blown.contains(&e.id)).collect::<Vec<_>>() {
             let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
             if (x - r.at.0 as f32 / 1000.0).hypot(z - r.at.1 as f32 / 1000.0) > 40.0 || turn(e.id) > t / FADE {
                 continue;
             }
             self.blown.push(e.id);
-            if self.blown.len() > 7 || !(own || (v.sees)(x, z)) {
+            // Not even its own side learns of a building this way.
+            if self.blown.len() > 7 || !(v.sees)(x, z) {
                 continue;
             }
-            fx.open = own;
             let size = cat::def_of(e).map_or(2.0, |d| cat::n(d, "size")) as f32;
             let a = turn(e.id) * 91.0;
             let p = Vec3::new(x + a.sin() * size * 0.75, (v.ground)(x, z) + fx.rnd(1.0, 2.2), z + a.cos() * size * 0.75);
+            if self.fumes.len() < 4 {
+                self.fumes.push(p);
+            }
             fx.star(p, 1.5, 0.09, [0.75, 0.95, 1.5]);
             fx.glow(p, Vec3::ZERO, 0.28, 1.4, 0.3, [0.5, 0.75, 1.7], 0.8);
             for _ in 0..9 {
@@ -112,7 +121,25 @@ impl Staging {
                 fx.emit(Kind::Streak, p, j, l, 0.06, 0.04, [1.7, 1.4, 0.9], 0.9, -9.0, 0.4);
             }
             fx.smoke(p, Vec3::new(0.4, 0.9, 0.2), 2.4, 0.4, 2.0, [0.3, 0.3, 0.31], 0.4, 0.1, 0.8);
-            fx.open = false;
+        }
+    }
+
+    /// Burnt-out transformers: in daylight nobody would notice the lamps alone.
+    fn smoulder(&self, fx: &mut Fx, dt: f32) {
+        for &p in &self.fumes {
+            for _ in 0..fx.often(dt * 9.0) {
+                let j = Vec3::new(fx.rnd(0.3, 1.1), fx.rnd(1.6, 3.0), fx.rnd(-0.3, 0.5));
+                let (l, s, c) = (fx.rnd(2.8, 4.6), fx.rnd(1.8, 3.4), fx.rnd(0.09, 0.2));
+                fx.smoke(p, j, l, 0.35, s, [c, c, c * 1.05], 0.55, 0.2, 0.4);
+            }
+            for _ in 0..fx.often(dt * 1.3) {
+                fx.star(p, 2.2, 0.08, [1.5, 1.9, 3.0]);
+                for _ in 0..7 {
+                    let j = Vec3::new(fx.rnd(-3.0, 3.0), fx.rnd(0.5, 4.0), fx.rnd(-3.0, 3.0));
+                    let l = fx.rnd(0.4, 0.9);
+                    fx.emit(Kind::Streak, p, j, l, 0.08, 0.05, [3.4, 2.8, 1.8], 1.0, -9.0, 0.4);
+                }
+            }
         }
     }
 
@@ -135,11 +162,11 @@ impl Staging {
                     fx.shine.push(([p.x, p.y + 1.2, p.z, 9.0], [3.0 * night, 5.5 * night, 3.6 * night, 4.0 * night]));
                 }
             }
-            // Smoke only once it is on its way: everybody can see that.
-            let coming = r.pickup.is_some_and(|p| p as f32 / TPS - now < 8.0);
+            // By day a little smoke once it is on its way: everybody can see that.
+            let coming = night <= 0.0 && r.pickup.is_some_and(|p| p as f32 / TPS - now < 8.0);
             if coming && (own || (v.sees)(at.x, at.z)) {
                 fx.open = own;
-                for _ in 0..fx.often(dt * 14.0) {
+                for _ in 0..fx.often(dt * 9.0) {
                     let j = Vec3::new(fx.rnd(0.9, 2.1), fx.rnd(0.8, 1.9), fx.rnd(-0.2, 0.7));
                     let (l, s) = (fx.rnd(3.0, 5.2), fx.rnd(1.4, 3.2));
                     let c = fx.rnd(0.0, 1.0);
