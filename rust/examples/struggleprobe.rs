@@ -279,6 +279,29 @@ struct Assault {
     lost_army: i64,
 }
 
+/// Enemies at the buildings of a base, sites not counted: how strong at most,
+/// and what stood there to meet them.
+#[derive(Clone, Copy)]
+struct Visit {
+    from: u64,
+    last: u64,
+    peak: i64,
+    met: i64,
+    lost: i64,
+}
+
+/// A wave or a raid on its way: how near it came to a building of whom it is after.
+struct Trip {
+    at: u64,
+    by: usize,
+    foe: usize,
+    what: &'static str,
+    ids: Vec<EntityId>,
+    value: i64,
+    near: (f64, u64),
+    back: Option<(u64, i64)>,
+}
+
 /// Processor time of this thread, ms: a busy machine doesn't count.
 fn cpu() -> f64 {
     extern "C" {
@@ -378,7 +401,9 @@ fn main() {
     let mut whole: BTreeMap<EntityId, i32> = BTreeMap::new();
     let mut slow: Vec<(f64, u64, f64, usize, f64)> = Vec::new();
     let sent = std::env::var("SENT").is_ok();
-    let mut errands = BTreeMap::new();
+    let mut errands: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
+    let mut visits: Vec<Vec<Visit>> = vec![Vec::new(); n];
+    let mut trips: Vec<Trip> = Vec::new();
     while !g.over && g.tick < mins * 1800 {
         let t1 = cpu();
         let mut think = (0f64, 0usize);
@@ -405,7 +430,27 @@ fn main() {
         }
         if ms > worst { (worst, worst_at) = (ms, g.tick); }
         if sent {
+            if g.tick % 30 == 0 {
+                let value = |ids: &[EntityId]| ids.iter().filter_map(|id| g.entities.get(id)).map(|e| cost(e) * i64::from(e.hp) / i64::from(e.spec.hp.max(1))).sum::<i64>();
+                for r in trips.iter_mut().filter(|r| r.back.is_none()) {
+                    let b = &g.bots[&r.by];
+                    let out: Vec<&Entity> = r.ids.iter().filter(|id| matches!(b.stance.get(id), Some(Stance::Attack | Stance::Raid))).filter_map(|id| g.entities.get(id)).collect();
+                    for e in g.entities.values().filter(|e| e.owner == r.foe && e.kind == EntityKind::Building && cost(e) >= 300 && role(e) != "derrick") {
+                        let d = out.iter().map(|o| gap(at(o), at(e))).fold(f64::MAX, f64::min);
+                        if d < r.near.0 { r.near = (d, g.tick); }
+                    }
+                    if out.is_empty() { r.back = Some((g.tick, value(&r.ids))); }
+                }
+            }
             for (&q, b) in &g.bots {
+                let was = errands.get(&q).copied().unwrap_or_default();
+                for (new, what, stance, foe) in [(was.0 != b.sent_at, "wave", Stance::Attack, b.foe), (was.1 != b.raid_until, "raid", Stance::Raid, b.raid_foe)] {
+                    let ids: Vec<EntityId> = b.stance.iter().filter(|s| *s.1 == stance).map(|s| *s.0).collect();
+                    if let (true, Some(foe), false) = (new, foe, ids.is_empty()) {
+                        let value = ids.iter().filter_map(|id| g.entities.get(id)).map(cost).sum();
+                        trips.push(Trip { at: g.tick, by: q, foe, what, ids, value, near: (f64::MAX, 0), back: None });
+                    }
+                }
                 let (wave, raid) = errands.insert(q, (b.sent_at, b.raid_until)).unwrap_or_default();
                 let who = format!("  {:.1} {}", g.tick as f64 / 1800.0, seats[q].0.key());
                 if wave != b.sent_at {
@@ -531,6 +576,17 @@ fn main() {
                 } else if g.tick > 7200 {
                     press[i].2 = press[i].2.max(g.tick - press[i].1);
                 }
+                let doors: Vec<P> = g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Building && cost(e) >= 300 && role(e) != "derrick").map(at).collect();
+                let there = |e: &Entity, r: f64| doors.iter().any(|d| gap(*d, at(e)) < r);
+                let v: i64 = g.entities.values().filter(|e| e.owner < n && teams[e.owner] != teams[i] && fights(e) && there(e, 40.0)).map(cost).sum();
+                if v >= 1000 {
+                    if visits[i].last().is_none_or(|r| g.tick - r.last > 600) {
+                        let met = g.entities.values().filter(|e| e.owner == i && fights(e) && there(e, 45.0)).map(cost).sum();
+                        visits[i].push(Visit { from: g.tick, last: g.tick, peak: 0, met, lost: lost[i] });
+                    }
+                    let r = visits[i].last_mut().unwrap();
+                    (r.last, r.peak) = (g.tick, r.peak.max(v));
+                }
                 if let Some(q) = g.bots.get(&i).and_then(|b| b.foe) { on_whom[q] += 2; }
                 let hq = g.entities.values().find(|e| e.owner == i && role(e) == "hq" && e.construction.is_none());
                 lowest[i] = lowest[i].min(hq.map_or(0, |e| e.hp * 100 / e.spec.hp.max(1)));
@@ -584,6 +640,9 @@ fn main() {
         let secs = p.out_at.unwrap_or(g.tick) as f64 / 30.0;
         let first = |k: usize| first_site[i][k].as_ref().map_or("never".into(), |(t, what)| format!("{:.2} {what}", m(*t)));
         println!("      guarded {} of {} | attacks 5 to 12 min: {}, biggest {:.1}k", watched[i][1], watched[i][0], raids[i].iter().filter(|r| (9000..21600).contains(&r.from)).count(), raids[i].iter().filter(|r| (9000..21600).contains(&r.from)).map(|r| r.peak).max().unwrap_or(0) as f64 / 1e3);
+        let at_door: Vec<&Visit> = visits[i].iter().filter(|r| (9000..21600).contains(&r.from)).collect();
+        let rest = at_door.windows(2).map(|w| w[1].from - w[0].last).min().unwrap_or(0) / 30;
+        println!("      visits 5 to 12 min: {}, least rest {rest} s: {}", at_door.len(), at_door.iter().map(|r| format!("{:.1}-{:.1} {:.1}k on {:.1}k", m(r.from), m(r.last), r.peak as f64 / 1e3, r.met as f64 / 1e3)).collect::<Vec<_>>().join(", "));
         println!("      first site {} | between the bases {} | held {}", first(0), first(1), holds[i].join(" | "));
         if let Some(r) = g.refused.get(&i).filter(|r| !r.is_empty()) {
             println!("      refused in a row: {}", r.iter().map(|(what, r)| format!("{what} {}", r.0)).collect::<Vec<_>>().join(", "));
@@ -597,6 +656,10 @@ fn main() {
             let l: Vec<String> = raids[i].iter().map(|r| format!("{:.1}m {:.0}k -{}b", m(r.from), r.peak as f64 / 1e3, r.lost_blds)).collect();
             println!("      attacks: {}", l.join(", "));
         }
+    }
+    for r in trips.iter().filter(|r| humans.contains_key(&r.foe)) {
+        let end = r.back.map_or("still out".into(), |(t, v)| format!("back {:.1} with {:.1}k", m(t), v as f64 / 1e3));
+        println!("  trip {:.1} {} {} of {:.1}k ({}) at {}: {:.0} m from a building at {:.1}, {end}", m(r.at), seats[r.by].0.key(), r.what, r.value as f64 / 1e3, r.ids.len(), r.foe, r.near.0, m(r.near.1));
     }
     if verbose {
         println!("{}", rows.join("\n"));
