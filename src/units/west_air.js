@@ -247,7 +247,7 @@ function ah64(b, uk) {
   b.meta.muzzle = [1.62, 1.06, .5]; b.meta.muzzle2 = [-1.62, 1.06, .5]; b.meta.muzzleB = [0, .64, 4.3]; b.meta.mh = uk ? 5.1 : 4.2; grow(b, .7, -1.25);
 }
 
-/* Chinook, 15.5 m body and two 18.3 m rotors. o: main and second paint, what the blade tips wear, size and whether it carries the crate */
+/* Chinook, 15.5 m body and two 18.3 m rotors. o: main and second paint, what the blade tips wear, where the side's colour runs along the roof */
 function chinook(b, o = {}) {
   const C = o.col || 'p', C2 = o.col2 || P2;
   const fr = spl([[7.67, .2, .1, .12, 1.4, 2.2, 2.2], [7.55, .84, .24, .32, 1.42, 2.2, 2.4], [7.35, 1.32, .42, .4, 1.44, 2.2, 2.6], [7.08, 1.76, .55, .48, 1.47, 2.3, 3], [6.98, 1.84, .62, .5, 1.48, 2.4, 3.2], [6.62, 2.2, 1.15, .65, 1.58, 2.5, 3.6], [6.4, 2.34, 1.2, .8, 1.68, 2.6, 3.8], [6.0, 2.56, 1.23, .94, 1.8, 2.6, 4], [5.4, 2.68, 1.24, 1.08, 1.92, 2.6, 4.4], [4.6, 2.7, 1.25, 1.12, 1.95, 2.6, 4.6], [-4.4, 2.7, 1.25, 1.12, 1.95, 2.6, 4.6], [-5.4, 2.62, 1.21, 1.08, 1.95, 2.6, 4.4], [-6.2, 2.5, .9, .75, 2.17, 2.6, 4], [-7.0, 2.24, .52, .5, 2.44, 2.8, 3.6], [-7.6, 1.9, .24, .24, 2.6, 2.8, 3], [-7.86, 1.5, .1, .1, 2.64, 2.6, 2.6]]);
@@ -257,7 +257,7 @@ function chinook(b, o = {}) {
   /* three windscreens with posts, eyebrow glass, two side windows, the big chin bubbles either side of the nose strip */
   skin(b, fr, 6.98, 6.66, HP - .3, HP + .3, SENS, { d: .012 }); for (const s of [1, -1]) glass(b, fr, s, [[6.98, HP - .36], [6.66, HP - .36], [6.7, an(6.7, 2.44)], [6.88, an(6.88, 2.05)]]); skin2(b, fr, 6.52, 6.12, .72, 1.02, SENS, { d: .012 });
   win([[6.86, 1.96], [6.66, 2.41], [6.54, 2.43], [6.64, 1.97]]); win([[6.58, 1.97], [6.46, 2.43], [6.28, 2.4], [6.36, 1.99]]); win([[7.12, 1.47], [6.95, 1.83], [6.5, 1.86], [6.68, 1.47]]); win([[7.6, 1.28], [7.6, 1.5], [6.97, 1.93], [7.22, 1.1]], .02);
-  for (const z of [5.72, 4.66, -4.7]) { seam(b, fr, z, -.6, 1.1); seam(b, fr, z, PI - 1.1, PI + .6); } skin(b, fr, 3.3, .3, .72, PI - .72, 't', { d: .014 });
+  for (const z of [5.72, 4.66, -4.7]) { seam(b, fr, z, -.6, 1.1); seam(b, fr, z, PI - 1.1, PI + .6); } skin(b, fr, ...(o.roof || [3.3, .3]), .72, PI - .72, 't', { d: .014 });
   skin(b, fr, -5.6, -7.2, -HP - .85, -HP + .85, C2, { d: .012 }); for (const a of [-HP - .85, -HP + .85]) skin(b, fr, -5.5, -7.3, a - .02, a + .02, INK, { d: .016 });
   /* upright pylons lofted up from the roof: y, front, back, width */
   const mast = (rows, col) => b.loft(rows.map(([y, f, r, w, e = 2.6]) => ({ at: y, pts: Array.from({ length: 28 }, (_, i) => { const a = -i / 28 * TAU, c = Math.cos(a), s = Math.sin(a), q = v => Math.sign(v) * Math.abs(v) ** (2 / e); return [q(c) * w / 2, (f + r) / 2 + q(s) * (f - r) / 2]; }) })), 0, 0, 0, col, { axis: 'y', crease: 1.0 });
