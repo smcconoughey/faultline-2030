@@ -114,7 +114,7 @@ function frond(F, at, ang, len, w, c, o = {}) {
 function spire(b, r, o) {
   const F = new Leaves(), C = o.cols.map(lin), H = o.h, W = o.whorls;
   trunk(b, [[0, o.stem ?? .3], [.25, (o.stem ?? .3) * .62], [H * .5, .1], [H * .95, .02]], o.bark ?? 0x54463a, 6);
-  const heart = [[o.y0 + .1, o.R * .1], [o.y0 + .5, o.R * .36], [o.y0 + (H - o.y0) * .55, o.R * .2], [H * .97, .02]];
+  const heart = [[o.y0 + .35, o.R * .04], [o.y0 + 1.1, o.R * .27], [o.y0 + (H - o.y0) * .55, o.R * .2], [H * .97, .02]];
   b.loft(heart.map(([y, q]) => ({ at: y, pts: Array.from({ length: 6 }, (_, i) => [Math.cos(i / 6 * TAU) * q, Math.sin(i / 6 * TAU) * q]) })), 0, 0, 0, leaf(0xffffff, .3), { axis: 'y', crease: 1.4 });
   const hc = last(b).attributes.color; for (let i = 0; i < hc.count; i++) hc.setXYZ(i, ...tone(C[0], .12, .6));
   for (let i = 0; i < W; i++) {
@@ -123,7 +123,8 @@ function spire(b, r, o) {
       /* each bough leaves the stem a little upward and bends over under its own weight */
       const a = a0 + j / n * TAU + r.range(-.2, .2), L = R * r.range(.72, 1.18), dr = (o.droop ?? .38) * r.range(.75, 1.3) * (1 - t * .75) - t * .35, ca = Math.cos(a), sa = Math.sin(a), hw = Math.min(L * .5, .92) * r.range(.88, 1.12), roll = r.range(-.16, .16), yy = y + r.range(-.12, .12);
       const at = (u, d, s) => [ca * L * u - sa * hw * s, yy + d + roll * hw * s - .06 * Math.abs(s) * L, sa * L * u + ca * hw * s];
-      const d0 = .02, d1 = .04 * L - Math.sin(dr * .55) * L * .5, d2 = d1 - Math.sin(dr * 1.35) * L * .52, T = TILE(o.snow && r() < o.snow + (1 - o.snow) * t ? 13 : 1), um = T[0] + (T[2] - T[0]) * .5, snow = T[0] > .7, flip = r() < .5, v0 = flip ? T[3] : T[1], v1 = flip ? T[1] : T[3];
+      /* the lowest rest their tips on the ground, not in it */
+      const d0 = .02, h1 = .04 * L - Math.sin(dr * .55) * L * .5, h2 = h1 - Math.sin(dr * 1.35) * L * .52, d1 = Math.max(h1, .4 - yy), d2 = Math.max(h2, .3 - yy), T = TILE(o.snow && r() < o.snow + (1 - o.snow) * t ? 13 : 1), um = T[0] + (T[2] - T[0]) * .5, snow = T[0] > .7, flip = r() < .5, v0 = flip ? T[3] : T[1], v1 = flip ? T[1] : T[3];
       const col = snow ? [1, 1, 1] : C[(i + j) % C.length], k = r.range(.85, 1.15), li = snow ? .34 + .2 * t : .1 + .22 * t, lm = snow ? .68 : .46 + .22 * t, lo = (snow ? .98 : .86 + .14 * t) * r.range(.94, 1.06);
       const c = l => snow ? [l * .97, l * .985, l] : tone(col, l, k), ci = c(li), cm = c(lm), co = c(lo), nr = q => nz([ca * q, .82, sa * q]), sw = sway(y) * .5;
       F.quad1([at(.05, d0, 1), at(.5, d1, 1), at(.5, d1, -1), at(.05, d0, -1)], [T[0], v0, um, v1], [nr(.25), nr(.55), nr(.55), nr(.25)], [ci, cm, cm, ci], sw * .5);
