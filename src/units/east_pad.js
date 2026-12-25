@@ -91,7 +91,7 @@ Object.assign(IFV, {
      tail, long plain bow, five wheels standing apart, small faceted turret behind the middle; four parachute bales on the rack at the back */
   zbd03(b) {
     shift(b, .1, () => trk(b, 2.18, 5.2, .92, 5, .38, { r: .255, fd: 1, zs: [1.66, .9, .1, -.74, -1.64] }));
-    S2(s => { for (const z of [1.3, -.29, -1.17]) b.cyl(.09, .16, s * 1.06, .8, z, PDD, { rz: HP, seg: 10 }); for (const z of [1.76, 1.0, .2, -.64, -1.54]) { chunk(b, side(s, [[.86, .5, z], [.96, .5, z], [.86, .26, z - .3], [.96, .26, z - .3], [.86, .62, z + .02], [.96, .62, z + .02]]), PDD, .01); } });
+    S2(s => { for (const z of [1.3, -.29, -1.17]) b.cyl(.09, .16, s * 1.06, .8, z, PDD, { rz: HP, seg: 10 }); });
     blk(b, [[.86, 1.0, 2.62], [.86, .5, 2.1], [.86, .4, 1.8], [.86, .4, -2.2], [.86, .7, -2.5], [.86, 1.0, -2.5]], 'p', .02);
     /* hull: flank to the shoulder, long glacis, pointed nose between the tracks; mudguards kicked up at the tail */
     const g = z => 1.74 - (z - 1.42) * .46; blk(b, [[1.3, .9, -2.5], [1.3, 1.66, -2.5], [1.2, 1.74, -2.48], [1.3, 1.66, 1.45], [1.2, 1.74, 1.42], [1.3, .9, 2.3], [1.3, g(2.32) - .06, 2.32], [1.12, .98, 2.7], [1.12, g(2.74), 2.74]], 'p', .025);

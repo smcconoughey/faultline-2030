@@ -133,8 +133,9 @@ Object.assign(SPG, {
       b.box(.17, .09, .1, 0, 1.2, -1.74, 'd', { bevel: .015 }); b.box(.09, .14, .09, .16, 1.27, -1.74, 'd', { bevel: .01 }); b.sym(s => bar(b, [s * .06, 1.16, -1.74], [s * .34, .52, -1.95], .022, 'm', 6)); });
     b.meta.muzzle = up([0, 1.2, -1.26]); b.meta.recoil = .1; b.meta.elev = .16;
     /* broad upright bands of pale green and slate, as on the export machines and the Marines' own trials paint */
-    const at = [3.62, 1.86, .52, -.86, -2.1, -3.3], half = [.3, .24, .3, .28, .24, .24];
-    bands(b, 0x929d84, [[0x33383a, (x, y, z) => min(y - .5, max(...at.map((c, i) => half[i] - abs(z - c + .12 * sin(y * 3.4 + i * 2) + .1 * sin(x * 2.2 + i)))))]], ['body']);
+    const strip = [];   /* centre, half width, lean below and above the bend at 1.45 m */
+    for (const [c, h, lo, hi] of [[3.6, .3, .1, -.35], [1.9, .25, -.3, .28], [.5, .27, .22, -.2], [-.8, .3, -.25, .3], [-1.98, .2, .3, -.2], [-3.25, .22, -.2, .2]]) for (const [s, k] of [[-1, lo], [1, hi]]) strip.push([0x3a3d40, [(x, y, z) => z - c + h - k * (y - 1.45) - .1 * x, (x, y, z) => c + h - z + k * 1.4 * (y - 1.45) + .1 * x, (x, y) => s * (y - 1.45), (x, y) => y - .5]]);
+    bands(b, 0x929d84, strip, ['body']);
     b.meta.mh = 2.9; b.meta.roof_gun = [0, 2.8, 3.1].map(v => v * M_LORRY); lifts(b, M_LORRY, [[.88, 2.2, 2.2], [1.0, 1.66, -3.2]]); grow(b, M_LORRY);
   },
 });
@@ -180,9 +181,9 @@ Object.assign(CAR, {
     for (const z of [.56, .9, 1.76, 2.7]) lat(b, [[.056, -.02], [.1 - z * .008, -.018], [.1 - z * .008, .018], [.056, .02]], 0, Y, g(z), 'd', { seg: 14 }); b.box(.16, .1, .3, 0, Y - .1, Z, 'd', { bevel: .02 });
     b.cyl(.026, .5, 0, Y + .15, g(.88), GUNM, { rx: HP, seg: 8 }); b.cyl(.013, .74, 0, Y + .15, g(1.5), GUNM, { rx: HP, seg: 6 }); for (const z of [.72, 1.76]) b.box(.03, .12, .04, 0, Y + .1, g(z), 'd', { bevel: 0 }); b.box(.1, .2, .13, .1, Y + .3, g(1.0), 'd', { bevel: .015 }); b.cyl(.03, .06, .1, Y + .32, g(1.08), SENS, { rx: HP, seg: 8 }); bar(b, [.08, Y + .06, g(1.0)], [.1, Y + .22, g(1.0)], .018, 'd', 5);
     b.meta.muzzle = [0, Y, g(3.42)]; b.meta.recoil = .04; b.meta.elev = 0;
-    /* sand with big black splotches, the paint of the parade Safirs */
-    const spots = [[.1, 1.1, 1.0, .3], [-.42, 1.0, 1.5, .2], [.7, .85, .55, .26], [-.7, .75, -.1, .3], [.66, .95, -1.25, .3], [-.68, .95, -1.5, .28], [.05, .8, -1.72, .28], [-.35, 1.1, .5, .2]];
-    bands(b, 0xc4ad7c, [[0x232220, (x, y, z) => max(...spots.map(([a, c, d, r], i) => r + .05 * sin(z * 9 + i) + .05 * sin(x * 8 + y * 7) - Math.hypot(x - a, y - c, z - d)))]], ['body'], .24);
+    /* pale sand with big round black blotches and black front mudguards, as one of the parade Safirs wears it */
+    const spots = [[.66, .93, 1.14, .3], [-.66, .93, 1.14, .3], [.04, 1.16, .88, .27], [.66, .88, .3, .27], [-.68, .72, .1, .25], [.7, .98, -1.3, .32], [-.7, .92, -1.12, .33], [-.2, .84, -1.74, .27], [.5, 1.0, 1.5, .1]];
+    bands(b, 0xb9af90, [[0x232220, (x, y, z) => max(...spots.map(([a, c, d, r], i) => r + .02 * sin(z * 9 + i) + .02 * sin(y * 8 + i * 3) - Math.hypot(x - a, y - c, z - d)))]], ['body'], .2);
     b.meta.mh = 2.3; lifts(b, M_TANK, [[.6, 1.0, 1.4], [.62, 1.12, -1.6]]); grow(b, M_TANK);
   },
 });
