@@ -731,7 +731,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   let dusk = blackout(wp.xz) * p_dusk;
   if (dusk > 0.0) {
     let hot = smoothstep(1.6, 5.0, max(o.r, max(o.g, o.b)));
-    o *= mix(vec3(1.0), mix(vec3(0.58, 0.63, 0.74), vec3(0.5, 0.55, 0.66), g.fine.y), dusk * (1.0 - hot));
+    o *= mix(vec3(1.0), mix(vec3(0.58, 0.63, 0.74), vec3(0.55, 0.6, 0.71), g.fine.y), dusk * (1.0 - hot));
   }
   // Fog of war darkens and remembers without blacking the map out: ground
   // never scouted reads as a dim, cold relief map; ground scouted before
