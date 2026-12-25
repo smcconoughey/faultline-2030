@@ -32,7 +32,7 @@ export const STARFALL = {
       { pts: [at(172, 35), at(200, 40), at(213, 37)], w: 4.5 },
       /* tracks to the piles, and out to where one can look down into the breach */
       { pts: [[0, -178], [-22, -190], [-31, -199], [-36, -212], [-62, -214], [-84, -196]], w: 3.6 },
-      { pts: [[0, -178], [18, -192], [33, -199], [44, -208], [74, -204]], w: 3.6 },
+      { pts: [[0, -178], [18, -192], [35, -201]], w: 3.6 },
       { pts: [[0, -178], [-22, -154], at(152, -17), at(156, -32), at(150, -35)], w: 4.5 },
       { pts: [[99, -169], [103, -165], [103, -157], [100, -143]], w: 3.6 },
       /* from the pad to the ring road, the pile, the terrace and the breach */
