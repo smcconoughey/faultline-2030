@@ -508,7 +508,7 @@ const BR = {
   mgnest: { size: 2, hp: 1500, cost: 300, time: 6, power: 0, sight: 30, field: 1, w: W('bullet', 13, 22, .14, { proj: 'tracer', vsInf: 1.3 }) },
 };
 const BINFO = {
-  hq: ['Headquarters', 'Trains builders and haulers and takes in supplies. A second one makes a second base and keeps you in the match if the first falls. Up to three, at least 60 m apart.'], power: ['Power plant', 'Supplies power. Low power halves production and shuts down defenses.'],
+  hq: ['Headquarters', 'Trains builders and haulers, takes in supplies. A second one keeps you in the match if the first falls.'], power: ['Power plant', 'Supplies power. Low power halves production and shuts down defenses.'],
   depot: ['Supply depot', 'Drop-off point for haulers. Comes with one free hauler.'], barracks: ['Infantry', 'Trains infantry.'],
   factory: ['Vehicles', 'Builds ground vehicles.'], airfield: ['Aircraft', 'Builds aircraft. Each airfield rearms four jets.'],
   tech: ['Technology', 'Unlocks advanced units.'], turret: ['Ground defense', 'Engages ground targets automatically.'], aa: ['Air defense', 'Engages aircraft automatically.'],
