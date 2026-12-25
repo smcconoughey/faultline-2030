@@ -955,6 +955,7 @@ impl Match {
             if matches!(ev, faultline_core::GameEvent::Fired { .. }
                     | faultline_core::GameEvent::BatteryFired { .. }
                     | faultline_core::GameEvent::EntityDestroyed { .. }
+                    | faultline_core::GameEvent::Exited { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
                     | faultline_core::GameEvent::CrateOpened { .. }
