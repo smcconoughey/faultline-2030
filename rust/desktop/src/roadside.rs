@@ -425,7 +425,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                     Crop::Stubble => {
                         put("env:stubble", x, z, Vec3::new(1.0, 0.8 + lush * 0.4, 1.0), yaw, [1.0; 4], [1.06 * tone, tone, 0.86 * tone, 2.0]);
                         if r < if f.closed { 0.16 } else { 0.09 } {
-                            put("env:bale", x + r * 4.0, z, Vec3::ONE, yaw + r * 30.0, solid, [0.0; 4]);
+                            put("env:bale", x + r * 4.0, z, Vec3::ONE, yaw + r * 30.0, [1.0; 4], [0.0; 4]);
                         }
                     }
                     _ => {}

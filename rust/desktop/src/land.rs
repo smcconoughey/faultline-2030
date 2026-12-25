@@ -1065,7 +1065,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             use crate::roadside::Crop;
             // Furrows, and the colour of what stands in them.
             let v = f.at(x, z).1;
-            let row = (v * std::f32::consts::TAU / 1.5).sin() * 0.5 + 0.5;
+            // (too fine for the coarser ground of the largest maps).
+            let row = if ts > 0.6 { 0.6 } else { (v * std::f32::consts::TAU / 1.5).sin() * 0.5 + 0.5 };
             let t = match f.crop {
                 Crop::Grain => mix3([0.95, 0.82, 0.58], [1.25, 1.1, 0.78], row),
                 Crop::Greens => mix3([0.66, 0.58, 0.5], [0.95, 0.86, 0.72], row),
