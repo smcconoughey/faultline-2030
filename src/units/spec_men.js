@@ -12,7 +12,7 @@ const stack = (b, rows, x, col, e = 4) => b.loft(rows.map(([y, w, d, z]) => ({ a
 
 /* ---------------- the assault team ----------------
    combat shirt with the sleeves rolled, camouflage trousers over low boots, slim plate carrier, high-cut helmet */
-const mid = (a, b, t) => add(a, sub(b, a), t), COY = ['ranger', 'web'], BAG = ['militia', 'cloth'], GLOVE = 0x3b3a31, KHA = 0xf2ecdf, SAND = 0xeadbbd, DUN = 0xc4b69c, TAN = 0xb4a78c, STRAP = 0x38352a;
+const mid = (a, b, t) => add(a, sub(b, a), t), COY = ['ranger', 'web'], BAG = ['militia', 'cloth'], GLOVE = 0x51452f, KHA = 0xf2ecdf, SAND = 0xeadbbd, DUN = 0xc4b69c, TAN = 0xb4a78c, STRAP = 0x38352a;
 /* pieces fn() adds take the shadow of the body they hang on */
 function shaded(b, J, fn, k = .75) {
   const was = new Map([...b.parts].map(([n, l]) => [n, l.length])); fn();
