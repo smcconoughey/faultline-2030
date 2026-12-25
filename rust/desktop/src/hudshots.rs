@@ -78,6 +78,19 @@ pub fn mouse(raw: &mut egui::RawInput) {
     }
 }
 
+/// A frame can take seconds here: what was said since the scene began stays up.
+pub fn hold(m: &mut Match) {
+    if scenes().is_empty() {
+        return;
+    }
+    let now = std::time::Instant::now();
+    for msg in &mut m.msgs {
+        if msg.tally.is_empty() {
+            msg.at = now;
+        }
+    }
+}
+
 /// What the panels hide of the battle, counted in squares of two points.
 fn covered(panels: &[egui::Rect]) -> f32 {
     let mut seen = std::collections::HashSet::new();
@@ -103,6 +116,9 @@ pub fn show(m: &mut Match, k: usize) {
         eprintln!("FL_HUD said: {said:?}");
     }
     let Some(scene) = scenes().get(k) else { return };
+    if !scene.contains("keep") {
+        m.msgs.clear();
+    }
     if !scene.contains("keep") {
         m.mode = None;
         m.sel.clear();
@@ -219,6 +235,7 @@ pub fn show(m: &mut Match, k: usize) {
                 let house = (w == "inside").then(|| vacant(m)).flatten();
                 let (x, z) = house.map_or((x, z), |h| (h.0 + 9000, h.1));
                 let foe = (0..m.game().players.len()).find(|&p| m.game().players[p].team != m.team()).unwrap_or(0);
+                m.src.game_mut().players[foe].credits += 3000;
                 let had: Vec<_> = m.game().entities.keys().copied().collect();
                 let done = m.src.game_mut().command(foe, faultline_core::Command::SpawnCatalogUnit { unit_id: unit, x, z });
                 let new: Vec<_> = m.game().entities.keys().copied().filter(|id| !had.contains(id)).collect();
@@ -272,6 +289,7 @@ pub fn show(m: &mut Match, k: usize) {
                 let unit = f.next().unwrap_or("").to_owned();
                 let mut by = || f.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
                 let (x, z) = (((m.cam.x + by()) * 1000.0) as i32, ((m.cam.z + by()) * 1000.0) as i32);
+                m.src.game_mut().players[me].credits += 3000;
                 if let Err(e) = m.src.game_mut().command(me, faultline_core::Command::SpawnCatalogUnit { unit_id: unit, x, z }) {
                     eprintln!("FL_HUD: {arg}: {e:?}");
                 }

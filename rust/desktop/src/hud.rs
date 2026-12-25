@@ -1238,6 +1238,7 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
 }
 
 fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
+    crate::hudshots::hold(m);
     let now = Instant::now();
     m.msgs.retain(|x| now.duration_since(x.at).as_secs_f32() < 7.0);
     let mut y = screen.top() + 46.0;
@@ -3352,7 +3353,15 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                     if step > 40.0 {
                         let nb = Rect::from_min_max(pos2(cr.left(), cr.bottom() - 11.0), cr.max);
                         p.rect_filled(nb, 0.0, hexa(0x000000aa));
-                        txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::tx()).width(step - 6.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
+                        let name = ud.map_or("", |d| cat::s(d, "name"));
+                        // "Delta Force" is Delta, "Navy SEALs" are SEALs.
+                        let mut words = name.split_whitespace();
+                        let short = match (words.next(), words.next_back()) {
+                            (Some(first), Some("Force" | "Team" | "Pair" | "Section" | "Patrol" | "Brigade" | "Corps" | "Assault")) => first,
+                            (_, Some(last)) if name.len() > 9 => last,
+                            _ => name,
+                        };
+                        txt(short, font(W::Regular, 8.5), theme::tx()).width(step - 6.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
                     }
                     theme::outline(p, cr, 5.0, 2.0, if resp.hovered() { acc } else { theme::line() });
                     if resp.hovered() {
@@ -3373,16 +3382,22 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         }
         // Stat chips.
         let mut chips: Vec<(String, String)> = Vec::new();
+        if o.owner == m.me {
+            chips.extend(crate::ops::chips(g, o));
+        }
+        if seats > 0 && o.owner == m.me {
+            chips.push(("On board".into(), format!("{} / {}", g.seats_used(o), seats)));
+        }
         if let Some(d) = d {
             let w = &d["w"];
             if w.is_object() {
                 let burst = w["burst"].as_f64().map_or(String::new(), |b| format!(" ×{b}"));
                 if o.tac.laden {
-                    chips.push(("Guns".into(), "The men aboard shoot".into()));
+                    chips.push(("Firing".into(), "The men aboard".into()));
                 } else {
                     chips.push((cat::weapon_type(cat::s(w, "type")).into(), format!("{}{}", cat::n(w, "dmg"), burst)));
+                    chips.push(("Range".into(), format!("{}", cat::n(w, "range"))));
                 }
-                chips.push(("Range".into(), format!("{}", cat::n(w, "range"))));
                 if cat::n(w, "hill") > 0.0 {
                     chips.push(("Dead ground".into(), format!("{}", cat::n(w, "minRange"))));
                 }
@@ -3393,9 +3408,6 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         }
         if o.cargo_capacity > 0 {
             chips.push(("Cargo".into(), format!("${} / {}", o.cargo, o.cargo_capacity)));
-        }
-        if seats > 0 && o.owner == m.me {
-            chips.push(("On board".into(), format!("{} / {}", g.seats_used(o), seats)));
         }
         if let (Some(r), true) = (&o.research, o.owner == m.me) {
             let n = if r.upgrade { cat::upgrade(&r.id).map_or("", |u| cat::s(u, "name")) } else { g.power_card(m.me, &r.id).map_or("", |u| cat::s(u, "name")) };
@@ -3421,9 +3433,6 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             let seen = g.players.iter().any(|p| p.team != own && !g.hidden(p.team, o));
             chips.push(("Ambush".into(), if seen { "Can be seen" } else { "Unseen" }.into()));
         }
-        if o.owner == m.me {
-            chips.extend(crate::ops::chips(g, o));
-        }
         if o.emp_ticks > 0 {
             chips.push(("Disabled".into(), format!("{}s", o.emp_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
         }
@@ -3436,6 +3445,10 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             let w = lt.size(&ctx).x + 5.0 + vt.size(&ctx).x + 16.0;
             if at.x + w > data.width() && at.x > 0.0 {
                 at = Vec2::new(0.0, at.y + 20.0);
+            }
+            // On the console's low card the last row would hang off the screen.
+            if metal.is_some() && !set.is_empty() && y + at.y + 17.0 > data.bottom() + 6.0 {
+                break;
             }
             set.push((lt, vt, Rect::from_min_size(at.to_pos2(), Vec2::new(w, 17.0))));
             at.x += w + 4.0;

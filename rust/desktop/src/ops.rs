@@ -48,7 +48,7 @@ pub fn no_room(g: &Game, c: &Entity, units: &[&Entity]) -> Option<String> {
         Some(format!("The {name} is full"))
     } else if men.any(|u| u.spec.class == UnitClass::Infantry) {
         None
-    } else if has(c, "carry") && !has(c, "benches") {
+    } else if has(c, "carry") && !has(c, "doors") {
         Some(format!("No room for that in the {name}"))
     } else {
         Some(format!("Only soldiers fit in the {name}"))
