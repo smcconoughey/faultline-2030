@@ -1637,6 +1637,15 @@ impl App {
                         }
                         m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
                     }
+                    // FL_HURT=<share>[,<share>...]: every finished building stands at that share
+                    // of its health, in turn (screenshots of the marks of damage).
+                    if let (Ok(v), Source::Local(g)) = (std::env::var("FL_HURT"), &mut m.src) {
+                        let shares: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+                        let hit = g.entities.values_mut().filter(|e| e.kind == faultline_core::EntityKind::Building && e.construction.is_none());
+                        for (e, k) in hit.zip(shares.iter().cycle()) {
+                            e.hp = ((e.spec.hp as f32 * k) as i32).max(1);
+                        }
+                    }
                     // FL_GROUND=slope,clear,bomb: a barracks on the steepest ground near
                     // seat 0's base, a dozer sent into the nearest wood, a bomb on the next
                     // one along; camera on the last (screenshots, see ground.rs).

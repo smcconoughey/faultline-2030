@@ -774,6 +774,11 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   return pos;
 }
 
+// How badly a building is hit rides on what tells the upscaler how far a part
+// moved: four more for each of fifteen steps (world.rs).
+fn hits_of(w: f32) -> f32 {
+  return floor((w + 1.5) * 0.25);
+}
 // A building going up (mode 3.25, scaffold.rs): how far this corner stands
 // over the height reached so far. What is still to come lies flat on the
 // deck there, so it is closed from every side without a cut to look into.
@@ -844,7 +849,8 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
   o.obj = shape * vec3(length(m[0].xyz) / up, 1.0, length(m[2].xyz) / up) - vec3(0.0, over / up, 0.0);
   o.on = v.nrm.xyz;
   o.tx = normalize(m[0].xyz);
-  o.tz = vec4(normalize(m[2].xyz), max(select(v.m0.w, 1.0, v.tint.w > 4.5), select(0.0, 0.6, fl.z != 0.0)));
+  let hits = hits_of(v.m0.w);
+  o.tz = vec4(normalize(m[2].xyz), max(select(v.m0.w - 4.0 * hits, 1.0, v.tint.w > 4.5), select(0.0, 0.6, fl.z != 0.0)) + 4.0 * hits);
   o.col = v.col;
   o.mat = v.mat;
   o.uv = ensign(v);
@@ -1100,6 +1106,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
 @fragment fn fs_model(v0: MV) -> ModelOut {
   var i = v0;
   i.kind = v0.kind & 31u;
+  let harm = hits_of(v0.tz.w) / 15.0;
+  i.tz.w = v0.tz.w - 60.0 * harm;
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
   if (fol) {
@@ -1491,7 +1499,50 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var metal = select(i.mat.z, 0.0, fol || burnt) * (1.0 - max(soil, slab));
   // No light in it before it is finished, or once it falls or has burnt out.
-  let emis = select(i.mat.w, 0.0, fol || site || burnt || (down && i.team.w >= 0.0));
+  var emis = select(i.mat.w, 0.0, fol || site || burnt || (down && i.team.w >= 0.0));
+  // A building that has been hit shows it where it stands: shell holes with a
+  // broken rim, soot round and over them, and burnt stretches that spread as
+  // its health goes. All of it mends as it is repaired.
+  if (building && harm > 0.0 && !site && !down && !heap && slab < 0.5) {
+    // Up a wall from the side it faces, across a roof.
+    let on = normalize(i.on);
+    let wall = abs(on.y) < 0.6;
+    let east = abs(on.x) > abs(on.z);
+    let face = select(vec2(i.obj.x, 5.3 * sign(on.z)), vec2(i.obj.z, 2.9 * sign(on.x)), east);
+    let q = select(i.obj.xz, vec2(face.x, i.obj.y), wall) + vec2(own * 37.0 + face.y * f32(wall), own * 11.0);
+    let p = q / 2.3;
+    let c0 = floor(p - 0.5);
+    let ragged = vn3(vec3(q * 3.1, own * 9.0)) - 0.5;
+    var hole = 0.0;
+    var rim = 0.0;
+    var smoke = 0.0;
+    // The four nearest, and the two under them for what rose from there.
+    for (var k = 0; k < 6; k++) {
+      let c = c0 + vec2(f32(k & 1), f32(k >> 1) - 1.0);
+      if (h31(vec3(c, own * 11.0 + 1.0)) < harm * 0.8) {
+        let mid = c + 0.5 + (vec2(h31(vec3(c, 2.0)), h31(vec3(c, 3.0))) - 0.5) * 0.5;
+        let r = 0.3 + 0.45 * h31(vec3(c, 4.0));
+        let to = (p - mid) * 2.3;
+        let d = length(to) + ragged * 0.6 * r;
+        hole = max(hole, smoothstep(r, r * 0.78, d));
+        rim = max(rim, smoothstep(r * 1.4, r * 1.05, d));
+        // On a wall the smoke has gone up it.
+        let up = vec2(to.x, to.y * select(1.0, select(1.0, 0.42, to.y > 0.0), wall));
+        smoke = max(smoke, smoothstep(min(r * 2.6, 1.6), r * 0.8, length(up) + ragged * r));
+      }
+    }
+    let spread = mix(0.98, 0.44, smoothstep(0.15, 0.95, harm));
+    let burn = smoothstep(spread, spread + 0.14, fb3(i.obj * 0.42 + own * 23.0));
+    let soot = clamp(max(smoke * 0.88, burn * 0.84), 0.0, 1.0) * (1.0 - hole);
+    let chipped = rim * (1.0 - hole) * smoothstep(0.3, 0.6, vn3(vec3(q * 7.0, 3.0)));
+    let broken = mix(vec3(0.36, 0.34, 0.31), vec3(0.22, 0.21, 0.2), f32(i.kind == 3u || i.kind == 6u)) * (0.75 + 0.5 * wr);
+    albedo = mix(albedo, albedo * 0.18 + vec3(0.006, 0.0055, 0.005), soot);
+    albedo = mix(albedo, broken, chipped * 0.75);
+    albedo = mix(albedo, vec3(0.012, 0.011, 0.01), hole);
+    rough = mix(rough, 0.95, max(soot, hole));
+    metal *= 1.0 - max(soot, max(chipped, hole));
+    emis *= 1.0 - max(hole, soot);
+  }
   if (site) {
     let r = fresh(i, deck, wr);
     albedo = mix(albedo, r.rgb, r.a);
@@ -1745,7 +1796,7 @@ fn side(i: MV) -> vec3<f32> {
 @fragment fn fs_cap(i: MV) -> @location(0) vec4<f32> {
   let cap = lin_to_hdr(side(i) * 0.34 + 0.05);
   // Alpha: how still the scene is, as in fs_model.
-  return vec4(24.0 * pow(cap / 24.0, vec3(veil(i))), 1.0 - i.tz.w);
+  return vec4(24.0 * pow(cap / 24.0, vec3(veil(i))), 1.0 - i.tz.w + 4.0 * hits_of(i.tz.w));
 }
 @fragment fn fs_fill(i: MV) -> @location(0) vec4<f32> {
   // The higher the lighter: a turret stands out from its hull. Never far
