@@ -349,11 +349,24 @@ impl TerrainMap {
     /// rings out to `max_radius`, preferring cells at least `clear` from shore.
     pub fn nearest_water(&self, cx: i32, cz: i32, body: u16, max_radius: i32, clear: u8) -> Option<(i32, i32)> {
         let ok = |x: i32, z: i32, c: u8| self.water_body(x, z) == body && self.shore_distance(x, z) >= c;
-        for c in [clear, 1] {
-            if ok(cx, cz, c) {
-                return Some((cx, cz));
+        // The ring of the closest hit, read off row by row: most searches find nothing.
+        let (water, n) = (self.water(), self.n as i32);
+        let (x0, x1) = ((cx - max_radius).max(0), (cx + max_radius).min(n - 1));
+        let first = |c: u8| {
+            let mut best: Option<i32> = None;
+            for z in (cz - max_radius).max(0)..=(cz + max_radius).min(n - 1) {
+                for x in x0..=x1 {
+                    let i = (z * n + x) as usize;
+                    if water.body[i] == body && water.shore[i] >= c {
+                        let r = (x - cx).abs().max((z - cz).abs());
+                        best = Some(best.map_or(r, |b| b.min(r)));
+                    }
+                }
             }
-            for radius in 1..=max_radius {
+            best
+        };
+        for c in [clear, 1] {
+            if let Some(radius) = first(c) {
                 let mut best: Option<(i64, (i32, i32))> = None;
                 for dz in -radius..=radius {
                     for dx in -radius..=radius {
@@ -366,9 +379,7 @@ impl TerrainMap {
                         }
                     }
                 }
-                if let Some((_, q)) = best {
-                    return Some(q);
-                }
+                return best.map(|b| b.1);
             }
             if clear <= 1 {
                 break;

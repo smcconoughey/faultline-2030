@@ -6017,14 +6017,13 @@ fn json_truthy(value: &serde_json::Value) -> bool {
 }
 
 fn isqrt(n: u64) -> u64 {
-    if n < 2 {
-        return n;
+    // IEEE square roots are the same everywhere; the steps after it settle the last unit.
+    let mut x = ((n as f64).sqrt() as u64).min(u64::from(u32::MAX));
+    while x * x > n {
+        x -= 1;
     }
-    let mut x = n;
-    let mut y = (x + 1) / 2;
-    while y < x {
-        x = y;
-        y = (x + n / x) / 2;
+    while x < u64::from(u32::MAX) && (x + 1) * (x + 1) <= n {
+        x += 1;
     }
     x
 }
