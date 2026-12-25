@@ -998,6 +998,12 @@ pub struct Player {
     pub pressed_at: u64,
     #[serde(default)]
     pub hunted: u32,
+    /// Supply trucks bots have shot lately, the tick of the last one, and
+    /// until when bots leave the rest alone.
+    #[serde(default)]
+    pub trucks_shot: (u32, u64),
+    #[serde(default)]
+    pub trucks_safe: u64,
 }
 
 impl Player {
@@ -1819,6 +1825,8 @@ impl Game {
                     hurt_by: BTreeMap::new(),
                     pressed_at: 0,
                     hunted: 0,
+                    trucks_shot: (0, 0),
+                    trucks_safe: 0,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -3183,9 +3191,11 @@ impl Game {
                 _ => continue,
             };
             let team = self.players[e.owner].team;
+            let bot = self.bots.contains_key(&e.owner);
             let mut best: Option<(f64, EntityId)> = None;
             for t in snapshot.values() {
                 if t.hp <= 0
+                    || (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t))
                     || t.inside.is_some()
                     || self.players[t.owner].team == team
                     || !self.sees(team, t)
@@ -4999,6 +5009,7 @@ impl Game {
                             .unwrap_or(0.0);
                         self.players[killer].xp += (cost * 500.0) as i64;
                         *self.players[entity.owner].hurt_by.entry(killer).or_default() += cost as i64;
+                        self.count_truck(killer, &entity);
                     }
                 }
                 if let Some((out, die)) = fallout {
