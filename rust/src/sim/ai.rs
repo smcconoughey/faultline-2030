@@ -586,6 +586,27 @@ impl Game {
         })
     }
 
+    /// The nearest place for a long building that fits nowhere along the
+    /// streets: turned the other way or slantwise, close to its neighbours.
+    fn bot_squeeze(&self, owner: usize, def: &Value, base: (f64, f64)) -> Option<(i32, i32, u8)> {
+        let q = self.bot_axis(owner);
+        let team = self.players[owner].team;
+        let ramps = !self.ramps().is_empty();
+        let (w, d) = super::footprint::halves(def);
+        let reach = f64::from(w.max(d)) / 1000.0;
+        let mut spots: Vec<(i32, i32)> = (-23..=23).flat_map(|i| (-23..=23).map(move |k| (i * 4, k * 4))).filter(|(x, z)| x * x + z * z <= 92 * 92).collect();
+        spots.sort_by_key(|&(x, z)| (x * x + z * z, x, z));
+        spots.into_iter().find_map(|(x, z)| {
+            let p = (base.0 + f64::from(x), base.1 + f64::from(z));
+            let (x, z) = (snap_map_coord(milli(p.0)), snap_map_coord(milli(p.1)));
+            if !self.explored(team, x, z) || ramps && !(self.same_level(p, base) && self.off_ramps(p, reach)) {
+                return None;
+            }
+            let rot = [0, 6, 3, 9].map(|k| (q + k) % 24).into_iter().find(|&r| self.placement_facing(def, x, z, r) == Some(r))?;
+            Some((x, z, rot))
+        })
+    }
+
     /// Search rings around (cx, cz) for a spot where `def` can be built and
     /// keeps a lane free around the player's other buildings. Port of
     /// `findSpot` in `src/ai.js`; distances in map units.
@@ -1332,9 +1353,10 @@ impl Game {
                             spot =
                                 self.bot_find_spot(owner, dd, base.0, base.1, 12.0, 70.0, 1, 0.45);
                         }
-                        if let Some((x, z)) = spot {
+                        let squeezed = if spot.is_none() && sharp && role == "airfield" { self.bot_squeeze(owner, dd, base) } else { None };
+                        if let Some((x, z)) = spot.or(squeezed.map(|s| (s.0, s.1))) {
                             let id = dd["id"].as_str().unwrap_or_default().to_owned();
-                            let rot = self.bot_facing(owner, dd, x, z, if role == "turret" { front } else { fdir });
+                            let rot = squeezed.map_or_else(|| self.bot_facing(owner, dd, x, z, if role == "turret" { front } else { fdir }), |s| s.2);
                             let ok = self
                                 .command(
                                     owner,
