@@ -1000,6 +1000,10 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   col = mix(col, mix(g.shallow.rgb, g.deep.rgb, 0.62), smoothstep(0.7, 2.1, band));
   col = mix(col, g.deep.rgb * 0.82, smoothstep(1.7, 5.0, band));
   col = mix(col, mix(g.shallow.rgb * vec3(0.3, 0.42, 0.36), g.deep.rgb, 0.45), clamp(sb.y, 0.0, 1.0) * off * (0.42 + 0.16 * c2.g) * smoothstep(5.0, 2.6, band));
+  // A pond is clear at the rim and dark with silt and weed in the middle.
+  let murk = 1.0 - exp(-max(depth, 0.0) * 1.1);
+  let pond = mix(g.shallow.rgb, g.deep.rgb, 0.35 + 0.5 * murk);
+  col = mix(mix(pond, vec3(lumi(pond)) * vec3(1.0, 1.08, 0.72), 0.6) * mix(0.9, 0.5, murk) * (0.85 + 0.3 * c1.a), col, sea);
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
   col = col * (1.0 + 0.1 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   // Ripples show from straight above too: lit on the side facing the sun.
@@ -1022,7 +1026,9 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     refl = refl * (1.0 - pa) + pr_rgb * 0.96;
   }
   // Still water is dark and clear from above; only the sea takes on the sky.
-  let sky_ref_k = clamp(fr * 1.4 + mix(0.035, 0.1, sea), 0.0, 0.72);
+  // It mirrors more where a breath of wind has ruffled it, in long lanes.
+  let lane = smoothstep(0.34, 0.7, ns(vec2(dot(p, vec2(0.872, 0.49)) * 0.012, dot(p, vec2(-0.49, 0.872)) * 0.045) + vec2(t * 0.002, 0.0)).g + (c1.r - 0.5) * 0.25);
+  let sky_ref_k = clamp(fr * 1.4 + mix(0.035 + 0.06 * lane, 0.1, sea), 0.0, 0.72);
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
@@ -1076,7 +1082,12 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let thin = smoothstep(-0.02, 0.16, depth);
   let foam = clamp(edge * (0.62 + 0.38 * lace) + runs * 0.3, 0.0, 1.0) * thin * (1.0 - haze) * sea;
   col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8 * (1.0 - 0.78 * g.fine.y), foam * 0.8);
-  let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)) * mix(1.0, smoothstep(-0.1, 0.1, depth), sea), foam);
+  // A pond's edge is a line, not a haze: a bright rim where the water ends.
+  let brim = depth + (c2.b - 0.5) * 0.1;
+  let rim = smoothstep(-0.02, 0.02, brim) * smoothstep(0.09, 0.03, brim) * (1.0 - sea) * (1.0 - haze);
+  col += sky_at(vec3(0.0, 1.0, 0.0), 0.3) * rim * 0.3 * (0.5 + 0.5 * cl);
+  let lake = smoothstep(-0.03, 0.01, brim) * (0.24 + 0.78 * (1.0 - exp(-max(depth, 0.0) * 1.9)));
+  let al = max(mix(lake, mix(0.3, 0.96, smoothstep(0.0, 1.9, depth)) * smoothstep(-0.1, 0.1, depth), sea), foam);
   // Mist lies thin on the water, or it turns to milk.
   return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al, haze));
 }
