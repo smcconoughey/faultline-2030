@@ -1382,11 +1382,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let (x, z) = if flies {
             let (x, z) = v.fl.track(x, z, dx, dz, moved, time, airborne);
             let (x, z) = if mk == "heli" && airborne {
-                let left = match e.order {
-                    faultline_core::Order::Move { x, z } | faultline_core::Order::AttackMove { x, z } => Some(((x - e.x) as f32).hypot((z - e.z) as f32) / 1000.0),
+                let goal = match e.order {
+                    faultline_core::Order::Move { x, z } | faultline_core::Order::AttackMove { x, z } => Some(glam::Vec2::new(x as f32, z as f32) / 1000.0),
                     _ => None,
                 };
-                v.hover.follow(glam::Vec2::new(x, z), v.fl.vel.into(), left, heft, dt).into()
+                v.hover.follow(glam::Vec2::new(x, z), v.fl.vel.into(), goal, heft, dt).into()
             } else {
                 v.hover.land();
                 (x, z)
