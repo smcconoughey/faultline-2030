@@ -716,6 +716,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     let stain = smoothstep(0.52, 0.78, na.a * 0.65 + nb.a * 0.35);
     let seams = max(smoothstep(cell.x * 0.5 - 0.5, cell.x * 0.5, j.x), smoothstep(cell.y * 0.5 - 0.5, cell.y * 0.5, j.y));
     var c = mix(q.a, calm, 0.45) * mix(vec3(1.04, 1.03, 1.0), vec3(0.94, 0.94, 0.91), old) * mixed;
+    // Mixed from what lies there: grey on cinder, not the yellow of the fields.
+    let hue = land.rgb / max(lumi(land.rgb), 0.01);
+    c = c * mix(vec3(1.0), hue * 0.88, smoothstep(1.15, 1.4, hue.b / max(hue.r, 0.01)) * f32(!is_snow));
     c = c * (1.0 - (0.14 * stain + 0.08 * seams + 0.3 * crack) * (1.0 - loose));
     // The cast edge, scoured pale.
     c = c * (1.0 + 0.16 * smoothstep(0.34 + aa, 0.26, ey) * (1.0 - loose) * (1.0 - way));
@@ -1082,6 +1085,12 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let murk = 1.0 - exp(-max(depth, 0.0) * 1.1);
   let pond = mix(g.shallow.rgb, g.deep.rgb, 0.35 + 0.5 * murk);
   col = mix(mix(pond, vec3(lumi(pond)) * vec3(1.0, 1.08, 0.72), 0.6) * mix(0.9, 0.5, murk) * (0.85 + 0.3 * c1.a), col, sea);
+  // Brown water is the sludge of a works: black and thick, a dull skin on it
+  // in patches, dried to a pale crust along the edge.
+  let sludge = (1.0 - sea) * smoothstep(1.0, 1.5, g.shallow.r / max(g.shallow.g, 0.001));
+  let skin = smoothstep(0.5, 0.62, c1.a * 0.6 + big.b * 0.4) * sludge;
+  let crust = sludge * smoothstep(0.34, 0.1, depth + (c1.r - 0.5) * 0.5 + (c2.b - 0.5) * 0.25);
+  col = mix(col, mix(g.deep.rgb * 0.35, g.deep.rgb * 0.8, skin), sludge);
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
   col = col * (1.0 + 0.1 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   // Ripples show from straight above too: lit on the side facing the sun.
@@ -1106,8 +1115,9 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   // Still water is dark and clear from above; only the sea takes on the sky.
   // It mirrors more where a breath of wind has ruffled it, in long lanes.
   let lane = smoothstep(0.34, 0.7, ns(vec2(dot(p, vec2(0.872, 0.49)) * 0.012, dot(p, vec2(-0.49, 0.872)) * 0.045) + vec2(t * 0.002, 0.0)).g + (c1.r - 0.5) * 0.25);
-  let sky_ref_k = clamp(fr * 1.4 + mix(0.035 + 0.06 * lane, 0.1, sea), 0.0, 0.72);
+  let sky_ref_k = clamp(fr * 1.4 + mix(0.035 + 0.06 * lane, 0.1, sea) + sludge * (0.2 - 0.14 * skin), 0.0, 0.72);
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
+  col = mix(col, vec3(0.3, 0.26, 0.19) * (0.7 + 0.6 * c2.g) * mix(0.75, 1.0, cl), crust * 0.85);
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
   // Flecks along the wave crests, only where a small tilt of the water would

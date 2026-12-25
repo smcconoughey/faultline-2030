@@ -206,7 +206,10 @@ impl Soil {
                 c = c.lerp(c.lerp(Vec3::splat(lum(c)), 0.45) * v(0.94, 0.9, 0.82), ss(-3.6, 0.2, near) * 0.6);
             }
             let gravel = (lum(t5) * v(0.98, 0.9, 0.78)).lerp(t0 * 0.8, if sand { 0.7 } else { 0.2 });
-            let mut p = (t5 * if old { v(0.94, 0.94, 0.91) } else { v(1.04, 1.03, 1.0) }).lerp(gravel, loose);
+            // Mixed from what lies there: grey on cinder, not the yellow of the fields.
+            let cast = land / lum(land).max(0.01);
+            let cast = Vec3::ONE.lerp(cast * 0.88, if snow { 0.0 } else { ss(1.15, 1.4, cast.z / cast.x.max(0.01)) });
+            let mut p = (t5 * cast * if old { v(0.94, 0.94, 0.91) } else { v(1.04, 1.03, 1.0) }).lerp(gravel, loose);
             if way > 0.0 {
                 p = p.lerp(t4 * if snow { v(1.2, 1.15, 1.08) } else { v(1.42, 1.3, 1.13) } + 0.016, (way / yard.max(0.001)).min(1.0));
             }

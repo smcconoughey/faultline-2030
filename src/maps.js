@@ -367,7 +367,8 @@ const ridge = (x, z, r) => { const d = polyDist(x, z, r.pts) / (r.w / 2) + (vnoi
 
 /* Levels. `table` lifts the whole map, `plateaus` ([x, z, rx, rz, h]) stand above it and `basins` (the same) and
    `valleys` ({ pts, w, h }, w one width or one for each point) are cut into it; h is always the height over an
-   ordinary plain. Their edges are cliffs. `ramps` ({ pts, w, h: [from, to] }) lead from one level to another. */
+   ordinary plain. Their edges are cliffs. `ramps` ({ pts, w, h: [from, to] }) lead from one level to another,
+   with `soft` metres of rounding at either end. */
 const EDGE = 2.6;
 function levels(def, X, kal) {
   if (!def.table && !['plateaus', 'massifs', 'basins', 'valleys', 'ramps'].some(k => X[k].length)) return null;
@@ -398,6 +399,7 @@ function levels(def, X, kal) {
     return [m, u];
   };
   const valleys = X.valleys.map(curve), ramps = X.ramps.map(curve);
+  const rise = (u, r) => { const e = (r.soft || 0) / r.at[r.at.length - 1]; return e ? (u < e ? u * u / e / 2 : u > 1 - e ? 1 - e - (1 - u) ** 2 / e / 2 : u - e / 2) / (1 - e) : u; };
   const shore = def.sea && def.sea - (def.beach ?? 14);
   /* `joints`: the rock breaks off in blocks, so here and there a corner of the high ground is gone. It only ever loses
      ground, nothing below comes closer to a wall. */
@@ -415,7 +417,7 @@ function levels(def, X, kal) {
     for (const f of X.massifs) L = Math.max(L, lerp(table, f.h, sstep(-EDGE * 1.7, EDGE * 1.7, ringIn(x, z, f.pts) + over * .55)));
     for (const f of X.basins) L = Math.min(L, lerp(f[4], Math.max(L, f[4]), sstep(-EDGE, EDGE, oval(x, z, f) + wavy)));
     for (const v of valleys) L = Math.min(L, lerp(v.h || 0, Math.max(L, v.h || 0), sstep(-EDGE, EDGE, strip(x, z, v)[0] + wavy * .7)));
-    for (const r of ramps) { const [d, u] = strip(x, z, r); if (d < 6) L = lerp(lerp(r.h[0], r.h[1], u), L, sstep(0, 6, d)); }
+    for (const r of ramps) { const [d, u] = strip(x, z, r); if (d < 6) L = lerp(lerp(r.h[0], r.h[1], rise(u, r)), L, sstep(0, 6, d)); }
     /* down to the beach all along the open sea */
     if (shore) L *= 1 - sstep(shore - 5, shore, hyp(x, z) + (kal(x, z, .02) - .5) * 44);
     return L;
