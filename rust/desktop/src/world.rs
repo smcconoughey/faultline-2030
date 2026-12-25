@@ -1539,7 +1539,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             scene.camps.push(crate::near::Camp { id: u64::from(e.id), at: base, fit: fit.clone() });
         }
         if building && e.construction.is_none() {
-            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top * 0.85);
+            let roof = m.world.veil.roof(models, mi) * scale;
+            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), roof);
         }
         // How far any of it moved since the last frame, in ground units.
         let now = [x + jx, y, z + jz, rot, turret];
@@ -1591,7 +1592,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hid = m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), Vec3::new(x + jx, y, z + jz), rot, size);
             v.shade.ease(hid, dt);
             inst.team[3] += v.shade.k * 1000.0;
-            inst.pc[3] = y;
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
@@ -3941,7 +3941,7 @@ pub struct View {
     sunk: f32,
     /// A building as last drawn.
     stood: Option<(usize, Mat4, view3d::Inst)>,
-    /// Its silhouette behind buildings and trees.
+    /// The line round it behind buildings and trees.
     shade: crate::veil::Shade,
 }
 
