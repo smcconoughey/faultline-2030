@@ -1000,6 +1000,9 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                                 }
                                 job.append(&format!("{line}."), 0.0, fmt(theme::GOLD, W::Bold));
                             }
+                            if let Some(gap) = cat::gap_line(g) {
+                                job.append(&format!(" {gap}"), 0.0, fmt(theme::TX, W::Bold));
+                            }
                             job.append(&format!(" {} Powers: {}.", cat::s(g, "desc"), pw.join(", ")), 0.0, fmt(theme::DIM, W::Regular));
                         }
                         None => job.append("\nGeneral: random.", 0.0, fmt(theme::DIM, W::Regular)),
@@ -1072,13 +1075,25 @@ fn general_cards(ui: &mut egui::Ui, p: &egui::Painter, art: &mut Art, area: Rect
     let gap = 12.0;
     let w = (area.width() - gap * (gens.len() as f32 - 1.0)) / gens.len() as f32;
     let line = |t: &str, wt: W, size: f32, c: Color32, w: f32| theme::fit_line(txt(t, font(wt, size), c), w, &ctx);
-    let perk = |id: &str| {
-        let desc = cat::general(id).map_or("", |g| cat::s(g, "desc"));
-        let mut job = LayoutJob::simple(desc.to_owned(), font(W::Regular, 12.0), theme::DIM, w - 20.0);
-        job.wrap.max_rows = 3;
+    // What the general goes without, then what he does better; the first alone where it gets tight.
+    let perk = |id: &str, all: bool| {
+        let g = cat::general(id);
+        let mut job = LayoutJob::default();
+        let gap = g.and_then(cat::gap_line);
+        if let Some(gap) = &gap {
+            job.append(gap, 0.0, egui::TextFormat { font_id: font(W::Semi, 12.0), color: theme::TX, ..Default::default() });
+        }
+        if all {
+            let desc = g.map_or("", |g| cat::s(g, "desc"));
+            let desc = if gap.is_some() { format!("\n{desc}") } else { desc.to_owned() };
+            job.append(&desc, 0.0, egui::TextFormat { font_id: font(W::Regular, 12.0), color: theme::DIM, ..Default::default() });
+        }
+        job.wrap.max_width = w - 20.0;
+        job.wrap.max_rows = if all { 5 } else { 2 };
         ctx.fonts_mut(|f| f.layout_job(job))
     };
-    let tall = gens.iter().map(|id| perk(id).size().y).fold(0.0, f32::max);
+    let height = |all: bool| gens.iter().map(|id| perk(id, all).size().y).fold(0.0, f32::max);
+    let (tall, short) = (height(true), height(false));
     for (i, id) in gens.iter().enumerate() {
         let Some(g) = cat::general(id) else { continue };
         let own = cat::only(id);
@@ -1086,7 +1101,8 @@ fn general_cards(ui: &mut egui::Ui, p: &egui::Painter, art: &mut Art, area: Rect
         // What fits: the signature machine always, then the others, then the perk.
         let (more, room) = (own.len() > 1, area.height() - 34.0);
         let small = if more && room > 190.0 { 84.0 } else { 0.0 };
-        let text = if room - small > 110.0 + tall + 16.0 { tall + 16.0 } else { 0.0 };
+        let all = room - small > 110.0 + tall + 16.0;
+        let text = if all { tall + 16.0 } else if short > 0.0 && room - small > 80.0 + short + 14.0 { short + 14.0 } else { 0.0 };
         let big = (room - small - text).min(w * 0.62);
         let r = Rect::from_min_size(pos2(x, area.top()), Vec2::new(w, 34.0 + big + small + text));
         let resp = ui.interact(r, ui.scope_id().with(("general", id)), Sense::click());
@@ -1119,7 +1135,7 @@ fn general_cards(ui: &mut egui::Ui, p: &egui::Painter, art: &mut Art, area: Rect
             }
         }
         if text > 0.0 {
-            p.galley(pos2(x + 10.0, y + 8.0), perk(id), theme::DIM);
+            p.galley(pos2(x + 10.0, y + if all { 8.0 } else { 6.0 }), perk(id, all), theme::DIM);
         }
         theme::ring(p, r, 0.0, if on { 2.0 } else { 1.0 }, if on { theme::GOLD } else if resp.hovered() { theme::ACC } else { theme::LINE });
         if resp.clicked() {
