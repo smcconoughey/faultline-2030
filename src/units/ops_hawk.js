@@ -12,7 +12,7 @@ import { A, INK, hull, onSkin, patch, rib, pylon } from './west_air.js';
 /* infrared paint: dull, a little lighter where a panel was replaced, bare where hands and boots rub */
 const M = A(0x3e454d, .15, .62), M2 = A(0x444b54, .15, .64), D = A(0x292e33, .2, .6), L = A(0x515962, .15, .62), RUBBED = A(0x7d8388, .5, .5), SOOT = A(0x17181a, 0, .95);
 const EDGE = A(0x84877e, .1, .6), PORT = [0x9c1a12, 0, 0, 0, .12, .25], STBD = [0x14703a, 0, 0, 0, .1, .25], GLOW = [0xffffff, 1, 0, 0, .16, .4];
-const OLD = A(0x484d3b, .08, .72), PANE = [0x25323b, 0, 0, .6, 0, .12], SKY = [0x64747f, 0, 0, .4, 0, .2], SMOKE = [0x1d2832, 0, 0, .9, 0, .08], SIDE = [0xbcbcbc, 1, 0, .1, .03, .6];
+const OLD = A(0x484d3b, .08, .72), PANE = [0x25323b, 0, 0, .6, 0, .12], SKY = [0x64747f, 0, 0, .4, 0, .2], SMOKE = [0x1d2832, 0, 0, .9, 0, .08], SIDE = [0xe0e0e0, 1, 0, .1, .03, .6];
 const FLOOR = [0x55595b, 0, 0, .2, .03, .7], QUILT = [0x46494a, 0, 0, 0, .05, .95], CANVAS = [0x5e5540, 0, 0, 0, 0, .95], STRAP = [0x8a7a4e, 0, 0, 0, 0, .9], CAN = A(0x4b5337, .1, .7);
 const CLOTH = [0x6f684f, 0, 0, 0, 0, .95], VEST = [0x4a4937, 0, 0, 0, 0, .95], SKIN = [0xa87a58, 0, 0, 0, 0, .8], HELM = A(0x4b4f48, .05, .6), GLOVE = [0x33342c, 0, 0, 0, 0, .9];
 
