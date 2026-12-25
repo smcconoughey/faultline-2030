@@ -102,6 +102,11 @@ pub(super) fn late(level: u8) -> f64 {
     [960.0, 780.0, 690.0, 660.0][usize::from(level.min(3))]
 }
 
+/// Until then people are visited by turns (`bot_call`).
+pub(super) fn turns(level: u8) -> f64 {
+    late(level).max(720.0)
+}
+
 pub(super) fn phase(level: u8, t: f64) -> Phase {
     let slow = [60.0, 30.0, 0.0, 0.0][usize::from(level.min(3))];
     if t > late(level) {
@@ -218,7 +223,7 @@ impl Game {
     /// next one if he can't. Then how long it has been due, and what somebody
     /// else could add who is free as well.
     pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, able: f64, t: f64) -> Option<(usize, f64, f64, f64)> {
-        if level < 2 || t > late(level) {
+        if level < 2 || t > turns(level) {
             return None;
         }
         let sec = |tick: u64| tick as f64 / f64::from(TICKS_PER_SECOND);
@@ -228,7 +233,7 @@ impl Game {
             let others = || self.bots.iter().filter(|&(&o, _)| o != owner && self.players[o].team != p.team && !self.players[o].defeated && self.players[o].bot.is_some_and(|l| l >= 2));
             // Two go together where one alone is too weak, but no more than that.
             let out: Vec<&BotMemory> = others().map(|o| o.1).filter(|b| b.call == Some(q)).collect();
-            if out.len() > 1 || out.iter().any(|b| t - b.sent_at > 25.0) {
+            if out.len() > 1 || !out.is_empty() && t - sec(p.called_at) > 25.0 {
                 continue;
             }
             let there_too: f64 = out.iter().map(|b| b.launch_value).sum();
@@ -292,7 +297,7 @@ impl Game {
     /// a person: nothing sets out for him that would arrive with something else
     /// or within a minute of it, and raids only fill a long gap between visits.
     pub(super) fn calm_at(&self, owner: usize, a: &BotMemory, q: usize, level: u8, t: f64) -> bool {
-        self.players[q].bot.is_some() || level < 2 || t > late(level) || t - self.players[q].door_at.max(self.players[q].called_at) as f64 / f64::from(TICKS_PER_SECOND) > 150.0 && t > FIRST_CALL + 60.0 && a.call != Some(q) && !self.bots.iter().any(|(&o, b)| o != owner && b.call == Some(q))
+        self.players[q].bot.is_some() || level < 2 || t > turns(level) || t - self.players[q].door_at.max(self.players[q].called_at) as f64 / f64::from(TICKS_PER_SECOND) > 150.0 && t > FIRST_CALL + 60.0 && a.call != Some(q) && !self.bots.iter().any(|(&o, b)| o != owner && b.call == Some(q))
     }
 
     /// Somebody who is as good as beaten: less than a quarter of the strongest
@@ -404,7 +409,7 @@ impl Game {
             return homes.keys().next().copied();
         }
         // People have their turns (`bot_call`): in between, bots are at each other.
-        let bots: BTreeMap<usize, P> = homes.iter().filter(|h| level >= 2 && t < late(level) && self.players[*h.0].bot.is_some()).map(|(q, h)| (*q, *h)).collect();
+        let bots: BTreeMap<usize, P> = homes.iter().filter(|h| level >= 2 && t < turns(level) && self.players[*h.0].bot.is_some()).map(|(q, h)| (*q, *h)).collect();
         if bots.len() == 1 {
             return bots.keys().next().copied();
         }

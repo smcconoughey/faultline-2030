@@ -331,7 +331,10 @@ impl Game {
                     continue;
                 }
                 let have: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0).collect();
-                let want = if calm(a, site) { 2 } else { (if level >= 3 { 5usize } else { 4 }).saturating_sub(rank).max(2) } + usize::from(Some(site) == prize);
+                // As many as it takes for whoever was about.
+                let saw = a.claims.get(&site).map_or(0.0, |c| c.saw.iter().sum::<f64>());
+                let most = (if level >= 3 { 5usize } else { 4 }).saturating_sub(rank).max(2);
+                let want = if calm(a, site) { 2 } else { (1 + (saw / 700.0) as usize).clamp(2, most) } + usize::from(Some(site) == prize);
                 if have.len() * 2 > want {
                     continue;
                 }

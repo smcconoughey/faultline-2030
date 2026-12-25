@@ -2053,7 +2053,7 @@ impl Game {
             over >= 0.0 && t - a.danger_at > 3.0 && strike.len() >= 2 && aim.is_some() && (enough || over > 45.0 && force > 1000.0)
         } else if ending {
             strike.len() >= 4 && self.tick % 60 < 15
-        } else if drilled && !late && self.players[foe].bot.is_none() {
+        } else if drilled && t < super::threat::turns(level) && self.players[foe].bot.is_none() {
             // A person has his turns.
             false
         } else if spared || smart && enemies.len() > 1 && self.bot_queue(owner, foe, t) {
@@ -2119,8 +2119,11 @@ impl Game {
             a.foe = Some(foe);
             a.foe_at = t;
             a.goal = aim;
-            self.players[foe].called_at = self.tick;
-            self.players[foe].calls += 1;
+            // Whoever joins in belongs to the same visit.
+            if !self.bots.values().any(|b| b.call == Some(foe)) {
+                self.players[foe].called_at = self.tick;
+                self.players[foe].calls += 1;
+            }
         }
         if go && !strike.is_empty() {
             a.last_wave = t;
