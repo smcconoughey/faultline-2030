@@ -90,6 +90,8 @@ pub struct Vision {
     pub half_extent_milli: i32,
     pub teams: BTreeMap<u8, TeamVision>,
     #[serde(skip)]
+    pub(super) rims: hillguns::Rims,
+    #[serde(skip)]
     relief: Relief,
 }
 
@@ -104,6 +106,7 @@ impl Vision {
         Self {
             size,
             half_extent_milli,
+            rims: hillguns::Rims::default(),
             relief: Relief::default(),
             teams: teams
                 .into_iter()
@@ -256,7 +259,14 @@ impl Game {
             if let Some(s) = self.covert_sight(e) {
                 sight = sight.max(s);
             }
-            let cap = if airborne(e) {
+            // A scout quadcopter goes up while its vehicle stands (`quad`).
+            let quad = def
+                .and_then(|d| d["quad"].as_f64())
+                .filter(|_| super::abilities::quad_up(e, self.tick) >= 1.0 && e.jam_until <= self.tick);
+            if let Some(s) = quad {
+                sight = sight.max(s * 1000.0);
+            }
+            let cap = if airborne(e) || quad.is_some() {
                 f32::MAX
             } else {
                 (self.terrain.as_ref().map_or(0.0, |t| super::elevation::ground(t, e.x, e.z)) + BLIND_UP) as f32
@@ -271,6 +281,7 @@ impl Game {
         for (team, x, z, r, cap) in stamps {
             self.vision.stamp(team, x, z, r, cap);
         }
+        self.watch_from_rims();
         if self.vision.relief.top <= 0.0 {
             return;
         }

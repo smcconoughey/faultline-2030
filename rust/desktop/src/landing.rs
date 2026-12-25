@@ -58,11 +58,13 @@ pub struct Landing {
     dt: f32,
 }
 
-/// How a helicopter lies in the air; `alt` over the ground it flies above.
+/// How a helicopter lies in the air; `alt` over `floor`, which goes smoothly
+/// over whatever it crosses.
 pub struct Pose {
     pub x: f32,
     pub z: f32,
     pub alt: f32,
+    pub floor: f32,
     pub yaw: f32,
     pub pitch: f32,
     pub roll: f32,
@@ -70,6 +72,17 @@ pub struct Pose {
 
 fn secs(t: u64) -> f32 {
     t as f32 / TPS
+}
+
+/// Dust squeezed out from under a load as its weight comes on the matting.
+fn settle(fx: &mut Fx, p: Vec3) {
+    let soil = fx.soil.unwrap_or([0.55, 0.47, 0.36]);
+    for i in 0..14 {
+        let a = (i as f32 + fx.rnd(0.0, 0.9)) / 14.0 * TAU;
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let (v, l, s) = (out * fx.rnd(2.2, 4.2) + Vec3::Y * 0.25, fx.rnd(1.0, 1.7), fx.rnd(1.8, 2.8));
+        fx.smoke(p + out * 2.0 + Vec3::Y * 0.3, v, l, 0.7, s, soil.map(|v| (v * 1.3).min(0.92)), 0.45, 0.0, 2.0);
+    }
 }
 
 /// Speed towards the pad and how that changes, by the clock of the match.
@@ -86,6 +99,37 @@ fn run(l: &Lift, top: f32, now: f32) -> (f32, f32) {
     }
     let v = a * (now - secs(l.leave)).max(0.0);
     if v > 0.0 && v < top { (-v, -a) } else { (-v.min(top), 0.0) }
+}
+
+/// The ground to fly over `s` metres along the line through the pad: up in good
+/// time for what stands in the way, and gently down behind it.
+fn floor(pad: Vec2, dir: Vec2, s: f32, ground: impl Fn(f32, f32) -> f32) -> f32 {
+    const GRID: f32 = 2.0;
+    const SLOPE: f32 = 0.42;
+    let here = ground(pad.x, pad.y);
+    let near = ease(5.0, 24.0, s.abs());
+    if near == 0.0 {
+        return here;
+    }
+    let side = Vec2::new(-dir.y, dir.x) * 4.5;
+    let mid = (s / GRID).round() as i32;
+    let tops: Vec<(f32, f32)> = (mid - 26..=mid + 26)
+        .map(|i| {
+            let (t, h) = (i as f32 * GRID, |p: Vec2| ground(p.x, p.y));
+            let p = pad + dir * t;
+            (t, h(p).max(h(p + side)).max(h(p - side)))
+        })
+        .collect();
+    // The ground between two of them counts as well, or it would sag there.
+    let over = |s: f32| {
+        let between = tops.windows(2).find(|w| (w[0].0..=w[1].0).contains(&s)).map_or(here, |w| w[0].1 + (w[1].1 - w[0].1) * (s - w[0].0) / GRID);
+        tops.iter().fold(between, |m, (t, h)| m.max(h - (t - s).abs() * SLOPE))
+    };
+    let (sum, n) = (-9..=9).fold((0.0, 0.0), |(sum, n), i: i32| {
+        let w = (10 - i.abs()) as f32;
+        (sum + over(s + i as f32 * 1.1) * w, n + w)
+    });
+    here + (sum / n - here) * near
 }
 
 /// Height of the load's wheels over the pad, or where they would be once it is
@@ -109,20 +153,22 @@ fn wheels(l: &Lift, now: f32) -> f32 {
     -0.18 * ease(0.1, LOOSE, t) + 2.6 * ease(LOOSE + 0.2, LEAVE + 1.0, t) + (CRUISE - 1.0) * ease(LEAVE, LEAVE + 7.0, t)
 }
 
-/// Which way it points: in along its run, then half a turn on the spot.
+/// Which way it points: in along its run, then half a turn as it hovers, load
+/// and all, so that both can leave the pad straight ahead.
 fn heading(l: &Lift, now: f32) -> f32 {
     let yaw = (l.dir.0 as f32).atan2(l.dir.1 as f32);
     let way = if l.craft % 2 == 0 { PI } else { -PI };
-    let (a, b) = match l.turned {
-        Some(t) => (secs(t) + 0.5, secs(t) + 4.6),
-        None => (secs(l.down) + LOOSE + 0.4, secs(l.leave) + 1.9),
+    let round = |t: f32| ease(secs(l.down) - HOVER - 1.4, secs(l.down) - 1.2, t);
+    let k = match l.turned.map(secs) {
+        Some(t) if now > t => round(t) + (1.0 - round(t)) * ease(t + 0.3, t + 4.6, now),
+        _ => round(now),
     };
-    yaw + way * ease(a, b, now)
+    yaw + way * k
 }
 
 /// The heading a vehicle was set down with.
 pub fn set_down(g: &Game, id: EntityId) -> Option<f32> {
-    g.lifts.iter().find(|l| l.unit == Some(id)).map(|l| (l.dir.0 as f32).atan2(l.dir.1 as f32))
+    g.lifts.iter().find(|l| l.unit == Some(id)).map(|l| heading(l, secs(l.down)))
 }
 
 /// How deep one of these helicopters beats, against a lighter one.
@@ -158,6 +204,12 @@ impl Landing {
         self.dt = (now - self.now).clamp(0.0, 0.1);
         self.now = now;
         for ev in events {
+            if let GameEvent::LiftLanded { at, .. } = ev {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                if sees(x, z) {
+                    settle(fx, Vec3::new(x, ground(x, z), z));
+                }
+            }
             let GameEvent::LiftLost { unit_id, at, .. } = ev else { continue };
             // The load that hung nearest to where the craft was lost.
             let gap = |c: &Craft| c.load.map_or(f32::MAX, |(p, _)| (p.x - at.0 as f32 / 1000.0).hypot(p.z - at.1 as f32 / 1000.0));
@@ -171,10 +223,10 @@ impl Landing {
     }
 
     /// The pose of `e` if it is flying to or from a pad.
-    pub fn fly(&mut self, g: &Game, models: &Models, e: &Entity, scale: f32) -> Option<Pose> {
+    pub fn fly(&mut self, g: &Game, models: &Models, e: &Entity, scale: f32, ground: impl Fn(f32, f32) -> f32) -> Option<Pose> {
         let l = g.lifts.iter().find(|l| l.craft == e.id)?;
         let now = self.now;
-        let top = e.spec.speed_milli as f32 / 1000.0;
+        let top = (e.spec.speed_milli as f32 / 1000.0).max(1.0);
         let i = match self.craft.iter().position(|c| c.id == e.id) {
             Some(i) => i,
             None => {
@@ -212,7 +264,11 @@ impl Landing {
         let low = wheels(l, now);
         let bob = (now * 1.3 + e.id as f32).sin() * 0.12 * ease(1.0, 5.0, low);
         let hang = c.rig.mid.y + c.rig.drop - c.rig.hook.y;
-        Some(Pose { x: e.x as f32 / 1000.0 + dir.x * on, z: e.z as f32 / 1000.0 + dir.y * on, alt: low + hang + bob, yaw, pitch: c.tilt.x, roll: -c.tilt.y })
+        let at = Vec2::new(e.x as f32, e.z as f32) / 1000.0 + dir * on;
+        let pad = g.objectives.get(l.pad as usize).map_or(at, |o| Vec2::new(o.x as f32, o.z as f32) / 1000.0);
+        // The load is what has to be over the middle, not the helicopter.
+        let off = Quat::from_rotation_y(yaw) * (c.rig.hook - c.rig.mid);
+        Some(Pose { x: at.x - off.x, z: at.y - off.z, alt: low + hang + bob, floor: floor(pad, dir, (at - pad).dot(dir), ground), yaw, pitch: c.tilt.x, roll: -c.tilt.y })
     }
 
     /// The load under the helicopter drawn at `base`, and the legs of its sling.
@@ -230,7 +286,8 @@ impl Landing {
         };
         let on = l.unit.is_none() && (l.turned.is_some() || now < secs(l.down) + 0.1);
         if on || l.unit.is_some() && now < secs(l.down) + LOOSE {
-            let yaw = if l.turned.is_some() { heading(l, now) } else { heading(l, secs(l.down)) };
+            // It comes round a moment after the helicopter does.
+            let yaw = heading(l, now - 0.3);
             let lean = Quat::from_euler(glam::EulerRot::XYZ, c.swing.y, 0.0, -c.swing.x);
             let turn = lean * Quat::from_rotation_y(yaw);
             let mut p = hook - lean * Vec3::Y * c.rig.drop - turn * c.rig.mid;
@@ -269,7 +326,7 @@ impl Landing {
     /// matting, and straw where grass grows. `r` is its rotor.
     pub fn wash(&self, fx: &mut Fx, g: &Game, id: EntityId, at: Vec3, h: f32, r: f32) {
         let Some(l) = g.lifts.iter().find(|l| l.craft == id) else { return };
-        let k = (1.0 - (h - 5.0) / 5.0).clamp(0.0, 1.0);
+        let k = (1.0 - (h - 6.0) / 8.0).clamp(0.0, 1.0);
         let Some(pad) = g.objectives.get(l.pad as usize) else { return };
         let mid = Vec3::new(pad.x as f32 / 1000.0, at.y, pad.z as f32 / 1000.0);
         if k <= 0.0 || (mid - at).length() > 12.0 {
@@ -278,13 +335,14 @@ impl Landing {
         let soil = fx.soil.unwrap_or([0.55, 0.47, 0.36]);
         let grass = !matches!(fx.cover, Some((Cover::Snow | Cover::Sand | Cover::Ash, _)));
         let edge = r.clamp(6.4, 8.0);
-        for _ in 0..fx.often(self.dt * 15.0 * k) {
+        for _ in 0..fx.often(self.dt * if grass { 16.0 } else { 26.0 } * k) {
             let a = fx.rnd(0.0, TAU);
             let out = Vec3::new(a.cos(), 0.0, a.sin());
             let side = Vec3::new(-out.z, 0.0, out.x);
-            let (v, l) = (out * fx.rnd(3.5, 7.0) + side * fx.rnd(0.5, 2.0) + Vec3::Y * 0.35, fx.rnd(1.3, 2.3));
-            let c = if grass { soil.map(|v| v * 0.92) } else { soil };
-            fx.smoke(at + out * (edge + fx.rnd(-0.6, 1.4)) + Vec3::Y * 0.35, v, l, 1.0, fx.rnd(3.0, 4.4), c, if grass { 0.2 } else { 0.34 } * k, 0.0, 1.5);
+            let (v, l) = (out * fx.rnd(3.5, 8.0) + side * fx.rnd(0.5, 2.2) + Vec3::Y * fx.rnd(0.3, 0.9), fx.rnd(1.6, 2.8));
+            // Paler than the ground, some less, so that it reads as a cloud.
+            let tone = fx.rnd(0.95, 1.5);
+            fx.smoke(at + out * (edge + fx.rnd(-0.6, 1.4)) + Vec3::Y * 0.4, v, l, 1.3, fx.rnd(3.8, 6.2), soil.map(|v| (v * tone).min(0.92)), if grass { 0.22 } else { 0.5 } * k, 0.0, 1.3);
         }
         if grass {
             for _ in 0..fx.often(self.dt * 9.0 * k) {

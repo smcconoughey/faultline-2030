@@ -1,8 +1,9 @@
-/* Four hill forts around a valley. The sector is the north-west base and the north side: its ridge is climbed from
-   the side road at the west end and from the north-east base's terrace at the other. */
+/* Four hill forts around a valley, with the one refinery where their main roads cross. The sector is the north-west
+   base and the north side: its ridge is climbed from the side road at the west end and from the north-east base's
+   terrace at the other. */
 export const CROSS = {
   id: 'crossroads2', name: 'Crossroads', players: 4, N: 208, biome: 'temperate', sym: 4, seed: 31,
-  desc: 'Four hill forts above a market town. The ridges between them overlook the side roads and the edge of the valley.',
+  desc: 'Four hill forts above a market town. The only refinery stands on its square, where the four main roads meet. The ridges between the forts overlook the side roads and the edge of the valley.',
   sector: {
     starts: [[-150, -150]],
     plateaus: [
@@ -28,8 +29,8 @@ export const CROSS = {
     towns: [[46, -80, 12, 4]],
     piles: [[-182, -136], [-136, -182], [-78, -116], [-50, -84]],
     derricks: [[22, -127], [64, -184]],
-    refineries: [[4, -62]],
+    yards: [[4, -62, 1]],
     forts: [[-69, -93]],
   },
-  center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
+  center: { towns: [[0, 0, 34, 16]], refineries: [[0, 0]] },
 };

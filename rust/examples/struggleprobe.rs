@@ -279,8 +279,48 @@ struct Assault {
     lost_army: i64,
 }
 
+/// Processor time of this thread, ms: a busy machine doesn't count.
+fn cpu() -> f64 {
+    extern "C" {
+        fn clock_gettime(clock: i32, out: *mut [i64; 2]) -> i32;
+    }
+    let mut t = [0i64; 2];
+    // 3 is CLOCK_THREAD_CPUTIME_ID on Linux.
+    unsafe { clock_gettime(3, &mut t) };
+    t[0] as f64 * 1000.0 + t[1] as f64 / 1e6
+}
+
+/// `struggleprobe room [map]`: how many lots for a barracks and a factory each
+/// start has within 45 and 92 m, on every map.
+fn room(only: Option<&String>) {
+    let c = GameCatalog::embedded();
+    let maps = c.raw()["maps"].as_array().expect("maps");
+    for (id, d) in maps.iter().filter_map(|d| Some((d["id"].as_str()?, d))).filter(|(id, _)| only.is_none_or(|o| o == id)) {
+        let n = d["players"].as_u64().unwrap_or(2) as usize;
+        let players = (0..n).map(|i| PlayerConfig { faction: Faction::Meridian, team: i as u8, starting_credits: 5000 }).collect();
+        let Ok(g) = Game::new_on_map_at(Config { seed: 1, half_extent_milli: 1, players }, id, &(0..n).map(Some).collect::<Vec<_>>()) else {
+            println!("{id}: does not start");
+            continue;
+        };
+        for (i, at) in g.starts.iter().take(n).enumerate() {
+            let lots = |b: &str, far: i32| {
+                let d = c.building(b).expect("building");
+                let spots = (-far / 4..=far / 4).flat_map(|z| (-far / 4..=far / 4).map(move |x| (x * 4, z * 4)));
+                spots.filter(|p| p.0 * p.0 + p.1 * p.1 <= far * far && g.placement_facing(d, (at.0 / 1000 + p.0) * 1000, (at.1 / 1000 + p.1) * 1000, 0).is_some()).count()
+            };
+            let n = [lots("meridian_barracks", 45), lots("meridian_barracks", 92), lots("meridian_factory", 45), lots("meridian_factory", 92)];
+            println!("{id} start {i}: barracks {} and {}, factory {} and {}{}", n[0], n[1], n[2], n[3], if n[2] < 25 { "  <- tight" } else { "" });
+        }
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a[0] == "room" {
+        return room(a.get(1));
+    }
+    // WATCH=<seat>: what its builders are up to, every 20 s.
+    let watch: Option<usize> = std::env::var("WATCH").ok().and_then(|v| v.parse().ok());
     let (map, seed) = (&a[0], a[2].parse::<u32>().unwrap());
     let mins: u64 = a.get(3).and_then(|m| m.parse().ok()).unwrap_or(30);
     let trace: Option<usize> = std::env::var("TRACE").ok().and_then(|v| v.parse().ok());
@@ -316,17 +356,34 @@ fn main() {
     let mut raids: Vec<Vec<Assault>> = vec![Vec::new(); n];
     let mut flag: Vec<Option<usize>> = g.objectives.iter().map(|o| o.owner).collect();
     let (mut took, mut gone, mut held) = (vec![0u32; n], vec![0u32; n], vec![0u32; n]); // sites taken, lost to others, seconds held
+    // A site is one between the bases unless it is much nearer to its taker than to any enemy.
+    let site_gap = |o: &Objective, i: usize| f64::from(o.x - g.starts[i].0).hypot(f64::from(o.z - g.starts[i].1));
+    let between: Vec<Vec<bool>> = (0..n).map(|i| g.objectives.iter().map(|o| (0..n).any(|q| teams[q] != teams[i] && site_gap(o, q) < site_gap(o, i) * 2.0)).collect()).collect();
+    let mut first_site: Vec<[Option<(u64, String)>; 2]> = vec![[None, None]; n];
+    let mut holds: Vec<Vec<String>> = vec![Vec::new(); n];
+    // Between 4:00 and 12:00: [site-samples held between the bases, with two or more standing by], taken from others.
+    let mut watched = vec![[0u32; 2]; n];
+    let mut swaps = 0u32;
     let mut on_whom = vec![0u32; n]; // seconds bots spent with each player as their target
     // [seconds under pressure, last tick of it, longest quiet stretch, site-seconds, by whom]
     let mut press = vec![(0u64, 7200u64, 0u64, 0u64); n];
     let mut rows: Vec<String> = Vec::new();
     let t0 = Instant::now();
-    let mut worst = 0f64;
+    let (mut worst, mut worst_at) = (0f64, 0u64);
+    let mut first_hit: Vec<Option<u64>> = vec![None; n];
+    let mut whole: BTreeMap<EntityId, i32> = BTreeMap::new();
+    let mut slow: Vec<(f64, u64, f64, usize, f64)> = Vec::new();
+    let sent = std::env::var("SENT").is_ok();
+    let mut errands = BTreeMap::new();
     while !g.over && g.tick < mins * 1800 {
-        let t1 = Instant::now();
+        let t1 = cpu();
+        let mut think = (0f64, 0usize);
         for i in 0..n {
             if let Ok(level) = seats[i].2.parse::<u8>() {
+                let t2 = cpu();
                 g.ai_step(i, level).ok();
+                let ms = cpu() - t2;
+                if ms > think.0 { think = (ms, i); }
             }
         }
         if !humans.is_empty() {
@@ -334,8 +391,27 @@ fn main() {
                 h.play(&mut g, *i);
             }
         }
+        let t3 = cpu();
         g.step();
-        worst = worst.max(t1.elapsed().as_secs_f64() * 1000.0);
+        let ms = cpu() - t1;
+        slow.push((ms, g.tick, think.0, think.1, cpu() - t3));
+        if slow.len() > 400 {
+            slow.sort_by(|a, b| b.0.total_cmp(&a.0));
+            slow.truncate(8);
+        }
+        if ms > worst { (worst, worst_at) = (ms, g.tick); }
+        if sent {
+            for (&q, b) in &g.bots {
+                let (wave, raid) = errands.insert(q, (b.sent_at, b.raid_until)).unwrap_or_default();
+                let who = format!("  {:.1} {}", g.tick as f64 / 1800.0, seats[q].0.key());
+                if wave != b.sent_at {
+                    println!("{who}: wave of {:.1}k at {:?}", b.launch_value / 1000.0, b.foe);
+                }
+                if raid != b.raid_until {
+                    println!("{who}: raid at {:?}, second front {:.1}k", b.raid_foe, b.front.unwrap_or(0.0) / 1000.0);
+                }
+            }
+        }
         for i in 0..n {
             let d = g.players[i].credits - now[i];
             if d > 0 { income[i] += i64::from(d) } else { spent[i] -= i64::from(d) }
@@ -366,13 +442,54 @@ fn main() {
                 }
             }
         }
-        for (o, was) in g.objectives.iter().zip(&mut flag) {
+        for (k, (o, was)) in g.objectives.iter().zip(&mut flag).enumerate() {
             if o.owner != *was {
                 if let Some(q) = o.owner {
+                    first_site[q][0].get_or_insert((g.tick, format!("{:?}", o.kind)));
+                    if between[q][k] { first_site[q][1].get_or_insert((g.tick, format!("{:?}", o.kind))); }
                     took[q] += 1;
-                    if let Some(p) = *was { gone[p] += 1; }
+                    if let Some(p) = *was {
+                        gone[p] += 1;
+                        swaps += u32::from(between[q][k] && between[p][k] && (7200..21600).contains(&g.tick));
+                    }
                 }
                 *was = o.owner;
+            }
+        }
+        if let Some(w) = watch.filter(|_| g.tick % 600 == 0) {
+            let own = || g.entities.values().filter(move |e| e.owner == w);
+            println!("  {:.1} ${} hq {:?}", g.tick as f64 / 1800.0, g.players[w].credits, g.starts[w]);
+            for e in own().filter(|e| role(e) == "builder" || e.kind == EntityKind::Building) {
+                println!("      {} at ({:.0}, {:.0}) {:?}{}", e.catalog_id.as_deref().unwrap_or("?"), at(e).0, at(e).1, e.order, if e.construction.is_some() { ", unfinished" } else { "" });
+            }
+            if let Some(b) = g.bots.get(&w) {
+                println!("      no room for {:?}, order {:?}", b.no_room, b.build_order);
+            }
+        }
+        if g.tick < 30 * 600 && g.tick % 6 == 0 {
+            // What gets hurt in the first ten minutes at home, and when a builder dies.
+            for e in g.entities.values().filter(|e| e.owner < n) {
+                let was = whole.insert(e.id, e.hp).unwrap_or(e.hp);
+                if e.hp < was && first_hit[e.owner].is_none() && e.kind == EntityKind::Building || e.hp < was && matches!(role(e), "builder" | "hauler") && sent {
+                    first_hit[e.owner] = first_hit[e.owner].or(Some(g.tick));
+                    println!("  {:.2} seat {}: {} hit, {} of {} left", g.tick as f64 / 1800.0, e.owner, e.catalog_id.as_deref().unwrap_or("?"), e.hp, e.spec.hp);
+                }
+            }
+        }
+        if [5, 8, 12].contains(&(g.tick / 1800)) && g.tick % 1800 == 0 {
+            // Sites held, those of them between the bases, and armed units standing at each of these.
+            for i in 0..n {
+                let own: Vec<(usize, &Objective)> = g.objectives.iter().enumerate().filter(|(_, o)| o.owner == Some(i)).collect();
+                let mid: Vec<String> = own.iter().filter(|(k, _)| between[i][*k]).map(|(_, o)| g.entities.values().filter(|e| e.owner == i && fights(e) && f64::from(e.x - o.x).hypot(f64::from(e.z - o.z)) < 25_000.0).count().to_string()).collect();
+                holds[i].push(format!("{}:{}/{} [{}]", g.tick / 1800, own.len(), mid.len(), mid.join(" ")));
+            }
+        }
+        if g.tick % 300 == 0 && (7200..21600).contains(&g.tick) {
+            for (k, o) in g.objectives.iter().enumerate() {
+                if let Some(i) = o.owner.filter(|i| between[*i][k]) {
+                    watched[i][0] += 1;
+                    watched[i][1] += u32::from(g.entities.values().filter(|e| e.owner == i && fights(e) && f64::from(e.x - o.x).hypot(f64::from(e.z - o.z)) < 25_000.0).count() >= 2);
+                }
             }
         }
         if g.tick % 60 == 0 {
@@ -388,6 +505,9 @@ fn main() {
                 spots.extend(sites);
                 let near: i64 = g.entities.values().filter(|e| e.owner < n && teams[e.owner] != teams[i] && fights(e) && spots.iter().any(|s| gap(*s, at(e)) < 40.0)).map(cost).sum();
                 if near >= 700 {
+                    if sent && g.tick > press[i].1 + 3600 {
+                        println!("  {:.1} seat {i} had it quiet since {:.1}", g.tick as f64 / 1800.0, press[i].1 as f64 / 1800.0);
+                    }
                     press[i].0 += 2;
                     press[i].1 = press[i].1.max(g.tick);
                 } else if g.tick > 7200 {
@@ -427,7 +547,12 @@ fn main() {
     let m = |t: u64| t as f64 / 1800.0;
     let alive = (0..n).filter(|&i| !g.players[i].defeated).map(|i| teams[i]).collect::<BTreeSet<_>>().len();
     let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
-    println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
+    println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0} at tick {worst_at}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
+    println!("  sites between the bases changed hands {swaps} times from 4 to 12 min");
+    slow.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for w in slow.iter().take(8) {
+        println!("  slow tick {} ({:.1} min): {:.0} ms, of it {:.0} seat {} thinking, {:.0} the game", w.1, m(w.1), w.0, w.2, w.3, w.4);
+    }
     for i in 0..n {
         let p = &g.players[i];
         let by = (0..n).max_by_key(|&q| hurt[i][q]).unwrap_or(0);
@@ -438,6 +563,12 @@ fn main() {
             press[i].0 as f64 / 60.0, m(press[i].2), press[i].3 as f64 * 30.0 / p.out_at.unwrap_or(g.tick) as f64
         );
         let secs = p.out_at.unwrap_or(g.tick) as f64 / 30.0;
+        let first = |k: usize| first_site[i][k].as_ref().map_or("never".into(), |(t, what)| format!("{:.2} {what}", m(*t)));
+        println!("      guarded {} of {} | attacks 5 to 12 min: {}, biggest {:.1}k", watched[i][1], watched[i][0], raids[i].iter().filter(|r| (9000..21600).contains(&r.from)).count(), raids[i].iter().filter(|r| (9000..21600).contains(&r.from)).map(|r| r.peak).max().unwrap_or(0) as f64 / 1e3);
+        println!("      first site {} | between the bases {} | held {}", first(0), first(1), holds[i].join(" | "));
+        if let Some(r) = g.refused.get(&i).filter(|r| !r.is_empty()) {
+            println!("      refused in a row: {}", r.iter().map(|(what, r)| format!("{what} {}", r.0)).collect::<Vec<_>>().join(", "));
+        }
         println!("      sites: took {}, lost {} to others, held {:.1} on average, {} at the end", took[i], gone[i], f64::from(held[i]) / secs, flag.iter().filter(|f| **f == Some(i)).count());
         if humans.contains_key(&i) || verbose {
             for r in &raids[i] {

@@ -84,6 +84,9 @@ struct Base {
     spurs: Vec<Vec<[f32; 2]>>,
     /// Where a drive runs out onto a track or open ground.
     ends: Vec<[f32; 2]>,
+    /// How much wider than its own streets each way is, every four metres:
+    /// along a road of the map it is as wide as that, and grows into it slowly.
+    wider: Vec<Vec<f32>>,
     /// The yard in the frame of the first building: metres in from its edge,
     /// one cell a metre.
     at: (f32, f32),
@@ -199,7 +202,7 @@ impl Plan {
             Some(k) => k,
             None => {
                 let (sn, c) = s.yaw.sin_cos();
-                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), from: Vec::new(), trunk: Vec::new(), spurs: Vec::new(), ends: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
+                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), from: Vec::new(), trunk: Vec::new(), spurs: Vec::new(), ends: Vec::new(), wider: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
                 self.bases.len() - 1
             }
         };
@@ -215,9 +218,12 @@ impl Plan {
         let first = self.bases[k].sites[0];
         if s.owner >= OIL {
             // A short drive to a paved road, or a dirt one to a track.
-            let paved = self.route(k, &first, w, blockers, Some((0.0, 30.0)));
+            // None where a street runs right up to the slab.
+            let there = self.roads.iter().filter(|r| r.kind > 0.0 && r.kind < 1.5).flat_map(|r| [r.pts.first(), r.pts.last()]).flatten().any(|p| first.inside(p[0], p[1], 0.0) > -2.0);
+            let paved = if there { Some(Vec::new()) } else { self.route(k, &first, w, blockers, Some((0.0, 30.0))) };
             // Nobody pours a road to a pump out in the sand or the snow.
-            let wild = matches!(w.info["biome"].as_str(), Some("desert" | "winter"));
+            let id = w.info["id"].as_str().unwrap_or("");
+            let wild = matches!(w.info["biome"].as_str(), Some("desert" | "winter")) || crate::land::works(id).at(w, first.x, first.z);
             self.bases[k].dirt = wild || paved.is_none();
             self.bases[k].trunk = paved.or_else(|| self.route(k, &first, w, blockers, Some((-2.0, 30.0)))).unwrap_or_default();
         } else if self.bases[k].trunk.is_empty() || self.bases[k].built_on(&self.bases[k].trunk, (first.x, first.z)) {
@@ -244,12 +250,14 @@ impl Plan {
         self.bases[k].spurs.clear();
         if s.owner < OIL {
             self.bases[k].spurs = self.spurs(k, w);
+            self.bases[k].dock();
         }
         let b = &self.bases[k];
         let meets = |n: usize, p: [f32; 2]| b.ways().enumerate().any(|(i, r)| i != n && r.windows(2).any(|s| seg(p[0], p[1], s[0], s[1]) < 2.5));
         let ends = b.ways().enumerate().filter_map(|(n, r)| r.last().map(|p| (n, *p))).filter(|&(n, p)| !meets(n, p) && !self.roads.iter().any(|r| r.kind > 0.0 && r.kind < 1.5 && r.edge(p[0], p[1]) > -1.5 && !w.starts.iter().any(|q| (q.0 - p[0]).hypot(q.1 - p[1]) < crate::land::YARD + 8.0))).map(|e| e.1).collect();
+        let wider = b.ways().map(|r| self.wider(r)).collect();
         let b = &mut self.bases[k];
-        b.ends = ends;
+        (b.ends, b.wider) = (ends, wider);
         b.furnish(w);
         let mut a = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         let mut grow = |x: f32, z: f32, r: f32| a = [a[0].min(x - r), a[1].min(z - r), a[2].max(x + r), a[3].max(z + r)];
@@ -257,9 +265,33 @@ impl Plan {
             grow(s.x, s.z, s.hx.hypot(s.hz) + APRON + CLOSE as f32 + FADE);
         }
         for p in b.ways().flatten().chain(&before) {
-            grow(p[0], p[1], HALF + FADE);
+            grow(p[0], p[1], HALF + 1.5 + FADE);
         }
         Some(a)
+    }
+
+    fn wider(&self, way: &[[f32; 2]]) -> Vec<f32> {
+        let mut out = Vec::new();
+        let (mut run, mut next) = (0.0, 0.0);
+        for s in way.windows(2) {
+            let l = (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]);
+            while next <= run + l && l > 0.0 {
+                let t = (next - run) / l;
+                let (x, z) = (s[0][0] + (s[1][0] - s[0][0]) * t, s[0][1] + (s[1][1] - s[0][1]) * t);
+                let on = self.roads.iter().filter(|r| r.kind > 0.0 && r.kind < 1.5 && r.edge(x, z) > r.half - 1.4).map(|r| r.half - HALF);
+                out.push(on.fold(0.0, f32::max).min(1.5));
+                next += 4.0;
+            }
+            run += l;
+        }
+        // No more than a hand's breadth a metre.
+        for i in 1..out.len() {
+            out[i] = out[i].min(out[i - 1] + 0.3);
+        }
+        for i in (1..out.len()).rev() {
+            out[i - 1] = out[i - 1].min(out[i] + 0.3);
+        }
+        out
     }
 
     /// The map's asphalt thins out before a starting base (land.rs). Roads the way
@@ -569,6 +601,22 @@ impl Base {
         self.roads.iter().chain(std::iter::once(&self.trunk)).chain(&self.spurs)
     }
 
+    /// Where the map's asphalt comes in, the way out needs no stub of its own
+    /// past the junction to some track.
+    fn dock(&mut self) {
+        let gap = |p: [f32; 2], q: [f32; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+        let cut = self.spurs.iter().filter_map(|s| s.first()).filter_map(|&q| {
+            (1..self.trunk.len()).rev().find(|&i| gap(nearest(q, self.trunk[i - 1], self.trunk[i]), q) < 1.0).map(|i| (i, q))
+        }).max_by_key(|c| c.0);
+        let Some((i, q)) = cut else { return };
+        let rest: Vec<[f32; 2]> = std::iter::once(q).chain(self.trunk[i..].iter().copied()).collect();
+        let used = self.roads.iter().filter_map(|r| r.last()).any(|e| rest.windows(2).any(|s| gap(nearest(*e, s[0], s[1]), *e) < 2.0 && gap(*e, q) > 3.0));
+        if !used && rest.windows(2).map(|s| gap(s[0], s[1])).sum::<f32>() < 30.0 {
+            self.trunk.truncate(i);
+            self.trunk.push(q);
+        }
+    }
+
     /// Whether anything but the building at `own` stands on a path.
     fn built_on(&self, path: &[[f32; 2]], own: (f32, f32)) -> bool {
         path.windows(2).any(|p| {
@@ -848,9 +896,16 @@ impl Base {
             own.push(mine);
         }
         // Metres in from the edge of the nearest of these ways, and which side of it.
-        let lay = |ways: &mut dyn Iterator<Item = &Vec<[f32; 2]>>| {
+        let lay = |ways: &mut dyn Iterator<Item = &Vec<[f32; 2]>>, wider: &[Vec<f32>]| {
             let mut way = vec![[-9.0f32, 0.0]; wide * (r.z1 - r.z0)];
-            for pts in ways {
+            for (n, pts) in ways.enumerate() {
+                let more = |run: f32| {
+                    let Some(w) = wider.get(n).filter(|w| !w.is_empty()) else { return 0.0 };
+                    let (i, t) = ((run / 4.0) as usize, (run / 4.0).fract());
+                    let k = |i: usize| w[i.min(w.len() - 1)];
+                    k(i) + (k(i + 1) - k(i)) * t
+                };
+                let mut run = 0.0;
                 for s in pts.windows(2) {
                     let ([ax, az], [bx, bz]) = (s[0], s[1]);
                     let (dx, dz) = (bx - ax, bz - az);
@@ -858,28 +913,29 @@ impl Base {
                     if len < 1e-3 {
                         continue;
                     }
-                    let pad = half + FADE;
+                    let pad = half + 1.5 + FADE;
                     for iz in cell(az.min(bz) - pad).max(r.z0)..=cell(az.max(bz) + pad).min(r.z1 - 1) {
                         for ix in cell(ax.min(bx) - pad).max(r.x0)..=cell(ax.max(bx) + pad).min(r.x1 - 1) {
                             let (x, z) = (at(ix), at(iz));
                             let t = (((x - ax) * dx + (z - az) * dz) / (len * len)).clamp(0.0, 1.0);
                             let (ox, oz) = (x - ax - dx * t, z - az - dz * t);
-                            // It thins out rather than stops.
-                            let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 13.0).fold(0.0, f32::max) };
-                            let e = half - ox.hypot(oz) - out * out * 3.4;
+                            // It ends round and worn, not cut off square.
+                            let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 6.0).fold(0.0, f32::max) };
+                            let e = half + more(run + t * len) - ox.hypot(oz) - out * out * 3.4;
                             let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
                             if e > k[0] {
                                 *k = [e, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];
                             }
                         }
                     }
+                    run += len;
                 }
             }
             way
         };
-        let way = if dirt { lay(&mut own.iter()) } else { lay(&mut self.ways()) };
+        let way = if dirt { lay(&mut own.iter(), &[]) } else { lay(&mut self.ways(), &self.wider) };
         // What is paved between yards of earth runs the whole way.
-        let paved = (dirt && !self.dirt).then(|| lay(&mut self.ways()));
+        let paved = (dirt && !self.dirt).then(|| lay(&mut self.ways(), &self.wider));
         let laid = match self.cover {
             Cover::Concrete => 3.0,
             Cover::Slabs => 4.0,

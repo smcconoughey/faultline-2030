@@ -1,6 +1,6 @@
 //! Which ground units stand out of sight behind a building or under a tree,
-//! and how far their silhouettes have come up (fs_cap and fs_fill in
-//! shader.wgsl). A sliver of a hull behind a corner gets none.
+//! and how far the line round them has come up (fs_veil in shader.wgsl). A
+//! sliver of a hull behind a corner gets none, nor does any building.
 use crate::assets3d::{Models, World};
 use glam::Vec3;
 use std::collections::HashMap;
@@ -29,7 +29,7 @@ pub struct Veil {
     /// The map's own that nobody can enter: silos, tanks, stacks.
     fixed: Vec<Wall>,
     map: String,
-    /// Heights of the civilian models, whose own `top` is a stand-in.
+    /// How high the roofs of a building stand.
     roofs: HashMap<usize, f32>,
     crowns: HashMap<(i32, i32), Vec<Crown>>,
 }
@@ -152,7 +152,7 @@ impl Wall {
     }
 }
 
-/// A unit's silhouette: whether it is wanted, and how far it has come up.
+/// The line round a unit: whether it is wanted, and how far it has come up.
 #[derive(Clone, Copy, Default)]
 pub struct Shade {
     on: bool,
@@ -165,6 +165,33 @@ impl Shade {
         self.on = hidden > if self.on { 0.3 } else { 0.6 };
         self.k = (self.k + dt * if self.on { 5.0 } else { -5.0 }).clamp(0.0, 1.0);
     }
+}
+
+/// The runs of squares of the screen, 40 across and 24 down, that hidden parts
+/// touch: the middle of each in clip space and how far it reaches in metres.
+pub fn squares(parts: impl Iterator<Item = (glam::Vec4, f32)>, lens: [f32; 2]) -> Vec<std::ops::Range<u32>> {
+    let mut on = [false; 40 * 24];
+    for (c, r) in parts.filter(|(c, _)| c.w > 0.5) {
+        let span = |mid: f32, lens: f32, n: usize| {
+            // A little wider: the line lies half outside.
+            let (at, far) = (mid / c.w * 0.5 + 0.5, r / (c.w * lens) * 0.55 + 0.006);
+            let cell = |v: f32| (v * n as f32).clamp(0.0, n as f32 - 1.0) as usize;
+            cell(at - far)..=cell(at + far)
+        };
+        for y in span(-c.y, lens[1], 24) {
+            on[y * 40..][span(c.x, lens[0], 40)].fill(true);
+        }
+    }
+    let mut at = 0;
+    let mut runs = Vec::new();
+    for run in on.chunk_by(|a, b| a == b) {
+        let end = at + run.len() as u32;
+        if run[0] {
+            runs.push(at..end);
+        }
+        at = end;
+    }
+    runs
 }
 
 /// Length over the ground.

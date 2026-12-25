@@ -294,7 +294,7 @@ impl Game {
             let (xm, zm) = ((x * 1000.0).round() as i32, (z * 1000.0).round() as i32);
             if let Some(t) = &self.terrain {
                 let (cx, cz) = t.world_cell(xm, zm);
-                if !t.buildable_cell(cx, cz) {
+                if !t.buildable_cell(cx, cz) || t.walls.iter().any(|w| w.contains(xm, zm, 1000)) {
                     continue;
                 }
             }

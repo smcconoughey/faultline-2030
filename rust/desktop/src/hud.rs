@@ -920,7 +920,12 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         ..Default::default()
     };
     all.push(Gauge { id: "who", keep: 9, label: None, bar: None, text: vec![txt(cat::faction_name(pl.faction), font(W::Bold, 12.0), theme::tx()).spaced(0.1).upper()], tip: rank_tip.clone() });
-    all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Semi, 10.5), acc)], tip: rank_tip.clone() });
+    // The name tells what the general is good at and goes without.
+    let mut gen_tip = rank_tip.clone();
+    if let Some(g) = gen.filter(|_| m.game().lean(m.me)) {
+        gen_tip.desc = format!("{} {} {}", cat::s(g, "desc"), cat::gap_line(g).unwrap_or_default(), gen_tip.desc);
+    }
+    all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Semi, 10.5), acc)], tip: gen_tip });
     all.push(Gauge { id: "rank", keep: 4, label: None, bar: None, text: vec![txt(&format!("Rank {}", pl.rank), font(W::Semi, 11.0), theme::tx())], tip: rank_tip });
     // Cash, easing toward the real figure, and what comes in.
     let s = &mut m.hud.shown_cash;
@@ -2022,6 +2027,11 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                         Act::Cmd(Command::Firebase { building: b.id, to: to.into() }),
                     );
                     btn.off = g.players[me].credits < cost;
+                    if let Some(max) = d["max"].as_u64() {
+                        let n = g.owned_count(me, cat::s(d, "id"));
+                        btn.tip.cls += &format!(" · {n} / {max} built");
+                        btn.off |= n >= max;
+                    }
                     out.push(btn);
                 }
             }
@@ -2055,7 +2065,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 let swap = ch["swap"].as_f64().unwrap_or(0.0);
                 let cur = pl.choice.as_deref().or(if pl.faction.has_trait("grid") { Some("safe") } else { None });
                 for o in ch["opts"].as_array().into_iter().flatten() {
-                    if o["gen"].as_str().is_some_and(|gen| gen != pl.general) {
+                    if !g.choice_open(me, o) {
                         continue;
                     }
                     let id = cat::s(o, "id");
@@ -2140,6 +2150,11 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 Act::Mode(Mode::Place { def: cat::s(d, "id").into(), builders: builders.clone() }),
             );
             btn.off = !ok || has_excl || uniq;
+            if let Some(max) = d["max"].as_u64() {
+                let n = g.owned_count(me, cat::s(d, "id"));
+                btn.tip.cls += &format!(" · {n} / {max} built");
+                btn.off |= n >= max;
+            }
             out.push(btn);
         }
         let mut b = Btn::txt(
@@ -2617,6 +2632,9 @@ fn clicked(ui: &egui::Ui, m: &mut Match, pressed: &mut Pressed, i: usize, b: &Bt
             bb.off = false;
             press(m, &bb, false);
         }
+    }
+    if let (true, Act::Cmd(Command::Firebase { building, to })) = (resp.hovered(), &b.act) {
+        m.world.eyed_up = Some((*building, format!("{}_{to}", m.me_player().faction.key())));
     }
     resp.hovered().then(|| {
         let mut t = b.tip.clone();
@@ -3240,7 +3258,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     }
     // High ground: a ground unit up on a hill sees further and has the edge
     // in direct-fire fights with anything below it.
-    if let Some(o) = one.filter(|o| o.kind == faultline_core::EntityKind::Unit && !faultline_core::airborne(o) && o.inside.is_none()) {
+    if let Some(o) = one {
         if let Some(h) = g.terrain_height_at(o.x, o.z) {
             if let Some(edge) = crate::world::high_ground(o, h, g.table_level()) {
                 let t = edge.chip_text();
@@ -3310,6 +3328,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                 let burst = w["burst"].as_f64().map_or(String::new(), |b| format!(" ×{b}"));
                 chips.push((cat::weapon_type(cat::s(w, "type")).into(), format!("{}{}", cat::n(w, "dmg"), burst)));
                 chips.push(("Range".into(), format!("{}", cat::n(w, "range"))));
+                if cat::n(w, "hill") > 0.0 {
+                    chips.push(("Dead ground".into(), format!("{}", cat::n(w, "minRange"))));
+                }
             }
         }
         if o.max_ammo > 0 {
@@ -3330,6 +3351,20 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         }
         if o.burn_ticks > 0 {
             chips.push(("Burning".into(), format!("{}s", o.burn_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
+        }
+        if o.tac.lead_until > g.tick {
+            chips.push(("Led by F-47".into(), "+25%".into()));
+        }
+        if o.owner == m.me && d.is_some_and(|d| cat::n(d, "guard") > 0.0) {
+            chips.push(("Protection".into(), if o.aps_ready <= g.tick { "Ready".into() } else { format!("{}s", (o.aps_ready - g.tick).div_ceil(faultline_core::TICKS_PER_SECOND as u64)) }));
+        }
+        if o.owner == m.me && d.is_some_and(|d| cat::n(d, "leash") > 0.0) {
+            chips.push(("Link".into(), if !o.stall { "Steered" } else if o.jam_until > g.tick { "Jammed" } else { "No crewed tank near" }.into()));
+        }
+        if o.owner == m.me && d.is_some_and(|d| cat::n(d, "ambush") > 0.0) {
+            let own = g.players[o.owner].team;
+            let seen = g.players.iter().any(|p| p.team != own && !g.hidden(p.team, o));
+            chips.push(("Ambush".into(), if seen { "Can be seen" } else { "Unseen" }.into()));
         }
         if o.emp_ticks > 0 {
             chips.push(("Disabled".into(), format!("{}s", o.emp_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));

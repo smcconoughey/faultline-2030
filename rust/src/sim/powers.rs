@@ -352,7 +352,7 @@ impl Game {
             .filter_map(|(i, v)| Some((v.as_str()?.to_owned(), i as u8)))
             .collect();
         ids.extend(
-            c.force(faction.key(), general)
+            if self.no_openings { c.whole_force(faction.key(), general) } else { c.force(faction.key(), general) }
                 .and_then(|f| f["powers"].as_array())
                 .into_iter()
                 .flatten()
@@ -389,9 +389,9 @@ impl Game {
         {
             return Err(GameError::InvalidConfig);
         }
-        let before = std::ptr::from_ref(self.force(owner));
+        let before = &self.force(owner)["opening"]["units"];
         self.set_general_slots(owner, general);
-        if !std::ptr::eq(before, self.force(owner)) {
+        if *before != self.force(owner)["opening"]["units"] {
             self.swap_opening(owner);
         }
         Ok(())

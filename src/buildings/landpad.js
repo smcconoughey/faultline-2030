@@ -42,9 +42,9 @@ const ringOf = (r, w, n, skip) => Array.from({ length: n }, (_, i) => i).filter(
 const tracks = (x0, z0, a, bend, L, gauge) => { const c = Array.from({ length: 13 }, (_, i) => { const s = i / 12 * L, h = a + bend * s; return [x0 + Math.sin((a + h) / 2) * s, z0 + Math.cos((a + h) / 2) * s, h]; }); return [-1, 1].map(e => c.map(([x, z, h]) => [x + Math.cos(h) * e * gauge / 2, z - Math.sin(h) * e * gauge / 2])); };
 
 function matting(b) {
-  const floor = new Lay(), dark = new Lay(), paint = new Lay(), side = new Lay(), n = Math.round(R * 2 / PW), H = PL / 2, cells = [];
+  const floor = new Lay(), dark = new Lay(), paint = new Lay(), marks = new Lay(), side = new Lay(), n = Math.round(R * 2 / PW), H = PL / 2, cells = [];
   /* white H in a broken amber ring, and a guide bar on each side */
-  const marks = [[WHITE, .1, [[[-1.45, -1.9], [-.95, -1.9], [-.95, 1.9], [-1.45, 1.9]], [[.95, -1.9], [1.45, -1.9], [1.45, 1.9], [.95, 1.9]], [[-.95, -.25], [.95, -.25], [.95, .25], [-.95, .25]]]], [AMBER, .16, ringOf(3.75, .3, 48, i => i % 12 === 0)],
+  const signs = [[WHITE, .1, [[[-1.45, -1.9], [-.95, -1.9], [-.95, 1.9], [-1.45, 1.9]], [[.95, -1.9], [1.45, -1.9], [1.45, 1.9], [.95, 1.9]], [[-.95, -.25], [.95, -.25], [.95, .25], [-.95, .25]]]], [AMBER, .16, ringOf(3.75, .3, 48, i => i % 12 === 0)],
     [WHITE, .24, [0, 1, 2, 3].flatMap(k => { const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k], T = ([x, z]) => [x * c + z * s, z * c - x * s]; return [[[-.09, 4.15], [.09, 4.15], [.09, 5.1], [-.09, 5.1]], [[0, 3.95], [.36, 4.4], [-.36, 4.4]]].map(p => p.map(T)); })]];
   const team = [0, 1, 2, 3].map(k => { const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k]; return [[-1.9, 5.5], [1.9, 5.5], [1.9, 5.86], [-1.9, 5.86]].map(([x, z]) => [x * c + z * s, z * c - x * s]); });
   const rubber = [...tracks(.1, .6, .08, -.012, 5.6, 1.7), ...tracks(-.2, .9, -.2, -.17, 6.2, 1.7), ...tracks(.4, -.3, 1.5, .05, 5.6, 1.6)].flatMap(t => strip(t, .24));
@@ -54,7 +54,7 @@ function matting(b) {
       const i = half[k], two = (i + j) % 2 === 0 && half[k + 1] === i + 1, x0 = -R + i * H, x1 = x0 + H * (two ? 2 : 1); k += two ? 2 : 1;
       const id = i + j * 13, y = TOP + (rnd(id, 5) - .5) * .008, fresh = rnd(id, 1) > .965; floor.rect(fresh ? NEWER : MATS[Math.floor(rnd(id, 2) * 5)], x0 + .012, z0 + .012, x1 - .012, z1 - .012, y);
       /* paint goes on panel by panel and wears off in patches */
-      if (!fresh) for (const [cols, bare, list] of marks) for (const p of list) for (let q = 0; q < (two ? 6 : 3); q++) { const u = x0 + q * H / 3, c = clip(p, Math.max(u, x0 + .014), z0 + .014, Math.min(u + H / 3, x1 - .014), z1 - .014); if (c && rnd(id * 7 + q, 3) > bare) paint.put(cols[Math.floor(rnd(id * 7 + q, 4) ** 1.6 * 3)], c, y + .006); }
+      if (!fresh) for (const [cols, bare, list] of signs) for (const p of list) for (let q = 0; q < (two ? 6 : 3); q++) { const u = x0 + q * H / 3, c = clip(p, Math.max(u, x0 + .014), z0 + .014, Math.min(u + H / 3, x1 - .014), z1 - .014); if (c && rnd(id * 7 + q, 3) > bare) marks.put(cols[Math.floor(rnd(id * 7 + q, 4) ** 1.6 * 3)], c, y + .006); }
       for (const p of team) { const c = clip(p, x0 + .014, z0 + .014, x1 - .014, z1 - .014); if (c) side.put('t', c, y + .006); }
       for (const [m, p] of rubber.entries()) if (rnd(m, 8) > .2) { const c = clip(p, x0 + .012, z0 + .012, x1 - .012, z1 - .012); if (c && rnd(id + m, 6) > .25) paint.put(RUB[(id + m) % 3], c, y + .009); }
     }
@@ -63,7 +63,8 @@ function matting(b) {
   /* oil dripped where they stand */
   for (const [x, z, r] of [[.3, .55, .42], [-.45, -.7, .3], [.75, -.35, .2]]) paint.put(OILY, Array.from({ length: 9 }, (_, i) => { const a = i / 9 * TAU, q = r * (.75 + .4 * rnd(i, x)); return [x + Math.sin(a) * q, z + Math.cos(a) * q]; }), TOP + .012);
   floor.into(b, { rough: .6, metal: .6 }); dark.into(b, { rough: 1 }); paint.into(b, { rough: .85, metal: .2 });
-  b.part('side', [0, UP, 0]); side.into(b, { rough: .8 }); b.part('mat');
+  /* a trace of light keeps the client from burying the markings in soil */
+  marks.into(b, { rough: .8, emis: .02 }); b.part('side', [0, UP, 0]); side.into(b, { rough: .8, emis: .02 }); b.part('mat');
   /* ramped edge strips down to the ground */
   const lip = []; cells.forEach((row, j) => { for (const i of row) { const x0 = -R + i * H, x1 = x0 + H, z0 = -R + j * PW, z1 = z0 + PW, y = TOP - .004, w = .2, f = 0; const q = (a, c, d, e) => lip.push(...a, ...c, ...d, ...a, ...d, ...e);
     if (!row.has(i + 1)) q([x1, y, z1], [x1 + w, f, z1], [x1 + w, f, z0], [x1, y, z0]); if (!row.has(i - 1)) q([x0, y, z0], [x0 - w, f, z0], [x0 - w, f, z1], [x0, y, z1]);

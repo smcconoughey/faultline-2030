@@ -22,6 +22,9 @@ pub struct Party {
     pub since: f64,
     /// Our own site, with enemies at it.
     pub relief: bool,
+    /// Off to stand at a site of ours.
+    #[serde(default)]
+    pub hold: bool,
 }
 
 /// What a bot remembers of a site.
@@ -32,10 +35,22 @@ pub struct Claim {
     /// Not again before then, and how often it went wrong lately.
     pub wait: f64,
     pub failed: u32,
+    /// What enemies were last seen there, by class and all told, and how often
+    /// we came back for it since it was lost.
+    #[serde(default)]
+    pub saw: [f64; 4],
+    #[serde(default)]
+    pub tries: u32,
 }
 
 /// One that was ours is wanted back for this long.
 const SORE: f64 = 240.0;
+
+/// Seconds until a lost one is answered, and the span over which that varies.
+const ANSWER: (f64, f64) = (32.0, 25.0);
+
+/// After two tries for a lost one it is left alone for this long.
+const ENOUGH: f64 = 120.0;
 
 /// How near enemies have to be to matter at a site.
 const NEAR: f64 = 30.0;
@@ -70,7 +85,8 @@ fn worth(kind: ObjectiveKind) -> f64 {
 
 /// Whether the unit is on its way to `p` already.
 fn bound(e: &Seen, p: P) -> bool {
-    matches!(e.order, Order::AttackMove { x, z } | Order::Move { x, z } if gap((f64::from(x) / 1000.0, f64::from(z) / 1000.0), p) < 6.0)
+    // Orders to a site end at its walls.
+    matches!(e.order, Order::AttackMove { x, z } | Order::Move { x, z } if gap((f64::from(x) / 1000.0, f64::from(z) / 1000.0), p) < 11.0)
 }
 
 /// Goes along with the soldiers: on wheels or tracks, and not a gun that has to
@@ -90,6 +106,43 @@ impl Game {
             .filter(|e| if e.kind == EntityKind::Building { self.explored(team, e.x, e.z) } else { self.sees(team, e) })
             .map(|e| f64::from(e.spec.cost) * f64::from(e.hp) / f64::from(e.spec.hp.max(1)))
             .sum()
+    }
+
+    /// The big one in the middle everybody wants: worth the most, and about as
+    /// far from one start as from the next.
+    fn prize(&self) -> Option<u32> {
+        let starts: Vec<P> = (0..self.players.len()).filter_map(|q| self.bot_start(q)).collect();
+        self.objectives
+            .iter()
+            .filter_map(|o| {
+                let far = starts.iter().map(|s| gap(*s, spot(o)));
+                let even = far.clone().fold(f64::MAX, f64::min) / far.fold(1.0, f64::max);
+                (even > 0.5).then_some((worth(o.kind) * even, o.id))
+            })
+            .max_by(|p, q| p.0.total_cmp(&q.0).then(q.1.cmp(&p.1)))
+            .map(|b| b.1)
+    }
+
+    /// The sites a bot means to keep: the best of its own that lie nearer to
+    /// somebody else than its own back yard. A squad stands at each.
+    fn site_posts(&self, owner: usize, level: u8, base: P, t: f64) -> Vec<(u32, P)> {
+        let most = [0, 0, 3, 4][usize::from(level.min(3))];
+        if most == 0 || t < 100.0 {
+            return Vec::new();
+        }
+        let team = self.players[owner].team;
+        let prize = self.prize();
+        let foes: Vec<P> = (0..self.players.len()).filter(|&q| self.players[q].team != team && !self.players[q].defeated).filter_map(|q| self.bot_start(q)).collect();
+        let mut own: Vec<(f64, u32, P)> = self
+            .objectives
+            .iter()
+            .filter(|o| o.owner == Some(owner))
+            .map(|o| (o, spot(o), gap(spot(o), base)))
+            .filter(|(_, p, far)| *far > 40.0 && foes.iter().any(|f| gap(*f, *p) < far * 2.0))
+            .map(|(o, p, _)| (worth(o.kind) + super::economy::site_points(o.kind) as f64 * 0.3 + if Some(o.id) == prize { 9.0 } else { 0.0 }, o.id, p))
+            .collect();
+        own.sort_by(|p, q| q.0.total_cmp(&p.0).then(p.1.cmp(&q.1)));
+        own.into_iter().take(most).map(|p| (p.1, p.2)).collect()
     }
 
     /// Sites somebody on our side is after already.
@@ -115,17 +168,41 @@ impl Game {
         for o in &self.objectives {
             let c = a.claims.entry(o.id).or_default();
             let ours = o.owner == Some(owner);
+            if level >= 2 && (ours || c.lost_at > 0.0) {
+                let saw = self.site_foes(team, spot(o));
+                if saw.iter().sum::<f64>() > 0.0 {
+                    c.saw = saw;
+                } else if ours {
+                    c.saw.iter_mut().for_each(|v| *v *= 0.8);
+                }
+            }
             if c.ours && !ours && o.owner.is_none_or(|q| self.players[q].team != team) {
-                (c.lost_at, c.wait) = (t, t + 8.0);
+                (c.lost_at, c.wait, c.tries) = (t, t + 8.0, 0);
+                if level >= 2 {
+                    // Not the same moment for every one of them.
+                    c.wait = t + ANSWER.0 + f64::from((o.id * 7 + owner as u32 * 11 + (t / 10.0) as u32) % 10) / 10.0 * ANSWER.1;
+                }
             }
             if ours {
-                c.failed = 0;
+                (c.failed, c.tries) = (0, 0);
             }
             c.ours = ours;
+        }
+        if level < 2 {
+            self.bot_flags(owner, a, army, base, t);
+            return;
         }
         let by_id: BTreeMap<EntityId, &Seen> = army.iter().map(|e| (e.id, *e)).collect();
         // Sentries whose time is up, and those from before there were parties.
         a.sentries.retain(|id, _| by_id.contains_key(id));
+        let posts = self.site_posts(owner, level, base, t);
+        if !hot {
+            for (id, until) in a.sentries.iter_mut().filter(|s| t > *s.1) {
+                if by_id.get(id).is_some_and(|e| e.hp * 3 > e.max_hp && posts.iter().any(|p| gap((e.x, e.z), p.1) < 40.0)) {
+                    *until = t + 30.0;
+                }
+            }
+        }
         let off: Vec<EntityId> = a.sentries.iter().filter(|s| t > *s.1).map(|s| *s.0).collect();
         for id in off {
             a.sentries.remove(&id);
@@ -159,9 +236,48 @@ impl Game {
             return;
         }
         let all: f64 = army.iter().map(|e| strength(e)).sum();
-        let out: f64 = busy.iter().filter_map(|id| by_id.get(id)).map(|e| strength(e)).sum();
+        let worth_of = |ids: &mut dyn Iterator<Item = &EntityId>| ids.filter_map(|id| by_id.get(id)).map(|e| strength(e)).sum::<f64>();
+        let still = worth_of(&mut a.sentries.keys()) + worth_of(&mut a.parties.iter().filter(|p| p.hold).flat_map(|p| &p.escort));
+        let out = worth_of(&mut busy.iter()) - worth_of(&mut a.sentries.keys());
         let room = all * if hot { 0.15 } else { 0.35 } - out;
-        if let Some((site, relief)) = self.next_site(owner, level, a, base, t) {
+        let prize = self.prize();
+        // A squad for the best of ours that hasn't got one.
+        if !hot && !a.parties.iter().any(|p| p.hold) {
+            for (rank, &(site, to)) in posts.iter().enumerate() {
+                if a.parties.iter().any(|p| p.site == site) || a.claims.get(&site).is_some_and(|c| t < c.wait) {
+                    continue;
+                }
+                let have: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0).collect();
+                let want = (if level >= 3 { 6usize } else { 5 }).saturating_sub(rank).max(3) + usize::from(Some(site) == prize);
+                if have.len() * 2 > want {
+                    continue;
+                }
+                let squad = self.post_squad(owner, a, army, &have, want, to, all * 0.3 - still);
+                if squad.len() + have.len() < 2 {
+                    continue;
+                }
+                let mut p = Party { site, relief: true, hold: true, since: t, escort: squad, ..Party::default() };
+                self.party_off(owner, a, &by_id, &mut p, gather, t);
+                a.parties.push(p);
+                break;
+            }
+        }
+        // One that was taken from us comes before a new one, and the prize
+        // before all others, whoever has it.
+        let due = self
+            .objectives
+            .iter()
+            .filter(|o| o.owner.is_some_and(|q| self.players[q].team != team) && a.on_foot.get(&o.id) != Some(&false) && !a.parties.iter().any(|p| p.site == o.id) && !self.left_alone(owner, &format!("site {}", o.id)))
+            .filter_map(|o| {
+                let top = Some(o.id) == prize && t > 120.0;
+                let c = a.claims.get(&o.id).filter(|c| level >= 2 && t >= c.wait && (top || c.lost_at > 0.0 && t - c.lost_at < SORE))?;
+                Some((worth(o.kind) - c.saw.iter().sum::<f64>() / 4000.0 + if top { 9.0 } else { 0.0 }, o.id))
+            })
+            .max_by(|p, q| p.0.total_cmp(&q.0).then(q.1.cmp(&p.1)))
+            .map(|d| (d.1, false));
+        // Then it may cost more.
+        let room = if due.is_some() { room.max(all * 0.3) } else { room };
+        if let Some((site, relief)) = due.or_else(|| self.next_site(owner, level, a, base, t)) {
             let mut p = Party { site, relief, since: t, ..Party::default() };
             if self.party_fill(owner, level, a, army, &mut p, base, room, t) {
                 self.party_off(owner, a, &by_id, &mut p, gather, t);
@@ -170,6 +286,135 @@ impl Game {
                 // Not enough people for it yet: something else next time round.
                 a.claims.entry(site).or_default().wait = t + 12.0;
             }
+        }
+    }
+
+    /// Enemies in sight round a place, by class: men, light and heavy
+    /// vehicles, aircraft.
+    fn site_foes(&self, team: u8, p: P) -> [f64; 4] {
+        let mut out = [0.0; 4];
+        for e in self.entities.values().filter(|e| e.spec.damage > 0 && e.hp > 0 && e.inside.is_none() && e.construction.is_none() && self.players[e.owner].team != team && !civ::is_civ(e) && gap(at(e), p) < NEAR && self.sees(team, e)) {
+            let i = match e.spec.class {
+                UnitClass::Infantry => 0,
+                UnitClass::LightVehicle => 1,
+                UnitClass::HeavyVehicle | UnitClass::Building => 2,
+                UnitClass::Aircraft => 3,
+            };
+            out[i] += f64::from(e.spec.cost) * f64::from(e.hp) / f64::from(e.spec.hp.max(1));
+        }
+        out
+    }
+
+    /// Who goes to stand at a site: something against armour, something
+    /// against aircraft, and more of what this general does best.
+    #[allow(clippy::too_many_arguments)]
+    fn post_squad(&self, owner: usize, a: &BotMemory, army: &[&Seen], have: &[&Seen], want: usize, to: P, mut room: f64) -> Vec<EntityId> {
+        let general = &self.players[owner].general;
+        let gun = |e: &Seen| e.def["w"]["minRange"].as_f64().unwrap_or(0.0) > 0.0;
+        let hits = |e: &Seen, class: usize| {
+            let mut one = [0.0; 4];
+            one[class] = 2000.0;
+            super::waves::counters(e.def, &one) > 0.95
+        };
+        let mut pool: Vec<&Seen> = army
+            .iter()
+            .copied()
+            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.flag("jet") && !e.flag("auton") && !e.def["leash"].is_number() && e.hp * 10 > e.max_hp * 6)
+            // Guns and helicopters only of those who are good at them.
+            .filter(|e| !(gun(e) || e.flag("fly")) || super::ai::general_edge(general, e.def) > 1.08)
+            .collect();
+        let mut squad: Vec<&Seen> = have.to_vec();
+        let mut out = Vec::new();
+        while squad.len() < want {
+            let armour = squad.iter().filter(|e| hits(e, 2)).count();
+            let flak = squad.iter().filter(|e| hits(e, 3)).count();
+            let guns = squad.iter().filter(|e| gun(e)).count();
+            let score = |e: &Seen| {
+                let twins = squad.iter().filter(|s| s.def["id"] == e.def["id"]).count() as f64;
+                super::ai::general_edge(general, e.def)
+                    * super::waves::counters(e.def, &a.seen_army)
+                    * if armour < 2 && hits(e, 2) { 2.0 } else { 1.0 }
+                    * if flak < 1 && hits(e, 3) { 1.8 } else if e.def["w"]["ag"] == false { 0.2 } else { 1.0 }
+                    / (1.0 + twins * 0.5)
+                    / (1.0 + gap((e.x, e.z), to) / 150.0)
+            };
+            let best = pool.iter().enumerate().filter(|(_, e)| strength(e) <= room && (guns < 1 || !gun(e))).max_by(|p, q| score(p.1).total_cmp(&score(q.1)).then(q.1.id.cmp(&p.1.id))).map(|b| b.0);
+            let Some(i) = best else { break };
+            let e = pool.swap_remove(i);
+            room -= strength(e);
+            squad.push(e);
+            out.push(e.id);
+        }
+        out
+    }
+
+    /// Where the `k`th of them stands: beside the site towards the enemy, in
+    /// a loose line, a gun well behind it.
+    fn post_spot(&self, owner: usize, to: P, radius: f64, base: P, k: usize, gun: bool) -> P {
+        let team = self.players[owner].team;
+        let foe = (0..self.players.len())
+            .filter(|&q| self.players[q].team != team && !self.players[q].defeated)
+            .filter_map(|q| self.bot_start(q))
+            .min_by(|p, q| gap(*p, to).total_cmp(&gap(*q, to)))
+            .unwrap_or((to.0 * 2.0 - base.0, to.1 * 2.0 - base.1));
+        let len = gap(foe, to).max(1.0);
+        let out = ((foe.0 - to.0) / len, (foe.1 - to.1) / len);
+        let side = 6.0 * k.div_ceil(2) as f64 * if k % 2 == 0 { 1.0 } else { -1.0 };
+        let deep = if gun { -(radius + 10.0) } else { radius + 4.0 };
+        let p = milli((to.0 + out.0 * deep - out.1 * side, to.1 + out.1 * deep + out.0 * side));
+        let p = self.clear_spot(p.0, p.1, true);
+        let p = (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0);
+        if self.same_level(p, to) && self.off_ramps(p, 1.0) { p } else { to }
+    }
+
+    /// Enemies at a site we hold or have just lost, for aircraft that have
+    /// nothing better to do. Not into thick air defence.
+    pub(super) fn site_prey(&self, owner: usize, a: &BotMemory, t: f64) -> Option<EntityId> {
+        let team = self.players[owner].team;
+        let sites: Vec<P> = self.objectives.iter().filter(|o| o.owner == Some(owner) || a.claims.get(&o.id).is_some_and(|c| c.lost_at > 0.0 && t - c.lost_at < 90.0)).map(spot).collect();
+        let foes: Vec<&Entity> = self.entities.values().filter(|e| e.kind == EntityKind::Unit && e.hp > 0 && e.inside.is_none() && self.players[e.owner].team != team && !civ::is_civ(e) && sites.iter().any(|p| gap(at(e), *p) < NEAR) && self.sees(team, e)).collect();
+        let flak = |p: P| foes.iter().filter(|e| gap(at(e), p) < 36.0 && abilities::unit_def(e).is_some_and(|d| d["w"]["aa"] == true)).count();
+        foes.iter().filter(|e| e.spec.class != UnitClass::Aircraft && flak(at(e)) < 2).max_by_key(|e| (e.spec.cost, std::cmp::Reverse(e.id))).map(|e| e.id)
+    }
+
+    /// Easy and Medium send single men to the nearest sites, and leave alone
+    /// what takes a squad or pays a refinery's money.
+    fn bot_flags(&mut self, owner: usize, a: &mut BotMemory, army: &[&Seen], base: P, t: f64) {
+        if t <= a.capture_at {
+            return;
+        }
+        a.capture_at = t + 15.0;
+        let team = self.players[owner].team;
+        let men: Vec<&Seen> = army.iter().copied().filter(|e| e.flag("capt")).collect();
+        let busy: Vec<u32> = men.iter().filter_map(|e| if let Order::Capture { objective } = e.order { Some(objective) } else { None }).collect();
+        if busy.len() >= if self.vp.on { 3 } else { 2 } {
+            return;
+        }
+        let far = |o: &Objective| {
+            gap(spot(o), base)
+                * match o.kind {
+                    ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 0.6,
+                    ObjectiveKind::Battery => 0.7,
+                    ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 0.85,
+                    _ => 1.0,
+                }
+        };
+        let best = self
+            .objectives
+            .iter()
+            .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k) && !busy.contains(&o.id) && !self.left_alone(owner, &format!("site {}", o.id)))
+            .filter(|o| !o.held_by_squad() && !matches!(o.kind, ObjectiveKind::Refinery | ObjectiveKind::Pad | ObjectiveKind::HeavyGun))
+            .filter(|o| o.owner.is_none_or(|q| self.players[q].team != team))
+            .min_by(|p, q| far(p).total_cmp(&far(q)))
+            .map(|o| (o.id, spot(o)));
+        let Some((objective, to)) = best else { return };
+        let man = men
+            .iter()
+            .filter(|e| a.stance.get(&e.id) != Some(&Stance::Capture) || e.idle())
+            .min_by(|p, q| gap((p.x, p.z), to).total_cmp(&gap((q.x, q.z), to)));
+        if let Some(man) = man {
+            a.stance.insert(man.id, Stance::Capture);
+            let _ = self.command(owner, Command::Capture { ids: vec![man.id], objective });
         }
     }
 
@@ -187,10 +432,11 @@ impl Game {
         let top = held.values().copied().max().unwrap_or(0);
         let leader = held.iter().find(|h| *h.1 == top && top >= 4).map(|h| *h.0);
         let guns: Vec<(u32, P)> = self.objectives.iter().filter(|o| o.guns.is_some() && o.owner.is_some_and(|q| self.players[q].team != team)).map(|o| (o.id, spot(o))).collect();
+        let prize = self.prize().filter(|_| level >= 2);
         let mut best: Option<(f64, u32, bool)> = None;
         for o in &self.objectives {
             let c = a.claims.get(&o.id).copied().unwrap_or_default();
-            if t < c.wait || taken.contains(&o.id) || a.parties.iter().any(|p| p.site == o.id) || a.on_foot.get(&o.id) == Some(&false) {
+            if t < c.wait || self.left_alone(owner, &format!("site {}", o.id)) || taken.contains(&o.id) || a.parties.iter().any(|p| p.site == o.id) || a.on_foot.get(&o.id) == Some(&false) {
                 continue;
             }
             let p = spot(o);
@@ -209,6 +455,9 @@ impl Game {
             }
             if !ours && c.lost_at > 0.0 && t - c.lost_at < SORE {
                 v *= 1.8;
+            }
+            if Some(o.id) == prize {
+                v *= 2.5;
             }
             let way = gap(from, p) * if self.same_level(from, p) { 1.0 } else { 1.4 };
             let shelled = guns.iter().any(|g| g.0 != o.id && gap(g.1, p) < f64::from(battery::REACH) / 1000.0);
@@ -243,11 +492,18 @@ impl Game {
         let men: Vec<EntityId> = men.iter().map(|e| e.id).collect();
         // Somebody is likely to be there at a site they hold.
         let guess = if foe { 300.0 + f64::from(c.failed.min(4)) * 700.0 } else { 0.0 };
-        let need = (danger * 1.5).max(guess);
+        let back = c.lost_at > 0.0 && foe && !p.relief;
+        let saw: f64 = c.saw.iter().sum();
+        let need = (danger.max(if back { saw } else { 0.0 }) * 1.5).max(guess);
         let few = if foe || p.relief { 2 } else if level >= 2 && t > 120.0 { 1 } else { 0 };
-        let cap = if c.failed > 1 { 6 } else { 4 };
+        let cap = if c.failed > 1 || back { 6 } else { 4 };
         let mut cars: Vec<&&Seen> = army.iter().filter(free).filter(|e| escorts(e) && e.hp * 10 > e.max_hp * 6).collect();
         order(&mut cars);
+        if back && c.tries > 0 {
+            // Something else than the first time: what is good against those there.
+            let fit = |e: &Seen| super::waves::counters(e.def, &c.saw);
+            cars.sort_by(|x, y| fit(y).total_cmp(&fit(x)).then(x.id.cmp(&y.id)));
+        }
         let (mut worth, mut spent) = (0.0, 0.0);
         let mut escort: Vec<EntityId> = Vec::new();
         for e in cars {
@@ -285,17 +541,37 @@ impl Game {
         let _ = self.command(owner, Command::AttackMove { ids, x, z });
     }
 
+    /// They take their places round a site and stay for a while.
+    fn dig_in(&mut self, owner: usize, a: &mut BotMemory, squad: &[&Seen], site: u32, base: P, t: f64) {
+        let Some((to, radius, long)) = self.objectives.iter().find(|o| o.id == site).map(|o| (spot(o), f64::from(o.radius) / 1000.0, worth(o.kind) > 1.9)) else { return };
+        for (k, e) in squad.iter().enumerate() {
+            a.stance.insert(e.id, Stance::Ground);
+            a.sentries.insert(e.id, t + if long { 90.0 } else { 60.0 });
+            let gun = e.def["w"]["minRange"].as_f64().unwrap_or(0.0) > 0.0;
+            let (x, z) = milli(self.post_spot(owner, to, radius, base, k, gun));
+            let _ = self.command(owner, Command::Guard { ids: vec![e.id], x, z, radius: 5_000 });
+        }
+    }
+
     /// One party's next move. False when it is done or has given up.
     #[allow(clippy::too_many_arguments)]
     fn party_step(&mut self, owner: usize, level: u8, a: &mut BotMemory, by_id: &BTreeMap<EntityId, &Seen>, p: &mut Party, base: P, gather: P, t: f64) -> bool {
         let team = self.players[owner].team;
+        let prize = level >= 2 && self.prize() == Some(p.site);
         let Some((to, kind, holder, squad)) = self.objectives.iter().find(|o| o.id == p.site).map(|o| (spot(o), o.kind, o.owner, o.held_by_squad())) else { return false };
         let group: Vec<&Seen> = p.men.iter().chain(&p.escort).filter_map(|id| by_id.get(id).copied()).collect();
         let site = p.site;
         let give_up = |a: &mut BotMemory, rest: f64| {
             let c = a.claims.entry(site).or_default();
             c.failed += 1;
-            c.wait = t + rest;
+            c.wait = t + if prize { rest.min(25.0) } else { rest };
+            if level >= 2 && c.lost_at > 0.0 && !c.ours {
+                c.tries += 1;
+                c.wait = t + 15.0;
+                if c.tries >= 2 {
+                    (c.lost_at, c.tries, c.wait) = (0.0, 0, t + if prize { ENOUGH / 2.0 } else { ENOUGH });
+                }
+            }
         };
         if group.is_empty() {
             give_up(a, 25.0);
@@ -308,7 +584,7 @@ impl Game {
             let (x, z) = milli(gather);
             let _ = g.command(owner, Command::Move { ids: group.iter().map(|e| e.id).collect(), x, z });
         };
-        if theirs > 500.0 && theirs > ours * 1.8 || t - p.since > 210.0 {
+        if theirs > 500.0 && theirs > ours * 1.8 || t - p.since > 210.0 || self.left_alone(owner, &format!("site {site}")) {
             give_up(a, 45.0);
             back(self);
             return false;
@@ -316,25 +592,40 @@ impl Game {
         if mine {
             if danger > 0.0 {
                 // Theirs again if nobody stays.
-                let ids: Vec<EntityId> = group.iter().filter(|e| !e.targeting() && !bound(e, to) && gap((e.x, e.z), to) > 9.0).map(|e| e.id).collect();
+                let ids: Vec<EntityId> = group.iter().filter(|e| !e.targeting() && !bound(e, to) && gap((e.x, e.z), to) > 11.0).map(|e| e.id).collect();
                 if !ids.is_empty() {
                     let (x, z) = milli(to);
                     let _ = self.command(owner, Command::AttackMove { ids, x, z });
                 }
                 return true;
             }
-            // Taken, or quiet again: a few stay at a good one, the rest goes on.
-            if worth(kind) > 1.2 && holder == Some(owner) {
-                let stay: Vec<EntityId> = p.men.iter().take(if p.men.len() > 1 { 1 } else { 0 }).chain(p.escort.iter().take(1)).copied().filter(|id| by_id.get(id).is_some_and(|e| gap((e.x, e.z), to) < 40.0)).collect();
-                if !stay.is_empty() {
-                    let until = t + if worth(kind) > 1.9 { 90.0 } else { 60.0 };
-                    for id in &stay {
-                        a.sentries.insert(*id, until);
+            let post = holder == Some(owner) && self.site_posts(owner, level, base, t).iter().any(|q| q.0 == site);
+            if p.hold {
+                if !post {
+                    return false;
+                }
+                // In place when most are there; the rest finds its way.
+                let near = group.iter().filter(|e| gap((e.x, e.z), to) < 30.0).count();
+                if near * 3 < group.len() * 2 {
+                    let ids: Vec<EntityId> = group.iter().filter(|e| !e.targeting() && !bound(e, to)).map(|e| e.id).collect();
+                    if !ids.is_empty() {
+                        let (x, z) = milli(to);
+                        let _ = self.command(owner, Command::AttackMove { ids, x, z });
                     }
+                    return true;
+                }
+                self.dig_in(owner, a, &group, site, base, t);
+                return false;
+            }
+            // Taken, or quiet again: a few stay at a good one, the rest goes on.
+            if (post || worth(kind) > 1.2) && holder == Some(owner) {
+                let (men, cars) = if post { (p.men.len().saturating_sub(1).min(2), 3) } else { (usize::from(p.men.len() > 1), 1) };
+                let stay: Vec<EntityId> = p.men.iter().take(men).chain(p.escort.iter().take(cars)).copied().filter(|id| by_id.get(id).is_some_and(|e| gap((e.x, e.z), to) < 40.0)).collect();
+                if !stay.is_empty() {
                     p.men.retain(|id| !stay.contains(id));
                     p.escort.retain(|id| !stay.contains(id));
-                    let (x, z) = milli(to);
-                    let _ = self.command(owner, Command::Guard { ids: stay, x, z, radius: 14_000 });
+                    let stay: Vec<&Seen> = stay.iter().filter_map(|id| by_id.get(id).copied()).collect();
+                    self.dig_in(owner, a, &stay, site, base, t);
                 }
             }
             if p.men.is_empty() {

@@ -91,7 +91,7 @@ fn orbit_r(e: &Entity, r: i32) -> i32 {
 pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     let (dx, dz) = (f64::from(x - e.x), f64::from(z - e.z));
     let l = (dx * dx + dz * dz).sqrt();
-    let speed = f64::from(e.spec.speed_milli.max(0));
+    let speed = f64::from(e.spec.speed_milli.max(0)) * pace(e);
     let step = speed / f64::from(TICKS_PER_SECOND);
     let (mut hx, mut hz) = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
     let fresh = hx * hx + hz * hz < 0.25;
@@ -128,22 +128,42 @@ pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     // Radians per tick, as the small step along the turn circle.
     let rate = step / r * k;
     let dot = hx * wx + hz * wz;
-    let cross = hx * wz - hz * wx;
-    if dot >= 1.0 - rate * rate / 2.0 {
-        // Within one tick's turn: line up.
-        (hx, hz) = (wx, wz);
-    } else {
-        // Turn toward the side the point is on (left when dead behind).
-        let side = if cross >= 0.0 { 1.0 } else { -1.0 };
-        let (nx, nz) = (hx - hz * side * rate, hz + hx * side * rate);
-        let n = (nx * nx + nz * nz).sqrt();
-        (hx, hz) = (nx / n, nz / n);
-    }
+    (hx, hz) = turned((hx, hz), (wx, wz), rate);
     // A point inside the turn circle can't be reached by turning: count it
     // reached once it is close and off to the side, rather than circling it.
     let beside = dot < 0.5 && l < r * 0.9;
     fly_on(e, hx, hz, speed);
     beside && !agile && !kamikaze
+}
+
+/// The heading `h` turned toward `w` by at most `rate` radians.
+fn turned((hx, hz): (f64, f64), (wx, wz): (f64, f64), rate: f64) -> (f64, f64) {
+    if hx * wx + hz * wz >= 1.0 - rate * rate / 2.0 {
+        // Within one tick's turn: line up.
+        return (wx, wz);
+    }
+    // Toward the side the point is on (left when dead behind).
+    let side = if hx * wz - hz * wx >= 0.0 { 1.0 } else { -1.0 };
+    let (nx, nz) = (hx - hz * side * rate, hz + hx * side * rate);
+    let n = (nx * nx + nz * nz).sqrt();
+    (nx / n, nz / n)
+}
+
+/// How much of its speed it flies: a lead waits for its wingmen.
+pub(super) fn pace(e: &Entity) -> f64 {
+    if e.tac.pace == 0 { 1.0 } else { f64::from(e.tac.pace) / 100.0 }
+}
+
+/// One tick toward (x, z) at `speed`, turning `k` times as hard as usual.
+pub(super) fn steer(e: &mut Entity, x: f64, z: f64, speed: f64, k: f64) {
+    let (dx, dz) = (x - f64::from(e.x), z - f64::from(e.z));
+    let l = (dx * dx + dz * dz).sqrt().max(1.0);
+    let w = (dx / l, dz / l);
+    let h = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
+    let rate = speed / f64::from(TICKS_PER_SECOND) / f64::from(turn_radius(e)) * k;
+    // Fresh from the works it has no heading yet.
+    let (hx, hz) = if e.wing == (0, 0) { w } else { turned(h, w, rate) };
+    fly_on(e, hx, hz, speed);
 }
 
 /// Set the heading to (hx, hz) and fly one tick along it at `speed`.

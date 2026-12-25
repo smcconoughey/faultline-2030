@@ -210,7 +210,8 @@ impl Country {
         }
         let near = |x: f32, z: f32, r: f32| w.starts.iter().any(|s| (x - s.0).hypot(z - s.1) < r);
         let farmed = |x: f32, z: f32| fields.iter().any(|f| !f.closed && f.at(x, z).2 > -1.5);
-        let fit = |x: f32, z: f32| !farmed(x, z) && x.abs().max(z.abs()) < w.half - 7.0 && !near(x, z, 56.0) && open_ground(w, x, z);
+        let pit = crate::land::works(w.info["id"].as_str().unwrap_or(""));
+        let fit = |x: f32, z: f32| !farmed(x, z) && !pit.at(w, x, z) && x.abs().max(z.abs()) < w.half - 7.0 && !near(x, z, 56.0) && open_ground(w, x, z);
         let m = (w.half * 1.5 / ROW) as i32 + 1;
         for row in -m..m {
             for i in -m..m {
@@ -314,6 +315,7 @@ pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f
     }
     let low = crate::prefs::get().low();
     let step = if low { 2.2 } else { 1.35f32 };
+    let pit = crate::land::works(w.info["id"].as_str().unwrap_or(""));
     let n = (w.half / step) as i32;
     for iz in -n..n {
         for ix in -n..n {
@@ -332,15 +334,17 @@ pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f
             // One stretch of the shore has reeds, another lilies, another stones.
             let part = vnoise(x / 13.0, z / 13.0, 961);
             let mut put = |id: &str, y: f32, scale: Vec3, tint: [f32; 4], dust: [f32; 4]| out.push(Prop { id: id.to_owned().into(), at: Vec3::new(x, y, z), scale, yaw: r(5) * 40.0, tint, dust });
-            if part > 0.5 && (-0.75..0.3).contains(&h) && r(2) < 0.8 {
+            // Nothing lives in the cooling ponds of a works.
+            let dead = pit.at(w, x, z);
+            if !dead && part > 0.5 && (-0.75..0.3).contains(&h) && r(2) < 0.8 {
                 let s = 0.75 + r(3) * 0.5;
                 put("env:reeds", h - 0.05, Vec3::new(s, s * (0.8 + r(4) * 0.4), s), [1.0; 4], crate::flora::grass(look, x, z));
-            } else if part < 0.46 && biome != "desert" && (-1.7..-0.45).contains(&h) && r(2) < 0.36 * vnoise(x / 5.0, z / 5.0, 962) * 2.0 {
+            } else if !dead && part < 0.46 && biome != "desert" && (-1.7..-0.45).contains(&h) && r(2) < 0.36 * vnoise(x / 5.0, z / 5.0, 962) * 2.0 {
                 put("env:lily", 0.055, Vec3::splat(0.8 + r(3) * 0.6), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
             } else if (-0.35..0.7).contains(&h) && r(2) < 0.07 && free(x, z, 0.4) {
                 let s = 0.25 + r(3) * r(4) * 0.75;
                 let v = 0.7 + r(4) * 0.35;
-                put(["rock:0", "rock:1", "rock:2"][(r(3) * 3.0) as usize % 3], h - s * 0.3, Vec3::new(s, s * 0.7, s), [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
+                put(if s > 0.55 { crate::boulders::id(x, z) } else { ["rock:0", "rock:1", "rock:2"][(r(3) * 3.0) as usize % 3] }, h - s * 0.3, Vec3::new(s, s * 0.7, s), [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
             }
         }
     }
@@ -369,18 +373,65 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
     for f in fields {
         let yaw = -f.dir[1].atan2(f.dir[0]);
         let (nu, nv) = (((f.l * 2.0 - 1.0) / 3.0) as i32, ((f.d * 2.0 - 1.0) / 3.0) as i32);
+        // Tramlines either side of the middle in the wider ones.
+        let track = if nv > 3 && matches!(f.crop, Crop::Grain | Crop::Rape | Crop::Corn | Crop::Flax) { 0.34 } else { 0.0 };
         for a in 0..nu {
             for b in 0..nv {
-                let (u, v) = ((a as f32 - (nu - 1) as f32 / 2.0) * 3.0, (b as f32 - (nv - 1) as f32 / 2.0) * 3.0);
-                let (x, z) = f.point(u, v);
-                let r = hash(x, z, 971);
+                let r = hash(f.x + a as f32 * 3.1, f.z + b as f32 * 2.9, 971);
+                let aside = (b - nv / 2).signum() as f32 * track;
+                let (u, v) = ((a as f32 - (nu - 1) as f32 / 2.0) * 3.0 + (r - 0.5) * 0.3, (b as f32 - (nv - 1) as f32 / 2.0) * 3.0 + aside);
+                // Rounded corners and a hem that wanders a little.
+                let round = if (a == 0 || a == nu - 1) && (b == 0 || b == nv - 1) { 0.5 } else { 0.0 };
+                let at = |u: f32, v: f32| {
+                    let (x, z) = f.point(u - u.signum() * round, v - v.signum() * round);
+                    (x + (vnoise(x / 13.0, z / 13.0, 976) - 0.5) * 1.8, z + (vnoise(x / 13.0, z / 13.0, 977) - 0.5) * 1.8)
+                };
+                let (x, z) = at(u, v);
+                // Taller here, thinner there, in broad soft patches.
+                let lush = vnoise(x / 6.0, z / 6.0, 972);
+                let tone = 0.8 + 0.3 * vnoise(x / 11.0, z / 11.0, 975) + r * 0.05;
+                let turn = yaw + (r * 4.0).floor() * std::f32::consts::FRAC_PI_2;
+                let mut side = |stand: Option<&'static str>, hem: &'static str, dust: [f32; 4]| {
+                    for (on, du, dv) in [(b == 0, 0.0, -1.5), (b == nv - 1, 0.0, 1.5), (a == 0, -1.5, 0.0), (a == nu - 1, 1.5, 0.0)] {
+                        if on {
+                            let (x, z) = at(u + du, v + dv);
+                            // Turned to look out of the field.
+                            let (from, to) = (f.point(0.0, 0.0), f.point(du, dv));
+                            let turn = (to.0 - from.0).atan2(to.1 - from.1);
+                            for id in stand.into_iter().chain((!f.closed).then_some(hem)) {
+                                put(id, x, z, Vec3::new(1.0, 0.85 + lush * 0.3, 1.0), turn, [1.0; 4], dust);
+                            }
+                        }
+                    }
+                };
                 match f.crop {
-                    Crop::Grain if !f.closed || r < 0.93 => put("env:crop", x, z, Vec3::new(1.0, 0.8 + vnoise(x / 6.0, z / 6.0, 972) * 0.4, 1.0), yaw, [1.0; 4], [0.95 + r * 0.12, 0.95 + r * 0.1, 0.92, 2.0]),
-                    Crop::Greens if !f.closed || r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.75 + r * 0.4, 1.0), yaw, [1.0; 4], leafy(x, z)),
-                    Crop::Rape => put("env:rape", x, z, Vec3::new(1.0, 0.9 + vnoise(x / 6.0, z / 6.0, 972) * 0.3, 1.0), yaw, [1.0; 4], [1.5 + r * 0.2, 1.3 + r * 0.15, 0.8, 2.0]),
-                    Crop::Corn => put("env:crop", x, z, Vec3::new(1.0, 1.5 + vnoise(x / 6.0, z / 6.0, 972) * 0.35, 1.0), yaw, [1.0; 4], [0.36 + r * 0.06, 0.62 + r * 0.08, 0.3, 2.0]),
-                    Crop::Flax => put("env:flax", x, z, Vec3::new(1.0, 0.75 + vnoise(x / 6.0, z / 6.0, 972) * 0.25, 1.0), yaw, [1.0; 4], [1.2 + r * 0.15, 1.2 + r * 0.15, 2.1, 2.0]),
-                    Crop::Stubble if r < if f.closed { 0.16 } else { 0.09 } => put("env:bale", x + r * 4.0, z, Vec3::ONE, yaw + r * 30.0, solid, [0.0; 4]),
+                    Crop::Grain if !f.closed || r < 0.93 => {
+                        let dust = [1.02 * tone, 0.99 * tone, 0.92 * tone, 2.0];
+                        side(Some("env:crop_side"), "env:crop_hem", dust);
+                        put("env:crop", x, z, Vec3::new(1.0, 0.9 + lush * 0.25, 1.0), yaw, [1.0; 4], dust);
+                    }
+                    Crop::Greens if !f.closed || r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.85 + r * 0.4, 1.0), yaw + if r < 0.5 { 0.0 } else { std::f32::consts::PI }, [1.0; 4], leafy(x, z)),
+                    Crop::Rape => {
+                        let dust = [(0.86 + 0.2 * lush) * tone, tone, 0.9 * tone, 2.0];
+                        side(None, "env:rape_hem", dust);
+                        put("env:rape", x, z, Vec3::new(1.0, 0.9 + lush * 0.3, 1.0), turn, [1.0; 4], dust);
+                    }
+                    Crop::Corn => {
+                        let dust = [0.96 * tone, tone, 0.94 * tone, 2.0];
+                        side(None, "env:corn_hem", dust);
+                        put("env:corn", x, z, Vec3::new(1.0, 0.95 + lush * 0.2, 1.0), yaw, [1.0; 4], dust);
+                    }
+                    Crop::Flax => {
+                        let dust = [tone, tone, 1.1, 2.0];
+                        side(None, "env:flax_hem", dust);
+                        put("env:flax", x, z, Vec3::new(1.0, 0.75 + lush * 0.25, 1.0), turn, [1.0; 4], dust);
+                    }
+                    Crop::Stubble => {
+                        put("env:stubble", x, z, Vec3::new(1.0, 0.8 + lush * 0.4, 1.0), yaw, [1.0; 4], [1.06 * tone, tone, 0.86 * tone, 2.0]);
+                        if r < if f.closed { 0.16 } else { 0.09 } {
+                            put("env:bale", x + r * 4.0, z, Vec3::ONE, yaw + r * 30.0, [1.0; 4], [0.0; 4]);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -415,6 +466,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
         _ => &["env:car_white", "env:car_red", "env:car_blue", "env:pickup"],
     };
     let mut lot: Vec<(f32, f32)> = Vec::new();
+    let pit = crate::land::works(w.info["id"].as_str().unwrap_or(""));
     for r in roads.iter().filter(|r| r.kind < 1.5 && !low) {
         let mut s = 6.0;
         for p in r.pts.windows(2) {
@@ -429,14 +481,47 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 let (x, z) = (cx - tz * off, cz + tx * off);
                 s += 5.0;
                 let lived = w.civ.iter().any(|c| (c.x - x).hypot(c.z - z) < 17.0 && !c.model.contains("ruin") && !c.model.contains("fort"));
-                if !lived || hash(cx, cz, 983) > 0.4 || lot.iter().any(|q| (q.0 - x).hypot(q.1 - z) < 6.5) || roads.iter().any(|o| o.edge(x, z) > -0.9) || !free(x, z, 2.3) {
+                // In a works only pickups, few, and none along the haul tracks.
+                let works = pit.at(w, x, z);
+                if works && (r.kind < 0.0 || hash(cx, cz, 988) > 0.5) || !lived || hash(cx, cz, 983) > 0.4 || lot.iter().any(|q| (q.0 - x).hypot(q.1 - z) < 6.5) || roads.iter().any(|o| o.edge(x, z) > -0.9) || !free(x, z, 2.3) {
                     continue;
                 }
                 lot.push((x, z));
                 let yaw = tx.atan2(tz) + if side > 0.0 { std::f32::consts::PI } else { 0.0 } + (hash(cx, cz, 984) - 0.5) * 0.16;
-                put(cars[(hash(cx, cz, 985) * cars.len() as f32) as usize % cars.len()], x, z, Vec3::ONE, yaw, solid, [0.0; 4]);
+                let car = if works { "env:pickup" } else { cars[(hash(cx, cz, 985) * cars.len() as f32) as usize % cars.len()] };
+                put(car, x, z, Vec3::ONE, yaw, solid, [0.0; 4]);
             }
             s -= len;
+        }
+    }
+    // Car parks and storage yards of a town: cars in their bays, goods in heaps.
+    for l in w.info["lots"].as_array().into_iter().flatten() {
+        let v = |i: usize| l[i].as_f64().unwrap_or(0.0) as f32;
+        let (x0, z0, rot, hw, hd) = (v(1), v(2), v(3), v(4) / 2.0, v(5) / 2.0);
+        let at = |a: f32, b: f32| (x0 + a * rot.cos() - b * rot.sin(), z0 + a * rot.sin() + b * rot.cos());
+        if l[0] == "park" {
+            // One row of bays, the rest is room to turn.
+            let (n, side) = (((hd * 2.0 - 0.4) / 2.6) as i32, if hash(x0, z0, 987) < 0.5 { -1.0 } else { 1.0 });
+            for k in 0..n {
+                let (x, z) = at(side * (hw - 2.4), (k as f32 - (n - 1) as f32 / 2.0) * 2.6);
+                if hash(x, z, 986) < 0.3 {
+                    continue;
+                }
+                let yaw = -rot + side * std::f32::consts::FRAC_PI_2 + (hash(x, z, 987) - 0.5) * 0.1;
+                put(cars[(hash(x, z, 985) * cars.len() as f32) as usize % cars.len()], x, z, Vec3::ONE, yaw, solid, [0.0; 4]);
+            }
+        } else {
+            let goods: &[&'static str] = &["env:crates", "env:drums", "env:load", "env:reel", "env:woodpile", "env:crates"];
+            let (nu, nv) = ((hw * 2.0 / 2.7) as i32, (hd * 2.0 / 2.7) as i32);
+            for k in 0..nu * nv {
+                let (x, z) = at(((k % nu) as f32 - (nu - 1) as f32 / 2.0) * 2.7, ((k / nu) as f32 - (nv - 1) as f32 / 2.0) * 2.7);
+                // Like stands by like, with a way through.
+                if hash(x, z, 988) < 0.34 {
+                    continue;
+                }
+                let kind = hash((x / 5.0).floor(), (z / 5.0).floor(), 989);
+                put(goods[(kind * goods.len() as f32) as usize % goods.len()], x, z, Vec3::ONE, -rot + (hash(x, z, 990) * 4.0).floor() * std::f32::consts::FRAC_PI_2, solid, [0.0; 4]);
+            }
         }
     }
     // Fishing boats above the tide line.

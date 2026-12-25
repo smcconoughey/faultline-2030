@@ -19,6 +19,14 @@ const skin = (b, rows, z0, z1, a0, a1, col, o = {}) => {
   const d = o.d ?? .01, m = Math.max(2, Math.ceil(Math.abs(a1 - a0) / .15)), zs = [z0, ...rows.map(q => q[0]).filter(z => z < z0 - .01 && z > z1 + .01), z1], sl = o.slant || 0;
   return b.loft(zs.map((z, k) => { const pts = []; for (let i = 0; i <= m; i++) pts.push(onSkin(rows, z, a0 + (a1 - a0) * i / m, d)); for (let i = m; i >= 0; i--) pts.push(onSkin(rows, z, a0 + (a1 - a0) * i / m, -.02)); return { at: z, pts }; }), 0, 0, 0, col, { crease: 1.0, ...(sl ? { warp: (x, y, z) => [x, y, z - Math.abs(x) * sl] } : 0), ...o });
 };
+/* holder's paint over a stretch of the body, in pieces under 1.35 m high: the client leaves only the rim of a taller one in that colour */
+const mark = (b, rows, z0, z1, a0 = 0, a1 = TAU) => {
+  const n = Math.ceil((z0 - z1) / 1.7), m = Math.ceil((a1 - a0) / .15); let odd = 0;
+  for (let k = 0; k < n; k++) {
+    const p = z0 + (z1 - z0) * k / n, q = z0 + (z1 - z0) * (k + 1) / n, ys = i => [p, q].map(z => onSkin(rows, z, a0 + (a1 - a0) * i / m, 0)[1]);
+    for (let i = 0, j; i < m; i = j) { let y = ys(i); for (j = i + 1; j < m; j++) { const w = [...y, ...ys(j + 1)]; if (Math.max(...w) - Math.min(...w) > 1.35) break; y = w; } skin(b, rows, p, q, a0 + (a1 - a0) * i / m, a0 + (a1 - a0) * j / m, 't', { d: .022, rough: odd++ % 2 ? .58 : .62 }); }
+  }
+};
 const skin2 = (b, rows, z0, z1, a0, a1, col, o) => { skin(b, rows, z0, z1, a0, a1, col, o); skin(b, rows, z0, z1, PI - a1, PI - a0, col, o); };
 /* window of any four-cornered shape on the skin, each corner [z, angle]: low front, high front, high back, low back */
 const glass = (b, rows, s, [A, B, C, D], col = SENS, d = .012, n = 6) => {
@@ -259,7 +267,7 @@ function chinook(b, o = {}) {
   /* three windscreens with posts, eyebrow glass, two side windows, the big chin bubbles either side of the nose strip */
   skin(b, fr, 6.98, 6.66, HP - .3, HP + .3, SENS, { d: .012 }); for (const s of [1, -1]) glass(b, fr, s, [[6.98, HP - .36], [6.66, HP - .36], [6.7, an(6.7, 2.44)], [6.88, an(6.88, 2.05)]]); skin2(b, fr, 6.52, 6.12, .72, 1.02, SENS, { d: .012 });
   win([[6.86, 1.96], [6.66, 2.41], [6.54, 2.43], [6.64, 1.97]]); win([[6.58, 1.97], [6.46, 2.43], [6.28, 2.4], [6.36, 1.99]]); win([[7.12, 1.47], [6.95, 1.83], [6.5, 1.86], [6.68, 1.47]]); win([[7.6, 1.28], [7.6, 1.5], [6.97, 1.93], [7.22, 1.1]], .02);
-  for (const z of [5.72, 4.66, -4.7]) { seam(b, fr, z, -.6, 1.1); seam(b, fr, z, PI - 1.1, PI + .6); } skin(b, fr, ...(o.roof || [3.3, .3]), .72, PI - .72, 't', { d: .014 });
+  for (const z of [5.72, 4.66, -4.7]) { seam(b, fr, z, -.6, 1.1); seam(b, fr, z, PI - 1.1, PI + .6); } if (o.roof) mark(b, fr, ...o.roof); else skin(b, fr, 3.3, .3, .72, PI - .72, 't', { d: .014 });
   skin(b, fr, -5.6, -7.2, -HP - .85, -HP + .85, C2, { d: .012 }); for (const a of [-HP - .85, -HP + .85]) skin(b, fr, -5.5, -7.3, a - .02, a + .02, INK, { d: .016 });
   /* upright pylons lofted up from the roof: y, front, back, width */
   const mast = (rows, col) => b.loft(rows.map(([y, f, r, w, e = 2.6]) => ({ at: y, pts: Array.from({ length: 28 }, (_, i) => { const a = -i / 28 * TAU, c = Math.cos(a), s = Math.sin(a), q = v => Math.sign(v) * Math.abs(v) ** (2 / e); return [q(c) * w / 2, (f + r) / 2 + q(s) * (f - r) / 2]; }) })), 0, 0, 0, col, { axis: 'y', crease: 1.0 });
@@ -424,4 +432,4 @@ Object.assign(DRONE, {
     b.meta.muzzle = [0, 0, 5.2]; b.meta.mh = 2; grow(b, .26);
   },
 });
-export { A, RED, GRN, WHT, INK, at, hull, onSkin, skin, skin2, seam, patch, rib, disc, blades, tailBlades, pylon, wheel, glass, chinook };
+export { A, NOZ, RED, GRN, WHT, INK, at, hull, onSkin, skin, skin2, mark, seam, patch, rib, disc, blades, tailBlades, pylon, wheel, glass, chinook };

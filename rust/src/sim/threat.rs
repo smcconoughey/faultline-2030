@@ -4,6 +4,7 @@
 //! holds which site, which is on everybody's screen.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use super::ai::{BotMemory, Seen, Stance};
 use super::levels::P;
@@ -98,7 +99,7 @@ pub(super) enum Phase {
 
 /// From here on attacks are meant to end the match.
 pub(super) fn late(level: u8) -> f64 {
-    [960.0, 900.0, 870.0, 840.0][usize::from(level.min(3))]
+    [960.0, 780.0, 690.0, 660.0][usize::from(level.min(3))]
 }
 
 pub(super) fn phase(level: u8, t: f64) -> Phase {
@@ -117,6 +118,12 @@ pub(super) fn phase(level: u8, t: f64) -> Phase {
 pub(crate) fn truck(e: &Entity) -> bool {
     e.kind == EntityKind::Unit && e.spec.damage <= 0 && abilities::unit_def(e).is_some_and(|d| d["role"] == "hauler")
 }
+
+/// The first five minutes belong to building up; raids arrive after that.
+pub(super) const OPENING: f64 = 305.0;
+
+/// Until then raids keep to the edges, and nobody's last builder is shot at home.
+pub(super) const GENTLE: f64 = 480.0;
 
 /// Seconds without an enemy at the door after which somebody should go.
 pub(super) const QUIET: f64 = 100.0;
@@ -159,18 +166,20 @@ impl Game {
 
     /// Early on three trucks are a lesson, all of them the end of a match that
     /// goes on for another ten minutes: after the third, bots leave the rest of
-    /// that side's trucks alone for two minutes.
+    /// that side's trucks alone for two minutes. From minute ten on it takes
+    /// more of them and buys less time, and by sixteen nobody is spared.
     pub(crate) fn count_truck(&mut self, killer: usize, e: &Entity) {
         let tick = self.tick;
         let minute = u64::from(TICKS_PER_SECOND) * 60;
-        if tick > minute * 10 || !self.bots.contains_key(&killer) || !truck(e) {
+        if tick > minute * 16 || !self.bots.contains_key(&killer) || !truck(e) {
             return;
         }
+        let over = tick.saturating_sub(minute * 10);
         let p = &mut self.players[e.owner];
         p.trucks_shot = (if tick - p.trucks_shot.1 > minute * 2 { 1 } else { p.trucks_shot.0 + 1 }, tick);
-        if p.trucks_shot.0 >= 3 {
+        if u64::from(p.trucks_shot.0) >= 3 + over / minute {
             p.trucks_shot.0 = 0;
-            p.trucks_safe = tick + minute * 2;
+            p.trucks_safe = tick + minute * 2 - over / 6;
         }
     }
 
@@ -179,9 +188,28 @@ impl Game {
         self.tick < self.players[q].trucks_safe
     }
 
+    /// Builders bots don't shoot at for now: somebody's only one, at home.
+    pub(crate) fn last_builders(&self) -> BTreeSet<EntityId> {
+        if self.bots.is_empty() || self.tick as f64 > GENTLE * f64::from(TICKS_PER_SECOND) {
+            return BTreeSet::new();
+        }
+        let mut by: BTreeMap<usize, Vec<&Entity>> = BTreeMap::new();
+        for e in self.entities.values().filter(|e| e.kind == EntityKind::Unit && abilities::unit_def(e).is_some_and(|d| d["role"] == "builder")) {
+            by.entry(e.owner).or_default().push(e);
+        }
+        by.iter().filter(|(q, b)| b.len() == 1 && self.bot_home(**q).is_some_and(|h| gap(at(b[0]), h) < 55.0)).map(|(_, b)| b[0].id).collect()
+    }
+
     /// How long nobody has been at this player's door, seconds.
     pub(super) fn quiet(&self, q: usize, t: f64) -> f64 {
         t - (self.players[q].pressed_at as f64 / f64::from(TICKS_PER_SECOND)).max(130.0)
+    }
+
+    /// Whether a raid from `base` is due at this player's: it should be there
+    /// before two and a half minutes have gone by in peace.
+    pub(super) fn lonely(&self, q: usize, base: P, home: P, t: f64) -> bool {
+        let quiet = self.quiet(q, t);
+        quiet > 45.0 && quiet + gap(base, home) * 1.3 / 6.0 > QUIET * 1.3
     }
 
     /// Bring the picture of every enemy up to date. `own` is what the bot's
@@ -339,9 +367,8 @@ impl Game {
         t < ALONE && self.bots.iter().any(|(&q, b)| self.players[q].team != team && !self.players[q].defeated && b.foe == Some(foe) && b.target.is_some())
     }
 
-    /// What it takes to win at `target` against `foe`, as far as known.
-    pub(super) fn bot_need(&self, team: u8, a: &BotMemory, foe: usize, target: P) -> f64 {
-        let r = a.rivals.get(&foe).copied().unwrap_or_default();
+    /// What it takes to win at `target` against `foe` with an army worth this.
+    pub(super) fn bot_need(&self, team: u8, foe: usize, army: f64, target: P) -> f64 {
         let guns: f64 = self
             .entities
             .values()
@@ -352,7 +379,7 @@ impl Game {
         // Part of their army is somewhere else, and more so if they are at war,
         // most of all with an attack on right now.
         let busy: f64 = self.bots.values().filter(|b| b.foe == Some(foe)).map(|b| if b.target.is_some() { 0.2 } else { 0.1 }).sum();
-        r.army * (0.8 - busy).max(0.35) + guns * DUG_IN
+        army * (0.8 - busy).max(0.35) + guns * DUG_IN
     }
 
     /// What fights near these units, ours (the side's) and theirs, as far as it

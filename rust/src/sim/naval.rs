@@ -193,6 +193,10 @@ pub(super) fn move_ship(e: &mut Entity, x: i32, z: i32, t: &TerrainMap) {
     }
     let req = t.world_cell(x, z);
     if e.path_target != Some(req) {
+        // A fleet sent off at once finds its ways over a few ticks.
+        if SEARCH_LEFT.get() <= 0 {
+            return;
+        }
         e.path_target = Some(req);
         e.path.clear();
         e.path_index = 0;
@@ -292,6 +296,7 @@ fn water_path(t: &TerrainMap, from: (i32, i32), to: (i32, i32), body: u16) -> Ve
             }
         }
     }
+    SEARCH_LEFT.set(SEARCH_LEFT.get() - expanded as i64 - 300);
     if !found {
         return Vec::new();
     }
