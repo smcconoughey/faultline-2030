@@ -8,11 +8,16 @@
 //!   to the foot of the cliff is out of its fire.
 //! - From a rim its observers see as far as it reaches, wherever the ground
 //!   lies open to them. Not on their own level, and not under the cliff.
+//! - They correct the fire: what has stood still below for three seconds
+//!   takes more from every shell, and so does whatever stands beside it.
+//!   Anything that keeps driving gets through.
 //!
 //! On level ground it is outranged by nearly every howitzer that drives.
 //! What each nation's gun does besides is in the catalog: `excal` and `link`
 //! (guided shells, answering enemy guns), `burst`, `dugin` (thick earth),
-//! `mates` (a battery fires faster together), `stealth`.
+//! `mates` (a battery fires faster together), `stealth`, `opening` (after a
+//! silence so many shells land at the same moment, the first ones fired
+//! steepest: troops that get hit walk out of its reach at once).
 use super::*;
 use levels::P;
 
@@ -26,6 +31,13 @@ pub const BATTERY: i64 = 30_000;
 /// has to lie before they see further than on the flat.
 const EYES: f64 = 4.0;
 const BELOW: f64 = 2.0;
+/// Corrected fire: seconds a target has to stand, what that adds to the
+/// damage (milli), and the height from which it counts in full.
+const STANDS: u64 = 3;
+const STANDING: i64 = 1000;
+const FULL: f64 = 5.0;
+/// Seconds without a shot before it opens with a salvo again.
+const SILENCE: u64 = 15;
 
 pub fn is_hill_gun(e: &Entity) -> bool {
     e.spec.hill_milli > 0
@@ -56,6 +68,15 @@ pub(super) fn through_earth(t: &Entity, kind: DamageKind) -> i64 {
     abilities::unit_def(t).and_then(|d| d["dugin"].as_f64()).map_or(1000, |k| (k * 1000.0).round() as i64)
 }
 
+/// What a shell of `gun` does to `t` (thousandths): more to something that
+/// stands still well below the observers.
+pub(super) fn corrected(terrain: Option<&crate::terrain::TerrainMap>, gun: Option<&Entity>, t: &Entity, tick: u64) -> i64 {
+    let (Some(m), Some(gun)) = (terrain, gun.filter(|g| is_hill_gun(g))) else { return 1000 };
+    let stands = tick.saturating_sub(t.still_since) >= STANDS * u64::from(TICKS_PER_SECOND);
+    let k = ((elevation::height_edge(m, gun, t) - BELOW) / (FULL - BELOW)).clamp(0.0, 1.0);
+    if stands { 1000 + (k * STANDING as f64) as i64 } else { 1000 }
+}
+
 fn in_battery(gun: &Entity, o: &Entity) -> bool {
     o.id != gun.id
         && o.owner == gun.owner
@@ -63,6 +84,21 @@ fn in_battery(gun: &Entity, o: &Entity) -> bool {
         && o.hp > 0
         && o.construction.is_none()
         && distance_sq(gun.x, gun.z, o.x, o.z) <= BATTERY * BATTERY
+}
+
+/// Shells of the first salvo after a silence, and the ticks between them.
+pub(super) fn opening(gun: &Entity, tick: u64) -> Option<(u16, u32)> {
+    if !is_hill_gun(gun) {
+        return None;
+    }
+    let n = abilities::unit_def(gun)?["opening"].as_u64()? as u16;
+    let silent = gun.fired_at.is_none_or(|t| tick.saturating_sub(t) >= SILENCE * u64::from(TICKS_PER_SECOND));
+    (silent || gun.tac.salvo > 0).then_some((n, TICKS_PER_SECOND * 4 / 5))
+}
+
+/// How much longer this shell stays up, for the whole salvo to land at once.
+pub(super) fn hang(gun: &Entity, tick: u64) -> u64 {
+    opening(gun, tick).map_or(0, |(n, gap)| u64::from(n.saturating_sub(gun.tac.salvo + 1)) * u64::from(gap))
 }
 
 /// Ticks to reload: less for each gun of the same battery close by.
@@ -114,7 +150,7 @@ impl Game {
             } else {
                 Vec::new()
             };
-            let best = snapshot
+            let near: Vec<(i64, &Entity)> = snapshot
                 .values()
                 .filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team && e.spec.can_hit(t))
                 .filter(|t| !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"]))))
@@ -136,10 +172,13 @@ impl Game {
                     if mates.contains(&t.id) {
                         score -= 25_000;
                     }
-                    Some((score, t.id))
+                    Some((score, t))
                 })
-                .min();
-            if let Some((_, t)) = best {
+                .collect();
+            // The thick of a group rather than its edge.
+            let blast = i64::from(e.spec.splash_milli).pow(2);
+            let crowd = |t: &Entity| near.iter().filter(|(_, o)| o.id != t.id && distance_sq(o.x, o.z, t.x, t.z) <= blast).count().min(5) as i64;
+            if let Some((_, t)) = near.iter().map(|(score, t)| (score - crowd(t) * 4_000, t.id)).min() {
                 out.push((e.id, t));
             }
         }
