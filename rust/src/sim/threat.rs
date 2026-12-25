@@ -35,8 +35,8 @@ impl Rival {
     /// Until the finish a side that has just been attacked gets time to rebuild,
     /// more of it when it is down. `own` is what our army is worth.
     pub(super) fn spared(&self, level: u8, own: f64, t: f64) -> bool {
-        let rest = [0.0, 110.0, 100.0, 90.0][usize::from(level.min(3))];
-        t < late(level) && self.hit_at > 0.0 && t - self.hit_at < if self.army < own * 0.55 { rest * 1.8 } else { rest }
+        let rest = [0.0, 110.0, 85.0, 70.0][usize::from(level.min(3))];
+        t < late(level) && self.hit_at > 0.0 && t - self.hit_at < if self.army < own * 0.55 { rest * 1.4 } else { rest }
     }
 }
 
@@ -66,6 +66,12 @@ pub(super) fn strength(e: &Seen) -> f64 {
     e.cost() * f64::from(e.hp) / f64::from(e.max_hp.max(1))
 }
 
+/// Until then allies share out the enemies between them.
+const DUELS: f64 = 600.0;
+
+/// Ahead of the average by this much more than a fifth: a leader.
+const LED: f64 = 0.15;
+
 /// Until then nobody gets a second side in the base on top of the first.
 const ALONE: f64 = 480.0;
 
@@ -80,14 +86,78 @@ pub(super) struct Danger {
     pub(super) from: P,
 }
 
-/// From here on attacks are meant to end the match. Until then they break
-/// something at the edge of a base and go home, unless the other side is a
-/// match for us.
-pub(super) fn late(level: u8) -> f64 {
-    [900.0, 840.0, 780.0, 720.0][usize::from(level.min(3))]
+/// How an attack is meant: feel them out, break something at the edge of the
+/// base and go home, a real fight, or the end of them.
+#[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
+pub(super) enum Phase {
+    Probe,
+    Small,
+    Real,
+    Finish,
 }
 
+/// From here on attacks are meant to end the match.
+pub(super) fn late(level: u8) -> f64 {
+    [960.0, 900.0, 870.0, 840.0][usize::from(level.min(3))]
+}
+
+pub(super) fn phase(level: u8, t: f64) -> Phase {
+    let slow = [60.0, 30.0, 0.0, 0.0][usize::from(level.min(3))];
+    if t > late(level) {
+        Phase::Finish
+    } else if t > 600.0 + slow {
+        Phase::Real
+    } else if t > 360.0 + slow {
+        Phase::Small
+    } else {
+        Phase::Probe
+    }
+}
+
+/// Seconds without an enemy at the door after which somebody should go.
+pub(super) const QUIET: f64 = 100.0;
+
 impl Game {
+    /// Keep count of who is under attack and who is somebody's target: bots
+    /// see to it that nobody, person or bot, is left alone for long, or has
+    /// everybody on him.
+    pub(crate) fn watch_pressure(&mut self) {
+        if self.tick % 60 != 0 || self.bots.is_empty() {
+            return;
+        }
+        let armed: Vec<(u8, P, i32)> = self
+            .entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && e.inside.is_none())
+            .map(|e| (self.players[e.owner].team, at(e), e.spec.cost))
+            .collect();
+        let mut held: BTreeMap<usize, Vec<P>> = BTreeMap::new();
+        for e in self.entities.values().filter(|e| e.kind == EntityKind::Building && e.spec.cost >= 300 && !civ::is_civ(e)) {
+            held.entry(e.owner).or_default().push(at(e));
+        }
+        for o in &self.objectives {
+            if let Some(q) = o.owner {
+                held.entry(q).or_default().push((f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0));
+            }
+        }
+        for (q, spots) in held {
+            let team = self.players[q].team;
+            let force: i32 = armed.iter().filter(|a| a.0 != team && spots.iter().any(|s| gap(*s, a.1) < 40.0)).map(|a| a.2).sum();
+            if force >= 700 {
+                self.players[q].pressed_at = self.tick;
+            }
+        }
+        let after: Vec<usize> = self.bots.values().filter_map(|b| b.foe).collect();
+        for q in after {
+            self.players[q].hunted += 1;
+        }
+    }
+
+    /// How long nobody has been at this player's door, seconds.
+    pub(super) fn quiet(&self, q: usize, t: f64) -> f64 {
+        t - (self.players[q].pressed_at as f64 / f64::from(TICKS_PER_SECOND)).max(130.0)
+    }
+
     /// Bring the picture of every enemy up to date. `own` is what the bot's
     /// army is worth.
     pub(super) fn bot_scan(&self, owner: usize, a: &mut BotMemory, enemies: &[usize], own: f64, t: f64) {
@@ -174,6 +244,9 @@ impl Game {
             far.insert(q, way);
         }
         let near = far.values().copied().fold(f64::MAX, f64::min).max(1.0);
+        // Early on each of a team has an opponent of its own.
+        let own_war = t < DUELS;
+        let hunted: f64 = homes.keys().map(|&q| f64::from(self.players[q].hunted)).sum::<f64>() / homes.len() as f64;
         let points = self.bot_points();
         let held = |q: usize| points.get(&q).copied().unwrap_or(0);
         let own = weight(strike, false, held(owner));
@@ -186,7 +259,7 @@ impl Game {
             let rest = (power.values().sum::<f64>() - power[&q] + own) / power.len() as f64;
             let lead = power[&q] / rest.max(1000.0);
             let ahead = (lead - 1.2).clamp(0.0, 1.2);
-            let mut score = -0.7 * (away / near - 1.0).min(3.0);
+            let mut score = -0.5 * (away / near - 1.0).min(3.0);
             score += keen * (ahead * 2.2 + (r.grudge / 4000.0).min(1.0) * 0.8);
             // The beaten one is left alone while there are bigger fish, and put
             // out of the game later on.
@@ -198,25 +271,30 @@ impl Game {
             if r.spared(level, strike / 0.75, t) {
                 score -= 1.2;
             }
-            // Nobody gets to build in peace for long.
-            score += keen * ((t - r.hit_at) / 360.0).min(1.0) * 0.8;
+            // Nobody gets to build in peace for long, and nobody has to take
+            // much more than his share, short of the leader.
+            score += (self.quiet(q, t) / QUIET).clamp(0.0, 2.0) * 0.6;
+            if ahead < LED {
+                score -= (f64::from(self.players[q].hunted) / hunted.max(30.0) - 1.0).clamp(-0.6, 1.0) * 1.5;
+            }
             // Nobody storms a fortress alone, and an open door invites.
             let odds = strike / (r.army * 0.7 + r.guns * DUG_IN).max(1.0);
             score += keen * ((odds - 1.3).clamp(0.0, 0.8) * 0.5 - (0.9 - odds).clamp(0.0, 0.9));
             for &(ally, foe, there) in &others {
                 if foe == q {
                     score += match (ally, level >= 2) {
-                        (true, true) => 0.9,
+                        (true, _) if own_war => -2.0,
+                        (true, true) => 0.5,
                         (true, false) => -0.4,
                         // Everybody may join in against the leader.
-                        (false, _) if ahead > 0.15 => 0.4 * keen,
+                        (false, _) if ahead > LED => 0.4 * keen,
                         (false, _) if there && t < ALONE => -3.0,
                         (false, _) => -1.3,
                     };
                 }
             }
             if a.foe == Some(q) && r.hit_at < a.foe_at {
-                score += if t - a.foe_at < 150.0 { 0.9 } else { 0.35 };
+                score += if t - a.foe_at < 150.0 || own_war && others.iter().any(|o| o.0) { 0.9 } else { 0.35 };
             }
             score += self.bot_random() * 0.35;
             if best.is_none_or(|b| score > b.0) {
@@ -224,6 +302,13 @@ impl Game {
             }
         }
         best.map(|b| b.1)
+    }
+
+    /// What a limited attack on `foe` weighs itself against. Never more than
+    /// they really have: a bot that is wrong about that must not run them over.
+    pub(super) fn bot_match(&self, a: &BotMemory, foe: usize) -> f64 {
+        let army: f64 = self.entities.values().filter(|e| e.owner == foe && e.kind == EntityKind::Unit).filter(|e| e.spec.damage > 0).map(force).sum();
+        a.rivals.get(&foe).map_or(army, |r| r.army.min(army + 1500.0))
     }
 
     /// Whether another side's attack is on its way to `foe` early in a match.

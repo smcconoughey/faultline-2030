@@ -404,16 +404,31 @@ impl Game {
                 let al = self.players[q].alert.filter(|al| self.tick.saturating_sub(al.tick) < 5 * u64::from(TICKS_PER_SECOND))?;
                 let p = (f64::from(al.x) / 1000.0, f64::from(al.z) / 1000.0);
                 let home = self.bot_home(q)?;
-                (gap(p, home) < 55.0 && gap(p, base) < 220.0).then_some(p)
+                (gap(p, home) < 85.0 && gap(p, base) < 420.0).then_some(p)
             })
             .min_by(|p, q| gap(*p, base).total_cmp(&gap(*q, base)));
         let Some(p) = call else { return };
-        let ids: Vec<EntityId> = army
-            .iter()
-            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && gap((e.x, e.z), p) > 15.0)
-            .map(|e| e.id)
-            .collect();
-        if ids.len() < 4 {
+        let foes: f64 = self
+            .entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && self.players[e.owner].team != team && gap(at(e), p) < 45.0 && self.sees(team, e))
+            .map(|e| f64::from(e.spec.cost))
+            .sum();
+        if foes < 600.0 {
+            return;
+        }
+        // Enough to turn it, and somebody stays here.
+        let mut home: Vec<&Seen> = army.iter().copied().filter(|e| !a.stance.contains_key(&e.id)).collect();
+        home.sort_by(|p, q| q.def["speed"].as_f64().unwrap_or(6.0).total_cmp(&p.def["speed"].as_f64().unwrap_or(6.0)).then(p.id.cmp(&q.id)));
+        home.truncate(home.len() * 7 / 10);
+        let mut sum = 0.0;
+        home.retain(|e| {
+            let more = sum < foes * 1.6;
+            sum += e.cost();
+            more
+        });
+        let ids: Vec<EntityId> = home.iter().filter(|e| !e.targeting() && gap((e.x, e.z), p) > 15.0).map(|e| e.id).collect();
+        if home.len() < 3 || ids.is_empty() {
             return;
         }
         a.help_at = t + 12.0;
@@ -422,7 +437,7 @@ impl Game {
 
     /// A few fast vehicles go for the least guarded supply depot, shoot up
     /// the haulers there and run home when hurt.
-    pub(super) fn bot_raid(&mut self, owner: usize, level: u8, a: &mut BotMemory, army: &[&Seen], enemies: &[usize], base: (f64, f64), t: f64) {
+    pub(super) fn bot_raid(&mut self, owner: usize, level: u8, a: &mut BotMemory, army: &[&Seen], foe: usize, base: (f64, f64), t: f64) {
         let team = self.players[owner].team;
         let out: Vec<&Seen> = army.iter().copied().filter(|e| a.stance.get(&e.id) == Some(&Stance::Raid)).collect();
         let go = |g: &mut Game, ids: Vec<EntityId>, p: (f64, f64), fight: bool| {
@@ -441,7 +456,7 @@ impl Game {
                 .values()
                 .filter(|v| {
                     v.kind == EntityKind::Unit
-                        && enemies.contains(&v.owner)
+                        && self.players[v.owner].team != team
                         && abilities::unit_def(v).is_some_and(|d| d["role"] == "hauler")
                         && gap(at(v), (e.x, e.z)) < 30.0
                         && self.sees(team, v)
@@ -462,45 +477,50 @@ impl Game {
                 _ => {}
             }
         }
-        if !out.is_empty() || t < a.raid_next {
+        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 {
             return;
         }
-        let every = if level >= 2 { 110.0 } else { 170.0 };
+        let (every, first) = [(0.0, 0.0), (150.0, 270.0), (90.0, 225.0), (75.0, 205.0)][usize::from(level.min(3))];
         if a.raid_next == 0.0 {
-            a.raid_next = every * (1.3 + self.bot_random());
+            a.raid_next = first + self.bot_random() * 25.0;
             return;
         }
-        let fast: Vec<EntityId> = army
+        // The quickest there are: two or three at first, more later on.
+        let mut fast: Vec<&Seen> = army
             .iter()
-            .filter(|e| !a.stance.contains_key(&e.id) && raider(e) && !e.targeting())
-            .map(|e| e.id)
-            .take(if t > super::threat::late(level) { 6 } else if level >= 2 { 4 } else { 3 })
+            .copied()
+            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || t < 600.0 && !e.flag("fly") && !e.flag("auton") && e.cost() <= 1200.0 && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
             .collect();
+        fast.sort_by(|p, q| q.def["speed"].as_f64().unwrap_or(6.0).total_cmp(&p.def["speed"].as_f64().unwrap_or(6.0)).then(p.id.cmp(&q.id)));
+        let most = if t > super::threat::late(level) { 6 } else if level < 2 || t < 330.0 { 3 } else { 4 };
+        fast.truncate(most.min(army.len() / 2));
         if fast.len() < 2 {
             return;
         }
-        let guns = self.scouted_guns(team, enemies);
+        // The trucks, or what stands furthest out with the fewest guns by it.
+        let guns = self.scouted_guns(team, &[foe]);
+        let home = self.bot_home(foe).unwrap_or(base);
         let prize = self
             .entities
             .values()
-            .filter(|e| {
-                e.kind == EntityKind::Building
-                    && enemies.contains(&e.owner)
-                    && self.explored(team, e.x, e.z)
-                    && abilities::unit_def(e).is_some_and(|d| d["role"] == "depot")
-            })
-            .map(|e| {
+            .filter(|e| e.kind == EntityKind::Building && e.owner == foe && e.spec.damage <= 0 && e.spec.cost >= 300)
+            .filter_map(|e| {
                 let p = at(e);
-                (guns.iter().filter(|g| gap(**g, p) < 28.0).count(), gap(p, base), p)
+                let role = abilities::unit_def(e)?["role"].as_str()?;
+                let cover = guns.iter().filter(|g| gap(**g, p) < 28.0).count() as f64;
+                Some((cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - if role == "depot" { 30.0 } else { 0.0 }, p))
             })
-            .min_by(|p, q| p.0.cmp(&q.0).then(p.1.total_cmp(&q.1)));
-        let Some((_, _, p)) = prize.filter(|p| p.0 < 3) else {
+            .min_by(|p, q| p.0.total_cmp(&q.0));
+        let Some((_, p)) = prize else {
             a.raid_next = t + 20.0;
             return;
         };
-        a.raid_next = t + every * (0.8 + self.bot_random() * 0.5);
-        a.raid_until = t + if t > super::threat::late(level) { 75.0 } else { 50.0 };
+        let way = self.bot_march(base, p) / fast.iter().map(|e| e.def["speed"].as_f64().unwrap_or(6.0)).fold(20.0, f64::min).max(4.0);
+        a.raid_next = t + way + every * (0.8 + self.bot_random() * 0.4);
+        a.raid_until = t + way + if t > super::threat::late(level) { 60.0 } else { 35.0 };
         a.raid_at = Some(p);
+        a.raid_foe = Some(foe);
+        let fast: Vec<EntityId> = fast.iter().map(|e| e.id).collect();
         for id in &fast {
             a.stance.insert(*id, Stance::Raid);
         }

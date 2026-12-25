@@ -19,6 +19,7 @@
 //! Angles are never computed with `sin`/`cos`/`atan2`, whose results can
 //! differ between platforms. Directions come from a fixed table of unit
 //! vectors and from normalising with `sqrt`, which IEEE 754 rounds exactly.
+use super::threat::Phase;
 use super::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -61,9 +62,6 @@ pub(crate) const DIRS: [(f64, f64); 32] = [
 
 /// How long a bot plans for its share of the map's supply to last, minutes.
 const HAUL_MINUTES: i64 = 16;
-
-/// Until then every attack is a limited one (see [`super::threat::late`]).
-const EARLY: f64 = 540.0;
 
 /// Roles that get a wide berth from each other, and defensive roles that may
 /// sit closer. Mirrors `KEY` and `GUN` in `src/ai.js`.
@@ -243,6 +241,11 @@ pub struct BotMemory {
     /// When the wave set out, and how many buildings it has broken.
     #[serde(default)]
     pub sent_at: f64,
+    #[serde(default)]
+    pub raid_foe: Option<usize>,
+    /// Where they came from last.
+    #[serde(default)]
+    pub danger_from: Option<(f64, f64)>,
     #[serde(default)]
     pub broke: u32,
     /// The enemy the wave was after is out.
@@ -1045,6 +1048,11 @@ impl Game {
             if want.is_none() && fits("navalyard") && self.bot_wants_yard(owner, level, t, base, foe_home) {
                 want = Some("navalyard".into());
             }
+            // More guns as time goes by, and one more after an attack.
+            let guns = if sharp { (1 + (t / if level > 2 { 150.0 } else { 190.0 }) as usize + usize::from(t - a.danger_at < 90.0)).min(9) } else { 0 };
+            if want.is_none() && has("factory") > 0 && has("turret") < guns && fits("turret") && t > 150.0 && !sites.iter().any(|s| s.role == "turret") {
+                want = Some("turret".into());
+            }
             // Robots at the limit of their bandwidth: more of that before more of
             // anything else, and the power for it first.
             if want.is_none() && robots && t > 200.0 && has("datacenter") < 5 && !sites.iter().any(|s| matches!(s.role, "power" | "datacenter")) {
@@ -1220,7 +1228,13 @@ impl Game {
                                 spot = self.bot_find_spot(owner, dd, px, pz, 10.0, 26.0, 1, 1.0);
                             }
                         } else if role == "turret" {
-                            let dir = self.bot_turn(fdir, 1.6);
+                            let dir = match a.danger_from.filter(|_| smart && t - a.danger_at < 240.0) {
+                                Some(p) => {
+                                    let len = dist(p.0, p.1, base.0, base.1).max(1.0);
+                                    self.bot_turn(((p.0 - base.0) / len, (p.1 - base.1) / len), 0.7)
+                                }
+                                None => self.bot_turn(fdir, 1.6),
+                            };
                             let at = gate.filter(|_| smart).map_or((base.0 + dir.0 * 26.0, base.1 + dir.1 * 26.0), |g| ramp_flank(g, has("turret")));
                             spot = self.bot_find_spot(
                                 owner,
@@ -1627,6 +1641,7 @@ impl Game {
         if let Some(d) = &danger {
             self.bot_guard(owner, a, &army, d, base);
             a.danger_at = t;
+            a.danger_from = Some(d.at);
         }
         if let (Some(at), Some(src)) = (al_at, al_src) {
             if dist(at.0, at.1, base.0, base.1) < 80.0 {
@@ -1675,8 +1690,23 @@ impl Game {
         }
 
         // A wave that is away while the base itself is being overrun comes
-        // home.
-        if let Some(at) = al_at {
+        // home, unless it is winning where it is.
+        if let Some(d) = danger.as_ref().filter(|d| t - a.recall_at > 30.0 && d.force > 1200.0 && dist(d.from.0, d.from.1, base.0, base.1) < 95.0) {
+            let away: Vec<&Seen> = army.iter().copied().filter(|e| a.stance.get(&e.id) == Some(&Stance::Attack) && dist(e.x, e.z, d.at.0, d.at.1) > 40.0).collect();
+            let home: f64 = army.iter().filter(|e| !a.stance.contains_key(&e.id)).map(|e| super::threat::strength(e)).sum();
+            if !away.is_empty() && d.force > home * 0.8 {
+                let (ours, theirs) = self.bot_odds(team, &away);
+                if theirs < 500.0 || ours < theirs * 1.6 {
+                    a.recall_at = t;
+                    let ids: Vec<EntityId> = away.iter().map(|e| e.id).collect();
+                    for id in &ids {
+                        a.stance.remove(id);
+                    }
+                    let _ = self.command(owner, Command::AttackMove { ids, x: milli(d.at.0), z: milli(d.at.1) });
+                }
+            }
+        }
+        if let Some(at) = al_at.filter(|_| !smart) {
             if t - a.recall_at > 60.0 && dist(at.0, at.1, base.0, base.1) < 45.0 {
                 let away: Vec<EntityId> = army
                     .iter()
@@ -1772,17 +1802,17 @@ impl Game {
             }
         }
         let foe = a.foe.unwrap_or(foe);
-        // Early attacks, and those on somebody already down, break something at
-        // the edge of a base and go home.
-        let small = |a: &BotMemory, q: usize| smart && !late && (t < EARLY || a.rivals.get(&q).is_some_and(|r| r.army < worth * 0.55));
-        let limited = small(a, foe);
+        // Early attacks break something at the edge of a base and go home.
+        let phase = super::threat::phase(level, t);
+        let limited = smart && phase < Phase::Finish;
+        let edge = smart && phase < Phase::Real;
         let mut strike: Vec<&Seen> = defenders.iter().copied().filter(|e| e.hp * 10 > e.max_hp * 6 || e.cost() < 400.0).collect();
         if smart {
             // Somebody stays at home, more of them after a raid.
-            let share = match (t - a.danger_at < 45.0, enemies.len() == 1 || late) {
-                (true, _) => 0.35,
-                (false, true) => 0.15,
-                (false, false) => 0.25,
+            let share = match (t - a.danger_at < 45.0, late) {
+                (true, _) => 0.4,
+                (false, true) => 0.2,
+                (false, false) => 0.33,
             };
             strike.sort_by(|p, q| home_guard(q).total_cmp(&home_guard(p)).then(p.id.cmp(&q.id)));
             let mut stay = 0.0;
@@ -1795,33 +1825,52 @@ impl Game {
             });
         }
         let spared = smart && a.rivals.get(&foe).is_some_and(|r| r.spared(level, worth, t));
+        // As much of the strike as it takes; the best go first.
+        let trim = |strike: &mut Vec<&Seen>, most: f64| {
+            let mut sum = 0.0;
+            let from = strike.iter().rposition(|e| {
+                sum += super::threat::strength(e);
+                sum > most
+            });
+            strike.drain(..from.unwrap_or(0));
+        };
         let go = if spared || smart && enemies.len() > 1 && self.bot_queue(owner, foe, t) {
             false
         } else if !smart {
-            t > a.first && (defenders.len() >= wave_size && ready && t - a.last_wave > gap || beaten(a, foe) && defenders.len() >= 5)
-        } else if self.tick % 60 >= 15 {
-            false
-        } else if waited > 0.0 && defenders.len() >= wave_size && ready || late && waited > -gap / 2.0 && beaten(a, foe) && strike.len() >= 4 {
-            let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-            let at = self.bot_objective(team, &enemies, Some(foe), gather, limited.then(|| homes[&foe]), late).map_or(homes[&foe], |o| (o.0, o.1));
-            let need = self.bot_need(team, a, foe, at);
-            // The longer it has waited, the worse the odds it takes, and with a
-            // full army there is no point in waiting for more.
-            let calm = waited.max(0.0) * if full { 2.0 } else { 1.0 } / 300.0;
-            let go = t - a.danger_at > 3.0 && force > need * (1.1 - calm).max(if late { 0.4 } else { 0.55 });
-            if go && !late {
-                // As much as it takes and half as much again; the rest is not needed.
-                let most = (need * 1.6).max(a.wave_value * 0.6);
-                let mut sum = 0.0;
-                let from = strike.iter().rposition(|e| {
-                    sum += super::threat::strength(e);
-                    sum > most
-                });
-                strike.drain(..from.unwrap_or(0));
+            let go = t > a.first && (defenders.len() >= wave_size && ready && t - a.last_wave > gap || beaten(a, foe) && defenders.len() >= 5);
+            if go && phase < Phase::Real {
+                trim(&mut strike, (self.bot_match(a, foe) * 0.5).max(1500.0));
             }
             go
-        } else {
+        } else if self.tick % 60 >= 15 || t - a.danger_at <= 3.0 {
             false
+        } else if phase == Phase::Probe {
+            false
+        } else if phase == Phase::Small {
+            // Half of what they have, a little more each time round.
+            let most = (self.bot_match(a, foe) * (0.4 + (t - 360.0) / 1000.0)).max(1800.0 + t * 2.0);
+            trim(&mut strike, most);
+            let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
+            t - a.last_wave > gap * 0.6 && strike.len() >= 3 && force > most * 0.6
+        } else {
+            // Somebody nobody has been at for a while gets a visit even when it
+            // is not a full wave yet.
+            let due = !late && self.quiet(foe, t) > super::threat::QUIET && strike.len() >= 5;
+            if waited > 0.0 && defenders.len() >= wave_size && ready || due || late && waited > -gap / 2.0 && beaten(a, foe) && strike.len() >= 4 {
+                let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
+                let at = self.bot_objective(team, &enemies, Some(foe), gather, edge.then(|| homes[&foe]), late).map_or(homes[&foe], |o| (o.0, o.1));
+                let need = self.bot_need(team, a, foe, at);
+                // The longer it has waited, the worse the odds it takes, and with
+                // a full army there is no point in waiting for more.
+                let calm = waited.max(0.0) * if full { 2.0 } else { 1.0 } / 300.0;
+                let go = force > need * if due { 0.5 } else { (1.1 - calm).max(if late { 0.4 } else { 0.55 }) };
+                if go && !late {
+                    trim(&mut strike, (need * 1.4).max(a.wave_value * 0.6));
+                }
+                go
+            } else {
+                false
+            }
         };
         if go && late && sharp && strike.len() >= 12 {
             // The quick ones go for the supply lines at the same time.
@@ -1856,14 +1905,15 @@ impl Game {
                 .map(|e| e.cost() * f64::from(e.hp) / f64::from(e.max_hp.max(1)))
                 .sum();
             let home = (base.0 + fdir.0 * 10.0, base.1 + fdir.1 * 10.0);
-            let mut beaten = value < a.launch_value * 0.35 && !hot || std::mem::take(&mut a.won);
+            let lost = if edge { 0.55 } else { 0.35 };
+            let mut beaten = value < a.launch_value * lost && !hot || std::mem::take(&mut a.won);
             if smart && !launched && t - a.sent_at > 15.0 {
                 // Losing, or about to walk into far too much: live to come back.
                 let (ours, theirs) = self.bot_odds(team, &attackers);
                 let bad = [9.0, 1.7, 1.45, 1.4][usize::from(level.min(3))] * if late { 1.4 } else { 1.0 };
                 beaten |= theirs > ours * bad && value < a.launch_value * 0.8 || theirs > ours * bad * 1.7;
                 // Done what it came for.
-                beaten |= limited && a.broke >= if sharp { 2 } else { 1 };
+                beaten |= limited && a.broke >= if edge { 1 + u32::from(sharp) } else { 5 };
             }
             let back: Vec<EntityId> = attackers
                 .iter()
@@ -1914,7 +1964,7 @@ impl Game {
                 self.nearest_enemy_building(&enemies, Some(foe), cx, cz)
                     .or_else(|| self.nearest_enemy_building(&enemies, None, cx, cz))
             } else {
-                self.bot_objective(team, &enemies, Some(foe), (cx, cz), limited.then(|| homes[&foe]), late)
+                self.bot_objective(team, &enemies, Some(foe), (cx, cz), edge.then(|| homes[&foe]), late)
                     .or_else(|| self.bot_objective(team, &enemies, None, (cx, cz), None, late))
             };
             a.goal = target.map(|t| t.2).filter(|_| smart);
@@ -2029,13 +2079,10 @@ impl Game {
             }
         }
         if smart && self.tick % 30 < 15 {
-            if sharp {
-                if spared && a.raid_next > 0.0 {
-                    a.raid_next = a.raid_next.max(t + 15.0);
-                }
-                // The side it is at war with, not whoever is handy.
-                self.bot_raid(owner, level, a, &army, &[foe], base, t);
-            }
+            // A few at whoever has had it quiet, else at its own opponent.
+            let idle = enemies.iter().copied().filter(|&q| homes.contains_key(&q) && self.quiet(q, t) > super::threat::QUIET && !self.bots.values().any(|b| b.raid_foe == Some(q) && b.raid_until > t));
+            let q = idle.max_by(|&p, &q| self.quiet(p, t).total_cmp(&self.quiet(q, t))).filter(|_| enemies.len() > 1).unwrap_or(foe);
+            self.bot_raid(owner, level, a, &army, q, base, t);
             if !hot {
                 self.bot_help(owner, a, &army, base, t);
             }
