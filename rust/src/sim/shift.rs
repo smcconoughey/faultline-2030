@@ -8,7 +8,7 @@ use super::abilities::unit_def;
 use super::*;
 
 /// How long after its shot the enemy's guns still aim at where it stood.
-const REPLY: u64 = 3 * TICKS_PER_SECOND as u64;
+const REPLY: u64 = TICKS_PER_SECOND as u64 / 2;
 
 impl Game {
     pub(super) fn update_shift(&mut self) {
