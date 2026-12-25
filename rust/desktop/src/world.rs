@@ -1542,8 +1542,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let off = crate::digs::out_of(&slots, (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0), t.stage() as u8, (x, z));
                     deep * (1.0 - ((off - 0.45) / 0.6).clamp(0.0, 1.0))
                 }
-                // Swimmers: head and shoulders out of the water.
-                _ if e.tac.swimming => gy + 1.15 + (time * 1.7 + e.id as f32).sin() * 0.06,
                 _ => 0.0,
             };
             v.sunk += (sunk - v.sunk) * (dt * 5.0).min(1.0);
@@ -1690,6 +1688,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 pinned: e.tac.pin_until > g.tick,
                 dug: e.dig.stage() > faultline_core::DigStage::None,
                 sniper: def.is_some_and(|d| !d["ghillie"].is_null()),
+                swim: e.tac.swimming,
                 busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }),
                 scale,
             };
@@ -1853,6 +1852,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let paved = map_paved.as_ref().is_some_and(|f| f(x, z));
             if gy < 0.2 && mk == "inf" && m.world.map3d.as_ref().is_some_and(|(_, w)| w.height(x, z) < 0.12) {
                 m.world.fx.wade(Vec3::new(x, 0.0, z), dt);
+                if e.tac.swimming {
+                    m.world.fx.wake(Vec3::new(x, 0.0, z), fwd, 0.45, moving, dt);
+                }
             }
             if !paved && gy > 0.3 {
                 m.world.fx.kick(Vec3::new(x, gy, z), fwd, if mk == "inf" { r * 0.5 } else { r }, moving.min(1.0), cover, &cover_cols, dt);
