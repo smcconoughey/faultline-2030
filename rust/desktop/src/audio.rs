@@ -23,9 +23,9 @@
 //! - loops (engines, wind, surf) have one voice a kind, which
 //!   `soundscape.rs` steers;
 //! - the music bus plays a [`Mix`] of tracks. All but the ambient bed are cut
-//!   to loop exactly and share one grid (108 bpm), so changes wait for a bar
-//!   line and a faction's three layers run in step. It ducks under big
-//!   explosions, and goes quiet for the stinger at the end of a match;
+//!   to loop exactly, in whole bars ([`grid`]), so changes wait for a bar line
+//!   and the three states of a faction's score run in step. It ducks under
+//!   big explosions, and goes quiet for the stinger at the end of a match;
 //! - a stereo-linked compressor with the browser's settings, then a soft
 //!   ceiling, so the mix gets denser, not distorted;
 //! - speech (`voice.rs`) joins between the two, the commander in the middle
@@ -378,8 +378,14 @@ impl Default for Steer {
 const MUSIC_BASE: f32 = 0.38;
 /// Seconds the music that was on takes to clear when a match starts or is left.
 const MUSIC_CUT: f32 = 2.0;
-/// Source frames in a bar of every looping track: 108 bpm at 44.1 kHz.
-const BAR: f64 = 98_000.0;
+/// Bars in a phrase: the music only calms down where one ends.
+const PHRASE: i64 = 4;
+/// Seconds one state of a faction's music takes to give way to the next:
+/// at once on the way up, slowly on the way down.
+const DROP: f32 = 0.05;
+const EASE: f32 = 3.0;
+/// Seconds the end of a section rings into the next when the order changes.
+const RING: f32 = 0.06;
 /// Seconds the music takes to make way for a stinger, and how long before
 /// the stinger's end it starts to come back.
 const HUSH: f32 = 0.6;
@@ -398,7 +404,8 @@ pub enum Track {
     Menu,
     /// The ambient bed: lobbies, and after a match that was only watched.
     Ambient,
-    /// The faction's score in three layers: each plays over the ones before.
+    /// The faction's music for each state of a match. All three keep step, so
+    /// one can take over from another in the middle of a phrase.
     Calm,
     Tension,
     Battle,
@@ -421,7 +428,7 @@ impl Track {
     fn index(self) -> usize {
         self as usize
     }
-    fn layer(self) -> bool {
+    fn state(self) -> bool {
         matches!(self, Track::Calm | Track::Tension | Track::Battle)
     }
 }
@@ -443,12 +450,35 @@ impl Mix {
     }
 }
 
+/// How strong the music of a match is in a mix: 0 calm, 1 tension, 2 battle.
+/// A track well under its full level does not count.
+fn heat(mix: &[f32; Track::N]) -> usize {
+    let on = |t: Track| mix[t.index()] > 0.7;
+    if on(Track::Battle) { 2 } else { usize::from(on(Track::Tension)) }
+}
+
+/// Source frames in a bar of a piece, and the bars where a section starts
+/// with everything playing: a fight comes in at one of them, and once they
+/// have all been heard they follow each other in any order.
+fn grid(name: &str) -> (f64, &'static [i64]) {
+    match name.split('-').next() {
+        Some("us") => (98_000.0, &[0, 4, 12, 32, 40, 56]),
+        Some("china") => (88_200.0, &[0, 8, 28, 36, 52]),
+        Some("nkorea") => (98_000.0, &[0, 8, 16, 28]),
+        Some("ashfall") => (98_000.0, &[0, 8, 16, 22, 32]),
+        Some("uk") => (84_000.0, &[0, 16, 36, 44, 60]),
+        Some("russia") => (115_200.0, &[0, 8, 26, 34, 44]),
+        _ => (98_000.0, &[0]),
+    }
+}
+
 /// How one track is played.
 struct Score {
     /// Level trim: the bed sits at -22 LUFS, a full battle well above it;
-    /// one trim for all but the bed keeps the steps between them.
+    /// one trim for the three states of a match keeps the steps between them.
     gain: f32,
-    /// Seconds to come all the way in, and to go all the way out.
+    /// Seconds to come all the way in, and to go all the way out. The states
+    /// of a match go by [`DROP`] and [`EASE`] instead.
     rise: f32,
     fall: f32,
     /// Seconds the faded end of one pass overlaps the start of the next,
@@ -457,14 +487,11 @@ struct Score {
 }
 
 fn score(t: Track) -> Score {
-    const THEME: f32 = 0.7;
     let (gain, rise, fall, overlap) = match t {
-        Track::Menu => (THEME, 4.0, 4.0, None),
+        Track::Menu => (0.7, 4.0, 4.0, None),
         Track::Ambient => (1.0, 8.0, 8.0, Some(2.6)),
-        Track::Calm => (THEME, 4.0, 5.0, None),
-        Track::Tension => (THEME, 2.2, 9.0, None),
-        Track::Battle => (THEME, 1.1, 7.0, None),
-        Track::Victory | Track::Defeat => (0.85, 0.0, 0.0, None),
+        Track::Calm | Track::Tension | Track::Battle => (0.78, EASE, EASE, None),
+        Track::Victory | Track::Defeat => (0.99, 0.0, 0.0, None),
     };
     Score {
         gain,
@@ -475,9 +502,9 @@ fn score(t: Track) -> Score {
 }
 
 /// A track's file in `audio/` or `audio/music/`, without its extension.
-/// `house` is the faction whose layers to play (`us`, `china`...).
+/// `house` is the faction whose music to play (`us`, `china`...).
 fn tune_file(t: Track, house: &str) -> &'static str {
-    let layer = match t {
+    let state = match t {
         Track::Menu => return "menu",
         Track::Ambient => return "faultline-ambient",
         Track::Victory => return "victory",
@@ -486,7 +513,7 @@ fn tune_file(t: Track, house: &str) -> &'static str {
         Track::Tension => "tension",
         Track::Battle => "battle",
     };
-    let name = format!("{house}-{layer}");
+    let name = format!("{house}-{state}");
     files::MUSIC
         .iter()
         .find(|(n, _)| *n == name)
@@ -609,7 +636,7 @@ impl Bank {
     fn load(&self, i: usize) {
         if self.takes[i].get().is_none() {
             let (name, b) = files::EFFECTS[i];
-            if let Some(t) = ogg_tune(crate::tour::asset(&format!("fx/{name}.ogg"), b)) {
+            if let Some(t) = ogg_tune("", crate::tour::asset(&format!("fx/{name}.ogg"), b)) {
                 let _ = self.takes[i].set(Arc::new(Take { pcm: t.pcm, ch: t.ch, rate: t.rate }));
             }
         }
@@ -642,6 +669,9 @@ struct Tune {
     pcm: Box<[i16]>,
     ch: usize,
     rate: f32,
+    /// See [`grid`].
+    bar: f64,
+    cues: &'static [i64],
 }
 
 impl Tune {
@@ -669,7 +699,7 @@ impl Tune {
 
 /// Ogg Vorbis, whole or not at all: a theme that came out short would
 /// click every time it looped.
-fn ogg_tune(b: &[u8]) -> Option<Tune> {
+fn ogg_tune(name: &str, b: &[u8]) -> Option<Tune> {
     let mut r = lewton::inside_ogg::OggStreamReader::new(std::io::Cursor::new(b)).ok()?;
     let ch = usize::from(r.ident_hdr.audio_channels);
     let rate = r.ident_hdr.audio_sample_rate as f32;
@@ -686,16 +716,19 @@ fn ogg_tune(b: &[u8]) -> Option<Tune> {
         return None;
     }
     pcm.truncate(pcm.len() / ch * ch);
+    let (bar, cues) = grid(name);
     Some(Tune {
         pcm: pcm.into_boxed_slice(),
         ch,
         rate,
+        bar,
+        cues,
     })
 }
 
 fn load_tune(name: &str) -> Option<Arc<Tune>> {
     let (_, b) = files::MUSIC.iter().find(|(n, _)| *n == name)?;
-    ogg_tune(crate::tour::asset(&format!("{name}.ogg"), b)).map(Arc::new)
+    ogg_tune(name, crate::tour::asset(&format!("{name}.ogg"), b)).map(Arc::new)
 }
 
 /// Decodes what the mixer has been told to have ready, on a thread of its
@@ -752,6 +785,7 @@ fn cubic(y0: f32, y1: f32, y2: f32, y3: f32, t: f32) -> f32 {
 }
 
 /// One pass of a track on the music bus.
+#[derive(Clone)]
 struct Pass {
     tune: Arc<Tune>,
     track: Track,
@@ -914,6 +948,13 @@ struct Mixer {
     /// wanted at the last bar line), and how much of it is on.
     want: [f32; Track::N],
     aim: [f32; Track::N],
+    /// Seconds the states of a match take to change places.
+    turn: f32,
+    /// The bar the section playing starts at, how many there have been, and
+    /// the dice for the order.
+    cue: i64,
+    sections: usize,
+    rng: u32,
     level: [f32; Track::N],
     /// The bus is just back on: what starts now starts at its level.
     resumed: bool,
@@ -944,6 +985,10 @@ impl Mixer {
             tunes: Default::default(),
             want: [0.0; Track::N],
             aim: [0.0; Track::N],
+            turn: EASE,
+            cue: -1,
+            sections: 0,
+            rng: 0x2545_f491,
             level: [0.0; Track::N],
             resumed: false,
             passes: Vec::with_capacity(MAX_PASSES + 1),
@@ -954,21 +999,23 @@ impl Mixer {
         }
     }
 
-    /// The pass the bar lines are read from: a faction layer first, then
+    /// The pass the bar lines are read from: a faction's music first, then
     /// any other track on the grid.
     fn lead(&self) -> Option<&Pass> {
         let on = |p: &&Pass| p.loose.is_none() && p.wrap;
         let mut grid = self.passes.iter().filter(on);
         let first = grid.next()?;
-        Some(if first.track.layer() { first } else { grid.find(|p| p.track.layer()).unwrap_or(first) })
+        Some(if first.track.state() { first } else { grid.find(|p| p.track.state()).unwrap_or(first) })
     }
 
     /// Keep the music going. A change in what is wanted takes effect at the
-    /// next bar line. A track then comes in, a faction layer in step with
-    /// the others and anything else from its top, and one that is no longer
-    /// wanted goes out and stops. A new pass of the bed starts while the
-    /// last one fades; the rest wrap round by themselves. It all stops when
-    /// the bus is off, and starts from the top when it comes back.
+    /// next bar line, or at the end of the phrase if it is for less. A track
+    /// then comes in, the states of a match in step with each other and
+    /// anything else from its top, and one that is no longer wanted goes out
+    /// and stops. A fight cuts in at the start of a section. A new pass of
+    /// the bed starts while the last one fades; the rest wrap round by
+    /// themselves. It all stops when the bus is off, and starts from the top
+    /// when it comes back.
     fn tend_music(&mut self) {
         let m = Bus::Music as usize;
         if self.target[m] <= 1e-4 {
@@ -995,11 +1042,24 @@ impl Mixer {
         if self.passes.is_empty() {
             self.open = 1.0;
         }
-        let bar = self.lead().map(|p| (p.pos / BAR) as i64);
-        if bar.is_none() || bar != self.bar {
+        let bar = self.lead().map(|p| (p.pos / p.tune.bar) as i64);
+        let loaded = (0..Track::N).all(|i| self.want[i] <= 0.0 || self.tunes[i].is_some());
+        if bar.is_none() {
             self.aim = self.want;
+            self.turn = EASE;
+            (self.cue, self.sections) = (-1, 0);
+        } else if bar != self.bar && loaded && self.aim != self.want {
+            let up = heat(&self.want) > heat(&self.aim);
+            if up || bar.is_some_and(|b| b % PHRASE == 0) {
+                self.aim = self.want;
+                self.turn = if up { DROP } else { EASE };
+            }
         }
+        let new = bar.filter(|_| bar != self.bar);
         self.bar = bar;
+        if let Some(b) = new {
+            self.wander(b);
+        }
         for t in Track::ALL {
             let i = t.index();
             let live = |p: &Pass| p.track == t && p.loose.is_none();
@@ -1024,19 +1084,62 @@ impl Mixer {
                 continue;
             };
             if !on {
-                self.level[i] = if self.resumed { self.aim[i] } else { 0.0 };
+                let at_once = self.resumed || t.state() && self.turn == DROP;
+                self.level[i] = if at_once { self.aim[i] } else { 0.0 };
             }
             self.start_pass(t, tune);
         }
         self.resumed = false;
     }
 
+    /// The section to go to at bar `b`: the next one, or any but the last
+    /// once they have all been played.
+    fn section(&mut self, tune: &Tune, b: i64) -> i64 {
+        let c = tune.cues;
+        let next = c.iter().position(|c| *c >= b).unwrap_or(0);
+        let i = if self.sections < c.len() {
+            next
+        } else {
+            self.rng ^= self.rng << 13;
+            self.rng ^= self.rng >> 17;
+            self.rng ^= self.rng << 5;
+            (next + self.rng as usize % (c.len() - 1).max(1)) % c.len()
+        };
+        self.sections += 1;
+        self.cue = c[i];
+        c[i]
+    }
+
+    /// Where a section ends another may follow than the one written there.
+    fn wander(&mut self, b: i64) {
+        let on = |p: &Pass| p.track.state() && p.loose.is_none();
+        let Some(i) = self.passes.iter().position(on) else {
+            return;
+        };
+        let (tune, t) = (self.passes[i].tune.clone(), self.passes[i].track.index());
+        let steady = self.aim[t] == self.level[t] && self.passes.iter().filter(|p| on(p)).count() == 1;
+        if !steady || b == self.cue || !tune.cues.contains(&b) {
+            return;
+        }
+        let to = self.section(&tune, b);
+        if to != b && self.passes.len() < MAX_PASSES {
+            let mut end = self.passes[i].clone();
+            end.loose = Some((self.level[t] * self.open, 1.0 / (RING * self.rate)));
+            self.passes.push(end);
+            self.passes[i].pos = to as f64 * tune.bar;
+            self.bar = Some(to);
+        }
+    }
+
     fn start_pass(&mut self, track: Track, tune: Arc<Tune>) {
         let s = score(track);
-        let pos = match self.lead() {
+        let pos = match self.lead().map(|p| p.pos) {
+            Some(p) if track.state() && self.turn == DROP => {
+                let b = (p / tune.bar) as i64;
+                self.section(&tune, b) as f64 * tune.bar
+            }
             Some(p) if s.overlap.is_none() => {
-                let len = tune.frames() as f64;
-                if track.layer() { p.pos % len } else { p.pos % BAR }
+                if track.state() { p % tune.frames() as f64 } else { p % tune.bar }
             }
             _ => 0.0,
         };
@@ -1120,8 +1223,18 @@ impl Mixer {
         }
     }
 
-    /// Mix `frames` stereo frames into `out` (interleaved L, R).
-    fn process(&mut self, out: &mut [[f32; 2]]) {
+    /// Mix the next stereo frames into `out`, in blocks that end at the bar
+    /// lines of the music: what starts on one is on time.
+    fn process(&mut self, mut out: &mut [[f32; 2]]) {
+        while !out.is_empty() {
+            let line = self.lead().map_or(out.len(), |p| ((p.tune.bar - p.pos % p.tune.bar) / p.step).ceil() as usize);
+            let (block, rest) = out.split_at_mut(line.clamp(1, out.len()));
+            self.block(block);
+            out = rest;
+        }
+    }
+
+    fn block(&mut self, out: &mut [[f32; 2]]) {
         self.tend_music();
         let n = out.len();
         if self.scratch.len() < n {
@@ -1162,11 +1275,12 @@ impl Mixer {
             l.mix(buf, self.rate, awake, self.duck);
         }
         let music = Bus::Music as usize;
-        let (from, aim, rate) = (self.level, self.aim, self.rate);
+        let (from, aim, rate, turn) = (self.level, self.aim, self.rate, self.turn);
         // A track's level `k` frames into this block.
         let slew = Track::ALL.map(|t| {
             let s = score(t);
-            (1.0 / (s.rise.max(0.01) * rate), 1.0 / (s.fall.max(0.01) * rate))
+            let (rise, fall) = if t.state() { (turn, turn) } else { (s.rise.max(0.01), s.fall.max(0.01)) };
+            (1.0 / (rise * rate), 1.0 / (fall * rate))
         });
         let level_at = |i: usize, k: usize| {
             if aim[i] > from[i] {
@@ -1793,7 +1907,7 @@ pub struct Scene {
     /// The start of the match on screen, if there is one: when it changes,
     /// what was on clears and the new music starts from the top.
     pub since: Option<Instant>,
-    /// Whose layers [`Track::Calm`] and the others are.
+    /// Whose [`Track::Calm`] and the others are.
     pub house: &'static str,
     /// Tracks to have ready besides those in the mix.
     pub ready: Vec<Track>,
@@ -1881,7 +1995,7 @@ mod tests {
     fn every_track_is_embedded_and_decodes() {
         for house in crate::soundtrack::HOUSES {
             for t in Track::ALL {
-                if !t.layer() && house != crate::soundtrack::HOUSES[0] {
+                if !t.state() && house != crate::soundtrack::HOUSES[0] {
                     continue;
                 }
                 let name = tune_file(t, house);
@@ -1889,7 +2003,7 @@ mod tests {
                 assert_eq!(tune.ch, 2, "{name}");
                 assert!(tune.seconds() > 5.0, "{name}");
                 if score(t).overlap.is_none() && score(t).rise > 0.0 {
-                    assert_eq!(tune.frames() as f64 % BAR, 0.0, "{name} is not whole bars");
+                    assert_eq!(tune.frames() as f64 % tune.bar, 0.0, "{name} is not whole bars");
                 }
             }
         }
@@ -1984,6 +2098,8 @@ mod tests {
             pcm: vec![3000; 2 * 48_000 * 8].into_boxed_slice(),
             ch: 2,
             rate: 48_000.0,
+            bar: 98_000.0,
+            cues: &[0],
         });
         let mut m = Mixer::new(48_000.0);
         m.tunes[Track::Ambient.index()] = Some(bed);
