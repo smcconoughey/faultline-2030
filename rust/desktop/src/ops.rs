@@ -288,9 +288,11 @@ pub fn clocks(ui: &mut egui::Ui, p: &Painter, m: &mut Match, screen: Rect, top: 
     y
 }
 
-/// The place where your own raid is picked up, drawn on the ground.
+/// The place where your own raid is picked up, drawn on the ground once the
+/// men are down.
 pub fn spots(m: &Match, p: &Painter, at: impl Fn(f32, f32) -> Option<Pos2>) {
-    for (x, z) in pickups(m) {
+    let down = |r: &&Raid| r.owner == m.me && !m.spectate && matches!(r.stage, Stage::Ground | Stage::Return | Stage::Boarding);
+    for (x, z) in m.game().raids.iter().filter(down).map(|r| r.at) {
         let rim: Vec<Pos2> = (0..64)
             .filter_map(|i| {
                 let (s, c) = (i as f32 / 64.0 * std::f32::consts::TAU).sin_cos();
@@ -301,7 +303,7 @@ pub fn spots(m: &Match, p: &Painter, at: impl Fn(f32, f32) -> Option<Pos2>) {
         if rim.len() < 64 {
             continue;
         }
-        for (w, c) in [(5.0, hexa(0x00000080)), (2.4, theme::sig(0x66ff99))] {
+        for (w, c) in [(3.0, hexa(0x00000080)), (1.4, theme::sig(0x66ff99))] {
             p.add(egui::Shape::Path(egui::epaint::PathShape::closed_line(rim.clone(), Stroke::new(w, c))));
         }
     }
