@@ -18,7 +18,8 @@
 //! To play by hand: `wait:<secs>` goes on without the bot, `sel:<unit>[,<n>]` selects your
 //! nearest ones, `on:<unit or role>` looks at the nearest and rests the mouse on it, `on:house` on an
 //! empty town building, `on:held` on one of theirs with men in it, `enemy:<unit>,<x>,<z>` puts one of theirs down and `inside:<unit>` puts one in the
-//! nearest empty house, `key:<name>` presses a key, `press` clicks where the mouse is.
+//! nearest empty house, `theirs_at:<unit>,<role>` sends theirs of that kind at your building,
+//! `raided:<power>` is that power used on your headquarters, `key:<name>` presses a key, `press` clicks where the mouse is.
 use crate::{cat, hud, Ended, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
@@ -224,6 +225,24 @@ pub fn show(m: &mut Match, k: usize) {
                 let target = m.game().civ.iter().find(|s| house.is_some_and(|h| s.vacant.as_ref().is_some_and(|v| (v.x, v.z) == (h.0, h.1)))).map(|s| s.id);
                 let went = target.map(|t| m.src.game_mut().command(foe, faultline_core::Command::Enter { ids: new, target: t }));
                 eprintln!("FL_HUD: {arg}: {:?} {:?}", done.err(), went);
+            }
+            "raided" | "theirs_at" => {
+                let foe = (0..m.game().players.len()).find(|&p| m.game().players[p].team != m.team()).unwrap_or(0);
+                let (what, role) = arg.split_once(',').unwrap_or((arg, "hq"));
+                let mine = near(m, |e| e.owner == me && e.kind == EntityKind::Building && e.construction.is_none() && cat::role_of(e) == role).first().copied();
+                let Some((target, x, z)) = mine.and_then(|id| m.game().entities.get(&id)).map(|e| (e.id, e.x, e.z)) else { continue };
+                let ids: Vec<_> = near(m, |e| e.owner == foe && e.catalog_id.as_deref() == Some(what));
+                let g = m.src.game_mut();
+                let done = if w == "raided" {
+                    let p = &mut g.players[foe];
+                    p.rank = p.rank.max(1);
+                    p.researched_powers.insert(what.to_owned(), true);
+                    p.powers.iter_mut().filter(|s| s.id == what).for_each(|s| s.left = 0);
+                    g.command(foe, faultline_core::Command::ActivatePower { power_id: what.to_owned(), x, z })
+                } else {
+                    g.command(foe, faultline_core::Command::Attack { ids, target })
+                };
+                eprintln!("FL_HUD: {w} {arg}: {done:?}");
             }
             "mouse" | "click" | "twice" | "right" => {
                 if let &[x, y] = &n[..] {
