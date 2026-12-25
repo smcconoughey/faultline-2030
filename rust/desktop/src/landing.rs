@@ -222,7 +222,7 @@ impl Landing {
     pub fn fly(&mut self, g: &Game, models: &Models, e: &Entity, scale: f32, ground: impl Fn(f32, f32) -> f32) -> Option<Pose> {
         let l = g.lifts.iter().find(|l| l.craft == e.id)?;
         let now = self.now;
-        let top = e.spec.speed_milli as f32 / 1000.0;
+        let top = (e.spec.speed_milli as f32 / 1000.0).max(1.0);
         let i = match self.craft.iter().position(|c| c.id == e.id) {
             Some(i) => i,
             None => {
