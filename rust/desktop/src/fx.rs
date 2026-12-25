@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 mod fall;
 mod sea;
+mod walls;
 pub use sea::Form;
+pub use walls::{Faces, Scar};
 
 /// One particle as the GPU draws it (64 bytes).
 #[repr(C)]
@@ -140,6 +142,8 @@ pub struct Volley {
     pub dark: bool,
     /// A ship it is aimed at, and the spot in her own axes.
     pub ship: Option<(u32, Vec3)>,
+    /// The mark it will leave on a building.
+    pub scar: Option<Scar>,
 }
 
 /// A shot in flight.
@@ -203,8 +207,9 @@ struct Burn {
     fire: f32,
     smoke: f32,
     seed: f32,
-    /// A damaged building's: kept going by `hurt`, 0-1 how far it is up.
-    kept: Option<(f32, f32)>,
+    /// A damaged building's: kept going by `hurt`, 0-1 how far it is up, how
+    /// long since, and which fire of which building.
+    kept: Option<(f32, f32, u64)>,
 }
 
 /// A damaged vehicle's smoke, which goes where it goes.
@@ -327,6 +332,15 @@ pub struct Fx {
     wrecks: Vec<Wreck>,
     burns: Vec<Burn>,
     limps: Vec<Limp>,
+    /// Marks on buildings, and which of those stand this frame, how sound.
+    scars: Vec<Scar>,
+    standing: Vec<(u32, f32)>,
+    /// Where hits have thrown up dust, when and how much; and how much hung
+    /// there already before the one being shown.
+    stirred: Vec<(Vec3, f32, f32)>,
+    murk: f32,
+    /// The foot of the wall being struck: nothing lies flat up there.
+    foot: Option<Vec3>,
     hulls: HashMap<u32, sea::Hull>,
     trails: Vec<Trail>,
     later: Vec<(f32, Cue)>,
@@ -395,6 +409,15 @@ impl Fx {
             return;
         }
         let add = matches!(kind, Kind::Glow | Kind::Streak | Kind::Beam);
+        // Many hits on one spot don't add up to a wall of smoke.
+        let a = match kind {
+            Kind::Smoke | Kind::Skirt => a / (1.0 + 0.5 * self.murk),
+            Kind::Earth => a / (1.0 + 0.15 * self.murk),
+            _ => a,
+        };
+        if kind == Kind::Smoke && self.murk > 0.0 && a < 0.05 {
+            return;
+        }
         let seed = self.rnd(0.0, 0.999);
         self.parts.push(P { p, v, age: 0.0, life: life.max(0.02), s0, s1, c, a, kind, lift, drag, add, open: self.open, seed, x });
     }
@@ -443,6 +466,9 @@ impl Fx {
         if self.at_sea(p) {
             return self.ring(p, r0, r1, life * 1.3, a);
         }
+        if self.foot.is_some() {
+            return;
+        }
         self.emit(Kind::Skirt, p + Vec3::Y * 0.15, Vec3::ZERO, life, r0 * 2.0, r1 * 2.0, c, a, 0.0, 0.0);
     }
     /// A tongue of fire from `p` along `d`, `len` long.
@@ -450,11 +476,24 @@ impl Fx {
         self.emit(Kind::Jet, p, d * len, life, wide, wide, [heat, 0.0, 0.5], 1.0, 0.0, 0.0);
     }
     pub(crate) fn ground_glow(&mut self, p: Vec3, size: f32, dur: f32) {
+        let p = self.foot.unwrap_or(p);
         let wet = f32::from(u8::from(self.at_sea(p)));
         self.put(Kind::Disc, p + Vec3::Y * 0.2, Vec3::ZERO, dur, size * 2.0, size * 2.6, [1.4, 0.7, 0.22], 0.6, 0.0, 0.0, wet);
         if let Some(q) = self.parts.last_mut().filter(|q| q.kind == Kind::Disc) {
             q.add = true;
         }
+    }
+    /// Dust still hanging round `p`: about 1 for a shell just now.
+    fn murk(&self, p: Vec3) -> f32 {
+        self.stirred.iter().filter(|s| (s.0 - p).length_squared() < 30.0).map(|s| s.2 * (-(self.time - s.1) / 2.4).exp()).sum()
+    }
+    fn stir(&mut self, p: Vec3, much: f32) {
+        let time = self.time;
+        self.stirred.retain(|s| time - s.1 < 8.0);
+        if self.stirred.len() >= 64 {
+            self.stirred.remove(0);
+        }
+        self.stirred.push((p, time, much));
     }
     /// How full the particle pool is, 0-1.
     pub(crate) fn load(&self) -> f32 {
@@ -496,6 +535,9 @@ impl Fx {
         self.scorch_for(p, size, 600.0);
     }
     pub(crate) fn scorch_for(&mut self, p: Vec3, size: f32, life: f32) {
+        if self.foot.is_some() {
+            return;
+        }
         // Keep persistent battle scars capped so long matches stay fast.
         let scorches = self.parts.iter().filter(|q| q.kind == Kind::Disc && !q.add).count();
         if scorches >= 260 {
@@ -587,7 +629,8 @@ impl Fx {
             let wait = i as f32 * gap;
             let mut v = v;
             if i > 0 {
-                v.to += self.any() * stray;
+                let off = self.any() * stray;
+                v.to += v.scar.take().map_or(off, |s| off.reject_from_normalized(s.out()));
                 self.later.push((wait, Cue::Muzzle(v)));
             } else {
                 self.muzzle(v);
@@ -722,7 +765,20 @@ impl Fx {
     }
 
     /// What a shot does where it lands, having come along `d`.
-    fn impact(&mut self, mut v: Volley, d: Vec3) {
+    fn impact(&mut self, v: Volley, d: Vec3) {
+        use DamageKind as D;
+        self.murk = self.murk(v.to);
+        let much = match v.kind {
+            D::Bullet | D::None => 0.12,
+            D::Autocannon => 0.35,
+            _ => 1.0,
+        };
+        self.stir(v.to, much);
+        self.land_on(v, d);
+        (self.murk, self.foot) = (0.0, None);
+    }
+
+    fn land_on(&mut self, mut v: Volley, d: Vec3) {
         use DamageKind as D;
         if v.ship.is_some() && self.ship_under(v.to).is_none() {
             // She has moved on: it goes into the water.
@@ -743,6 +799,15 @@ impl Fx {
         }
         let (land, dust) = if aboard.is_some() { (Land::Paved, [0.6, 0.59, 0.57]) } else { self.land(p) };
         let up = (back * 0.5 + Vec3::Y).normalize();
+        if let Some(s) = v.scar {
+            self.scar(s);
+        }
+        // Out of the wall it struck, and the ground at the foot of that.
+        let out = v.scar.map_or(back, |s| (s.out() + back * 0.4).normalize_or(back));
+        self.foot = self.world.as_ref().filter(|_| v.hit == Hit::Masonry).map(|w| {
+            let q = p + flat(out) * 1.2;
+            q.with_y(w.height(q.x, q.z).max(0.0).min(p.y))
+        });
         match kind {
             D::Bullet | D::None | D::Autocannon => {
                 let auto = kind == D::Autocannon;
@@ -753,8 +818,8 @@ impl Fx {
                         self.shower(p, (back + Vec3::Y * 0.6).normalize(), if auto { 7.0 } else { 3.0 }, 9.0 * s.sqrt(), 0.8);
                     }
                     Hit::Masonry => {
-                        let l = self.rnd(0.7, 1.2);
-                        self.smoke(p, back * 2.2 + Vec3::Y * 0.4, l, 0.35 * s, 1.3 * s, [0.72, 0.69, 0.64], 0.6, -0.4, 2.2);
+                        let l = self.rnd(0.6, 1.0);
+                        self.smoke(p, out * 2.2 + Vec3::Y * 0.4, l, 0.3 * s, 1.15 * s, [0.66, 0.63, 0.58], 0.5, -0.4, 2.2);
                         self.chunks(p, s, 4.5, 0.2, 0.1 * s, [0.5, 0.47, 0.43], 0.0);
                     }
                     _ if land == Land::Water => self.splash(p, 0.45 * s),
@@ -772,7 +837,7 @@ impl Fx {
                     self.smoke(p + up * 0.3, up * 1.3, l, 0.7, 2.0, mix([0.3, 0.29, 0.28], dust, 0.4), 0.5, 0.2, 1.4);
                 }
             }
-            D::Cannon if v.splash <= 1.8 => match v.hit {
+            D::Cannon if v.splash <= if v.hit == Hit::Masonry { 2.5 } else { 1.8 } => match v.hit {
                 Hit::Armour => {
                     // A hard white flash, a sheet of sparks and spall, little fire.
                     self.star(p, 4.4, 0.07, [1.0, 0.92, 0.75]);
@@ -786,14 +851,15 @@ impl Fx {
                 }
                 Hit::Masonry => {
                     self.star(p, 3.2, 0.06, [1.0, 0.9, 0.7]);
-                    self.fire(p + back * 0.4, back * 2.0, 0.34, 1.0, 2.6, 1.1, 0.6, 1.0);
-                    for _ in 0..3 {
-                        let v = (back + self.any() * 0.6) * self.rnd(3.0, 7.5) + Vec3::Y * 0.6;
-                        let (l, s1) = (self.rnd(1.8, 3.2), self.rnd(3.2, 4.8));
-                        self.smoke(p + back * 0.4, v, l, 1.3, s1, [0.7, 0.67, 0.62], 0.8, -0.25, 2.4);
+                    self.fire(p + out * 0.4, out * 2.0, 0.34, 1.0, 2.4, 1.1, 0.6, 1.0);
+                    // Dust in one short burst out of the hole, chips a long way.
+                    for k in 0..2 {
+                        let v = (out + self.any() * 0.45) * (3.0 + 3.5 * k as f32) + Vec3::Y * 0.5;
+                        let (l, s1) = (self.rnd(1.1, 1.9), self.rnd(2.4, 3.4));
+                        self.smoke(p + out * 0.3, v, l, 1.0, s1, [0.60, 0.575, 0.53], 0.62, -0.5, 2.6);
                     }
-                    self.chunks(p + back * 0.4, 7.0, 8.0, 0.1, 0.26, [0.52, 0.49, 0.45], 0.0);
-                    self.shower(p, back, 5.0, 14.0, 0.9);
+                    self.chunks(p + out * 0.4, 9.0, 8.0, 0.1, 0.26, [0.44, 0.415, 0.38], 0.0);
+                    self.shower(p, out, 5.0, 14.0, 0.9);
                 }
                 _ => self.fountain(p, 1.9, 0.5, land, dust),
             },
@@ -809,9 +875,13 @@ impl Fx {
                 self.chunks(p, 5.0, 10.0, 0.4, 0.2, if v.hit == Hit::Masonry { [0.5, 0.47, 0.43] } else { [0.17, 0.16, 0.155] }, 0.8);
                 self.later.push((0.32, Cue::Soot(p + Vec3::Y * 0.8, 1.9)));
                 self.ground_glow(p, 3.6, 0.3);
+                if v.hit == Hit::Masonry {
+                    self.smoke(p + out * 0.4, out * 5.0 + Vec3::Y * 0.5, 1.6, 1.1, 3.2, [0.60, 0.575, 0.53], 0.6, -0.4, 2.5);
+                }
                 self.skirt(p, 1.0, 4.6, 1.1, 0.6, dust);
                 self.scorch(p, 4.2);
             }
+            D::Arty if v.hit == Hit::Masonry => self.he(p, v.splash.max(2.4), 0),
             D::Arty => self.fountain(p, v.splash.max(2.4), 1.0, land, dust),
             D::Bomb => self.he(p, v.splash.max(3.0) * 1.35, 0),
             D::Cannon | D::Missile | D::Rocket | D::Charge => self.he(p, v.splash.max(2.2), 0),
@@ -968,6 +1038,8 @@ impl Fx {
         match c {
             Cue::Muzzle(v) => self.muzzle(v),
             Cue::Soot(p, s) => {
+                // Less its own dust.
+                self.murk = (self.murk(p) - 0.9).max(0.0);
                 // A small shell leaves a grey puff, a big fire brown-black smoke
                 // that hangs, drawn in and clear of the ground.
                 let big = ((s - 1.6) / 1.8).clamp(0.0, 1.0);
@@ -979,6 +1051,7 @@ impl Fx {
                     let o = self.any() * s * 0.35 + Vec3::Y * (k as f32 * 0.35 + 0.3 * big) * s;
                     self.put(Kind::Smoke, p + o, v, l, s * 1.5, s1 * 1.25, c, (0.26 + s * 0.08).min(0.6) + 0.22 * big, 0.2, 0.7, 0.8 + 0.3 * big);
                 }
+                self.murk = 0.0;
             }
             Cue::Cook(p, s) => {
                 let d = (Vec3::Y + self.any() * 0.35).normalize();
@@ -1087,15 +1160,26 @@ impl Fx {
 
     /// Damage smoke: call per frame for a hurt building. Grey under half its
     /// health, black with flames under a quarter, so it reads without a bar.
-    pub fn hurt(&mut self, p: Vec3, hp: f32, dt: f32) {
+    /// It comes out of the first hole shot in building `id`, near the end out of
+    /// the next as well, or out of its middle at `p` while there is none.
+    pub fn hurt(&mut self, id: u32, p: Vec3, hp: f32, dt: f32) {
+        let holes = self.holes(id);
         // It stands still, so its smoke can be one tall column.
-        let (fire, smoke, r) = if hp < 0.25 { (1.0, 1.0, 2.2) } else { (0.0, 0.62, 1.4) };
-        if let Some(b) = self.burns.iter_mut().find(|b| b.kept.is_some() && (b.p - p).length_squared() < 0.5) {
+        let (fire, smoke, r) = if hp < 0.25 { (1.0, 0.86, 1.8) } else { (0.0, 0.62, 1.4) };
+        let whose = u64::from(id) * 2;
+        self.keep_burning(whose, holes[0].unwrap_or(p), fire, smoke, r, dt);
+        if let Some(q) = holes[1].filter(|_| hp < 0.14) {
+            self.keep_burning(whose + 1, q, 1.0, 0.0, 1.3, dt);
+        }
+    }
+    fn keep_burning(&mut self, whose: u64, p: Vec3, fire: f32, smoke: f32, r: f32, dt: f32) {
+        // Where it once took hold it stays.
+        if let Some(b) = self.burns.iter_mut().find(|b| b.kept.is_some_and(|k| k.2 == whose)) {
             let k = (dt * 1.5).min(1.0);
             (b.fire, b.smoke, b.r) = (b.fire + (fire - b.fire) * k, b.smoke + (smoke - b.smoke) * k, b.r + (r - b.r) * k);
-            b.kept = b.kept.map(|k| (k.0, 0.0));
+            b.kept = b.kept.map(|k| (k.0, 0.0, whose));
         } else {
-            self.burns.push(Burn { p, r, age: 0.0, life: 1e9, fire, smoke, seed: self.rnd(0.0, 0.99), kept: Some((0.0, 0.0)) });
+            self.burns.push(Burn { p, r, age: 0.0, life: 1e9, fire, smoke, seed: self.rnd(0.0, 0.99), kept: Some((0.0, 0.0, whose)) });
         }
     }
 
@@ -1384,7 +1468,7 @@ impl Fx {
     }
     /// A round landing that was not seen leaving.
     pub fn landed(&mut self, p: Vec3, kind: DamageKind, splash: f32) {
-        self.impact(Volley { from: p + Vec3::Y, feet: p, to: p, kind, splash, inf: false, hit: Hit::Ground, tracer: [1.0; 3], flight: 0.0, round: 0, dark: false, ship: None }, -Vec3::Y);
+        self.impact(Volley { from: p + Vec3::Y, feet: p, to: p, kind, splash, inf: false, hit: Hit::Ground, tracer: [1.0; 3], flight: 0.0, round: 0, dark: false, ship: None, scar: None }, -Vec3::Y);
     }
     /// A power's bomb or a saboteur's charge.
     pub fn blast(&mut self, p: Vec3, r: f32) {
@@ -1585,7 +1669,7 @@ impl Fx {
         self.trails.retain(|t| !t.knots.is_empty());
         for b in &mut self.burns {
             b.age += dt;
-            if let Some((up, idle)) = &mut b.kept {
+            if let Some((up, idle, _)) = &mut b.kept {
                 *idle += dt;
                 *up = (*up + if *idle < 0.4 { dt * 0.7 } else { -dt * 0.5 }).clamp(0.0, 1.0);
             }
@@ -1596,6 +1680,7 @@ impl Fx {
             l.up = (l.up + if l.idle < 0.4 { dt } else { -dt * 1.5 }).clamp(0.0, 1.0);
         }
         self.limps.retain(|l| l.idle < 0.4 || l.up > 0.0);
+        self.weather_scars(dt);
         self.wreckage(dt, &ground);
     }
 
@@ -1659,7 +1744,7 @@ impl Fx {
             }
             if done {
                 let mut v = s.v;
-                if v.hit != Hit::Air {
+                if v.hit != Hit::Air && v.scar.is_none() {
                     let gy = ground(v.to);
                     v.to.y = if v.hit == Hit::Ground { gy + 0.05 } else { v.to.y.clamp(gy, gy + 6.0) };
                 }
@@ -1981,6 +2066,7 @@ impl Fx {
                 out.push(self.flame(l.p - Vec3::Y * 0.4, 1.7 + l.r * 0.5, l.fire * l.up, l.seed));
             }
         }
+        self.draw_scars(&mut out);
         out.extend(self.shades.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
         out.extend(self.now.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
         // Wide marks are laid in tiles, or the ground between their corners
@@ -2002,7 +2088,7 @@ impl Fx {
                 3e5
             } else if (4.5..5.5).contains(&k) {
                 2e5
-            } else if s.grounded() {
+            } else if s.grounded() || k > 23.5 {
                 1e5
             } else if (12.5..13.5).contains(&k) {
                 // Fire bursts through the earth it lifts; sparks fly clear of both.
@@ -2039,7 +2125,7 @@ impl Burn {
     /// How far it is up, 0-1.
     fn level(&self) -> f32 {
         match self.kept {
-            Some((k, _)) => k,
+            Some((k, ..)) => k,
             None => (self.age * 0.8).clamp(0.0, 1.0) * ((self.life - self.age) / (self.life * 0.4)).clamp(0.0, 1.0),
         }
     }
@@ -2171,7 +2257,7 @@ pub mod dev {
             let to = |k: f32| Vec3::new(x + d.x * k, ground(x + d.x * k, z + d.z * k), z + d.z * k);
             let mut shot = |k: f32, kind, splash, inf, h, th, air: bool, flight, round| {
                 let hit = if air { Hit::Air } else if th > 0.3 { Hit::Armour } else { Hit::Ground };
-                fx.fired(Volley { from: p + Vec3::Y * h + d * if inf { 0.6 } else { 3.2 }, feet: p, to: to(k) + Vec3::Y * th, kind, splash, inf, hit, tracer: [1.6, 0.75, 0.28], flight, round, dark: false, ship: None });
+                fx.fired(Volley { from: p + Vec3::Y * h + d * if inf { 0.6 } else { 3.2 }, feet: p, to: to(k) + Vec3::Y * th, kind, splash, inf, hit, tracer: [1.6, 0.75, 0.28], flight, round, dark: false, ship: None, scar: None });
             };
             q.done = true;
             match q.name.as_str() {
@@ -2200,7 +2286,7 @@ pub mod dev {
                     match q.name.as_str() {
                         "hurt1" => fx.limp(9001, p + Vec3::Y * 1.6, 0.4, 1.8, false, dt),
                         "hurt2" => fx.limp(9002, p + Vec3::Y * 1.6, 0.1, 1.8, false, dt),
-                        "burn" => fx.hurt(p + Vec3::Y * s, 0.15, dt),
+                        "burn" => fx.hurt(0, p + Vec3::Y * s, 0.15, dt),
                         "wash" => fx.downwash(p, s, 3.0, dt),
                         _ => {}
                     }
