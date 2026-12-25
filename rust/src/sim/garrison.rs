@@ -182,7 +182,8 @@ impl Game {
             }
         } else if num(cd, "gar") > 0 {
             i32::from(is_inf(d) && (num(cd, "work") > 0 || d["w"].is_object() || d["heal"].is_object()))
-        } else if num(cd, "ride") > 0 {
+        } else if num(cd, "ride") > 0 || num(cd, "ropes") > 0 {
+            // No vehicle goes down a rope.
             i32::from(is_inf(d))
         } else if num(cd, "carry") > 0 {
             seat_cost(cd, d)
