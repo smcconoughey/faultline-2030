@@ -6,7 +6,11 @@
 //! - garrisons (`gar`): armed infantry and medics man bunkers, pillboxes and
 //!   towers, with 25% more range (35% from a tower);
 //! - transports (`carry`): the Valor lifts infantry and small vehicles (a
-//!   vehicle takes its riders' seats too); nobody fires from inside;
+//!   vehicle takes its riders' seats too); nobody fires from inside, except
+//!   that the first `doors` riflemen aboard sit at the open doors, half on
+//!   either side, and shoot in flight;
+//! - ropes (`ropes`): passengers slide down one after the other while the
+//!   helicopter hangs still;
 //! - workings (`gar` with `work`): any infantry go down the Korean mine
 //!   and earn there; nobody fires from it, and if it falls they are buried;
 //! - tunnels (`net`): every Ashfall tunnel opens onto one shared network per
@@ -275,6 +279,21 @@ impl Game {
         if out.is_empty() {
             return Err(GameError::InvalidCommand);
         }
+        if airborne(c) && num(def(c), "ropes") > 0 {
+            let first = c.tac.hover_until.max(self.tick + 1);
+            let mut n = 0;
+            for id in out {
+                let u = self.entities.get_mut(&id).expect("aboard");
+                if u.tac.rope_at == 0 {
+                    u.tac.rope_at = first + n * ROPE_GAP;
+                    n += 1;
+                }
+            }
+            if n > 0 {
+                self.entities.get_mut(&carrier).expect("checked").tac.hover_until = first + n * ROPE_GAP;
+            }
+            return Ok(());
+        }
         for (i, id) in out.into_iter().enumerate() {
             let (dx, dz) = RING[i % RING.len()];
             let reach = r + 2000 + (i / RING.len()) as i32 * 1000;
@@ -347,6 +366,8 @@ impl Game {
             u.z = z;
             u.inside = None;
             u.fire_from = 0;
+            u.tac.door = 0;
+            u.tac.rope_at = 0;
             u.order = Order::Idle;
             u.resume = None;
             u.leash = None;
@@ -422,11 +443,13 @@ impl Game {
         }
     }
 
-    /// Keep everyone inside at their carrier's position and mend units in
-    /// tunnels.
+    /// Keep everyone inside at their carrier's position, some of them at its
+    /// doors, and mend units in tunnels.
     pub(crate) fn update_occupants(&mut self) {
         let heal = self.tick % u64::from(TICKS_PER_SECOND) == 0;
-        let positions: Vec<(EntityId, i32, i32)> = self
+        let mut taken: BTreeMap<EntityId, i32> = BTreeMap::new();
+        let mut roping = Vec::new();
+        let positions: Vec<(EntityId, i32, i32, Option<u8>)> = self
             .entities
             .values()
             .filter_map(|u| {
@@ -435,13 +458,35 @@ impl Game {
                     return None;
                 }
                 let c = self.entities.get(&c)?;
-                Some((u.id, c.x, c.z))
+                if u.tac.rope_at > 0 && self.tick >= u.tac.rope_at {
+                    roping.push((u.id, c.id, c.x, c.z));
+                }
+                let doors = num(def(c), "doors");
+                let door = (doors > 0).then(|| {
+                    // Rocket teams stay in: the backblast would fill the cabin.
+                    let n = taken.entry(c.id).or_default();
+                    if *n >= doors || u.spec.damage_kind != DamageKind::Bullet || u.spec.damage <= 0 || !airborne(c) {
+                        return 0;
+                    }
+                    *n += 1;
+                    1 + (*n % 2) as u8
+                });
+                Some((u.id, c.x, c.z, door))
             })
             .collect();
-        for (id, x, z) in positions {
+        for (id, x, z, door) in positions {
             let u = self.entities.get_mut(&id).expect("listed");
             u.x = x;
             u.z = z;
+            if let Some(door) = door {
+                u.tac.door = door;
+                u.fire_from = if door > 0 { 1000 } else { 0 };
+            }
+        }
+        for (i, (id, carrier, x, z)) in roping.into_iter().enumerate() {
+            let (dx, dz) = RING[(id as usize + i) % RING.len()];
+            self.place_out(id, x + dx, z + dz, false);
+            self.events.push(GameEvent::Exited { id, carrier });
         }
         if heal {
             // Nobody stays inside a carrier that is gone or changed hands.
@@ -526,6 +571,19 @@ impl Game {
         }
     }
 }
+
+/// Whether someone at `carrier`'s door can swing round to `target`: anything
+/// on that side, and a little across the nose and the tail.
+pub(crate) fn door_bears(rider: &Entity, carrier: &Entity, target: &Entity) -> bool {
+    let (fx, fz) = (i64::from(carrier.tac.face.0), i64::from(carrier.tac.face.1));
+    let (dx, dz) = (i64::from(target.x - carrier.x), i64::from(target.z - carrier.z));
+    let across = dz * fx - dx * fz;
+    let across = if rider.tac.door == 1 { -across } else { across };
+    across >= -300 * isqrt((dx * dx + dz * dz) as u64) as i64
+}
+
+/// Ticks between two people on the rope: eight are down in two seconds.
+const ROPE_GAP: u64 = 7;
 
 /// Eight unit directions (thousandths), used to spread unloaded units.
 const RING: [(i32, i32); 8] = [

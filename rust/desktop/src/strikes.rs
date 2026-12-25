@@ -2337,7 +2337,8 @@ pub mod dev {
     /// `spawn:<unit>` puts one there, `take` gives the seat the site there with
     /// its next delivery due, `launch` a Starship going up seven seconds later,
     /// `battery` gives that seat the nearest heavy battery, shelling the spot,
-    /// `go:<unit>` sends all of the seat's there, `open` takes the walls of the
+    /// `go:<unit>` sends all of the seat's there, `out:<unit>` lets their
+    /// passengers out, `open` takes the walls of the
     /// sites away).
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
@@ -2388,6 +2389,13 @@ pub mod dev {
                 if let (Source::Local(g), &[x, z], Some(unit)) = (&mut m.src, &at[..], id.strip_prefix("go:")) {
                     let ids = g.entities.values().filter(|e| e.owner == seat && e.catalog_id.as_deref() == Some(unit)).map(|e| e.id).collect();
                     g.command(seat, Command::Move { ids, x, z }).ok();
+                    continue;
+                }
+                if let (Source::Local(g), Some(unit)) = (&mut m.src, id.strip_prefix("out:")) {
+                    let ids: Vec<_> = g.entities.values().filter(|e| e.owner == seat && e.catalog_id.as_deref() == Some(unit)).map(|e| e.id).collect();
+                    for carrier in ids {
+                        g.command(seat, Command::Unload { carrier, one: None }).ok();
+                    }
                     continue;
                 }
                 if let (Source::Local(g), "open") = (&mut m.src, id) {

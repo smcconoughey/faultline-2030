@@ -164,6 +164,15 @@ pub struct Tactics {
     pub clear_stall: u32,
     #[serde(default)]
     pub clear_best: i64,
+    /// Aboard a helicopter, shooting from its door: 1 the left one, 2 the right one.
+    #[serde(default)]
+    pub door: u8,
+    /// When it is this passenger's turn on the rope (0: stays aboard), and how
+    /// long the helicopter hangs still for them.
+    #[serde(default)]
+    pub rope_at: u64,
+    #[serde(default)]
+    pub hover_until: u64,
 }
 
 impl Tactics {

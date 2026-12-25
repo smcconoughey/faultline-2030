@@ -2362,6 +2362,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     }
     if units.iter().any(|e| g.seats(e) > 0) {
         let craft = units.iter().filter(|e| g.seats(e) > 0).all(|e| faultline_core::sim::naval::is_naval(e));
+        let ropes = units.iter().filter(|e| g.seats(e) > 0).all(|e| cat::def_of(e).is_some_and(|d| cat::n(d, "ropes") > 0.0));
         out.push(Btn::txt(
             "unload",
             "Unload",
@@ -2370,6 +2371,8 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 cls: if craft { "Landing craft" } else { "Transport" }.into(),
                 desc: if craft {
                     "Everyone aboard goes down the ramp onto dry ground within 16 m. Right-click the craft with ground units selected to board them from the beach; send it to a point ashore and it lands them there."
+                } else if ropes {
+                    "Everyone goes down by rope right here, then the helicopter flies on with its orders. Right-click it with infantry selected to load them."
                 } else {
                     "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board."
                 }
