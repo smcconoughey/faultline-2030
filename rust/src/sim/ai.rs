@@ -2039,7 +2039,7 @@ impl Game {
             // The longer it has been due, the fewer have to do.
             trim(&mut strike, most);
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-            over >= 0.0 && t - a.danger_at > 3.0 && strike.len() >= 2 && force > most * (0.85 - over / 200.0).max(0.6)
+            over >= 0.0 && t - a.danger_at > 3.0 && strike.len() >= 2 && force > most * (0.85 - over / 120.0).max(0.35)
         } else if ending {
             strike.len() >= 4 && self.tick % 60 < 15
         } else if drilled && !late && self.players[foe].bot.is_none() {

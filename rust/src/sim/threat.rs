@@ -225,13 +225,23 @@ impl Game {
         for (&q, &home) in homes.iter().filter(|h| self.players[*h.0].bot.is_none()) {
             let p = &self.players[q];
             let others = || self.bots.iter().filter(|&(&o, _)| o != owner && self.players[o].team != p.team && !self.players[o].defeated && self.players[o].bot.is_some_and(|l| l >= 2));
-            if others().any(|(_, b)| b.call == Some(q)) {
+            // Two go together where one alone is too weak, but no more than that.
+            let out: Vec<&BotMemory> = others().map(|o| o.1).filter(|b| b.call == Some(q)).collect();
+            if out.len() > 1 || out.iter().any(|b| t - b.sent_at > 25.0) {
                 continue;
             }
+            let there_too: f64 = out.iter().map(|b| b.launch_value).sum();
             let way = a.rivals.get(&q).map_or(0.0, |r| r.way).max(gap(start, home));
             let march = way / 5.5;
-            let due = if p.calls == 0 { FIRST_CALL + (q * 23 % 50) as f64 } else { sec(p.door_at).max(sec(p.called_at) + march) + CALLS } - march;
-            let nearer = others().filter(|(o, _)| self.bot_start(**o).is_some_and(|s| gap(s, home) < gap(start, home))).count();
+            let due = if there_too > 0.0 {
+                t
+            } else if p.calls == 0 {
+                // Helicopters are there in half the time.
+                FIRST_CALL + (q * 23 % 50) as f64 - march * 0.45
+            } else {
+                sec(p.door_at).max(sec(p.called_at) + march) + CALLS - march
+            };
+            let nearer = if there_too > 0.0 { 0 } else { others().filter(|(o, _)| self.bot_start(**o).is_some_and(|s| gap(s, home) < gap(start, home))).count() };
             let over = t - due - nearer as f64 * 12.0;
             if over < if nearer == 0 { -35.0 } else { 0.0 } || best.is_some_and(|b| b.2 >= over) {
                 continue;
@@ -247,8 +257,12 @@ impl Game {
             }
             let share = (0.6 + 0.1 * f64::from(p.calls)).min(0.9);
             let most = ((there + guns * 0.3).max(whole * 0.6) * share).max(1100.0);
+            if there_too > most * 0.6 {
+                continue;
+            }
+            let most = most - there_too;
             // Too weak for it, and not for want of a minute: somebody else, later.
-            if over < 40.0 || able > most * 0.6 {
+            if over < 60.0 || able > most * 0.35 {
                 best = Some((q, most, over));
             }
         }

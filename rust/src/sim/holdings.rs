@@ -575,8 +575,10 @@ impl Game {
             return false;
         }
         let men: Vec<EntityId> = men.iter().map(|e| e.id).collect();
-        // Somebody is likely to be there at a site they hold.
-        let guess = if foe { 300.0 + f64::from(c.failed.min(4)) * 700.0 } else { 0.0 };
+        // Somebody is likely to be there at a site they hold, a squad after the
+        // first minutes.
+        let first = if level >= 2 && t > 210.0 { 1300.0 } else { 300.0 };
+        let guess = if foe { first + f64::from(c.failed.min(4)) * 700.0 } else { 0.0 };
         let back = c.lost_at > 0.0 && foe && !p.relief;
         let saw: f64 = c.saw.iter().sum();
         let need = (danger.max(if back { saw } else { 0.0 }) * 1.5).max(guess);
