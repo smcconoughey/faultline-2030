@@ -186,6 +186,6 @@ Object.assign(CAR, {
     /* pale sand with big round black blotches and black front mudguards, as one of the parade Safirs wears it */
     const spots = [[.66, .93, 1.14, .3], [-.66, .93, 1.14, .3], [.04, 1.16, .88, .27], [.66, .88, .3, .27], [-.68, .72, .1, .25], [.7, .98, -1.3, .32], [-.7, .92, -1.12, .33], [-.2, .84, -1.74, .27], [.5, 1.0, 1.5, .1]];
     bands(b, 0xb9af90, [[0x232220, (x, y, z) => max(...spots.map(([a, c, d, r], i) => r + .02 * sin(z * 9 + i) + .02 * sin(y * 8 + i * 3) - Math.hypot(x - a, y - c, z - d)))]], ['body'], .2);
-    b.meta.mh = 2.3; lifts(b, JEEP, [[.6, 1.0, 1.4], [.62, 1.12, -1.6]]); grow(b, JEEP);
+    b.meta.mh = 2.3; lifts(b, JEEP, [[.5, 1.04, 1.45], [.78, 1.1, -.98]]); grow(b, JEEP);
   },
 });
