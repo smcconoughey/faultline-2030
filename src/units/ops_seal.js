@@ -15,17 +15,17 @@ export const STANCE = { yaw: -.2, twist: -.1 }, HOLD = [[-.138, 1.29, .262], .03
 /* round-cornered rows [y, width, depth, z of the back], stacked upwards */
 const stack = (b, rows, x, col, e = 4, n = 16) => b.loft(rows.map(([y, w, d, z]) => ({ at: y, pts: Array.from({ length: n }, (_, i) => { const a = -(i + .5) / n * TAU, q = v => Math.sign(v) * Math.abs(v) ** (2 / e); return [x + q(Math.cos(a)) * w / 2, z + d / 2 + q(Math.sin(a)) * d / 2]; }) })), 0, 0, 0, col, { axis: 'y', crease: .75 });
 /* paint and tape in the side's colour, rubbed thin at the edges */
-const worn = (p, mid) => (mid ? .2 : .06) + (mid ? .72 : .4) * sstep(.3, .62, noise(p[0] * 60, p[1] * 60, p[2] * 60));
+const worn = (p, mid) => (mid ? .22 : .05) + (mid ? .42 : .24) * sstep(.3, .62, noise(p[0] * 85, p[1] * 85, p[2] * 85));
 function tape(b, pts, w, off) {
   const P = [], N = [], I = [], m = pts.length;
-  pts.forEach((q, i) => { const d = unit(sub(pts[Math.min(i + 1, m - 1)].p, pts[Math.max(i - 1, 0)].p)), s = unit([d[1] * q.n[2] - d[2] * q.n[1], d[2] * q.n[0] - d[0] * q.n[2], d[0] * q.n[1] - d[1] * q.n[0]]); for (const [k, u] of [[-.5, -.004], [-.45, off], [0, off], [.45, off], [.5, -.004]]) { P.push(add(add(q.p, s, w * k), q.n, u)); N.push(unit(add(q.n, s, k * 1.2))); } });
-  for (let i = 0; i < m - 1; i++) for (let k = 0; k < 4; k++) { const A = i * 5 + k; I.push(A, A + 6, A + 1, A, A + 5, A + 6); }
-  put(b, { P, N, I }, (p, n, i) => { const v = worn(p, i % 5 === 2); return [v, v, v]; }, { mat: () => T4, rough: .8 });
+  pts.forEach((q, i) => { const d = unit(sub(pts[Math.min(i + 1, m - 1)].p, pts[Math.max(i - 1, 0)].p)), s = unit([d[1] * q.n[2] - d[2] * q.n[1], d[2] * q.n[0] - d[0] * q.n[2], d[0] * q.n[1] - d[1] * q.n[0]]); for (const [k, u] of [[-.5, -.004], [-.45, off], [-.16, off], [.18, off], [.45, off], [.5, -.004]]) { P.push(add(add(q.p, s, w * k), q.n, u)); N.push(unit(add(q.n, s, k * 1.2))); } });
+  for (let i = 0; i < m - 1; i++) for (let k = 0; k < 5; k++) { const A = i * 6 + k; I.push(A, A + 7, A + 1, A, A + 6, A + 7); }
+  put(b, { P, N, I }, (p, n, i) => { const v = worn(p, i % 6 === 2 || i % 6 === 3); return [v, v, v]; }, { mat: () => T4, rough: .92 });
 }
 /* narrow band round a limb */
 function band(b, f, a, c, cap) {
   const d = unit(sub(c, a)), u = unit(Math.abs(d[1]) > .9 ? [d[1], -d[0], 0] : [d[2], 0, -d[0]]), v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], q = [];
-  for (let i = 0; i <= 13; i++) { const g = i / 13 * TAU, m = add([u[0] * Math.cos(g), u[1] * Math.cos(g), u[2] * Math.cos(g)], v, Math.sin(g)), h = leave(f, mix(a, c, .5), m, cap); q.push({ p: h.p, n: m }); }
+  for (let i = 0; i <= 22; i++) { const g = i / 22 * TAU, m = add([u[0] * Math.cos(g), u[1] * Math.cos(g), u[2] * Math.cos(g)], v, Math.sin(g)), h = leave(f, mix(a, c, .5), m, cap); q.push({ p: h.p, n: m }); }
   tape(b, q, Math.hypot(...sub(c, a)), .0055);
 }
 
@@ -146,7 +146,7 @@ export function slung(b, J, f) {
   const F = J.F.chest, e = F.clone().invert(), y0 = .225, k = .9, Z = backZ(J, f) - .036, seat = at(e, ...leave(f, at(F, 0, -.12, 0), dirOf(F, 0, 0, -1), .4).p)[2] - .036, up = [0, 1, (Z - seat) / (y0 + .12)]; b.part('slung', [0, 0, 0], 'body');
   const hang = (x, z, a) => { const M = aim(at(F, x, y0, Z + z), dirOf(F, 0, up[2], -1), dirOf(F, a, up[1], up[2])); return M.scale(new THREE.Vector3(k, k, k)); };
   for (const s of [-1, 1]) carry(b, hang(s * .056, s > 0 ? 0 : -.016, -s * .1), () => fin(b));
-  carry(b, hang(0, -.008, 0), () => { for (const y of [-.2, -.075]) box(b, y < -.1 ? .236 : .2, .026, .004, 0, y, y < -.1 ? .032 : .053, BK); box(b, .034, .034, .006, 0, -.2, .037, STEEL); });
+  carry(b, hang(0, -.008, 0), () => { for (const y of [-.2, -.075]) box(b, y < -.1 ? .218 : .186, .026, .004, 0, y, y < -.1 ? .03 : .049, BK); box(b, .034, .034, .006, 0, -.2, .037, STEEL); });
   carry(b, spot(J, f, J.F.pelvis, .03, 1.95, .035), () => { pillow(b, .14, .15, .062, 0, 0, 0, 0x34372e, { e: 5 }); pillow(b, .146, .062, .068, 0, .048, .002, 0x2b2e26, { e: 5 }); for (const x of [-.038, .038]) { box(b, .018, .13, .006, x, -.005, .034, BK); box(b, .024, .014, .01, x, .012, .037, STEEL); } });
   b.part('body');
 }
