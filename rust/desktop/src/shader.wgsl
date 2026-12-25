@@ -1073,6 +1073,9 @@ fn rim_of(i: MV) -> f32 {
 
 /* ---------- wear ---------- */
 const MARK: u32 = 23u;
+// Boulders (boulders.rs), and old paint on steel (marks.rs).
+const STONE: u32 = 24u;
+const WORN: u32 = 25u;
 // A panel's side from its seven bits (`length` in wear.rs), metres; 0 unknown.
 fn side_of(k: u32) -> f32 {
   return select(0.1 * exp2((f32(k) - 1.0) / 16.0), 0.0, k == 0u);
@@ -1147,7 +1150,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // A little sharper than the pixels ask for: the upscaler settles it.
   let dox = dpdx(i.obj) * g.fine.x * 0.7;
   let doy = dpdy(i.obj) * g.fine.x * 0.7;
-  let face = cross(dpdx(i.w.xyz), dpdy(i.w.xyz));
+  let wdx = dpdx(i.w.xyz);
+  let wdy = dpdy(i.w.xyz);
+  let face = cross(wdx, wdy);
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
@@ -1305,7 +1310,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     }
   }
   // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
-  let fine = i.kind >= 15u && i.kind != MARK && !fol;
+  let fine = i.kind >= 15u && i.kind < MARK && !fol;
   if (i.kind >= 3u && i.kind < 15u && !fol) {
     let l = min(i32(i.kind) - 3, 11);
     var bw = pow(an, vec3(6.0));
@@ -1358,6 +1363,37 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     base = fin.col;
     surf_n_world = normalize(i.tx) * fin.bump.x + vec3(0.0, fin.bump.y, 0.0) + normalize(i.tz.xyz) * fin.bump.z;
   }
+  if (i.kind == STONE) {
+    // The beds and the photo of the map's own cliffs, lying the way it fell.
+    let tx = normalize(i.tx);
+    let tz = normalize(i.tz.xyz);
+    let ax = mat3x3<f32>(tx, cross(tz, tx), tz);
+    let s = 1.9;
+    let gx = wdx * ax * (s * g.fine.x);
+    let gy = wdy * ax * (s * g.fine.x);
+    let at = i.w.xyz * ax * s;
+    let na = nz(at.xz + at.y * vec2(0.31, 0.47), gx.xz, gy.xz, 0.09);
+    let rk = rock_at(at, normalize(i.on), gx, gy, normalize(g.eye.xyz - i.w.xyz) * ax, na, smoothstep(150.0, 90.0, i.w.w));
+    // Iron is polished and has a colour of its own.
+    let iron = step(i.col.a, 0.6);
+    base = mix(rk.a, rk.a / max(tone(2), vec3(0.02)), iron) * diff * (1.3 + 0.3 * own);
+    surf_n_world = ax * rk.p * mix(1.25, 0.8, iron);
+    g_sr = rk.r;
+  }
+  if (i.kind == WORN) {
+    // Sun-bleached here and there, rust breaking through and running down
+    // from it, oil and soot where water stands.
+    let broad = fb3(i.obj * 0.55 + own * 17.0);
+    let bite = vn3(i.obj * vec3(5.2, 3.1, 5.2)) * 0.6 + vn3(i.obj * 13.0) * 0.4;
+    let eaten = broad * 0.62 + bite * 0.38 + 0.16 * dirt.r + 0.36 * (i.col.a - 0.75);
+    let rust = smoothstep(0.585, 0.635, eaten);
+    let halo = smoothstep(0.5, 0.6, eaten) * (1.0 - rust);
+    base = mix(base * 1.25, vec3(lumi(base)) * 1.3, 0.35 * smoothstep(0.35, 0.6, dirt.a));
+    base = mix(base, base * vec3(0.62, 0.4, 0.26), halo * 0.8);
+    base = mix(base, mix(vec3(0.052, 0.024, 0.013), vec3(0.2, 0.078, 0.03), bite), rust);
+    base *= 1.0 - 0.32 * dirt.g * smoothstep(0.3, 0.8, an.y);
+    g_sr = mix(0.5, 1.2, rust);
+  }
   var wn = normalize(i.n + surf_n_world);
   if (deck) {
     wn = vec3(0.0, 1.0, 0.0);
@@ -1382,7 +1418,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   let building = mode > 2.5 && mode < 3.5;
-  if (building && i.mat.w < 0.01) {
+  if (building && i.mat.w < 0.01 && i.kind < STONE) {
     base = aged(base, i.dust.rgb, i.mat.x, dirt, panel, onp, px, own, odd, an.y > 0.75);
   } else if (unit && i.mat.w < 0.01) {
     base *= 1.0 - 0.16 * own * (1.0 - i.mat.x);
@@ -1427,7 +1463,12 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     // Ragged with the ground where it stands, with the hull on what drives.
     let rq = select(i.w.xyz, i.obj + own * 37.0, unit || (mode > 2.5 && mode < 2.95));
     let rag = fb3(vec3(rq.x, rq.y * 0.5, rq.z) * 1.7);
-    soil = smoothstep(mix(0.25, 1.15, rag) * select(0.75, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y));
+    if (i.kind == STONE) {
+      // Sand and earth have banked up against it.
+      let foot = smoothstep(mix(0.12, 0.75, rag), 0.0, over);
+      wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), 0.75 * foot));
+    }
+    soil = smoothstep(mix(0.25, 1.15, rag) * select(0.75, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y) * f32(i.kind != STONE));
     let rim = rim_of(i);
     // The slab under a building is trodden into the ground round it and runs
     // out under the soil at its edge, unless it stands clear of a slope. Floors
@@ -1881,14 +1922,14 @@ struct SV {
     o.p = vec4(0.0, 0.0, 2.0, 1.0);
   }
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
-  o.kind = v.kind.x + 16u * v.kind.y;
+  o.kind = v.kind.x + 32u * v.kind.y;
   // Where its shade falls on level ground.
   o.at = wp.xz - g.sun.xz * (wp.y / g.sun.y);
   return o;
 }
 @fragment fn fs_shadow(i: SV) {
   // Wire: thinner than a texel, so only now and then does one take it.
-  if (i.kind > 15u && (u32(i.p.x) + 2u * u32(i.p.y)) % 5u != 0u) {
+  if (i.kind > 31u && (u32(i.p.x) + 2u * u32(i.p.y)) % 5u != 0u) {
     discard;
   }
   if (i.kind == 2u) {

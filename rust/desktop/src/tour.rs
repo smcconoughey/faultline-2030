@@ -1,8 +1,9 @@
 //! Developer hooks for looking at the maps on a slow machine.
 //! FL_VIEWS=<dir>[,<frames>];<x>,<z>[,<dist>[,<yaw>]];...: with FL_OBSERVE, go
 //! round those cameras without the HUD, save one picture of each and quit.
-//! FL_ASSETS=<dir>: read shader.wgsl, models.bin.gz, leaf.rgba.gz and
-//! <map>.world.gz from there when they exist, instead of the built-in ones.
+//! FL_ASSETS=<dir>: read shader.wgsl, models.bin.gz, leaf.rgba.gz,
+//! <map>.world.gz, <music>.ogg and fx/<sound>.ogg from there when they exist,
+//! instead of the built-in ones.
 use crate::Match;
 use eframe::egui;
 use std::borrow::Cow;

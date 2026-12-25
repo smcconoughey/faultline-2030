@@ -538,7 +538,12 @@ impl Game {
         let home = self.bot_home(foe).unwrap_or(base);
         // The second front is not where the first one is.
         let taken = |p: P| a.target.filter(|_| two).is_some_and(|w| gap(w, p) < 55.0);
-        let sites = self.objectives.iter().filter(|o| two && o.owner == Some(foe)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)).filter(|&p| !taken(p)).map(|p| {
+        // Until minute eight a raid hurts at the edges: a truck on its way, a
+        // site, a building away from the base. It leaves the headquarters alone.
+        let gentle = t < super::threat::GENTLE;
+        let outlying = |p: P| gap(p, home) > 45.0;
+        let trucks = self.entities.values().filter(|e| gentle && e.owner == foe && super::threat::truck(e)).map(at).filter(|&p| outlying(p)).map(|p| (gap(p, base) * 0.6 - 60.0, p));
+        let sites = self.objectives.iter().filter(|o| (two || gentle) && o.owner == Some(foe)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)).filter(|&p| !taken(p)).map(|p| {
             let cover = guns.iter().filter(|g| gap(**g, p) < 28.0).count() as f64;
             (cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - 15.0, p)
         });
@@ -549,16 +554,25 @@ impl Game {
             .filter_map(|e| {
                 let p = at(e);
                 let role = abilities::unit_def(e)?["role"].as_str()?;
+                if gentle && role == "hq" {
+                    return None;
+                }
                 let cover = guns.iter().filter(|g| gap(**g, p) < 28.0).count() as f64;
-                Some((cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - if role == "depot" { 30.0 } else { 0.0 } + if taken(p) { 80.0 } else { 0.0 }, p))
+                Some((if gentle && outlying(p) { -40.0 } else { 0.0 } + cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - if role == "depot" { 30.0 } else { 0.0 } + if taken(p) { 80.0 } else { 0.0 }, p))
             })
             .chain(sites)
+            .chain(trucks)
             .min_by(|p, q| p.0.total_cmp(&q.0));
         let Some((_, p)) = prize else {
             a.raid_next = t + 20.0;
             return;
         };
         let way = self.bot_march(base, p) / fast.iter().map(|e| e.def["speed"].as_f64().unwrap_or(6.0)).fold(20.0, f64::min).max(4.0);
+        // Nobody is raided during the opening.
+        if t + way < super::threat::OPENING {
+            a.raid_next = super::threat::OPENING + self.bot_random() * 35.0 - way;
+            return;
+        }
         a.raid_next = t + way + every * (0.8 + self.bot_random() * 0.4);
         a.raid_until = t + way + if two || t > super::threat::late(level) { 60.0 } else { 35.0 };
         a.raid_at = Some(p);
