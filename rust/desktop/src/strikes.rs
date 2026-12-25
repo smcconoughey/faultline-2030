@@ -2368,10 +2368,10 @@ pub mod dev {
                     continue;
                 }
                 if let (Source::Local(g), &[x, z], "battery") = (&mut m.src, &at[..], id) {
-                    let near = g.objectives.iter_mut().filter(|o| o.gun.is_some()).min_by_key(|o| i64::from(o.x - x).pow(2) + i64::from(o.z - z).pow(2));
+                    let near = g.objectives.iter_mut().filter(|o| o.guns.is_some()).min_by_key(|o| i64::from(o.x - x).pow(2) + i64::from(o.z - z).pow(2));
                     if let Some(o) = near {
                         o.owner = Some(seat);
-                        if let Some(gun) = &mut o.gun {
+                        if let Some(gun) = &mut o.guns {
                             (gun.crew, gun.ready) = (Some(seat), 150);
                             gun.order = Some(faultline_core::battery::Fire { target: None, at: (x, z), salvos: 3 });
                         }

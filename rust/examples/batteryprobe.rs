@@ -31,7 +31,7 @@ fn play(map: &str, level: u8, seed: u32, mins: u64, talk: bool) -> (u64, u64) {
         }
     }
     g.set_strategic_points(true);
-    let mut t: BTreeMap<u32, Tally> = g.objectives.iter().filter(|o| o.gun.is_some()).map(|o| (o.id, Tally::default())).collect();
+    let mut t: BTreeMap<u32, Tally> = g.objectives.iter().filter(|o| o.guns.is_some()).map(|o| (o.id, Tally::default())).collect();
     let mut shells: BTreeMap<u32, u32> = BTreeMap::new();
     let (mut lost, mut all) = (0i64, 0u32);
     let mut near_base = i64::MAX;
@@ -112,10 +112,10 @@ fn salvo(name: &str, unit: &str, n: i32, gap: i32, off: i32, moving: bool) {
         g.terrain = None;
         g.set_fog(false);
         g.entities.clear();
-        let o = g.objectives.iter_mut().find(|o| o.gun.is_some()).unwrap();
+        let o = g.objectives.iter_mut().find(|o| o.guns.is_some()).unwrap();
         o.owner = Some(0);
         let (site, x, z) = (o.id, o.x, o.z);
-        o.gun.as_mut().unwrap().face = (0, 1000);
+        o.guns.as_mut().unwrap().face = (0, 1000);
         // Loaded and settled first, then the group turns up.
         for _ in 0..330 { g.step(); }
         g.drain_events();

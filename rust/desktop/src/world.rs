@@ -352,7 +352,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         o.x as f32 / 1000.0,
                         o.z as f32 / 1000.0,
                         match o.kind {
-                            ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Pad => 11.5,
+                            ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::HeavyGun | ObjectiveKind::Pad => 11.5,
                             _ => 8.5,
                         },
                     )
@@ -371,7 +371,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             for (k, o) in g.objectives.iter().enumerate() {
                 let r = match o.kind {
                     // Round, and set straight into the soil.
-                    ObjectiveKind::Battery => continue,
+                    ObjectiveKind::HeavyGun => continue,
                     ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad => 6.0,
                     ObjectiveKind::Derrick => 2.4,
                     _ => 4.0,
@@ -397,7 +397,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.works.clear();
         m.world.turrets.clear();
         // Earth banked up against the foot of a battery.
-        for (k, o) in g.objectives.iter().enumerate().filter(|(_, o)| o.kind == ObjectiveKind::Battery) {
+        for (k, o) in g.objectives.iter().enumerate().filter(|(_, o)| o.kind == ObjectiveKind::HeavyGun) {
             let id = k as u32 | 1 << 30;
             let what = crate::digs::What::Works { hx: 5.75, hz: 5.75, yaw: 0.0, reach: 3.4, heap: 0.42 };
             m.world.works.insert(id, Some(crate::digs::Dig { id, what, stage: 1, at: vec![(o.x as f32 / 1000.0, o.z as f32 / 1000.0)], front: (0.0, 1.0) }));
@@ -952,7 +952,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (f, t) = (at(from.0, from.1), at(to.0, to.1));
                 let base = Mat4::from_translation(at(o.x, o.z));
                 let turret = m.world.turrets.get_mut(&(site as usize)).filter(|_| !dark);
-                let from = turret.and_then(|b| b.fires(&models.list[models.get("b:battery")?], base, usize::from(barrel))).unwrap_or(f + Vec3::Y * 6.0);
+                let from = turret.and_then(|b| b.fires(&models.list[models.get("b:heavygun")?], base, usize::from(barrel))).unwrap_or(f + Vec3::Y * 6.0);
                 m.world.follow = Some((f.x, f.z));
                 if m.world.shots.len() < 600 {
                     m.world.shots.extend([(f.x, f.z, time), (t.x, t.z, time)]);
@@ -1528,7 +1528,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         // What the map comes with is lit already.
-        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "battery" | "landpad") {
+        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "heavygun" | "landpad") {
             let half = def.filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)).map(cat::halves);
             let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
             if let Some(p) = fit.door {
@@ -1891,7 +1891,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
-            if let Some(gun) = &o.gun {
+            if let Some(gun) = &o.guns {
                 let model = &models.list[mi];
                 let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z));
                 let look = in_sight(o.x, o.z);

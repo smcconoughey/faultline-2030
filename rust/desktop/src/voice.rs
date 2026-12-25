@@ -952,7 +952,7 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                 Some("port") => "one of your ports",
                 Some("landmark") => "one of your landmarks",
                 Some("depot") => "one of your tech campuses",
-                Some("battery") => "your heavy battery",
+                Some("heavygun") => "your heavy battery",
                 Some("landpad") => "your reinforcement pad",
                 _ => "one of your oil derricks",
             };

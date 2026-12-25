@@ -65,7 +65,7 @@ export const VALLEY = {
     ],
     refineries: [[-32, 0], [32, 0]],
     /* a heavy battery on the island, as far from every base as it gets */
-    batteries: [[0, 0]],
+    heavyguns: [[0, 0]],
     /* the two long bridges */
     roads: [{ pts: [[-134, -62], [-132, 0], [-134, 62]], w: 6 }, { pts: [[134, -62], [132, 0], [134, 62]], w: 6 }],
   },

@@ -3597,11 +3597,11 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             near = d;
             let desc = match o.kind {
                 ObjectiveKind::Port => "Repairs its holder's ships close by.",
-                ObjectiveKind::Battery => "Shells its holder's enemies inside the ring.",
+                ObjectiveKind::HeavyGun => "Shells its holder's enemies inside the ring.",
                 _ => "",
             };
             let desc = crate::pads::rows(m, o).pop().map_or(desc.to_owned(), |r| r.0 + ".");
-            let stats = if o.gun.is_some() {
+            let stats = if o.guns.is_some() {
                 p.with_clip_rect(r).circle_stroke(c, faultline_core::battery::REACH as f32 / 1000.0 * k, Stroke::new(1.0, theme::alpha(col, 0.9)));
                 crate::guns::terms()
             } else {

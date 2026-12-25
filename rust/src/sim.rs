@@ -597,7 +597,7 @@ pub enum ObjectiveKind {
     /// Data centre: the city's derrick.
     Depot,
     /// Heavy guns that shell enemies round them for their holder.
-    Battery,
+    HeavyGun,
     /// Landing pad: a heavy vehicle of the holder's nation every so often.
     Pad,
 }
@@ -611,14 +611,14 @@ impl ObjectiveKind {
             Self::Port => "port",
             Self::Landmark => "landmark",
             Self::Depot => "depot",
-            Self::Battery => "battery",
+            Self::HeavyGun => "heavygun",
             Self::Pad => "landpad",
         }
     }
     /// Kept clear of buildings round the middle, in milli-units.
     pub(crate) fn clear(self) -> i64 {
         match self {
-            Self::Refinery | Self::Port | Self::Battery | Self::Pad => 7000,
+            Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad => 7000,
             _ => 4000,
         }
     }
@@ -630,14 +630,14 @@ impl ObjectiveKind {
             Self::Port => (5000, 8, 60),
             Self::Landmark => (3500, 6, 0),
             Self::Depot => (3500, 5, 25),
-            Self::Battery => (6000, 12, 0),
+            Self::HeavyGun => (6000, 12, 0),
             Self::Pad => (6000, 8, 0),
         }
     }
     /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
     /// whoever holds it.
     pub fn takes_squad(self) -> bool {
-        matches!(self, Self::Battery | Self::Pad)
+        matches!(self, Self::HeavyGun | Self::Pad)
     }
 }
 
@@ -663,7 +663,7 @@ pub struct Objective {
     pub owner: Option<usize>,
     /// A battery's guns (see `battery.rs`).
     #[serde(default)]
-    pub gun: Option<Gun>,
+    pub guns: Option<Gun>,
 }
 
 impl Objective {
@@ -1840,7 +1840,7 @@ impl Game {
             (ObjectiveKind::Port, map.ports.iter()),
             (ObjectiveKind::Landmark, map.landmarks.iter()),
             (ObjectiveKind::Depot, map.depots.iter()),
-            (ObjectiveKind::Battery, map.batteries.iter()),
+            (ObjectiveKind::HeavyGun, map.heavyguns.iter()),
             (ObjectiveKind::Pad, map.pads.iter()),
         ] {
             for point in points {
@@ -1858,7 +1858,7 @@ impl Game {
                     income,
                     income_ticks: 0,
                     owner: None,
-                    gun: None,
+                    guns: None,
                 });
             }
         }
@@ -1875,9 +1875,9 @@ impl Game {
         game.terrain = Some(terrain.clone());
         for i in 0..game.objectives.len() {
             let o = &game.objectives[i];
-            if o.kind == ObjectiveKind::Battery {
+            if o.kind == ObjectiveKind::HeavyGun {
                 let gun = game.new_gun(o.x, o.z);
-                game.objectives[i].gun = Some(gun);
+                game.objectives[i].guns = Some(gun);
             }
         }
         game.grade_civ_sites();
@@ -5393,7 +5393,7 @@ impl Game {
             mix(&mut h, site.income as u64);
             mix(&mut h, site.owner.map_or(u64::MAX, |p| p as u64));
             mix(&mut h, u64::from(site.income_ticks));
-            if let Some(gun) = &site.gun {
+            if let Some(gun) = &site.guns {
                 mix_text(&mut h, &format!("{gun:?}"));
             }
         }
