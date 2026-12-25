@@ -1,6 +1,6 @@
 # Photo credits
 
-Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK, and the two howitzer portraits, which come from DVIDS. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release. Alpha stand-ins from press pictures are listed separately in `rust/desktop/assets/portraits/PLACEHOLDERS.md`.
+Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK, and the two howitzer portraits, which come from DVIDS. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release. Alpha stand-ins from press pictures are listed separately in `rust/desktop/assets/portraits/PLACEHOLDERS.md`. The portraits of the six reinforcement pad vehicles (LAV-25, Viking, Sprut-SD, ZBD-03, Kumsong tractor, Safir 106) are not photographs: `tools/portraits.cjs` rendered them from the game's own models.
 
 | Portrait | File on Commons | License | Credit |
 |---|---|---|---|

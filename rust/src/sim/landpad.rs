@@ -12,10 +12,9 @@
 //! it back.
 
 use super::abilities::unit_def;
-use super::ai::{BotMemory, Seen, Stance, DIRS};
-use super::{exact_hypot, json_truthy, Command, EntityId, EntityKind, Game, GameError, GameEvent, Objective, ObjectiveKind, Order, UnitSpec, TICKS_PER_SECOND};
+use super::ai::DIRS;
+use super::{exact_hypot, json_truthy, EntityId, EntityKind, Game, GameError, GameEvent, Objective, ObjectiveKind, Order, UnitSpec, TICKS_PER_SECOND};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 const TPS: u32 = TICKS_PER_SECOND;
 /// To the first landing after a capture, and from one landing to the next.
@@ -383,108 +382,6 @@ impl Game {
             .filter(|e| e.order == Order::Capture { objective: o.id } && self.players[e.owner].team == team && super::distance_sq(e.x, e.z, o.x, o.z) <= r)
             .map(|e| if unit_def(e).is_some_and(|d| json_truthy(&d["raid"])) { 2 } else { 1 })
             .sum()
-    }
-
-    /// Bots and pads. Two riflemen guard the pads they hold, a party of four
-    /// goes for the nearest one an enemy holds, and a fight seen at either
-    /// draws some of the army standing at home. Free pads are left to the
-    /// search for sites in `ai.rs`.
-    pub(super) fn bot_pads(&mut self, owner: usize, a: &mut BotMemory, army: &[&Seen], base: (f64, f64), hot: bool, t: f64) {
-        if self.tick % 150 >= 15 || t < 60.0 {
-            return;
-        }
-        let team = self.players[owner].team;
-        let gap = |x: f64, z: f64, o: &(u32, f64, f64, Option<usize>)| exact_hypot(x - o.1, z - o.2);
-        let mut pads: Vec<(u32, f64, f64, Option<usize>)> = self
-            .objectives
-            .iter()
-            .filter(|o| o.kind == ObjectiveKind::Pad && a.on_foot.get(&o.id).is_none_or(|k| *k))
-            .map(|o| (o.id, f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0, o.owner))
-            .filter(|o| gap(base.0, base.1, o) < 260.0)
-            .collect();
-        pads.sort_by(|p, q| gap(base.0, base.1, p).total_cmp(&gap(base.0, base.1, q)).then(p.0.cmp(&q.0)));
-        let (mut guarded, mut after) = (0, false);
-        let mut sent: BTreeSet<EntityId> = BTreeSet::new();
-        for o in &pads {
-            let Some(holder) = o.3 else { continue };
-            let ours = holder == owner;
-            if !ours && (after || self.players[holder].team == team) || ours && guarded >= 2 {
-                continue;
-            }
-            guarded += usize::from(ours);
-            after |= !ours;
-            let want = if ours { 2 } else { super::SQUAD as usize + 1 };
-            let on_it = |e: &&&Seen| {
-                a.stance.get(&e.id) == Some(&Stance::Capture)
-                    && match e.order {
-                        Order::Capture { objective } => objective == o.0,
-                        Order::AttackMove { x, z } | Order::Guard { x, z, .. } => exact_hypot(f64::from(x) / 1000.0 - o.1, f64::from(z) / 1000.0 - o.2) < 4.0,
-                        Order::Idle | Order::Attack { .. } => gap(e.x, e.z, o) < 26.0,
-                        _ => false,
-                    }
-            };
-            let there: Vec<&&Seen> = army.iter().filter(|e| e.flag("capt")).filter(on_it).collect();
-            let (x, z) = ((o.1 * 1000.0) as i32, (o.2 * 1000.0) as i32);
-            // Those who have arrived raise the flag, or stand guard.
-            let ids: Vec<EntityId> = there
-                .iter()
-                .filter(|e| gap(e.x, e.z, o) < 16.0 && !e.targeting() && !matches!((&e.order, ours), (Order::Capture { .. }, false) | (Order::Guard { .. }, true)))
-                .map(|e| e.id)
-                .collect();
-            if !ids.is_empty() {
-                let _ = self.command(owner, if ours { Command::Guard { ids, x, z, radius: 14_000 } } else { Command::Capture { ids, objective: o.0 } });
-            }
-            if there.len() < want && !hot {
-                let mut free: Vec<&&Seen> = army
-                    .iter()
-                    .filter(|e| e.flag("capt") && !a.stance.contains_key(&e.id) && !sent.contains(&e.id) && !matches!(e.order, Order::Capture { .. } | Order::Enter { .. }))
-                    .collect();
-                free.sort_by(|p, q| gap(p.x, p.z, o).total_cmp(&gap(q.x, q.z, o)).then(p.id.cmp(&q.id)));
-                // A squad or nobody.
-                if ours || there.len() + free.len() > want - 2 {
-                    let ids: Vec<EntityId> = free.iter().take(want - there.len()).map(|e| e.id).collect();
-                    for id in &ids {
-                        a.stance.insert(*id, Stance::Capture);
-                        sent.insert(*id);
-                    }
-                    if !ids.is_empty() {
-                        let _ = self.command(owner, Command::AttackMove { ids, x, z });
-                    }
-                }
-            }
-            if hot || t < a.help_at || !self.sees_point(team, x, z) {
-                continue;
-            }
-            let foes: f64 = self
-                .entities
-                .values()
-                .filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && !super::airborne(e) && self.players[e.owner].team != team)
-                .filter(|e| gap(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, o) < 26.0 && self.sees(team, e))
-                .filter_map(|e| unit_def(e)?["cost"].as_f64())
-                .sum();
-            if foes <= 0.0 {
-                continue;
-            }
-            let mut near: Vec<&&Seen> = army
-                .iter()
-                .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && !e.flag("capt") && e.hp * 2 > e.max_hp)
-                .collect();
-            near.sort_by(|p, q| gap(p.x, p.z, o).total_cmp(&gap(q.x, q.z, o)).then(p.id.cmp(&q.id)));
-            // Half of them stay home.
-            let most = near.len().div_ceil(2);
-            let (mut ids, mut worth) = (Vec::new(), 0.0);
-            for e in near.into_iter().take(most) {
-                if worth > foes * 1.4 && ids.len() >= 2 {
-                    break;
-                }
-                worth += e.cost();
-                ids.push(e.id);
-            }
-            if !ids.is_empty() && worth >= foes * 0.8 {
-                a.help_at = t + 15.0;
-                let _ = self.command(owner, Command::AttackMove { ids, x, z });
-            }
-        }
     }
 }
 

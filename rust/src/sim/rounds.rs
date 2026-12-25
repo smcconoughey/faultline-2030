@@ -224,7 +224,7 @@ impl Game {
                     if t.id == r.target {
                         Some((t.id, r.damage))
                     } else if r.splash > 0 {
-                        let scale = damage_multiplier_milli(r.kind, t.spec.class);
+                        let scale = if r.by == 0 { battery::bite(t.spec.class) } else { damage_multiplier_milli(r.kind, t.spec.class) };
                         Some((
                             t.id,
                             (i64::from(r.base) * i64::from(scale) / 1000 / 2

@@ -183,15 +183,30 @@ fn flowers(col: u32) -> Mesh {
     m
 }
 
-/// A 3 m square of standing grain in drilled rows along x.
-fn crop() -> Mesh {
-    let mut m = Mesh::default();
-    for row in 0..5 {
+/// A 3 m square of a standing crop: close rows along x that lean by turns to
+/// either side, so that it closes from above too.
+fn stand(m: &mut Mesh, y: f32, h: f32, uv: [f32; 4], cols: [u32; 3]) {
+    for row in 0..8 {
         for k in 0..2 {
-            let p = Vec3::new(-0.75 + k as f32 * 1.5, -0.05, -1.2 + row as f32 * 0.6);
-            m.leaf_card(p, 1.55, 0.92 + ((row + k) % 3) as f32 * 0.07, 0.0, 0.16, 0.0, UV_CROP, [0xc2a860, 0xb49a55, 0xccb46c][(row + k) % 3], 120);
+            let lean = if (row + k) % 2 == 0 { 0.6 } else { -0.6 };
+            let p = Vec3::new(-0.75 + k as f32 * 1.5, y, -1.31 + row as f32 * 0.375 - lean * h * 0.42);
+            m.leaf_card(p, 1.6, h * (1.0 + ((row + k) % 3) as f32 * 0.07), 0.0, lean, 0.0, uv, cols[(row + k) % 3], 120);
         }
     }
+}
+
+/// Grain, and maize under another tint.
+fn crop() -> Mesh {
+    let mut m = Mesh::default();
+    stand(&mut m, -0.05, 0.95, UV_CROP, [0xc2a860, 0xb49a55, 0xccb46c]);
+    m
+}
+
+/// Low green plants under a sheet of blossom.
+fn blossom(cols: [u32; 3]) -> Mesh {
+    let mut m = Mesh::default();
+    stand(&mut m, -0.05, 0.5, UV_SMALL, [0x5f7a34, 0x546e30, 0x6a8440]);
+    stand(&mut m, 0.3, 0.38, UV_SMALL, cols);
     m
 }
 
@@ -637,9 +652,9 @@ fn bale() -> Mesh {
     let at = |a: f32, r: f32, x: f32| Vec3::new(x, 0.72 + a.sin() * r, a.cos() * r);
     for k in 0..14 {
         let (a, b) = (k as f32 / 14.0 * TAU, (k + 1) as f32 / 14.0 * TAU);
-        m.quad(at(a, 0.74, -0.62), at(b, 0.74, -0.62), at(b, 0.74, 0.62), at(a, 0.74, 0.62), [0xc0a45e, 0xb2965a][k % 2], 240, 0, 0, KIND_FABRIC);
+        m.quad(at(a, 0.74, 0.62), at(b, 0.74, 0.62), at(b, 0.74, -0.62), at(a, 0.74, -0.62), [0xf6dc98, 0xecd08a][k % 2], 240, 0, 0, KIND_FABRIC);
         for (x, s) in [(0.62, 1), (-0.62, 0)] {
-            for (r0, r1, c) in [(0.0, 0.3, 0x9c824a), (0.3, 0.52, 0xc8ae68), (0.52, 0.74, 0xa88e52)] {
+            for (r0, r1, c) in [(0.02, 0.3, 0xd8bc78), (0.3, 0.52, 0xfae4a6), (0.52, 0.74, 0xe4c884)] {
                 let q = [at(a, r0, x), at(b, r0, x), at(b, r1, x), at(a, r1, x)];
                 if s == 0 { m.quad(q[0], q[3], q[2], q[1], c, 240, 0, 0, KIND_FABRIC) } else { m.quad(q[0], q[1], q[2], q[3], c, 240, 0, 0, KIND_FABRIC) }
             }
@@ -798,6 +813,8 @@ pub fn add_models(out: &mut Models) {
     flowers(0xd8604a).into_model(out, "env:flowers_red");
     crop().into_model(out, "env:crop");
     greens().into_model(out, "env:greens");
+    blossom([0xf2d21e, 0xe6c41a, 0xf6dc3a]).into_model(out, "env:rape");
+    blossom([0x8ea4f0, 0x7f94e4, 0xa2b4f4]).into_model(out, "env:flax");
     reeds().into_model(out, "env:reeds");
     lily().into_model(out, "env:lily");
     car(0xd8d6cc, false).into_model(out, "env:car_white");

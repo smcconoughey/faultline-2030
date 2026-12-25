@@ -207,7 +207,7 @@ export function exportMaps(only = '') {
     w.u32(M.rocks.length); for (const r of M.rocks) for (const v of [r.x, r.y, r.z, r.s, r.rot]) w.f32(v);
     /* ground clutter, the same clumps the browser plants on medium quality */
     const cr = mkRng((def.seed || 1) * 7 + 3), SP = sp.SP, dens = cl.reduce((a, c) => a + c[2], 0), lists = cl.map(() => []);
-    const at = (x, z) => { const px = clamp(Math.floor((x + HALF) / (HALF * 2) * SP), 0, SP - 1), pz = clamp(Math.floor((z + HALF) / (HALF * 2) * SP), 0, SP - 1), i = (pz * SP + px) * 4; return sp.data[i] < 150 && sp.data[i + 1] < 50 && sp.data[i + 2] < 60 && sp.data[i + 3] < 40; };
+    const at = (x, z) => { if (M.inFarm(x, z, .5)) return false; const px = clamp(Math.floor((x + HALF) / (HALF * 2) * SP), 0, SP - 1), pz = clamp(Math.floor((z + HALF) / (HALF * 2) * SP), 0, SP - 1), i = (pz * SP + px) * 4; return sp.data[i] < 150 && sp.data[i + 1] < 50 && sp.data[i + 2] < 60 && sp.data[i + 3] < 40; };
     for (let c = 0, nc = Math.round(HALF * HALF * .05 * dens); c < nc; c++) {
       const cx = cr.range(-HALF + 6, HALF - 6), cz = cr.range(-HALF + 6, HALF - 6); if (!at(cx, cz)) continue;
       let k = 0, pick = cr() * dens; while (k < cl.length - 1 && (pick -= cl[k][2]) > 0) k++;
