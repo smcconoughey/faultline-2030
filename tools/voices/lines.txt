@@ -212,8 +212,11 @@ select = No rush. | Whenever you like. | Team's here. | Your call. | Slow day. |
 move = Sure, why not. | That works. | Won't take long. | Fine, we're going. | Nobody run. | Just a walk. | Shoes are tied. | Seen worse ground.
 attack = Handling it. | This'll be quick. | Keep it tidy. | Don't waste any. | Left side's mine. | Okay, shooting. | That one first. | Nothing fancy.
 fire = That's annoying! | Bit loud here! | Somebody's shooting! | Rude!
+low = Mostly fine. | That'll need stitches. | Had better days. | Somebody find bandages.
 ready = Bags are down. | Where's the door? | Delta's here. | So, what now?
 lost = Fill that gap. | One fewer. | We're short. | That one hurts.
+taken = Guess it's ours. | Sit anywhere. | That's that. | Next one, please.
+rank = Well, thanks. | More paperwork. | Took a while. | Does it pay?
 
 # Navy SEALs: hushed. `charge` is said when a charge is set and they walk away.
 [coalition-seal]
@@ -222,8 +225,11 @@ move = Follow my hand. | Not a word. | Swimming if needed. | Lights off. | Stay 
 attack = One burst, vanish. | Quiet shots. | Before they turn. | Nobody shouts. | Count of two. | Now, softly. | Hush, firing. | Two shots, done.
 charge = Charge set. | It's ticking. | Timer's running. | Planted. Leaving. | Nobody touch it. | Back away, quietly. | Time to leave. | Wired. Get clear.
 fire = They heard us! | Spotted! | Get small! | Cover, quick!
+low = Hurt, but quiet. | Bandage this, quick. | Hands are shaking. | Losing strength.
 ready = SEALs are here. | Quiet team, ready. | Gear is taped. | Nobody followed.
 lost = Someone's missing. | Headcount's wrong. | Later. Not now. | Down one.
+taken = Ours. Stay quiet. | Nobody noticed. | Took it silently. | In and holding.
+rank = No applause, please. | Keep that quiet. | Good teamwork. | Proud of you.
 
 # Little Bird pilots: quick and dry.
 [coalition-littlebird]
@@ -231,8 +237,10 @@ select = Little Bird here. | Talk fast. | Doors? What doors? | Crew of two. | Ro
 move = Skids up. | Zipping over. | Under the wires. | Small gap, fine. | Blink, we're there. | Tight turn. | Treetops, copy. | Going around back.
 attack = Stinging them. | Trigger's down. | Shoot, turn, leave. | They'll hate this. | Stay put, thanks. | Short and loud. | In, out, done. | Making some noise.
 fire = We've got holes! | They've got us! | Jinking! | There goes glass!
+low = Rattling badly. | Losing bits. | Warning lights everywhere. | Duct tape, please.
 ready = Off the pad. | Light and ready. | Hangar's behind us. | Let me fly.
 lost = Right beside us. | That's one less. | Not good. | We're thinning out.
+rank = Told you so. | Fastest promotion ever. | Paint that on. | Do I salute?
 
 # ---------------------------------------------------------------- China
 # Exact and collective: reports what is so, "we" before "I", no contractions.

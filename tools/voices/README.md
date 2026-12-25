@@ -57,8 +57,8 @@ The times for units count for each class by itself. Every class has every key, e
 
 - `work` and `built`: only `eng`. Ashfall has no `built_power` and `built_airfield`, because it cannot build either.
 - `attack`: not `eng`, whose builders are unarmed, but in the United States and the United Kingdom, where some are.
-- `taken`: only classes with somebody on foot: `inf` and `sniper`, `eng` where it walks (not China and Russia), `arty` in Ashfall and North Korea, `drone` in the United States.
-- `delta`, `seal` and `littlebird` have no `taken`, `rank` and `low`: they keep silent then. `charge`: only `seal`.
+- `taken`: only classes with somebody on foot: `inf` and `sniper`, `eng` where it walks (not China and Russia), `arty` in Ashfall and North Korea, `drone`, `delta` and `seal` in the United States.
+- `charge`: only `seal`.
 
 ## How the game chooses
 
