@@ -34,7 +34,7 @@ const bag = (b, J, f, F, y, a, w, h, d, c = 0x7c818c) => carry(b, spot(J, f, F, 
 /* panel lying on a limb from a to c, `wide` radians to either side of `dir` */
 function panel(b, f, a, c, dir, wide, off, hex, nu = 5, nv = 4, cap = .13) {
   const d = unit(sub(c, a)), o = unit(add(dir, d, -dot(dir, d))), s = [d[1] * o[2] - d[2] * o[1], d[2] * o[0] - d[0] * o[2], d[0] * o[1] - d[1] * o[0]], P = [], N = [], I = [], k = lin(hex);
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const g = (i / nu * 2 - 1) * wide * (j % nv ? 1 : .72), n = add([o[0] * Math.cos(g), o[1] * Math.cos(g), o[2] * Math.cos(g)], s, Math.sin(g)), rim = !(j % nv) || !(i % nu); P.push(add(leave(f, mix(a, c, j / nv), n, cap).p, n, rim ? .002 : off)); N.push(unit(add(n, d, (j / nv - .5) * .5))); }
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const g = (i / nu * 2 - 1) * wide * (j % nv ? 1 : .72), n = add([o[0] * Math.cos(g), o[1] * Math.cos(g), o[2] * Math.cos(g)], s, Math.sin(g)); P.push(add(leave(f, mix(a, c, j / nv), n, cap).p, n, j === nv || !(i % nu) ? .002 : j ? off : -.006)); N.push(unit(add(n, d, (j / nv - .5) * .5))); }
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const A = j * (nu + 1) + i; I.push(A, A + 1, A + nu + 2, A, A + nu + 2, A + nu + 1); } put(b, { P, N, I }, () => k, { rough: .36 });
 }
 
@@ -43,6 +43,7 @@ export function bands(b, J) { const S = J.L; on(b, J, 'armL'); band(b, J.sleeve.
 /* ---------------- suit ---------------- */
 /* soaked up to the chest: darker and glossier there than on the shoulders. Call it with only the clothes on him */
 export function soak(b) {
+  if (b.meta.rig) b.meta.rig.look = .45;   /* hoses to his mouth: he turns the head less than others */
   for (const [name, list] of b.parts) for (const g of list) { const { position: P, color: C, aRough: R, uv: U } = g.attributes, y0 = b.info[name].pivot[1]; if (!R || !U) continue;
     for (let i = 0; i < P.count; i++) { if (U.getX(i) < 0) continue; const k = sstep(1.12, 1.44, P.getY(i) + y0 + .05 * noise(P.getX(i) * 22, 1, P.getZ(i) * 22)), c = lerp(.66, 1, k); R.setX(i, lerp(.3, .66, k)); C.setXYZ(i, C.getX(i) * c, C.getY(i) * c, C.getZ(i) * c); } }
 }
@@ -52,7 +53,7 @@ export function seams(b, J) {
   for (const [n, s] of [['L', 1], ['R', -1]]) {
     const S = J[n], up = unit(sub(S.knee, S.ankle));
     on(b, J, 'leg' + n); line(J.leg[n], mix(S.hip, S.knee, .2), mix(S.hip, S.knee, .92), dirOf(X, s, 0, .1));
-    on(b, J, 'shin' + n); panel(b, J.leg[n], mix(S.knee, S.hip, .14), mix(S.knee, S.ankle, .3), dirOf(S.foot, 0, .05, 1), .95, .014, 0x1f2125);
+    on(b, J, 'shin' + n); panel(b, J.leg[n], mix(S.knee, S.hip, .07), mix(S.knee, S.ankle, .34), dirOf(S.foot, 0, .05, 1), .95, .014, 0x1f2125);
     ring(b, wrapBoot(J, n), add(S.ankle, up, .12), add(S.ankle, up, .138), 0x101113, { n: 10, off: .006, rough: .5 });
   }
   on(b, J, 'body');
@@ -62,7 +63,7 @@ const wrapBoot = (J, n) => { const S = J[n], u = unit(sub(S.knee, S.ankle)); ret
 /* hood with the face left free, and its collar */
 export function hood(b, J, K) {
   on(b, J, 'head'); const o = [0, -.012, -.01], F = J.F.head;
-  shell(b, J, { hex: K.tint, tile: K.cloth, c: o, edge: th => lerp(2.78 - .22 * Math.max(0, Math.cos(th)), rimAt(o, .05, .1), sstep(.52, .74, Math.cos(th))), off: (d, th, t) => .0085 + .0015 * Math.sin(th * 3) + .04 * sstep(.72, 1, t) * Math.max(0, .25 - Math.cos(th)), lip: .9, nl: 26, nr: 9, rough: K.rough });
+  shell(b, J, { hex: K.tint, tile: K.cloth, c: o, edge: th => lerp(2.78 - .22 * Math.max(0, Math.cos(th)), rimAt(o, .05, .1), sstep(.52, .74, Math.cos(th))), off: (d, th, t) => .0085 + .0015 * Math.sin(th * 3) + .02 * sstep(.72, 1, t) * Math.max(0, .25 - Math.cos(th)), lip: .9, nl: 26, nr: 9, rough: K.rough });
   /* bound edge round the face, stitched ridge over the crown */
   { const q = []; for (let i = 0; i <= 18; i++) { const th = lerp(-1.03, 1.03, i / 18), h = lerp(2.3, rimAt(o, .05, .1), sstep(.52, .74, Math.cos(th))), d = [Math.sin(h) * Math.sin(th), Math.cos(h), Math.sin(h) * Math.cos(th)]; q.push(at(F, ...add(leave(skullOf({}), o, d, .2).p, d, .008))); } cord(b, q, .0045, 0x0e0f11, 4, { rough: .45 }); }
   const q = []; for (let i = 0; i <= 8; i++) { const a = lerp(.42, 2.75, i / 8); q.push(at(F, ...add(leave(skullOf({}), o, [0, Math.sin(a), Math.cos(a)], .2).p, [0, Math.sin(a), Math.cos(a)], .0085))); } cord(b, q, .0032, 0x0c0d0e, 3, { rough: .5 });
@@ -167,7 +168,7 @@ export function charge(b) {
     b.tube([[-.1, .325, Z + .08], [-.08, .39, Z + .08], [.08, .39, Z + .08], [.1, .325, Z + .08]], .012, BK, { seg: 6, n: 12, tension: .2 });
     /* timer: keys, green figures, cord to the caps */
     b.box(.17, .12, .05, 0, .155, Z + .185, [0x24272a, 0, 0, .2, 0, .4], { bevel: .008 }); box(b, .1, .032, .006, -.02, .186, Z + .211, [0x0b120d, 0, 0, .5, 0, .15]); for (let i = 0; i < 4; i++) box(b, .013, .02, .004, -.058 + i * .024 + (i > 1 ? .006 : 0), .186, Z + .215, [0x40e060, 0, 0, 0, .35, .4]);
-    for (let i = 0; i < 6; i++) box(b, .018, .014, .008, -.055 + (i % 3) * .028, .146 - (i / 3 | 0) * .022, Z + .212, 0x8c9090); b.tube([[.085, .15, Z + .19], [.15, .12, Z + .2], [.2, .2, Z + .19], [.13, .3, Z + .17], [.05, .34, Z + .1]], .009, [0xb8781c, 0, 0, 0, 0, .5], { seg: 6, n: 22 });
+    for (let i = 0; i < 6; i++) box(b, .018, .014, .008, -.055 + (i % 3) * .028, .146 - (i / 3 | 0) * .022, Z + .212, 0x8c9090); b.tube([[.085, .15, Z + .19], [.15, .12, Z + .2], [.2, .2, Z + .19], [.13, .3, Z + .17], [.05, .34, Z + .1]], .0065, [0x86612a, 0, 0, 0, 0, .6], { seg: 5, n: 22 });
   });
   b.part('lamp', [.055, .186, Z + .215]); b.sph(.021, .055, .186, Z + .215, [0xff1408, 0, 0, 0, .5, .3], { seg: 8 }); b.part('body');
 }
