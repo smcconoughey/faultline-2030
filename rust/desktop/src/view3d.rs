@@ -1393,7 +1393,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     let winter = w.info["biome"].as_str() == Some("winter");
     let sandy = w.info["biome"].as_str() == Some("desert");
     for (_, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
-        for p in list.iter().filter(|p| open(p)) {
+        for p in list.iter().filter(|p| open(p) && land.snow(w, p.x, p.z) < 0.12) {
             let at = out.len();
             if winter {
                 // Grass lies under the snow; a few seedling firs look out.
