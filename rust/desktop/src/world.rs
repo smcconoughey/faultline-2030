@@ -932,7 +932,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 // A shot leaves the weapon where it was last drawn.
                 let v = m.world.views.get(&by);
-                let cabin = m.world.riders.muzzle(by, time);
+                // From the seat of someone riding outside, or at least from that door.
+                let cabin = m.world.riders.muzzle(by, time).or_else(|| {
+                    let u = g.entities.get(&by).filter(|u| u.tac.door > 0)?;
+                    m.world.views.get(&u.inside?)?.doors.map(|d| d[usize::from(u.tac.door - 1)])
+                });
                 let mz = if cabin.is_some() { cabin } else if inf { v.filter(|v| v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0) } else { v.and_then(|v| v.roof_gun.filter(|_| kind == faultline_core::DamageKind::Bullet).or(v.muzzle)) };
                 let dark = !in_sight(from.0, from.1);
                 let from = mz.map_or(f + Vec3::Y * if inf { 1.1 } else { sh }, |p| Vec3::new(p.x, p.y.max(f.y + 0.15), p.z));
