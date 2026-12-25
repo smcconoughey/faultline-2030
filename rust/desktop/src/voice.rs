@@ -339,6 +339,7 @@ fn told_by_units(when: &str) -> (u8, f32, bool) {
     match when {
         "lost" => (6, 30.0, true),
         "fire" => (5, 40.0, true),
+        "charge" => (5, 8.0, true),
         "taken" => (4, 20.0, false),
         "rank" => (2, 60.0, false),
         "ready" => (1, 30.0, false),
@@ -694,6 +695,13 @@ fn has(d: &Value, list: &str, tag: &str) -> bool {
 
 /// The class of voice a unit has.
 fn class(d: &Value) -> &'static str {
+    // These have a voice of their own.
+    match cat::s(d, "id") {
+        "c_delta" => return "delta",
+        "c_seal" => return "seal",
+        "c_littlebird" => return "littlebird",
+        _ => {}
+    }
     let mk = cat::s(d, "mk");
     let w = &d["w"];
     let kind = cat::s(w, "type");
