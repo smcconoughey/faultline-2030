@@ -632,7 +632,17 @@ impl ObjectiveKind {
             Self::Pad => (6000, 8, 0),
         }
     }
+    /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
+    /// whoever holds it.
+    pub fn takes_squad(self) -> bool {
+        matches!(self, Self::Battery | Self::Pad)
+    }
 }
+
+/// Soldiers it takes to capture a held battery or pad, and the seconds they
+/// need. More are faster.
+pub const SQUAD: u32 = 3;
+const SQUAD_SECS: u32 = 20;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Objective {
@@ -649,6 +659,18 @@ pub struct Objective {
     pub income: i32,
     pub income_ticks: u32,
     pub owner: Option<usize>,
+}
+
+impl Objective {
+    /// It takes a squad to capture this one now.
+    pub fn held_by_squad(&self) -> bool {
+        self.owner.is_some() && self.kind.takes_squad()
+    }
+    fn change_hands(&mut self, owner: Option<usize>) {
+        self.owner = owner;
+        self.capture_ticks = 0;
+        self.capture_ticks_required = TICKS_PER_SECOND * if self.held_by_squad() { SQUAD * SQUAD_SECS } else { self.kind.terms().1 };
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -2965,8 +2987,7 @@ impl Game {
             }
             for objective in &mut self.objectives {
                 if objective.owner == Some(owner) {
-                    objective.owner = None;
-                    objective.capture_ticks = 0;
+                    objective.change_hands(None);
                 }
             }
         }
@@ -4503,20 +4524,28 @@ impl Game {
                 }
             }
         }
-        // Each site: the best rate per team. Two teams on it hold it contested.
-        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize)>> = BTreeMap::new();
+        // Each site: the best rate per team, and all of them together. Two
+        // teams on it hold it contested.
+        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize, u32)>> = BTreeMap::new();
         for (objective, owner, k) in captures {
             let team = self.players[owner].team;
-            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner));
+            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner, 0));
             if k > r.0 || (k == r.0 && owner < r.1) {
-                *r = (k, owner);
+                (r.0, r.1) = (k, owner);
+            }
+            r.2 += k;
+        }
+        // A squad that gives up starts over: attempts don't add up.
+        for site in self.objectives.iter_mut().filter(|o| o.held_by_squad()) {
+            if rate.get(&site.id).is_none_or(|t| t.len() != 1 || t.values().any(|r| r.2 < SQUAD)) {
+                site.capture_ticks = site.capture_ticks.saturating_sub(SQUAD);
             }
         }
         for (objective, teams) in rate {
             if teams.len() != 1 {
                 continue;
             }
-            let (&team, &(k, owner)) = teams.iter().next().expect("one");
+            let (&team, &(mut k, owner, all)) = teams.iter().next().expect("one");
             let held = self.objectives[objective as usize]
                 .owner
                 .is_some_and(|o| self.players[o].team == team);
@@ -4527,6 +4556,13 @@ impl Game {
                 .capture_by
                 .is_some_and(|o| self.players[o].team == team);
             let site = &mut self.objectives[objective as usize];
+            if site.held_by_squad() {
+                if all < SQUAD {
+                    continue;
+                }
+                // Never faster than taking a free one.
+                k = all.min(SQUAD * SQUAD_SECS / site.kind.terms().1);
+            }
             if !by_team {
                 site.capture_by = Some(owner);
                 site.capture_ticks = 0;
@@ -4534,8 +4570,7 @@ impl Game {
             site.capture_ticks = site.capture_ticks.saturating_add(k);
             if site.capture_ticks >= site.capture_ticks_required {
                 let owner = site.capture_by.unwrap_or(owner);
-                site.owner = Some(owner);
-                site.capture_ticks = 0;
+                site.change_hands(Some(owner));
                 self.players[owner].xp += 300_000;
                 self.events.push(GameEvent::ObjectiveCaptured {
                     id: objective,

@@ -2782,7 +2782,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if g.vp.contested.contains(&o.id) && !crate::sites::unseen(m, o) {
                 rows.push(line("Contested: no points for now", theme::W::Regular, 11.0, theme::hex(0xffb0a0)));
             } else if theirs && !m.spectate {
-                rows.push(line(if m.sel.iter().any(can) { "Right click to capture" } else { "Rifle infantry can capture it" }, theme::W::Regular, 11.0, theme::DIM));
+                let how = match (m.sel.iter().any(can), o.held_by_squad()) {
+                    (true, false) => "Right click to capture",
+                    (true, true) => "Right click to capture, with 3 infantry or more",
+                    (false, false) => "Rifle infantry can capture it",
+                    (false, true) => "3 or more rifle infantry can capture it",
+                };
+                rows.push(line(how, theme::W::Regular, 11.0, theme::DIM));
             }
             let ctx = ui.ctx();
             let (hs, os) = (head.size(ctx), owner.size(ctx));
@@ -2800,7 +2806,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
-    for o in g.objectives.iter().filter(|o| o.kind == ObjectiveKind::Pad && shown != Some(o.id)) {
+    for o in g.objectives.iter().filter(|o| o.kind.takes_squad() && shown != Some(o.id)) {
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         if let Some(at) = camera.project(Vec3::new(x, ground(g, x, z), z + o.radius as f32 / 1000.0 + 1.0)).filter(|p| rect.contains(*p)) {
             crate::pads::clock(m, &painter, o, at);

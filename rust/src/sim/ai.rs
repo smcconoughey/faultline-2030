@@ -1828,8 +1828,8 @@ impl Game {
             }
             if !hot {
                 self.bot_help(owner, a, &army, base, t);
-                self.bot_pads(owner, a, &army, base, t);
             }
+            self.bot_pads(owner, a, &army, base, hot, t);
         }
         if self.tick % 90 < 15 {
             let far: Vec<EntityId> = defenders
@@ -1883,6 +1883,7 @@ impl Game {
                 .iter()
                 .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k))
                 .filter(|o| o.kind != ObjectiveKind::Refinery || refineries)
+                .filter(|o| !o.held_by_squad())
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {
