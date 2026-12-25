@@ -173,6 +173,25 @@ pub fn barred(
         && !clear_shot(terrain, shooter, target)
 }
 
+/// Whether a unit left to itself should let this target be: it stands more
+/// than `EDGE_CAP` higher or lower and can't be hit from here. Going after
+/// it would mean the long way round by the ramp.
+pub fn across_cliff(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    target: &Entity,
+    base: f64,
+) -> bool {
+    if airborne(target) || shooter.spec.class == UnitClass::Aircraft {
+        return false;
+    }
+    let Some(t) = terrain.filter(|t| height_edge(t, shooter, target).abs() > EDGE_CAP) else {
+        return false;
+    };
+    let d = distance_sq(shooter.x, shooter.z, target.x, target.z) as f64;
+    d > range_vs(terrain, shooter, target, base).powi(2) || !clear_shot(Some(t), shooter, target)
+}
+
 /// Effective weapon range against this target, in milli-units.
 pub fn range_vs(
     terrain: Option<&crate::terrain::TerrainMap>,

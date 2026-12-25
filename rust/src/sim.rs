@@ -3065,6 +3065,9 @@ impl Game {
                 {
                     continue;
                 }
+                if elevation::across_cliff(terrain, e, t, range * link) {
+                    continue;
+                }
                 if let Some((ax, az, limit)) = leash {
                     if (distance_sq(ax, az, t.x, t.z) as f64).sqrt() > f64::from(limit) {
                         continue;
@@ -3136,7 +3139,8 @@ impl Game {
             let can_hit = t.spec.damage > 0
                 && t.emp_ticks == 0
                 && t.spec.can_hit(src)
-                && naval::may_hit(t, src);
+                && naval::may_hit(t, src)
+                && !elevation::across_cliff(self.terrain.as_ref(), t, src, f64::from(t.spec.range_milli));
             let seen = self.sees(team, src);
             let (sx, sz, range) = (src.x, src.z, t.spec.range_milli);
             let order = t.order.clone();
@@ -3838,7 +3842,7 @@ impl Game {
                     let team = self.players[entity.owner].team;
                     let unseen = entity.resume.is_some()
                         && self.fog
-                        && snapshot.get(&target).is_some_and(|t| !self.vision.visible(team, t.x, t.z));
+                        && snapshot.get(&target).is_some_and(|t| !self.vision.shows(team, t));
                     if leashed || unseen || !snapshot.contains_key(&target) {
                         entity.order = entity.resume.take().unwrap_or(Order::Idle);
                         entity.leash = None;
@@ -4258,6 +4262,11 @@ impl Game {
                             || (entity.kind == EntityKind::Building && elevation::barred(terrain, entity, other))
                         {
                             entity.order = Order::Idle;
+                        } else if entity.resume.is_some() && elevation::across_cliff(terrain, entity, other, f64::from(arm.range_milli)) {
+                            entity.order = entity.resume.take().unwrap_or(Order::Idle);
+                            entity.leash = None;
+                            entity.path.clear();
+                            entity.path_target = None;
                         } else {
                             move_unit(entity, other.x, other.z, terrain, &blocked);
                         }
@@ -4280,7 +4289,7 @@ impl Game {
                                     e.owner != entity.owner
                                         && e.inside.is_none()
                                         && self.players[e.owner].team != team
-                                        && (!self.fog || self.vision.visible(team, e.x, e.z))
+                                        && (!self.fog || self.vision.shows(team, e))
                                 })
                                 .filter(|e| {
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
