@@ -652,9 +652,9 @@ fn bale() -> Mesh {
     let at = |a: f32, r: f32, x: f32| Vec3::new(x, 0.72 + a.sin() * r, a.cos() * r);
     for k in 0..14 {
         let (a, b) = (k as f32 / 14.0 * TAU, (k + 1) as f32 / 14.0 * TAU);
-        m.quad(at(a, 0.74, 0.62), at(b, 0.74, 0.62), at(b, 0.74, -0.62), at(a, 0.74, -0.62), [0xd0b26a, 0xc2a45e][k % 2], 240, 0, 0, KIND_PLAIN);
+        m.quad(at(a, 0.74, 0.62), at(b, 0.74, 0.62), at(b, 0.74, -0.62), at(a, 0.74, -0.62), [0xffecb4, 0xf8e0a2][k % 2], 240, 0, 0, KIND_PLAIN);
         for (x, s) in [(0.62, 1), (-0.62, 0)] {
-            for (r0, r1, c) in [(0.02, 0.3, 0xa88c50), (0.3, 0.52, 0xd6ba74), (0.52, 0.74, 0xb89a5a)] {
+            for (r0, r1, c) in [(0.02, 0.3, 0xeed08c), (0.3, 0.52, 0xffeab0), (0.52, 0.74, 0xf4da9a)] {
                 let q = [at(a, r0, x), at(b, r0, x), at(b, r1, x), at(a, r1, x)];
                 if s == 0 { m.quad(q[0], q[3], q[2], q[1], c, 240, 0, 0, KIND_PLAIN) } else { m.quad(q[0], q[1], q[2], q[3], c, 240, 0, 0, KIND_PLAIN) }
             }
