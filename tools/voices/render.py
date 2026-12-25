@@ -197,8 +197,26 @@ def compress(x, thr, ratio, attack=0.004, release=0.09):
     return x * 10 ** (down / 20)
 
 
+def hush(x, share, rng):
+    """Swaps this share of the voice for breath: noise in the shape of the
+    mouth, as in a whisper."""
+    n, keep = 1024, 40
+    _, _, s = signal.stft(x, RATE, nperseg=n, noverlap=n * 3 // 4)
+    cep = np.fft.irfft(np.log(np.abs(s) + 1e-7), axis=0)
+    cep[keep:-keep + 1] = 0
+    shape = np.exp(np.fft.rfft(cep, axis=0).real)
+    _, _, air = signal.stft(rng.standard_normal(len(x)), RATE, nperseg=n, noverlap=n * 3 // 4)
+    f = np.fft.rfftfreq(n, 1 / RATE)[:, None]
+    _, y = signal.istft(air * shape * f / (f + 500), RATE, nperseg=n, noverlap=n * 3 // 4)
+    y = np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
+    y *= np.sqrt((x ** 2).mean() / ((y ** 2).mean() + 1e-12))
+    return np.sqrt(1 - share) * x + np.sqrt(share) * y
+
+
 def colour(x, c, seed):
     rng = np.random.default_rng(seed)
+    if "breath" in c:
+        x = hush(x, c["breath"], rng)
     x = x / (np.sqrt((x ** 2).mean()) + 1e-9) * 0.1
     lo, hi = c["band"]
     sos = [signal.butter(c.get("slope", 2), lo, "highpass", fs=RATE, output="sos")]
@@ -283,7 +301,8 @@ def encode(x, quality="0"):
 
 def finish(raw, sp, name):
     """The finished clip, as Ogg Vorbis."""
-    return encode(level(colour(raw, sp["colour"], zlib.crc32(name.encode()))))
+    c = sp["colour"]
+    return encode(level(colour(raw, c, zlib.crc32(name.encode()))) * 10 ** (-c.get("quiet", 0) / 20))
 
 
 def actor(name):

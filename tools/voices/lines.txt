@@ -206,6 +206,34 @@ ready = Ready for sea. | Lines are off. | All hands aboard. | Fueled and floatin
 lost = One's lost. | They got another. | We're one fewer. | That one's gone.
 rank = New rank aboard. | Crew did that. | Proud day aboard. | Good ship, this.
 
+# Delta Force: calm, almost bored.
+[coalition-delta]
+select = No rush. | Whenever you like. | Team's here. | Your call. | Slow day. | Same as usual? | Nothing else planned. | Got an address?
+move = Sure, why not. | That works. | Won't take long. | Fine, we're going. | Nobody run. | Just a walk. | Shoes are tied. | Seen worse ground.
+attack = Handling it. | This'll be quick. | Keep it tidy. | Don't waste any. | Left side's mine. | Okay, shooting. | That one first. | Nothing fancy.
+fire = That's annoying! | Bit loud here! | Somebody's shooting! | Rude!
+ready = Bags are down. | Where's the door? | Delta's here. | So, what now?
+lost = Fill that gap. | One fewer. | We're short. | That one hurts.
+
+# Navy SEALs: hushed. `charge` is said when a charge is set and they walk away.
+[coalition-seal]
+select = Over here, quiet. | Whisper it. | Keep it down. | Water or land? | Charges are dry. | Listening. | Fins are packed. | Suppressors on.
+move = Follow my hand. | Not a word. | Swimming if needed. | Lights off. | Stay behind me. | Already gone. | Easy, no noise. | Going unseen.
+attack = One burst, vanish. | Quiet shots. | Before they turn. | Nobody shouts. | Count of two. | Now, softly. | Hush, firing. | Two shots, done.
+charge = Charge set. | It's ticking. | Timer's running. | Planted. Leaving. | Nobody touch it. | Back away, quietly. | Time to leave. | Wired. Get clear.
+fire = They heard us! | Spotted! | Get small! | Cover, quick!
+ready = SEALs are here. | Quiet team, ready. | Gear is taped. | Nobody followed.
+lost = Someone's missing. | Headcount's wrong. | Later. Not now. | Down one.
+
+# Little Bird pilots: quick and dry.
+[coalition-littlebird]
+select = Little Bird here. | Talk fast. | Doors? What doors? | Crew of two. | Room outside only. | Small, but awake. | Blades are warm. | Pick a rooftop.
+move = Skids up. | Zipping over. | Under the wires. | Small gap, fine. | Blink, we're there. | Tight turn. | Treetops, copy. | Going around back.
+attack = Stinging them. | Trigger's down. | Shoot, turn, leave. | They'll hate this. | Stay put, thanks. | Short and loud. | In, out, done. | Making some noise.
+fire = We've got holes! | They've got us! | Jinking! | There goes glass!
+ready = Off the pad. | Light and ready. | Hangar's behind us. | Let me fly.
+lost = Right beside us. | That's one less. | Not good. | We're thinning out.
+
 # ---------------------------------------------------------------- China
 # Exact and collective: reports what is so, "we" before "I", no contractions.
 [meridian-announcer]
