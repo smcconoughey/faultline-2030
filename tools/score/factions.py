@@ -362,7 +362,9 @@ def ashfall():
       1-8    the limp                            23-28  half time, dragged
       9-16   the hook climbs D, F, G, A          29-32  scrap and boots; the engine
       17-20  fours across the threes                    dies and is cranked again
-      21-22  stop: oil drums                     33-40  the hook, all in"""
+      21-22  stop: oil drums                     33-40  the hook, all in
+
+    The break starts from the boots alone and gathers scrap as it goes."""
     s = Song(40, "Ashfall Front")
     s.top = {"calm": 0.4, "tension": 0.5, "battle": 0.55}
     limp = "D' = d F'/ = . D! . C! . C#! . | D' = d F'/ = d D! . A! . C! . | D' = d F'/ = . D! . C! . C#! . |"
@@ -415,7 +417,7 @@ def ashfall():
     beat(t, "barrel far", "......x.....|......x...-.", span(1, 28) + span(33, 40), 0.7, -0.35)
     beat(t, "links", "..o..-..o..-", span(5, 20) + span(33, 40), 0.55, 0.4)
     beat(t, "drum iron", "............|.........o..|............|....-....o..", span(3, 20) + span(33, 40), 0.55, 0.3, 0.6)
-    beat(t, "barrel far", "X..x..x.x.x.", span(29, 31), 0.6, -0.2)
+    beat(t, "barrel far", "X..x..x.x.x.", span(30, 31), 0.6, -0.2)
     for b, p in ((3, .5), (7, -.6), (12, .4), (15, -.5), (19, .6), (24, -.4), (27, .5), (30, -.6), (36, .5), (39, -.3)):
         P.drum("links far").play(t, b * 4 + 2.2, 0.7, p)
     for b, p in ((1, -.4), (10, .5), (18, -.5), (25, .3), (31, -.3), (37, .5)):
@@ -446,7 +448,7 @@ def ashfall():
     beat(t, "can", "X...X...X...", span(17, 20), 1.0)
     beat(t, "can", "X...........", [20, 28], 1.0)
     beat(t, "can", "X....x...xx.", span(23, 28), 1.0)
-    beat(t, "can", "x..o..x..o..", span(29, 30), 0.9)
+    beat(t, "can", "x..o..x..o..", [29], 0.9)
     t = s.track("tension", "door", -22.5, rm=0.12, pan=-0.04, fx="hp:130", bus="drums")
     beat(t, "door dry", "...X.....X..", [b for b in body if b not in six + [15]], 0.95)
     beat(t, "door dry", ".x.X.X.x.XxX", six, 0.85)
@@ -459,7 +461,7 @@ def ashfall():
     beat(t, "links", "x.oxo-x.oxo-", span(9, 15) + span(33, 40), 0.8)
     beat(t, "hat loose", "x..x..x..x..", span(9, 15) + span(33, 40), 0.5, -0.5, choke=0.16)
     beat(t, "hat loose", "x.....x.....", span(23, 28), 0.7, -0.5, choke=0.3)
-    beat(t, "links", "x..x..x..x..", span(29, 31), 0.8)
+    beat(t, "links", "x..x..x..x..", span(30, 31), 0.8)
     t = s.track("tension", "column", -25.5, stage=0.12, fx="hp:55 shelf:1800:2")
     beat(t, "boots loose", "x.....x.....", ALL, 0.9, -0.2)
     beat(t, "boots loose", "...x.....x..", ALL, 0.9, 0.2, 1.06)
@@ -485,16 +487,16 @@ def ashfall():
     beat(t, "barrel low", "X..x..x.x.x.|X..x..x.xxxx", span(21, 22), 1.0, -0.25)
     beat(t, "barrel", "..xoxx.x.x.x|.xxoxx.x.xxx", span(21, 22), 0.85, 0.3)
     beat(t, "barrel low", "x.....o..o..", span(23, 28), 0.7, -0.2)
-    beat(t, "barrel low", "X..x..x.x.x.", span(29, 31), 0.95, -0.3)
-    beat(t, "barrel", "............|..x..o.x.x.x|..xoxo.x.xxx", span(29, 31), 0.8, 0.35, gaps={30: 2.6})
+    beat(t, "barrel low", "X..x..x.x.x.", span(30, 31), 0.95, -0.3)
+    beat(t, "barrel", "..x..o.x.x.x|..xoxo.x.xxx", span(30, 31), 0.8, 0.35, gaps={30: 2.6})
     t.ride = s.curve([(0, 0), (20, 0), (20.1, -2), (22, -2), (22.1, 0), (28, 0), (28.1, -2.5), (32, -2.5), (32.1, 0)])
     t = s.track("tension", "scrap", -27, stage=0.2, rm=0.1, fx="hp:220 lp:8000 peak:2600:-4:0.7")
     beat(t, "drum iron", "........x.x.|.....o..x.x.", span(1, 8), 0.7, 0.45, 0.8)
     beat(t, "drum iron", "x...x...x...", span(17, 20), 0.8, 0.4, 0.7)
     beat(t, "hatch", "..o..o......|....o......o", span(9, 15) + span(33, 40), 0.6, -0.5)
     beat(t, "drum iron", "......X.....", span(23, 28), 0.7, 0.3, 0.55)
-    beat(t, "hatch", "...x.....x..|...x.x...x.x", span(21, 22) + span(29, 31), 0.85, -0.35)
-    beat(t, "drum iron", "x..o..x.x.x.", span(21, 22) + span(29, 31), 0.8, 0.45, 0.8)
+    beat(t, "hatch", "...x.....x..|...x.x...x.x", span(21, 22) + span(30, 31), 0.85, -0.35)
+    beat(t, "drum iron", "x..o..x.x.x.", span(21, 22) + span(30, 31), 0.8, 0.45, 0.8)
     beat(t, "roof", "x...........", [8, 16, 22, 32], 0.7, -0.2)
     t = s.track("tension", "engine room", -27, stage=0.08, pan=0.05, fx="hp:70 lp:4500:1 peak:2400:-3:0.7")
     for b, d, k in ((8, 2, 1), (20, 2, 2), (28, 2, 3), (32, 1.33, 4), (40, 2, 5)):
@@ -540,8 +542,8 @@ def ashfall():
     t.ride = s.curve([(0, 0), (8, 0), (8.1, 0.8), (20, 0.8), (22.1, 2.5), (28, 2.5), (28.1, 1), (39.9, 1)])
     t = s.track("battle", "oil drums", -22.8, stage=0.08, rm=0.1, fx="hp:42 peak:2500:-2:0.7", bus="drums")
     beat(t, "barrel low", "X..x..x.x.x.|X..x..x.xxxx", span(21, 22), 1.0, 0.3)
-    beat(t, "barrel high", "..x..x.x.x.x|.x.xx..x.x.x", span(21, 22) + span(29, 31), 0.9, -0.45, gaps={30: 2.6})
-    beat(t, "barrel low", "X..x..x.x.x.", span(29, 31), 1.0, 0.3)
+    beat(t, "barrel high", "..x..x.x.x.x|.x.xx..x.x.x", span(21, 22) + span(30, 31), 0.9, -0.45, gaps={30: 2.6})
+    beat(t, "barrel low", "X..x..x.x.x.", span(30, 31), 1.0, 0.3)
     beat(t, "barrel", "........xxxx", [31], 1.0, -0.1)
     beat(t, "barrel", ".........xxx", [3, 11, 35], 0.9, -0.35)
     beat(t, "barrel low", ".........xxx", [7, 19], 0.95, 0.35)
@@ -563,14 +565,14 @@ def ashfall():
     t = s.track("battle", "yard", -25.5, rm=0.12, stage=0.12, fx="hp:120 lp:8500 peak:2600:-4:0.7")
     beat(t, "forge", "........x.x.", span(1, 8) + span(33, 39), 0.75, -0.35, 1.1)
     beat(t, "drum iron", "X...X...X...", span(17, 20), 0.9, -0.4, 0.6)
-    beat(t, "forge", "...X.....X..", span(21, 22) + span(29, 31), 0.95, -0.15)
-    beat(t, "anvil", "..x...x...x.", span(21, 22) + span(29, 31), 0.55, 0.5, 0.8)
+    beat(t, "forge", "...X.....X..", span(21, 22) + span(30, 31), 0.95, -0.15)
+    beat(t, "anvil", "..x...x...x.", [21, 30], 0.55, 0.5, 0.8)
     beat(t, "drum iron", "..x.x..x.x.x", span(9, 15), 0.55, -0.5, 1.2)
     beat(t, "forge", "......X.....", span(23, 28), 0.85, 0.2, 0.8)
     t = s.track("battle", "engines", -25.5, stage=0.1, fx="hp:60 lp:5000:1 peak:2400:-3:0.7")
     for b, d, k in ((8, 2.67, 11), (16, 2, 12), (22, 2.67, 13), (28, 2, 14), (32, 1.33, 15), (40, 2.67, 16)):
         lay(t, scrap.rev(d, 18, 88, seed=k, drive=4.0), b * 4 - d, 1.0)
-    for b, d, k in ((24, 4, 1), (27, 3, 2), (30, 5, 3)):
+    for b, d, k in ((24, 4, 1), (27, 3, 2)):
         lay(t, scrap.grinder(d, 300 + 14 * k, k), b * 4 + 1, 0.4)
     t = s.track("battle", "drops", -25, fx="hp:28 lp:120", bus="drums")
     for b in (0, 8, 16, 20, 22, 28, 32):
