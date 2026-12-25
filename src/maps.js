@@ -9,6 +9,8 @@ import { STARFALL } from './heights/starfall.js';
 import { SIXWINDS } from './heights/sixwinds.js';
 import { SLAGWORKS } from './heights/slagworks.js';
 import { TWINFRONTS } from './heights/twinfronts.js';
+import { ATOLL } from './heights/atoll.js';
+import { BREAKWATER } from './heights/breakwater.js';
 import { FALKENJOCH, inPlot } from './heights/falkenjoch.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
@@ -88,21 +90,6 @@ export const MAPS = [
     center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
   },
   {
-    id: 'atoll', name: 'Kessler Atoll', players: 4, N: 208, biome: 'tropical', sym: 4, seed: 47, sea: 176,
-    desc: 'A ring of jungle around a turquoise lagoon. Sandbars lead to the islet at its heart.',
-    sector: {
-      starts: [[-108, -108]],
-      lakes: [[0, -186, 34, 44], [-34, -34, 26, 26], [0, -62, 22, 16]],
-      mesas: [[-64, -150, 12, 9, 7], [-150, -64, 9, 12, 7]],
-      roads: [{ pts: [[-108, -108], [-70, -70], [-46, -46], [0, 0]], w: 6, bridge: 1 }, { pts: [[-108, -108], [-60, -128], [0, -122], [60, -128], [108, -108]], w: 5, bridge: 1 }],
-      forests: [[-140, -30, 22, .6], [-30, -140, 22, .6], [-84, -40, 10, .55], [-160, -120, 14, .5]],
-      towns: [[-12, -112, 12, 4]],
-      piles: [[-140, -100], [-100, -140], [-28, -98], [-74, -22]],
-      derricks: [[0, -100], [-128, -8]],
-    },
-    center: { hills: [[0, 0, 26, 26, 3]], derricks: [[0, 0]], towns: [[0, 0, 14, 4]] },
-  },
-  {
     id: 'tripoint', name: 'Tripoint', players: 3, N: 208, biome: 'temperate', sym: 3, seed: 37,
     desc: 'Three bases on a ring road around a crossroads village. Ridges screen each neighbour until the last stretch.',
     sector: {
@@ -149,24 +136,6 @@ export const MAPS = [
       derricks: [[40, -164], [-18, -100]],
     },
     center: { towns: [[0, 0, 46, 26]], derricks: [[0, 0]] },
-  },
-  {
-    id: 'breakwater', name: 'Breakwater Terminal', players: 2, N: 176, biome: 'tropical', sym: 2, seed: 91, sea: 190,
-    desc: 'A container port. The stacked yard in the middle is a maze for infantry, the quay roads on both flanks are wide open, and each pier refinery sits the same distance from both bases.',
-    sector: {
-      starts: [[-90, -116]],
-      lakes: [[-158, 34, 26, 58], [-10, -166, 20, 10]],
-      mesas: [[-56, -66, 7, 22, 7], [-142, -50, 10, 14, 8]],
-      hills: [[-26, -88, 22, 16, 6], [-94, 20, 18, 18, 6]],
-      roads: [{ pts: [[-90, -116], [-60, -96], [-24, -52], [0, 0]], w: 7 }, { pts: [[-90, -116], [-116, -64], [-113, 30], [-118, 84]], w: 9 }, { pts: [[-118, 84], [-70, 130], [10, 142], [90, 116]], w: 6 }],
-      forests: [[-150, -120, 14, .5], [30, -150, 16, .5], [70, -70, 14, .45], [-60, 60, 12, .5]],
-      towns: [[-72, -16, 14, 4, 'port'], [22, -120, 14, 5]],
-      piles: [[-118, -140], [-62, -150], [-150, -92], [-8, -70]],
-      derricks: [[-48, -138], [46, -64]],
-      refineries: [[-126, 104]],
-      forts: [[-94, 20], [-31, -39]],
-    },
-    center: { towns: [[0, 0, 44, 30, 'port']] },
   },
   {
     id: 'serpent', name: 'Serpent Pass', players: 2, N: 192, biome: 'desert', sym: 2, seed: 103,
@@ -334,11 +303,9 @@ MAPS.push({
 export const HIGH_GROUND = {
   dustdevil: [[-40, -84, 18, 18, 5.6], [-48, -8, 20, 12, 3.8]],
   frostline: [[-28, -64, 16, 16, 5.0], [76, 120, 25, 15, 4.7]],
-  breakwater: [[96, 48, 16, 16, 5.0], [80, -64, 25, 15, 4.7]],
   serpent: [[160, -36, 16, 16, 5.0], [132, -88, 25, 15, 4.7]],
   tripoint: [[72, -92, 21, 21, 6.6], [-68, -156, 20, 12, 3.8]],
   crossroads: [[32, -120, 16, 16, 5.0], [80, -48, 20, 12, 3.8]],
-  atoll: [[100, 40, 16, 16, 5.0]],
   whiteout: [[-80, 108, 24, 24, 7.5], [-88, -100, 20, 12, 3.8]],
   manifold: [[24, -84, 16, 16, 5.0], [-136, 160, 25, 15, 4.7]],
   circuit: [[-32, -72, 16, 16, 5.0], [104, -200, 20, 12, 3.8]],
@@ -346,7 +313,7 @@ export const HIGH_GROUND = {
 for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hills || []), ...HIGH_GROUND[m.id]];
 /* Reworked with real height. The campaign still plays on the first versions, which no picker lists. */
 for (const m of [DUST, TRI, CROSS]) { mapOld(m.id.slice(0, -1)).old = true; MAPS.push(m); }
-MAPS.push(VALLEY, FALKENJOCH, SLAGWORKS, STARFALL, SIXWINDS, TWINFRONTS);
+MAPS.push(VALLEY, FALKENJOCH, SLAGWORKS, STARFALL, SIXWINDS, TWINFRONTS, ATOLL, BREAKWATER);
 MAPS.sort((a, b) => a.players - b.players);
 function mapOld(id) { return MAPS.find(m => m.id === id); }
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
@@ -356,16 +323,16 @@ MAPS.push(SF);
 /* places troops can take, besides oil and strongpoints */
 const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads'];
 function expand(def) {
-  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
+  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], docks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', ...SITES])
+    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', ...SITES])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
@@ -376,6 +343,12 @@ function ellD(x, z, f, hasH) {
   if (!a) return hyp(dx / f[2], dz / f[3]);
   const c = Math.cos(-a), s = Math.sin(-a);
   return hyp((dx * c - dz * s) / f[2], (dx * s + dz * c) / f[3]);
+}
+
+/* metres outside a box [x, z, half width, half depth, sectorAngle] */
+function boxD(x, z, f) {
+  const [u, v] = rot2(x - f[0], z - f[1], -(f[4] || 0)), a = Math.abs(u) - f[2], b = Math.abs(v) - f[3];
+  return a > 0 && b > 0 ? hyp(a, b) : Math.max(a, b);
 }
 
 /* Mountains: `ranges` ({ pts, w, h }) are ridgelines w across and up to h high, too steep for anyone.
@@ -415,6 +388,7 @@ function levels(def, X, kal) {
     return [m, u];
   };
   const valleys = X.valleys.map(curve), ramps = X.ramps.map(curve);
+  const shore = def.sea && def.sea - (def.beach ?? 14);
   return (x, z) => {
     const wavy = (kal(x, z, .05) - .5) * 9 + (kal(x, z, .17) - .5) * 3;
     let L = table;
@@ -424,6 +398,8 @@ function levels(def, X, kal) {
     for (const f of X.basins) L = Math.min(L, lerp(f[4], Math.max(L, f[4]), sstep(-EDGE, EDGE, oval(x, z, f) + wavy)));
     for (const v of valleys) L = Math.min(L, lerp(v.h || 0, Math.max(L, v.h || 0), sstep(-EDGE, EDGE, strip(x, z, v)[0] + wavy * .7)));
     for (const r of ramps) { const [d, u] = strip(x, z, r); if (d < 6) L = lerp(lerp(r.h[0], r.h[1], u), L, sstep(0, 6, d)); }
+    /* down to the beach all along the open sea */
+    if (shore) L *= 1 - sstep(shore - 5, shore, hyp(x, z) + (kal(x, z, .02) - .5) * 44);
     return L;
   };
 }
@@ -601,6 +577,9 @@ export function buildMap(def, opts = {}) {
     for (const f of X.lakes) { const d = ellD(x, z, f, false) + wob * .3; if (d < 1.5) h = lerp(-3, h, sstep(.72, 1.4, d)); }
     for (const r of X.rivers) { const d = polyDist(x, z, r.pts) / (r.w / 2) + wob * .35; if (d < 1.9) h = lerp(-2.6, h, sstep(.7, 1.8, d)); }
     if (def.sea) { const r = hyp(x, z) + (kal(x, z, .02) - .5) * 44; if (r > def.sea) h = lerp(h, -4, sstep(def.sea, def.sea + 24, r)); }
+    /* `docks` ([x, z, half width, half depth]): deep basins with a quay wall round them and paving behind it */
+    let apron = 0, wet = 9;
+    for (const f of X.docks) { const d = boxD(x, z, f); wet = Math.min(wet, d); if (d < 22) { h = lerp(2.2, h, sstep(14, 22, d)); rock *= sstep(10, 22, d); apron = Math.max(apron, 1 - sstep(11, 16, d)); } }
     /* Ocean maps: open sea everywhere except the listed islands (ellipses) and land strips, with gentle beaches
        a landing craft can run onto and a shallow shelf around them. Lagoons are shallows; reefs are coral that
        neither ships nor troops can cross. */
@@ -630,7 +609,7 @@ export function buildMap(def, opts = {}) {
     /* a road bridge leaves the water under it alone */
     const decked = spans.length && h < 1 && spans.some(b => polyDist(x, z, b.pts) < b.w / 2 + 5);
     if (rd < 9 && !decked) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, coast ? 2.1 + rise : Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
-    let pad = 0;
+    let pad = apron;
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
     for (const s of X.derricks) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
@@ -639,6 +618,7 @@ export function buildMap(def, opts = {}) {
     for (const s of X.refineries) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
+    if (wet < 1) { h = lerp(-4, h, sstep(-1, 1, wet)); if (wet < -2) pad = 0; }
     /* the ground a bridge lands on stays low and level for 12 m so the deck's ramp meets it, and rises to either side over `banks` metres */
     for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (a > -6 && a < 17 && n < e[4] + 1 + banks && h > .42) h = lerp(h, Math.min(h, 1.4), (1 - sstep(12, 17, a)) * (1 - sstep(e[4] + 1, e[4] + 1 + banks, n))); }
     /* nothing built on a traced coast moves its waterline or flattens its beach */
