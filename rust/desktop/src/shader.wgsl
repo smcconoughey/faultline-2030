@@ -932,6 +932,11 @@ fn flow_at(o: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
   return mix(mix(a * vec3(1.05, 1.5, 1.2), c * vec3(1.8, 2.6, 3.0), sand), b * vec3(1.2, 0.8, 1.4), dark);
 }
 
+// The one tile of the leaf sheet in true colours: a bough laden with snow.
+fn snow_tile(uv: vec2<f32>) -> bool {
+  return uv.x > 0.75 && uv.y > 0.5 && uv.y < 0.75;
+}
+
 // Trees, bushes and stems. The models carry the shade inside their crowns in
 // their vertex colours, and normals that swell with the crown, not the card.
 fn foliage(i: MV) -> vec4<f32> {
@@ -939,7 +944,7 @@ fn foliage(i: MV) -> vec4<f32> {
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
   let card = (i.kind & 31u) == 2u;
-  let snowy = card && min(i.col.r, min(i.col.g, i.col.b)) > 0.72;
+  let snowy = card && snow_tile(suv);
   var albedo = srgb_dec(i.col.rgb);
   var alpha = 1.0;
   if (card) {
@@ -949,7 +954,7 @@ fn foliage(i: MV) -> vec4<f32> {
       discard;
     }
     alpha = select(cov, 1.0, g.heat_n.w > -1000.0);
-    albedo = albedo * select(lf.rgb * 1.75, vec3(1.02, 1.05, 1.10) * (0.35 + 0.55 * lumi(lf.rgb)), snowy);
+    albedo = albedo * lf.rgb * select(1.75, 1.0, snowy);
   }
   if ((i.obj.y > i.team.w) || (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w)) {
     discard;
@@ -1217,9 +1222,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     skc = mix(max((s4.rgb - tk * vec3(1.0, 0.0, 1.0)) / max(1.0 - tk, 0.05), vec3(0.0)), i.team.rgb * 1.1, tk);
   }
   let card = i.kind == 2u;
-  // Detect white snow-laden bough cards on snowpines so they stay natural snow
-  // rather than getting recoloured teal/green by seasonal leaf tints.
-  let is_snow_card = fol && card && (min(i.col.r, min(i.col.g, i.col.b)) > 0.72);
+  // Boughs under snow keep their own colours, whatever the season tints the rest.
+  let is_snow_card = fol && card && snow_tile(suv);
   var out_alpha = 1.0;
   if (card) {
     let lf = textureSampleGrad(t_leaf, s_clamp, suv, duvx, duvy);
@@ -1231,9 +1235,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     out_alpha = select(cov, 1.0, g.heat_n.w > -1000.0);
     var lc = lf.rgb;
     if (is_snow_card) {
-      // Soften needle hue inside snow-covered pine cards and calibrate linear snow brightness.
-      let ll = lumi(lc);
-      lc = mix(lc, vec3(ll * 1.04, ll * 1.06, ll * 1.10), 0.72) * 0.84;
+      lc *= 0.571;
     } else if (fol && is_snow) {
       // Cool evergreen pine needles slightly toward natural Nordic alpine spruce.
       lc = mix(lc, lc * vec3(0.78, 0.92, 0.98), 0.38);
