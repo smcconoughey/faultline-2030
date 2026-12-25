@@ -232,6 +232,37 @@ pub fn roads(id: &str) -> Vec<Road> {
         // A touch under 0.5: nobody crosses to the island.
         out.push(Road { pts, half: 2.6, kind: 0.45 });
     }
+    // Ways that stop on either side of a battery go on round it, each to the next.
+    let mid = m["center"]["heavyguns"].as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()? as f32, p[1].as_f64()? as f32]));
+    for [x, z] in spots(&m, "heavyguns").into_iter().chain(mid) {
+        let mut ends = Vec::new();
+        for (k, r) in out.iter().enumerate().filter(|(_, r)| r.kind < 1.5) {
+            for front in [true, false] {
+                let p = r.pts[if front { 0 } else { r.pts.len() - 1 }];
+                let d = (p[0] - x).hypot(p[1] - z);
+                if d < 14.0 {
+                    ends.push((k, front, (p[1] - z).atan2(p[0] - x), d));
+                }
+            }
+        }
+        if ends.len() < 2 {
+            continue;
+        }
+        ends.sort_by(|a, b| a.2.total_cmp(&b.2));
+        for i in 0..ends.len() {
+            let ((k, front, a, r), (_, _, b, q)) = (ends[i], ends[(i + 1) % ends.len()]);
+            let turn = (b - a).rem_euclid(std::f32::consts::TAU);
+            let pts = &mut out[k].pts;
+            if front {
+                pts.reverse();
+            }
+            pts.extend((1..=8).map(|t| t as f32 / 8.0).map(|t| [x + (a + turn * t).cos() * mix(r, q, t), z + (a + turn * t).sin() * mix(r, q, t)]));
+            *pts = eased(pts);
+            if front {
+                pts.reverse();
+            }
+        }
+    }
     out
 }
 
@@ -404,6 +435,25 @@ fn yards(m: &Value) -> Vec<[f32; 2]> {
     spots(m, "starts")
 }
 
+/// The colour a map's roads come out in, on ground of the colour `earth`; as in land.wgsl.
+pub fn asphalt(w: &World, look: &crate::looks::Look, earth: [f32; 3]) -> [f32; 3] {
+    let tar: [f32; 3] = std::array::from_fn(|i| crate::assets3d::srgb_to_linear(w.info["layerColors"][4][i].as_f64().unwrap_or(128.0) as f32 / 255.0) * look.layers[4][i]);
+    let lum = |c: [f32; 3]| c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+    let warm = |k: [f32; 3]| std::array::from_fn(|i| tar[i] * k[i] * 0.95);
+    match crate::weather::Cover::of(look) {
+        crate::weather::Cover::Sand => {
+            let c = warm([1.36, 1.12, 0.86]);
+            let l = lum(c);
+            std::array::from_fn(|i| mix(mix(l, earth[i] * l / lum(earth).max(0.01), 0.55) * 2.1, earth[i], 0.16))
+        }
+        crate::weather::Cover::Snow => {
+            let c: [f32; 3] = warm([1.1, 1.04, 0.96]);
+            std::array::from_fn(|i| mix(c[i], earth[i] * [0.78, 0.83, 0.9][i], 0.2))
+        }
+        _ => warm([1.18, 1.08, 0.94]),
+    }
+}
+
 /// Asphalt from the end of a bridge a little way along the track that leads to it.
 fn bridge_heads(roads: &[Road], w: &World) -> Vec<Road> {
     let mut out = Vec::new();
@@ -414,17 +464,28 @@ fn bridge_heads(roads: &[Road], w: &World) -> Vec<Road> {
             if roads.iter().any(|r| r.kind >= 0.0 && r.edge(p[0], p[1]) > -1.0) {
                 continue;
             }
-            let Some(r) = roads.iter().find(|r| r.edge(p[0], p[1]) > -3.0) else { continue };
-            let nearest = |p: [f32; 2]| {
-                let foot = |s: &[[f32; 2]]| {
-                    let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
-                    let t = (((p[0] - s[0][0]) * dx + (p[1] - s[0][1]) * dz) / (dx * dx + dz * dz).max(1e-4)).clamp(0.0, 1.0);
-                    [s[0][0] + dx * t, s[0][1] + dz * t]
-                };
-                let far = |q: [f32; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
-                r.pts.windows(2).map(foot).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(p)
-            };
-            let pts = [on(2.0), on(crate::assets3d::RAMP + 2.0), nearest(on(22.0)), nearest(on(36.0))];
+            let Some(r) = roads.iter().filter(|r| r.edge(p[0], p[1]) > -3.0).max_by(|a, b| a.edge(p[0], p[1]).total_cmp(&b.edge(p[0], p[1]))) else { continue };
+            // Along the track, whichever way it bends.
+            let mut line: Vec<[f32; 2]> = Vec::new();
+            for q in r.pts.windows(2) {
+                let n = (q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1]).ceil().max(1.0) as usize;
+                line.extend((0..n).map(|k| k as f32 / n as f32).map(|t| [mix(q[0][0], q[1][0], t), mix(q[0][1], q[1][1], t)]));
+            }
+            line.extend(r.pts.last());
+            let far = |q: &[f32; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+            let Some(at) = (0..line.len()).min_by(|&a, &b| far(&line[a]).total_cmp(&far(&line[b]))) else { continue };
+            let ahead = |q: &[f32; 2]| ((q[0] - p[0]) * d.dir.0 + (q[1] - p[1]) * d.dir.1) * o;
+            if line.get(at + 3).map_or(-1.0, ahead) < at.checked_sub(3).map_or(-1.0, |k| ahead(&line[k])) {
+                line.truncate(at + 1);
+                line.reverse();
+            } else {
+                line.drain(..at);
+            }
+            let mut pts = vec![on(2.0), on(crate::assets3d::RAMP + 2.0)];
+            // Right through where the track soon comes to another bridge.
+            let through = (12..70).contains(&line.len()) && line.last().is_some_and(|q| w.decks.iter().any(|b| [0.0, b.len].iter().any(|s| (b.a.0 + b.dir.0 * s - q[0]).hypot(b.a.1 + b.dir.1 * s - q[1]) < 18.0)));
+            pts.extend(line.iter().take(if through { line.len() - 3 } else { 25 }).skip(6).step_by(6));
+            pts.extend(line.last().filter(|_| through));
             out.push(Road { pts: eased(&pts), half: (d.half - 0.9).min(3.6), kind: 0.5 });
         }
     }
@@ -570,6 +631,9 @@ struct OnRoad {
 /// Where two roads of different width meet end to end, the narrow one takes the
 /// width of the other over this many metres.
 const TAPER: f32 = 18.0;
+
+/// A road leaves a bridge as wide as the deck and is its own width again this far on.
+const FLARE: f32 = 13.0;
 
 /// Where a road ends, and which way it points there.
 fn end(r: &Road, front: bool) -> ([f32; 2], [f32; 2]) {
@@ -764,6 +828,19 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let sp = w.splat_size as usize;
     let chan = |c: usize| Grid { n: sp, half, v: w.splat.iter().skip(c).step_by(4).map(|&b| f32::from(b) / 255.0).collect() };
     let (alt, rock, pad) = (chan(0), chan(1), chan(3));
+    // The export leaves none under a road: there lies what lies beside it.
+    let alt = {
+        let road = chan(2);
+        let (mut by, mut open) = (alt.v.clone(), road.v.clone());
+        for (b, o) in by.iter_mut().zip(&mut open) {
+            *o = 1.0 - *o;
+            *b *= *o;
+        }
+        let r = (6.0 * sp as f32 / (half * 2.0)).round().max(1.0) as usize;
+        let (by, open) = (Grid { n: sp, half, v: by }.blurred(r), Grid { n: sp, half, v: open }.blurred(r));
+        let v = (0..alt.v.len()).map(|i| mix(alt.v[i], by.v[i] / open.v[i].max(0.05), road.v[i])).collect();
+        Grid { n: sp, half, v }
+    };
     // Without the small patches: calm ground reads better from above.
     let cells = |m: f32| (m * sp as f32 / (half * 2.0)).round().max(1.0) as usize;
     let (alt_soft, pad_soft) = (alt.blurred(cells(2.5)), pad.blurred(cells(1.0)));
@@ -902,7 +979,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     && far(p) < half - 2.0
                     && !list.iter().enumerate().any(|(k, o)| k != ri && o.kind > 0.0 && o.edge(p[0], p[1]) > -1.5 && !(track && too(o)))
                     && !w.decks.iter().any(|d| d.at(p[0], p[1]).is_some())
-                    && !w.keepouts.iter().any(|k| (k.0 - p[0]).hypot(k.1 - p[1]) < k.2 + 4.0)
+                    && (track || !w.keepouts.iter().any(|k| (k.0 - p[0]).hypot(k.1 - p[1]) < k.2 + 4.0))
             })
         })
         .collect();
@@ -920,6 +997,42 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let left = (if stop[0] { c.along } else { 99.0 }).min(if stop[1] { l - c.along } else { 99.0 });
         if left < 15.0 {
             fade(c, left);
+        }
+    }
+    // Where a bridge comes down the road is as wide as its deck, and narrows from there.
+    for d in &w.decks {
+        for (o, s0) in [(-1.0, 0.0), (1.0, d.len)] {
+            let on = |s: f32| [d.a.0 + d.dir.0 * (s0 + o * s), d.a.1 + d.dir.1 * (s0 + o * s)];
+            let (foot, p) = (on(crate::assets3d::RAMP), on(crate::assets3d::RAMP + 3.0));
+            let Some(ri) = (0..list.len()).filter(|&k| (0.0..1.5).contains(&list[k].kind) && list[k].edge(p[0], p[1]) > -1.0).max_by(|&a, &b| list[a].edge(p[0], p[1]).total_cmp(&list[b].edge(p[0], p[1]))) else { continue };
+            // What the road lacks of the deck's width, either side.
+            let deck = d.half - 0.5;
+            let [l, r] = [-deck, deck].map(|k| -list[ri].edge(foot[0] + d.dir.1 * k, foot[1] - d.dir.0 * k).min(0.0));
+            let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
+            for iz in cell(foot[1] - 24.0)..=cell(foot[1] + 24.0) {
+                for ix in cell(foot[0] - 24.0)..=cell(foot[0] + 24.0) {
+                    let (x, z) = ((ix as f32 + 0.5) * ts - ld - foot[0], (iz as f32 + 0.5) * ts - ld - foot[1]);
+                    let (s, off) = ((x * d.dir.0 + z * d.dir.1) * o, x * d.dir.1 - z * d.dir.0);
+                    let c = &mut field[iz * size + ix];
+                    if !(-6.0..FLARE).contains(&s) || c.hard < -9.0 {
+                        continue;
+                    }
+                    let e = c.hard + mix(l, r, sstep(-deck, deck, off)) * sstep(FLARE, 0.0, s);
+                    let e = if s < 0.0 { e.min(deck - off.abs()) } else { e };
+                    // A track comes up to the new edge on its own ruts.
+                    if c.kind < 0.0 && e < 0.0 {
+                        c.hard = c.hard.max(e);
+                        continue;
+                    }
+                    if e < c.e && c.kind >= 0.0 {
+                        continue;
+                    }
+                    if c.kind < 0.0 || c.road == u16::MAX {
+                        (c.lat, c.road, c.kind, c.along, c.way, c.other) = (off, ri as u16, list[ri].kind, s, [d.dir.0, d.dir.1], FAR);
+                    }
+                    (c.e, c.hard) = (e, c.hard.max(e));
+                }
+            }
         }
     }
     // Roads into a base fade to a track.
@@ -1076,9 +1189,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     patchy *= 1.0 - k * 0.9;
                 }
                 let patchy = patchy.max(salt(x, z) * 0.9).max(slag);
-                let a = patchy.max(till).max(trodden(x, z) * if winter { 0.4 } else { 0.7 }).max(foot * 0.95 * earth).max(sstep(0.0, 0.3, bare) * 0.8).max(up * (0.42 + 0.5 * n1)).max(mud).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
-                // Under a haul track too.
-                let a = a.max(slag * (1.0 - pave) * sstep(-0.2, -0.8, at_street(x, z)));
+                let a = patchy.max(till).max(trodden(x, z) * if winter { 0.4 } else { 0.7 }).max(foot * 0.95 * earth).max(sstep(0.0, 0.3, bare) * 0.8).max(up * (0.42 + 0.5 * n1)).max(mud).max(run * earth * if desert { 0.35 } else { 0.8 });
+                // Under a track too, though not under asphalt.
+                let a = a * open.max((1.0 - pave) * sstep(-0.2, -0.8, at_street(x, z)));
                 [a * (1.0 - r), r, road, pave]
             })
             .collect()
@@ -1086,12 +1199,12 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let splat: Vec<u8> = mats.iter().flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8)).collect();
 
     // Forms too small for the terrain mesh, as heights in metres.
-    let open_at = |x: f32, z: f32| {
+    let clear_at = |x: f32, z: f32| {
         let inside = sstep(half + 6.0, half - 2.0, x.abs().max(z.abs())).max(0.6);
-        let road = at_road(x, z);
         let (x, z) = inn(x, z);
-        inside * sstep(-0.2, -2.2, road) * (1.0 - sstep(0.1, 0.5, pad.at(x, z))) * (1.0 - sstep(0.25, 0.6, rock.at(x, z))) * sstep(0.45, 1.1, w.height(x, z))
+        inside * (1.0 - sstep(0.1, 0.5, pad.at(x, z))) * (1.0 - sstep(0.25, 0.6, rock.at(x, z))) * sstep(0.45, 1.1, w.height(x, z))
     };
+    let open_at = |x: f32, z: f32| clear_at(x, z) * sstep(-0.2, -2.2, at_road(x, z));
     let form = |x: f32, z: f32| -> f32 {
         let open = open_at(x, z);
         if open < 0.01 {
@@ -1174,7 +1287,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             c = mul3(c, mix3([1.0; 3], [0.8, 0.77, 0.75], bank * 0.6));
             let up = tier(h, (m2 - 0.5) * 1.5 + (m3 - 0.5) * 0.8);
             c = mul3(c, mix3([1.0; 3], mix3([1.02, 1.05, 1.09], [0.94, 0.83, 0.72], up), tiers));
-            let white = salt(u, t) * open * (1.0 - run * 0.6);
+            // Under a track too, or weeds grow along it.
+            let track = field[iz * size + ix].kind < 0.0 && field[iz * size + ix].hard < -2.5;
+            let white = salt(u, t) * if track { clear_at(x, z) } else { open } * (1.0 - run * 0.6);
             let l = lum(c);
             c = mix3(c, [l * 1.42, l * 1.5, l * 1.66], white);
             turf = (1.0 - white) * sstep(2.6, 1.2, h + (m3 - 0.5) * 1.6) * (1.0 - sstep(0.9, 0.5, h)) + sstep(0.62, 0.78, m3 * 0.6 + m2 * 0.4) * 0.4 * (run + bank * 0.7);
@@ -1374,7 +1489,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             }
         }
         // It crosses the shoulder on its own two ruts, up to the asphalt.
-        if r.rut[0] > -0.6 && r.gone <= 0.0 && r.hard > -4.0 && r.hard < -0.2 {
+        if r.rut[0] > -0.6 && r.gone <= 0.0 && r.hard > -4.0 && r.hard < -0.9 {
             return [r.rut[1], -1.0, mix(r.hard, r.rut[0], sstep(-2.4, -3.9, r.hard)), -0.9].map(half_float);
         }
         // Edges flow together where roads meet; paint stops short of it.
