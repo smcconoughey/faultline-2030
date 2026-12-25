@@ -9,9 +9,8 @@
 //! defence can stop them, and whoever keeps moving can walk out from under
 //! them.
 //!
-//! It holds its fire where its own side stands in the blast, while enemy
-//! infantry stand in the capture circle, and while a commander power has
-//! blinded or shut it down. It cannot be destroyed, only taken.
+//! It holds its fire where its own side stands in the blast, while an enemy
+//! squad storms it, and while a commander power has blinded or shut it down. It cannot be destroyed, only taken.
 use super::ai::{BotMemory, Seen, Stance, DIRS};
 use super::*;
 use std::collections::BTreeSet;
@@ -85,7 +84,7 @@ pub enum BatteryState {
     /// Has a target: turning or loading.
     Laying,
     Firing,
-    /// Enemy infantry stand at the guns.
+    /// An enemy squad is storming it.
     Contested,
     /// Blinded or shut down by a commander power.
     Hushed,
@@ -131,6 +130,18 @@ impl Gun {
 /// The guns as a weapon, for the height rules.
 fn spec() -> UnitSpec {
     UnitSpec { damage: DAMAGE, damage_kind: DamageKind::Arty, class: UnitClass::Building, range_milli: REACH, min_range_milli: DEAD, splash_milli: SPLASH, ..UnitSpec::tank() }
+}
+
+/// Share of a shell's damage a target takes, in thousandths. Buildings stand
+/// up to it: it wears down an outpost, but no base falls to it in a minute.
+/// Men on foot, who have to walk in to take the guns, die of two or three
+/// shells close by, not of one.
+pub(super) fn bite(target: UnitClass) -> i32 {
+    match target {
+        UnitClass::Building => 500,
+        UnitClass::Infantry => 200,
+        _ => damage_multiplier_milli(DamageKind::Arty, target),
+    }
 }
 
 /// How much a shell on it is worth.
@@ -193,16 +204,21 @@ impl Game {
         self.objectives.get(site as usize).is_some_and(|o| o.guns.is_some() && self.gun_covers(o, x, z))
     }
 
-    /// Enemy infantry stand where they could take it.
+    /// An enemy squad is storming it: enough men told to take it, and more
+    /// than the holder has standing there. One or two don't stop the crew.
     fn battery_contested(&self, o: &Objective, team: u8) -> bool {
-        let reach = i64::from(o.radius + 4500);
-        self.entities.values().any(|e| {
-            e.spec.class == UnitClass::Infantry
-                && e.hp > 0
-                && e.inside.is_none()
-                && self.players[e.owner].team != team
-                && distance_sq(e.x, e.z, o.x, o.z) <= reach * reach
-        })
+        let reach = i64::from(o.radius + 4500).pow(2);
+        let near = |e: &&Entity| e.spec.class == UnitClass::Infantry && e.hp > 0 && e.inside.is_none() && distance_sq(e.x, e.z, o.x, o.z) <= reach;
+        let (mut own, mut foes) = (0, BTreeSet::new());
+        for e in self.entities.values().filter(near) {
+            let t = self.players[e.owner].team;
+            if t == team {
+                own += 1;
+            } else if (e.order == Order::Capture { objective: o.id }) {
+                foes.insert(t);
+            }
+        }
+        foes.into_iter().any(|t| self.squad_at(o, t) >= SQUAD.max(own + 1))
     }
 
     /// Whether `team` has anything of its own in the blast at (x, z).
@@ -379,7 +395,7 @@ impl Game {
         let flight = (powers::hypot(i64::from(to.0 - from.0), i64::from(to.1 - from.1)) * i64::from(TICKS_PER_SECOND) / (SHELL_SPEED * 1000)).max(i64::from(TICKS_PER_SECOND));
         let kind = DamageKind::Arty;
         let damage = gun.target.and_then(|id| self.entities.get(&id)).map_or(DAMAGE, |t| {
-            let mut d = i64::from(DAMAGE) * i64::from(damage_multiplier_milli(kind, t.spec.class)) / 1000 * t.perks.taken(kind, true) / 1000;
+            let mut d = i64::from(DAMAGE) * i64::from(bite(t.spec.class)) / 1000 * t.perks.taken(kind, true) / 1000;
             if t.spec.class == UnitClass::Infantry && t.dig.stage() > DigStage::None {
                 d = d * t.dig.taken() / 1000;
             }
