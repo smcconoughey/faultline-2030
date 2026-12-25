@@ -330,16 +330,16 @@ const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]]
   radome: [[[8, 20, 0]], 12] };
 const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads'];
 function expand(def) {
-  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], craters: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
+  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], craters: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], yards: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES])
+    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
@@ -419,7 +419,7 @@ function levels(def, X, kal) {
   };
   if (!def.joints) return (x, z) => at(x, z, 0);
   /* no bite out of a road or the ground of a site */
-  const sites = ['starts', 'piles', 'derricks', 'refineries', 'forts', 'pads', 'radars', 'armsworks'].flatMap(k => X[k] || []);
+  const sites = ['starts', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'pads', 'radars', 'armsworks'].flatMap(k => X[k] || []);
   return (x, z) => {
     const less = gone(x, z), whole = at(x, z, 0); if (!less) return whole;
     const L = at(x, z, less); if (Math.abs(L - whole) < .05) return whole;
@@ -532,7 +532,7 @@ const beachH = d => { const t = Math.min(d / 12, 1); return .42 + 1.35 * t * (2 
    and rebuilt, instead of on an earth causeway. The browser game keeps the causeways. */
 export function buildMap(def, opts = {}) {
   /* the open sea of an ocean map never freezes, whatever the biome */
-  const N = def.N, HALF = N * CS / 2, V = N + 1, bio = def.ocean ? { ...BIOMES[def.biome], ice: false } : BIOMES[def.biome], X = expand(def), rng = mkRng(def.seed * 7919 + 13);
+  const N = def.N, HALF = N * CS / 2, V = N + 1, bio = def.ocean ? { ...BIOMES[def.biome], ice: false } : BIOMES[def.biome], X = expand(def), works = [...X.refineries, ...X.yards.filter(y => y[2])], wells = [...X.derricks, ...X.yards.filter(y => !y[2])], rng = mkRng(def.seed * 7919 + 13);
   const coast = def.coast ? coastFields(def, X, N, HALF) : null;
   const HT = new Float32Array(V * V), fRoad = new Float32Array(V * V), fRock = new Float32Array(V * V), fPad = new Float32Array(V * V);
   const blk = new Uint8Array(N * N), fReef = def.ocean ? new Float32Array(V * V) : null;
@@ -638,10 +638,10 @@ export function buildMap(def, opts = {}) {
     let pad = apron;
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
-    for (const s of X.derricks) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
+    for (const s of wells) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
     if (def.paved && land) for (const r of def.paved) { const d = ringIn(x, z, r); if (d > -9) { const k = sstep(-9, -3, d); h = lerp(h, 2.15 + rise, k); pad = Math.max(pad, k * .8); } }
     for (const s of sites) { const d = hyp(x - s[0], z - s[1]); if (d < Math.max(s[2] + 8, s[3] + 5)) { h = lerp(h, 2.2 + s[4] * .9, 1 - sstep(s[2], s[2] + 8, d)); pad = Math.max(pad, 1 - sstep(s[3], s[3] + 5, d)); } }
-    for (const s of X.refineries) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
+    for (const s of works) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
     if (wet < 1) { h = lerp(-4, h, sstep(-1, 1, wet)); if (wet < -2) pad = 0; }
@@ -735,8 +735,8 @@ export function buildMap(def, opts = {}) {
     if (inFarm(x, z, r)) return false;
     for (const s of X.starts) if (hyp(x - s[0], z - s[1]) < r + 36) return false;
     for (const s of X.piles) if (hyp(x - s[0], z - s[1]) < r + 9) return false;
-    for (const s of X.derricks) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
-    for (const s of X.refineries) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
+    for (const s of wells) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
+    for (const s of works) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
     for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
     for (const s of sites) if (hyp(x - s[0], z - s[1]) < r + s[3]) return false;
     for (const s of X.marks) if (hyp(x - s[0], z - s[1]) < r + MARKS[s[3]][1]) return false;
@@ -830,6 +830,13 @@ export function buildMap(def, opts = {}) {
         M.civ.push({ x, z, rot: r2, type, w, d, seed: rng.int(0, 9999), y: getH(x, z) });
       }
     }
+  }
+
+  /* `yards` ([x, z, big]): warehouses, or one old tank, on ground levelled as for a refinery or a derrick. They pay nobody. */
+  for (const [x, z, big, rot] of X.yards) for (const [type, lx, lz] of big ? [['warehouse', -7, 0], ['containers', 7.5, -1], ['silo', -5, 10.5]] : [['tank', 0, 0]]) {
+    const [ox, oz] = rot2(lx, lz, rot), [w, d] = CIV[type], px = x + ox, pz = z + oz;
+    if (fieldAt(fRoad, px, pz) < Math.min(w, d) / 2 + 1 || !markRect(px, pz, w, d, rot, 0, true)) continue;
+    markRect(px, pz, w, d, rot, 4); M.civ.push({ x: px, z: pz, rot, type, w, d, seed: M.civ.length * 7 + 1, y: getH(px, pz) });
   }
 
   /* buildings a map places one by one: [{ x, z, rot, type, w, d }], `quay` ones close to a port */
