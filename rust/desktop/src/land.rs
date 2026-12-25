@@ -766,6 +766,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     // The floor of a works: cinder and trodden slag up to the rim of its pit,
     // and no street on it as a town would have one.
     let pit = works(id);
+    let pumps = crate::cat::map(id).filter(|_| !pit.spots.is_empty()).map_or(Vec::new(), |m| spots(&m, "derricks"));
     let crags = zones(id, "crags");
     // How much cinder, and how black with soot and oil.
     let cinder = |x: f32, z: f32| -> (f32, f32) {
@@ -887,11 +888,15 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     if c.kind < 0.0 {
                         c.kind = mix(-0.75, c.kind, sstep(-6.0, 4.0, d));
                     } else if d > 3.0 {
+                        // The ruts of the way in begin on the last of the asphalt.
+                        if 1.4 - c.lat.abs() > c.rut[0] {
+                            c.rut = [1.4 - c.lat.abs(), c.lat];
+                        }
                         fade(c, d - 3.0);
                     } else {
                         c.e = 2.1 - c.lat.abs() - 0.7 * sstep(-4.0, 3.0, d);
                         (c.other, c.gone) = (FAR, 0.0);
-                        (c.kind, c.cross) = (-0.75 * sstep(3.0, -3.0, d) - 0.001, false);
+                        (c.kind, c.cross) = (-0.75, false);
                     }
                 }
             }
@@ -1231,8 +1236,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         };
         let (slag, soot) = cinder(u, t);
         let (c, turf) = if slag > 0.0 {
-            // Drifts of ash and rust in it, stained round the refinery and where the works stand.
-            let soot = soot.max(sstep(4.6, 0.4, by_wall(u, t).0 + (m3 - 0.5) * 3.0) * 0.8);
+            // Drifts of ash and rust in it, stained round the wells and where the works stand.
+            let pump = pumps.iter().map(|p| (u - p[0]).hypot(t - p[1])).fold(99.0, f32::min);
+            let soot = soot.max(sstep(4.6, 0.4, by_wall(u, t).0 + (m3 - 0.5) * 3.0) * 0.8).max(sstep(8.0, 4.0, pump + (m3 - 0.5) * 5.0) * 0.8);
             // Tracks: wet in the ruts, dry between them.
             let r = &field[iz * size + ix];
             let near = if r.kind < 0.0 { slag * sstep(-0.6, 0.2, r.e) } else { 0.0 };
