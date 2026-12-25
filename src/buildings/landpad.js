@@ -11,8 +11,8 @@ import { HP, PI, TAU } from '../util.js';
 
 const F0 = { bevel: 0 }, TOP = .06, PW = .37, PL = 2.1, R = 6.3, CUT = 2.1, UP = .12;
 /* matting worn by wheels, panels swapped for newer ones, the dark of the joints */
-const MATS = [0x74746a, 0x6b6b61, 0x7d7c70, 0x646459, 0x707164], NEWER = 0x8f9087, JOINT = 0x2b2a24, RUB = [0x57564c, 0x504f46, 0x5f5e53], OILY = 0x524e43;
-const WHITE = [0xd3d0c4, 0xc2beb1, 0xaeaa9c], AMBER = [0xc79a3c, 0xb58b38, 0x9d7c3a], DUST = 0x9a8862, LANE = 0x8f7f5a;
+const MATS = [0x92938b, 0x888981, 0x9b9b92, 0x7f8079, 0x8d8f86], NEWER = 0xb0b1a9, JOINT = 0x2b2a24, RUB = [0x57564c, 0x504f46, 0x5f5e53], OILY = 0x524e43;
+const WHITE = [0xf4f2ea, 0xe6e3d9, 0xcfccc1], AMBER = [0xe0a52c, 0xcf982e, 0xb58a35], DUST = 0x9a8862, LANE = 0x8f7f5a;
 const SHELT = 0x7d7a62, SHELT2 = 0x6c6a55, BLAD = 0x8d835f, BLAD2 = 0x7a7152, LINER = 0x3b3d38, SOCK = 0xe8742a, SOCK2 = 0xe6e2d6, PLY = 0xa08a5e, STEEL = [0x7f8587, 0, 0, .5, 0, .45];
 const GREEN = [0x2ee07a, 0, 0, 0, 1, .3], WARM = [0xfff0c8, 0, 0, 0, 1.5, .3], FLASH = [0xff9a24, 0, 0, 0, 1.2, .3];
 surf([...MATS, NEWER], 'steel'); surf([SHELT, SHELT2], 'corrugated'); surf([BLAD, BLAD2], 'fabric'); surf(PLY, 'wood');

@@ -49,6 +49,8 @@ pub struct WorldCache {
     fallen: crate::gait::Bodies,
     /// Commander powers on their way in and going off.
     strikes: crate::strikes::Strikes,
+    /// Vehicles being flown in to the reinforcement pads.
+    landing: crate::landing::Landing,
     /// Last shot seen, for the FL_FOLLOW developer camera.
     follow: Option<(f32, f32)>,
     /// Combat camera (L): keeps the selected units' fight in frame, or for
@@ -375,7 +377,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     hx: r,
                     hz: r,
                     owner: crate::bases::OIL + k,
-                    cover: crate::bases::Cover::Slabs,
+                    cover: if o.kind == ObjectiveKind::Pad { crate::bases::Cover::Earth } else { crate::bases::Cover::Slabs },
                     tan: false,
                     yard: true,
                     back: false,
@@ -688,6 +690,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             drawn: &|id| views.get(&id).map(|v| Vec3::new(v.x, v.over(ground(g, v.x, v.z)) + v.alt, v.z)),
         };
         m.world.strikes.frame(&mut m.world.fx, &view, &events);
+        m.world.landing.frame(g, view.now, &events, &mut m.world.fx, view.ground, view.sees);
     }
     for ev in events {
         match ev {
@@ -1247,6 +1250,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let mk = def.map_or("", |d| cat::s(d, "mk"));
         let flies = matches!(mk, "heli" | "jet" | "plane" | "drone" | "blimp");
         let airborne = flies && !e.parked;
+        let flying = if def.is_some_and(|d| d.get("role").is_some()) { 0.68 } else { 0.8 };
         // Fixed-wing (jets, transports, winged drones) fly on their wings;
         // helicopters, quadcopters and airships can hover.
         let winged = matches!(mk, "jet" | "plane") || (mk == "drone" && def.is_some_and(|d| d["fw"].as_bool() == Some(true)));
@@ -1261,7 +1265,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             5.0 + def.map_or(13.0, |d| cat::n(d, "alt")) as f32 * 0.3 + (e.id % 4) as f32 * 0.6
         };
         // View state: heading from movement, smoothed like the browser's lerps.
-        let v = m.world.views.entry(e.id).or_insert(View::new(x, z, (e.id as f32 * 2.4) % std::f32::consts::TAU, if airborne { fly_alt } else { 0.0 }));
+        let v = m.world.views.entry(e.id).or_insert_with(|| View::new(x, z, crate::landing::set_down(g, e.id).unwrap_or((e.id as f32 * 2.4) % std::f32::consts::TAU), if airborne { fly_alt } else { 0.0 }));
         let (dx, dz) = (x - v.x, z - v.z);
         let moved = (dx * dx + dz * dz).sqrt();
         // Face the way it travels; a shove from a neighbour doesn't turn an idle unit.
@@ -1372,6 +1376,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         v.alt += (alt_goal - v.alt) * (dt * climb).min(1.0);
         let (bank, pitch) = v.fl.attitude(mk, winged, airborne, turn(0.0, v.rot - was, 1.0), v.rot, v.alt - alt0, dt, def.map_or(10.0, |d| cat::n(d, "speed")) as f32);
         v.bank += (bank - v.bank) * (dt * 3.5).min(1.0);
+        // To or from a landing pad it has a flight path of its own.
+        let lift = if airborne { m.world.landing.fly(g, models, e, flying * crate::prefs::unit_scale()) } else { None };
+        let (x, z, pitch) = lift.as_ref().map_or((x, z, pitch), |p| {
+            (v.rot, v.alt, v.bank) = (p.yaw, p.alt, p.roll);
+            (p.x, p.z, p.pitch)
+        });
         let bank = v.bank;
         let (from_x, from_z) = foot_was.filter(|_| walks).unwrap_or((v.x, v.z));
         v.x = e.x as f32 / 1000.0;
@@ -1415,13 +1425,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let Some(mi) = models.get(&model_id) else { continue };
         let model = &models.list[mi];
         let scale = match mk {
-            "heli" => if def.is_some_and(|d| d.get("role").is_some()) { 0.68 } else { 0.8 },
+            "heli" => flying,
             "jet" => 0.85,
             // Soldiers grow a little as the camera pulls back, or they are lost among the grass.
             "inf" => 1.0 + 0.34 * ((m.cam.dist - 58.0) / 82.0).clamp(0.0, 1.0),
             _ => 1.0,
         } * if building { 1.0 } else { crate::prefs::unit_scale() };
-        let bob = if mk == "blimp" { (time * 0.45 + e.id as f32).sin() * 0.35 } else if alt > 1.0 && !winged { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
+        let bob = if lift.is_some() { 0.0 } else if mk == "blimp" { (time * 0.45 + e.id as f32).sin() * 0.35 } else if alt > 1.0 && !winged { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
         let ship = mk == "ship";
         let y = if ship {
             // Ships ride the swell at the waterline; submarines run awash.
@@ -1563,6 +1573,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
                 m.world.fx.downwash(Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.75, dt);
+                if lift.is_some() {
+                    m.world.landing.wash(&mut m.world.fx, g, e.id, Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.6);
+                }
             }
             let back = base.transform_vector3(-Vec3::Z).normalize_or(-Vec3::Z);
             let push = (0.45 + v.fl.accel.max(0.0) * 0.06 + v.bank.abs() * 0.4).min(1.0);
@@ -1610,6 +1623,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let list = if xray || airborne { &mut units } else { &mut draws };
             let from = list.len() - model.parts.len();
             crate::rotor::blur(models, &mut list[from..], spin, false, &mut m.world.fx.now);
+        }
+        if lift.is_some() {
+            for b in m.world.landing.sling(g, e.id, e.owner, base, camera.eye(), |x, z| ground(g, x, z)) {
+                let Some(mi) = models.get(&b.model) else { continue };
+                let own = if b.owner == e.owner { view3d::Inst { tint: inst.tint, dust: inst.dust, ..mats.inst(e.owner, from, false) } } else { mats.neutral() };
+                push_model(&mut units, &models.list[mi], b.base, own, |_| None);
+            }
         }
         if let (Some(y), Some(at)) = (lifts.stood(e.id), model.parts.iter().position(|p| p.name == "missile")) {
             // The next one is stood up.
@@ -1811,12 +1831,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         let id = &format!("b:{}", o.kind.id());
         if let Some(mi) = models.get(id) {
-            let inst = match o.owner.filter(|_| known) {
+            let holder = o.owner.filter(|_| known);
+            let mut inst = match holder {
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
             let turn = if o.kind == ObjectiveKind::Port { seaward(g, x, z) } else { 0.0 };
+            let lights = (o.kind == ObjectiveKind::Pad).then(|| {
+                inst.pc[3] = slab_of(&models.list[mi]);
+                if let Some(n) = holder.and_then(|p| flag_of(g.players[p].faction.key(), false)) {
+                    inst.team[3] += 2000.0 * (n + 1) as f32;
+                }
+                m.world.landing.lights(g, o.id, holder.is_some(), in_sight(o.x, o.z))
+            });
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
+                _ if lights.is_some() => lights.as_ref().and_then(|l| l.part(name)),
                 "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
                 _ => None,
             });

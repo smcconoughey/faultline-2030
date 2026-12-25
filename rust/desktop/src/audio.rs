@@ -287,6 +287,8 @@ pub enum Loop {
     Tracks,
     Wheeled,
     Heli,
+    /// The transports of the reinforcement pads.
+    Heavy,
     Jet,
     Drone,
     Ship,
@@ -304,11 +306,12 @@ pub enum Loop {
 }
 
 impl Loop {
-    pub const ALL: [Loop; 17] = [
+    pub const ALL: [Loop; 18] = [
         Loop::Tank,
         Loop::Tracks,
         Loop::Wheeled,
         Loop::Heli,
+        Loop::Heavy,
         Loop::Jet,
         Loop::Drone,
         Loop::Ship,
@@ -329,7 +332,7 @@ impl Loop {
             Loop::Tank => "loop-tank",
             Loop::Tracks => "loop-tracks",
             Loop::Wheeled => "loop-wheeled",
-            Loop::Heli => "loop-heli",
+            Loop::Heli | Loop::Heavy => "loop-heli",
             Loop::Jet => "loop-jet",
             Loop::Drone => "loop-drone",
             Loop::Ship => "loop-ship",
