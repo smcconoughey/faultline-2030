@@ -2101,6 +2101,13 @@ impl eframe::App for App {
         hudshots::mouse(raw);
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // A match without a picture is no use to anybody either.
+        let blank = view3d::BLANK.load(std::sync::atomic::Ordering::Relaxed) > 30;
+        if blank {
+            view3d::BLANK.store(0, std::sync::atomic::Ordering::Relaxed);
+            self.falls = 4;
+            self.stumble();
+        }
         if prefs::guarded(|| self.frame(ui)).is_some() {
             self.falls = 0;
         } else {
