@@ -15,7 +15,7 @@ const LOAD: f32 = 0.12;
 const WAIT: f32 = 0.27;
 const SLACK: [f32; 3] = [0.03, 0.085, 0.05];
 /// How far a barrel runs back, metres.
-const SLIDE: f32 = 0.95;
+const SLIDE: f32 = 1.4;
 /// The guns come up again this many ticks before they are loaded: the
 /// warning of the next salvo.
 const RISE: u16 = 150;
@@ -85,6 +85,9 @@ impl Turret {
         let i = part.bytes().last().map_or(0, |c| usize::from(c.wrapping_sub(b'0'))).min(2);
         match part.trim_end_matches(char::is_numeric) {
             "turret" => Some(Mat4::from_rotation_y(self.yaw)),
+            // One wind for the flag, whichever way the guns point: across the
+            // picture, and larger than life so it can be read.
+            "flag" => Some(Mat4::from_rotation_y(-1.05 - self.yaw) * Mat4::from_scale(Vec3::splat(1.4))),
             "gun" => Some(Mat4::from_rotation_x(-self.steep[i])),
             "tube" => Some(Mat4::from_translation(-Vec3::Z * SLIDE * slid(self.shot[i]))),
             _ => None,
@@ -149,18 +152,22 @@ impl Fx {
         let d = (way + Vec3::Y * far * arc(far) * PI).normalize_or(Vec3::Z);
         let (p, ahead) = (v.from, flat(d));
         let (land, dust) = self.land(v.feet);
-        self.jet(p, d, 13.0, 6.4, 0.24, 1.35);
-        self.star(p + d * 2.4, 11.0, 0.13, [1.0, 0.7, 0.35]);
+        // From as far back as the barrel has run by then.
+        self.jet(p - d * SLIDE, d, 15.0, 8.0, 0.15, 1.35);
+        self.star(p - d * 0.4, 4.6, 0.17, [1.0, 0.72, 0.38]);
+        self.star(p + d * 2.8, 13.0, 0.13, [1.0, 0.7, 0.35]);
         self.glow(p + d * 4.0, d * 4.0, 0.3, 6.0, 9.0, [1.5, 0.72, 0.24], 0.7);
-        // One ball of burning gas, not a string of them.
-        for (at, on, l, s0, s1) in [(2.4, 6.0, 0.25, 3.2, 6.0), (5.2, 9.0, 0.32, 3.8, 7.8), (8.2, 11.0, 0.27, 2.6, 5.4)] {
-            self.fire(p + d * at, d * on, l, s0, s1, 1.25, 0.3, 1.0);
+        // One ball of burning gas, not a string of them. It goes out into pale
+        // smoke: powder leaves no soot to speak of.
+        for (at, on, l, s0, s1) in [(2.0, 4.0, 0.27, 4.0, 7.6), (4.6, 6.5, 0.34, 5.2, 10.0), (6.9, 9.0, 0.29, 4.2, 7.8)] {
+            self.emit(Kind::Fire, p + d * at, d * on, l, s0, s1, [1.3, 0.25, 0.8], 1.0, 0.8, 2.6);
         }
+        let side = ahead.cross(Vec3::Y);
         for k in 0..8 {
-            let k = k as f32;
-            let on = d * (4.0 + k * 3.6) + self.any() * 1.1 + Vec3::Y * self.rnd(0.0, 0.6);
-            let (l, s) = (self.rnd(4.2, 6.4), self.rnd(6.4, 9.0));
-            self.put(Kind::Smoke, p + d * (1.0 + k * 1.4), on, l, 3.2 + k * 0.35, s, mix([0.60, 0.55, 0.48], [0.76, 0.73, 0.68], k / 8.0), 0.85 - k * 0.05, 0.1, 1.75, 0.35);
+            let far = k as f32 / 7.0;
+            let on = d * (3.0 + far * 15.0) + side * self.rnd(-2.6, 2.6) + self.any() * 0.9 + Vec3::Y * self.rnd(0.0, 0.6);
+            let (l, s) = (self.rnd(4.2, 6.4), self.rnd(8.6, 12.0));
+            self.put(Kind::Smoke, p + d * (1.2 + far * 6.0), on, l, 4.6 + far * 1.8, s, mix([0.57, 0.50, 0.42], [0.75, 0.71, 0.65], far), 0.86 - far * 0.3, 0.1, 1.75, 0.35);
         }
         let q = Vec3::new(p.x, v.feet.y, p.z) + ahead * 1.5;
         let a = match land {
@@ -179,8 +186,8 @@ impl Fx {
             let turn = ((i as f32 + self.rnd(0.2, 0.8)) / n as f32 - 0.5) * 4.6;
             let o = Mat4::from_rotation_y(turn).transform_vector3(ahead);
             let on = o * self.rnd(6.5, 11.0) * (1.0 - 0.22 * turn.abs()) + Vec3::Y * self.rnd(0.2, 0.8);
-            let (l, s) = (self.rnd(1.7, 3.0), self.rnd(4.2, 6.2));
-            self.smoke(q + o * self.rnd(1.8, 3.4) + Vec3::Y * 0.5, on, l, 2.0, s, pale, a * 0.52, 0.0, 1.9);
+            let (l, s) = (self.rnd(1.9, 3.4), self.rnd(5.6, 8.4));
+            self.smoke(q + o * self.rnd(1.8, 3.4) + Vec3::Y * 0.5, on, l, 2.8, s, pale, a * 0.56, 0.0, 1.9);
         }
     }
 
@@ -194,10 +201,16 @@ impl Fx {
     /// the ground and a column of its earth that stands a while.
     pub(super) fn heavy_hit(&mut self, p: Vec3, land: Land, dust: [f32; 3]) {
         self.bangs.push(p);
+        let black = |q: &super::P| q.kind == Kind::Disc && !q.add;
+        let again = self.parts.iter().any(|q| black(q) && (q.p - p).length_squared() < 40.0);
         self.fountain(p, 6.2, 1.0, land, dust);
         self.ring_out(p, 5.0, 38.0, 0.4, dust);
         if land == Land::Water {
             return;
+        }
+        // Three on one spot leave a burnt patch, not a hole of pure black.
+        if let Some(q) = self.parts.last_mut().filter(|q| black(q)) {
+            q.a *= if again { 0.35 } else { 0.8 };
         }
         self.emit(Kind::Earth, p, Vec3::ZERO, 1.75, 22.0, 25.0, mix(dust, [0.2, 0.18, 0.16], 0.4), 0.9, 0.0, 0.0);
         self.skirt(p, 3.0, 18.0, 2.1, 0.7, dust);
