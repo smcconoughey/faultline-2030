@@ -72,34 +72,56 @@ fn wear_at(p: vec2<f32>) -> vec4<f32> {
 }
 
 // A track at a place: how deep it is pressed, the lip beside it, how busy the
-// way is, and which way its sides lean.
-struct Rut { deep: f32, lip: f32, busy: f32, lean: vec2<f32> };
+// way is, how far the snow all round is trodden flat, and which way its sides
+// lean.
+struct Rut { deep: f32, lip: f32, busy: f32, packed: f32, lean: vec2<f32> };
 
 // Metres above the ground round it.
 fn rut_h(t: vec4<f32>) -> f32 {
   return 0.05 * t.g - 0.1 * t.r + 0.035 * t.b;
 }
+// How much was driven within a metre of a place.
+fn driven_round(uv: vec2<f32>) -> f32 {
+  let a = 0.5 * g.ruts.z;
+  let b = 0.71 * g.ruts.z;
+  var sum = 0.0;
+  sum += textureSampleLevel(t_trail, s_clamp, uv + vec2(a, 0.0), 0, 0.0).a;
+  sum += textureSampleLevel(t_trail, s_clamp, uv - vec2(a, 0.0), 0, 0.0).a;
+  sum += textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, a), 0, 0.0).a;
+  sum += textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, a), 0, 0.0).a;
+  sum += textureSampleLevel(t_trail, s_clamp, uv + vec2(b, b), 0, 0.0).a;
+  sum += textureSampleLevel(t_trail, s_clamp, uv - vec2(b, b), 0, 0.0).a;
+  sum += textureSampleLevel(t_trail, s_clamp, uv + vec2(b, -b), 0, 0.0).a;
+  sum += textureSampleLevel(t_trail, s_clamp, uv - vec2(b, -b), 0, 0.0).a;
+  return sum * 0.125;
+}
 fn rut_at(p: vec2<f32>, px: f32) -> Rut {
-  var o = Rut(0.0, 0.0, 0.0, vec2(0.0));
+  var o = Rut(0.0, 0.0, 0.0, 0.0, vec2(0.0));
   let uv = (p - g.ruts.xy) * g.ruts.z;
   let rim = min(min(uv.x, uv.y), 1.0 - max(uv.x, uv.y));
   if (g.ruts.z <= 0.0 || rim <= 0.0) {
     return o;
   }
   let t = textureSampleLevel(t_trail, s_clamp, uv, 0, 0.0);
-  if (t.r + t.g < 0.004) {
+  let k = smoothstep(0.0, 0.03, rim);
+  // Snow that many have crossed is one trodden patch: the single tracks, their
+  // lips and the prints of their treads sink into it.
+  if (g.cover.x > 0.5 && g.cover.x < 1.5) {
+    o.packed = smoothstep(0.07, 0.24, mix(driven_round(uv), t.a, 0.2)) * k;
+  }
+  if (t.r + t.g + o.packed < 0.004) {
     return o;
   }
   let e = max(g.ruts.w, px * 0.7);
   let h = rut_h(t);
   let hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
   let hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
-  let k = smoothstep(0.0, 0.03, rim);
   // Where many went it is churned: the single lines sink into it.
   o.busy = smoothstep(0.35, 0.95, t.a) * k;
-  o.deep = t.r * k * (1.0 - 0.25 * t.b);
-  o.lip = t.g * (1.0 - t.r) * k;
-  o.lean = clamp(vec2(h - hx, h - hz) / e, vec2(-1.4), vec2(1.4)) * k * (1.0 - 0.45 * o.busy);
+  o.deep = t.r * k * (1.0 - 0.25 * t.b * (1.0 - o.packed));
+  o.deep = mix(o.deep, 0.34 + 0.2 * o.deep, o.packed);
+  o.lip = t.g * (1.0 - t.r) * k * (1.0 - o.packed);
+  o.lean = clamp(vec2(h - hx, h - hz) / e, vec2(-1.4), vec2(1.4)) * k * (1.0 - 0.45 * o.busy) * (1.0 - 0.8 * o.packed);
   return o;
 }
 
