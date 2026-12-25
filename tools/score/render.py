@@ -4,9 +4,12 @@
     FL_SAMPLES=<folder with checkouts of the libraries named there> \\
         python3 tools/score/render.py [us china ashfall uk russia nkorea menu victory defeat]
 
-Needs numpy, scipy, numba, soundfile and ffmpeg. Each piece takes a minute
-or two and about 1.5 GB of memory. FL_KEEP=<folder> also keeps the wavs.
+Needs numpy, scipy, numba, soundfile and ffmpeg. A faction takes five
+minutes and about 1.6 GB of memory. The two guitars from files.renoise.com
+come as .xrni (a zip): unpack them, and turn the flacs in SampleData into
+24-bit wavs of the same names. FL_KEEP=<folder> also keeps the wavs.
 """
+import importlib
 import os
 import subprocess
 import sys
@@ -16,13 +19,12 @@ import numpy as np
 import soundfile as sf
 
 import engine as E
-import factions
 import menu
+import rig
 
-OUT = os.path.join(os.path.dirname(__file__), "../../audio/music")
-# Loudness of each layer alone, LUFS. With the levels in soundtrack.rs the
-# three add up to about -20, -17.6 and -15.2.
-LAYERS = {"calm": -20.2, "tension": -19.5, "battle": -18.4}
+OUT = os.environ.get("FL_OUT") or os.path.join(os.path.dirname(__file__), "../../audio/music")
+# One bar of each, in samples. The engine reads its tempo once, so every piece gets a process of its own.
+TEMPO = {"us": 98000, "china": 88200, "ashfall": 110400, "uk": 84000, "russia": 115200, "nkorea": 91200}
 # Vorbis quality. Distortion and cymbals want more than an orchestra did.
 QUALITY = {"calm": 3, "tension": 3, "battle": 4}
 
@@ -42,19 +44,34 @@ def write(name, x, title, q):
         "" if n == len(x) else f"  FRAMES {n} != {len(x)}"), flush=True)
 
 
+# Whole mixes, one for each state of the match: how much of the layers goes
+# in, loudness, density of the mastering and what it adds to the balance.
+STATES = {"calm": ((1.0, 0, 0), -19.0, 0.4, ((200, 0), (1000, -2), (3000, -5), (12000, -7))),
+          "tension": ((0.5, 1.0, 0), -15.5, 0.8, ((1000, 0), (3000, -1.5), (12000, -2))),
+          "battle": ((0.3, 1.0, 1.0), -12.5, 1.0, ((1000, 0), (5000, 0), (10000, -3), (16000, -4)))}
+
+
+def states(name, s, much={"calm": 0.35, "tension": 0.7, "battle": 1.0}):
+    parts = [s.raw(k) for k in STATES]
+    for state, (gains, lufs, dense, shape) in STATES.items():
+        x = sum(p * np.float32(g) for p, g in zip(parts, gains) if g)
+        write(f"{name}-{state}", rig.finish(x, lufs, dense=dense, shape=shape, form=s.form ** np.float32(much[state])), f"Faultline: {s.title}, {state}", QUALITY[state])
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for name in sys.argv[1:] or [*factions.FACTIONS, "menu", "victory", "defeat"]:
-        if name in factions.FACTIONS:
-            s = factions.FACTIONS[name]()
-            for layer, lufs in LAYERS.items():
-                write(f"{name}-{layer}", s.mix(layer, lufs), f"Faultline: {s.title}, {layer}", QUALITY[layer])
+    for name in sys.argv[1:] or [*TEMPO, "menu", "victory", "defeat"]:
+        if name in TEMPO:
+            if E.BEAT * 4 != TEMPO[name]:
+                subprocess.run([sys.executable, __file__, name], env={**os.environ, "FL_BEAT": str(TEMPO[name] // 4)}, check=True)
+            else:
+                states(name, getattr(importlib.import_module(name), name)())
         elif name == "menu":
             s = menu.menu()
-            write("menu", s.mix("menu", -18.5, glue=(5, 1.4), top=0.9), "Faultline: Menu", 4)
+            write("menu", rig.finish(s.raw("menu"), -14.5, dense=0.9, form=s.form), "Faultline: Menu", 4)
         else:
             s = getattr(menu, name)()
-            x = s.mix("stinger", -15.0, top=0.9)
+            x = rig.finish(s.raw("stinger"), -13.5, much=0.5, dense=0.7)
             # Not a loop: bring the lead-in of the first notes round from the
             # far end of the ring, and let the last of the room fade out.
             x = np.roll(x, int(0.18 * E.SR), axis=0)
