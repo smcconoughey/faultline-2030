@@ -255,10 +255,24 @@ struct TV {
 // One ground material at a point: colour, how the surface leans, roughness.
 struct Lay { a: vec3<f32>, n: vec2<f32>, r: f32 };
 
+// Slabs on a grid: a thin joint round each and a tone of its own. Both are
+// gone before they get finer than a pixel.
+fn slabs(q: vec2<f32>, cell: vec2<f32>, px: f32, k: f32) -> f32 {
+  let at = q / cell;
+  let j = (0.5 - abs(fract(at) - 0.5)) * cell;
+  let gap = smoothstep(0.03 + px, 0.012, min(j.x, j.y)) * smoothstep(0.32, 0.05, px);
+  let tone = (h31(vec3(floor(at), 5.0)) - 0.5) * smoothstep(0.5, 0.15, px / min(cell.x, cell.y));
+  return 1.0 + k * (0.17 * tone - 0.34 * gap);
+}
+
 // Paving beside a street in town, a shade lighter at the kerb.
-fn sidewalk(e: f32, aa: f32, tone: f32, soil: vec3<f32>, sand: bool, green: bool) -> vec3<f32> {
+fn sidewalk(e: f32, along: f32, aa: f32, tone: f32, soil: vec3<f32>, sand: bool, green: bool) -> vec3<f32> {
   var c = vec3(0.235, 0.226, 0.208) * (0.95 + 0.1 * tone);
-  c = mix(c, c * 1.14, smoothstep(-0.55 - aa, -0.3 + aa, e));
+  // Flags in rows along the street, then the kerb: long stones, and the
+  // shade of the step down to the road.
+  let kerb = smoothstep(-0.62 - aa * 0.5, -0.52 + aa * 0.5, e);
+  c *= mix(slabs(vec2(e + 0.55, along), vec2(1.2, 1.5), aa, 1.0), 1.3 * slabs(vec2(0.5, along), vec2(9.0, 2.0), aa, 0.7), kerb);
+  c *= 1.0 - 0.4 * smoothstep(0.12 + aa, 0.02, abs(e + 0.6)) * smoothstep(0.4, 0.08, aa);
   if (sand) {
     c = mix(c, soil * lumi(c) / max(lumi(soil), 0.01), 0.55);
   }
@@ -548,6 +562,7 @@ fn mirrored(i: TV) -> vec4<f32> {
   if (pave > 0.01) {
     let q = lay(5, p, gx.xz, gy.xz, near);
     var c = even(q.a, 5, 0.75) * (0.95 + 0.1 * na.b);
+    c *= slabs(p, vec2(3.0, 3.0), max(length(gx.xz), length(gy.xz)), select(1.0, 0.35, is_snow || is_sand));
     var r = q.r;
     if (is_snow) {
       c = mix(c, l0.a * 0.94, 0.4);
@@ -685,7 +700,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     // Pavement and kerb through towns.
     if (town > 0.01) {
       let walk = smoothstep(-2.9 - aa, -2.3 + aa, e0) * town * (1.0 - drive) * select(1.0, there, worn);
-      col = mix(col, sidewalk(e0, aa, na.b, l0.a, is_sand, green), walk);
+      col = mix(col, sidewalk(e0, rd.y, aa, na.b, l0.a, is_sand, green), walk);
       pert = mix(pert, vec3(0.0), walk * 0.8);
       rg = mix(rg, 0.8, walk);
     }
@@ -831,6 +846,18 @@ struct WV {
 fn ns(uv: vec2<f32>) -> vec4<f32> {
   return textureSampleLevel(t_noise, s_rep, uv, 0.0);
 }
+// Long cracks in ice along `d`, one to every `gap` metres: nearly straight,
+// each open for a stretch and closed again, with a pale bruise beside it.
+fn fracture(p: vec2<f32>, d: vec2<f32>, gap: f32, bend: f32, wide: f32, px: f32) -> f32 {
+  let t = dot(p, vec2(-d.y, d.x)) / gap + bend;
+  let row = floor(t);
+  let q = h31(vec3(row, gap, d.x));
+  let off = abs(t - row - 0.2 - 0.6 * q) * gap;
+  let run = smoothstep(0.47, 0.62, ns(vec2(dot(p, d) * 0.011 + q * 7.0, q)).g);
+  let w = wide * (0.25 + 0.75 * run);
+  let line = min(w / px, 1.0) * smoothstep(max(w, px) * 1.5, max(w, px) * 0.4, off);
+  return run * (line + 0.2 * smoothstep(0.7, 0.0, off));
+}
 // Slope and height of one long wave running along `d`.
 fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> {
   let k = 6.2832 / len;
@@ -892,8 +919,12 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     // Frozen water: wind-polished ice, crisp fractures and drifted snow.
     let a = ns(p * 0.035).r;
     let b = ns(p * 0.09).g;
-    let crack = smoothstep(0.016, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.5
-      + smoothstep(0.01, 0.0, abs(ns(p * 0.13 + 0.3).r - 0.5)) * 0.2;
+    let bend = (ns(p * 0.004 + vec2(0.31, 0.0)).b - 0.5) * 1.1;
+    let jag = (b - 0.5) * 0.05;
+    let px = max(length(dpdx(p)), length(dpdy(p)));
+    let crack = min(fracture(p, vec2(0.94, 0.34), 17.0, bend + jag, 0.09, px)
+      + fracture(p, vec2(-0.27, 0.963), 23.0, jag - bend * 0.8, 0.08, px)
+      + fracture(p, vec2(0.62, -0.785), 11.0, bend * 0.7 + jag, 0.05, px) * 0.6, 1.0);
     // Wind-laid snow, thin and soft-edged, with ripples across the wind.
     let rag = ns(p * 0.31).g - 0.5;
     let drift = smoothstep(0.4, 0.86, ns(vec2(p.x * 0.018 + p.y * 0.04, p.y * 0.012 - p.x * 0.022)).r * 0.7 + a * 0.3 + rag * 0.08) * 0.8;

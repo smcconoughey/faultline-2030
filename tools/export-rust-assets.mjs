@@ -7,7 +7,7 @@
 //                        each with two simplified levels (tools/lods.js)
 //   maps/<id>.world.gz   heights, terrain splat, scenery and biome settings per map
 //   maps/<id>.mini       minimap colours (N*N RGB), the picture the HUD minimap draws
-//   tex/skin.rgba.gz, tex/leaf.rgba.gz, tex/surf_a.rgba.gz, tex/surf_n.rgba.gz
+//   tex/skin.rgba.gz, tex/surf_a.rgba.gz, tex/surf_n.rgba.gz (tex/leaf.rgba.gz: tools/leaf_atlas.py)
 import { build } from 'esbuild';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -51,5 +51,5 @@ const put = async (name, w, h, layers, b64) => {
   const body = gzipSync(Buffer.concat([head, Buffer.from(b64, 'base64')]), { level: 9 }); await writeFile(new URL(`tex/${name}.rgba.gz`, out), body);
   console.log(`tex/${name}.rgba.gz ${(body.length / 1e6).toFixed(1)} MB`);
 };
-await put('skin', d.skin.w, d.skin.h, 1, d.skin.d); await put('leaf', d.leaf.w, d.leaf.h, 1, d.leaf.d);
+await put('skin', d.skin.w, d.skin.h, 1, d.skin.d);
 await put('surf_a', d.surf.size, d.surf.size, d.surf.layers, d.surf.a); await put('surf_n', d.surf.size, d.surf.size, d.surf.layers, d.surf.n);

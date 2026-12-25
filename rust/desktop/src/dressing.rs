@@ -652,20 +652,26 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                             }
                             let (tx, tz) = (uz * turn, -ux * turn);
                             let y = w.height(x, z);
-                            put(&mut out, "env:lamp", x, y - 0.06, z, 1.0, 1.0, tx.atan2(tz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                            put(&mut out, "env:lamp_lit", x, y - 0.06, z, 1.0, 1.0, tx.atan2(tz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                             lamps.push([x + tx * 1.32, y + 5.25, z + tz * 1.32, look.night]);
                             road_fixtures.push((x, z, 0));
                             placed.push((x, z, 0.8));
                             break;
                         }
-                        // A young street tree across from it, off the busy roads.
-                        let (tx, tz) = (s[0][0] + ux * run + uz * side * (r.half + 1.5), s[0][1] + uz * run - ux * side * (r.half + 1.5));
-                        if !low && r.half < 4.2 && hash(tx, tz, 541) < 0.7 && in_bounds(tx, tz, 6.0) && !in_start(tx, tz, 48.0) && !hits_civ(w, tx, tz, 1.5) && !roads.iter().any(|q| q.edge(tx, tz) > -1.0)
+                        // A young street tree across from it, further back on the busy roads.
+                        let busy = r.half >= 4.2;
+                        let off = r.half + if busy { 2.3 } else { 1.5 };
+                        let (tx, tz) = (s[0][0] + ux * run + uz * side * off, s[0][1] + uz * run - ux * side * off);
+                        let pit = splat(w, tx, tz)[3] > 0.6;
+                        if !low && (!busy || pit) && hash(tx, tz, 541) < 0.7 && in_bounds(tx, tz, 6.0) && !in_start(tx, tz, 48.0) && !hits_civ(w, tx, tz, 1.5) && !roads.iter().any(|q| q.edge(tx, tz) > -1.0)
                             && !in_keepout(tx, tz, 2.0) && !on_deck(tx, tz) && !near_tree(tx, tz, 2.0) && w.height(tx, tz) > 0.8 && !placed.iter().any(|&(qx, qz, qr)| (tx - qx).hypot(tz - qz) < qr + 1.2) {
                             if let Some(tid) = pick_tree(hash(tx, tz, 542), tx, tz) {
                                 let y = w.height(tx, tz);
                                 placed.push((tx, tz, 1.2));
                                 let sc = 0.4 + hash(tx, tz, 543) * 0.16;
+                                if pit {
+                                    put(&mut out, "env:tree_pit", tx, y, tz, 1.0, 1.0, ux.atan2(uz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                                }
                                 put(&mut out, &format!("tree:{tid}"), tx, y - 0.08, tz, sc, 1.0, hash(tx, tz, 544) * TAU, [1.0; 4], crate::flora::leaf(look, tid, tx, tz));
                             }
                         }

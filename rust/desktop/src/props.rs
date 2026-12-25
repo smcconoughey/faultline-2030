@@ -20,12 +20,15 @@ const KIND_WOOD: u8 = 8;       // SURF::wood = 5
 const KIND_FABRIC: u8 = 11;    // SURF::fabric = 8
 const KIND_ADOBE: u8 = 12;     // SURF::adobe = 9
 const KIND_SANDBAG: u8 = 13;   // SURF::sandbag = 10
+const KIND_THATCH: u8 = 14;    // SURF::thatch = 11
 
 // Exact UV rects inside `leaf.rgba.gz` (matching `models.bin.gz` flipped-V convention):
 const UV_GRASS: [f32; 4] = [0.505, 0.753, 0.745, 0.997];
 const UV_WEED: [f32; 4] = [0.755, 0.753, 0.995, 0.997];
 const UV_CROP: [f32; 4] = [0.505, 0.003, 0.745, 0.247];
 const UV_SMALL: [f32; 4] = [0.755, 0.003, 0.995, 0.247];
+const UV_BLOOM: [f32; 4] = [0.255, 0.503, 0.495, 0.747];
+const UV_BIG: [f32; 4] = [0.255, 0.253, 0.495, 0.497];
 const UV_FERN: [f32; 4] = [0.755, 0.503, 0.995, 0.747];
 
 #[derive(Default)]
@@ -130,6 +133,20 @@ impl Mesh {
         }
     }
 
+    /// A leaf card lying on top of plants, seen from above only: middle, width,
+    /// depth, turn, tilt, shade at its near and far edge.
+    #[allow(clippy::too_many_arguments)]
+    fn pad(&mut self, c: Vec3, w: f32, d: f32, yaw: f32, tilt: f32, uv: [f32; 4], col: u32, shade: (f32, f32), sway: u8) {
+        let m = Mat4::from_translation(c) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(tilt);
+        let n = m.transform_vector3(Vec3::Y) * 0.6 + Vec3::Y * 0.5;
+        let k = |f: f32| [16, 8, 0].iter().fold(0, |c, s| c | (((col >> s & 255) as f32 * f).min(255.0) as u32) << s);
+        let (near, far) = (k(shade.0), k(shade.1));
+        let (h, q) = (w * 0.5, d * 0.5);
+        let [u0, v0, u1, v1] = uv;
+        let f = [(-h, q, near, [u0, v0]), (h, q, near, [u1, v0]), (h, -q, far, [u1, v1]), (-h, -q, far, [u0, v1])].map(|(x, z, c, t)| self.vert(m.transform_point3(Vec3::new(x, 0.0, z)), n, c, 225, 0, sway, t, KIND_LEAF));
+        self.i.extend([f[0], f[1], f[2], f[0], f[2], f[3]]);
+    }
+
     pub fn into_model(self, out: &mut Models, id: &str) {
         let base = out.vertices.len() as i32;
         let first = out.indices.len() as u32;
@@ -183,30 +200,44 @@ fn flowers(col: u32) -> Mesh {
     m
 }
 
-/// A 3 m square of a standing crop: close rows along x that lean by turns to
-/// either side, so that it closes from above too.
-fn stand(m: &mut Mesh, y: f32, h: f32, uv: [f32; 4], cols: [u32; 3]) {
-    for row in 0..8 {
-        for k in 0..2 {
-            let lean = if (row + k) % 2 == 0 { 0.6 } else { -0.6 };
-            let p = Vec3::new(-0.75 + k as f32 * 1.5, y, -1.31 + row as f32 * 0.375 - lean * h * 0.42);
-            m.leaf_card(p, 1.6, h * (1.0 + ((row + k) % 3) as f32 * 0.07), 0.0, lean, 0.0, uv, cols[(row + k) % 3], 120);
-        }
-    }
+/// 0..1, the same every time.
+fn dice(a: usize, b: usize) -> f32 {
+    (((a * 127 + b * 311) as f32).sin().abs() * 4375.85).fract()
 }
 
-/// Grain, and maize under another tint.
-fn crop() -> Mesh {
+/// Grain, a 3 m square: ears laid like shingles, each row over the foot of the
+/// next, so it closes up from wherever it is seen. `h` is how tall it stands.
+fn crop(h: f32, cols: [u32; 3]) -> Mesh {
     let mut m = Mesh::default();
-    stand(&mut m, -0.05, 0.95, UV_CROP, [0xc2a860, 0xb49a55, 0xccb46c]);
+    let [u0, _, u1, v1] = UV_CROP;
+    for i in 0..14 {
+        let (row, k) = ((i / 2) as f32, (i % 2) as f32);
+        let c = Vec3::new(-0.75 + k * 1.5 + (row % 2.0) * 0.4 - 0.35 + dice(i, 1) * 0.3, h * (0.94 + dice(i, 5) * 0.13), -1.29 + row * 0.43 + dice(i, 2) * 0.1);
+        m.pad(c, 1.7, 0.86 + dice(i, 3) * 0.16, dice(i, 4) * 0.24 - 0.12, 0.26 + dice(i, 6) * 0.14, [u0, v1 - 0.115, u1, v1], cols[i % 3], (0.74, 1.06), 110);
+    }
     m
 }
 
-/// Low green plants under a sheet of blossom.
+/// The side of a field of it: three metres of standing straw, along x.
+fn crop_side(h: f32, col: u32) -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..2 {
+        m.leaf_card(Vec3::new(k as f32 * 1.5 - 0.75, -0.05, dice(k, 9) * 0.2 - 0.1), 1.68, h * 1.12, dice(k, 8) * 0.2 - 0.1, 0.1, 0.0, UV_CROP, col, 110);
+    }
+    m
+}
+
+/// A sheet of blossom over low leaves, seen from above.
 fn blossom(cols: [u32; 3]) -> Mesh {
     let mut m = Mesh::default();
-    stand(&mut m, -0.05, 0.5, UV_SMALL, [0x5f7a34, 0x546e30, 0x6a8440]);
-    stand(&mut m, 0.3, 0.38, UV_SMALL, cols);
+    for i in 0..9 {
+        let c = Vec3::new(((i % 3) as f32 - 1.0) * 1.02 + dice(i, 1) * 0.3 - 0.15, 0.3 + dice(i, 2) * 0.08, ((i / 3) as f32 - 1.0) * 1.02 + dice(i, 3) * 0.3 - 0.15);
+        m.pad(c, 1.5, 1.5, i as f32 * 2.4, 0.16, UV_SMALL, 0x5f7a34, (0.8, 0.8), 80);
+    }
+    for i in 0..16 {
+        let c = Vec3::new(((i % 4) as f32 - 1.5) * 0.77 + dice(i, 4) * 0.36 - 0.18, 0.5 + dice(i, 5) * 0.16, ((i / 4) as f32 - 1.5) * 0.77 + dice(i, 6) * 0.36 - 0.18);
+        m.pad(c, 1.12, 1.12, i as f32 * 2.4, 0.1 + dice(i, 7) * 0.22, UV_BLOOM, cols[i % 3], (0.94, 1.06), 110);
+    }
     m
 }
 
@@ -254,11 +285,36 @@ fn stump() -> Mesh {
 
 /* ---------- 2. Roadside Infrastructure ---------- */
 
-fn streetlamp() -> Mesh {
+/// The square of earth a street tree stands in, with a stone edge.
+fn tree_pit() -> Mesh {
+    let mut m = Mesh::default();
+    let (a, y) = (0.62, 0.035);
+    m.quad(Vec3::new(-a, y, a), Vec3::new(a, y, a), Vec3::new(a, y, -a), Vec3::new(-a, y, -a), 0x4a3c2c, 250, 0, 0, KIND_PLAIN);
+    for k in 0..4 {
+        let t = k as f32 * std::f32::consts::FRAC_PI_2;
+        m.cube(Vec3::new(t.sin() * 0.7, 0.03, t.cos() * 0.7), Vec3::new(1.56, 0.12, 0.16), t, 0.0, 0x9a968c, 225, 0, 0, KIND_CONCRETE);
+    }
+    m
+}
+
+/// `lit`: the head is a glass bowl that glows upward too, so that from above a
+/// street at night is a string of lights.
+fn streetlamp(lit: bool) -> Mesh {
     let mut m = Mesh::default();
     m.cyl(0.0, 0.0, -0.05, 0.32, 0.22, 0.17, 6, 0x8a8c8e, 220, 0, KIND_CONCRETE);
     m.cyl(0.0, 0.0, 0.3, 5.4, 0.085, 0.052, 6, 0x565c62, 110, 175, KIND_STEEL);
     m.cube(Vec3::new(0.0, 5.52, 0.65), Vec3::new(0.07, 0.07, 1.38), 0.0, -0.14, 0x565c62, 110, 175, 0, KIND_STEEL);
+    if lit {
+        let rings = [(5.3, 0.1), (5.42, 0.25), (5.6, 0.3), (5.78, 0.22), (5.88, 0.07)];
+        for r in rings.windows(2) {
+            for k in 0..8 {
+                let p = |k: usize, (y, r): (f32, f32)| Vec3::new((k as f32 / 8.0 * TAU).cos() * r, y, 1.32 + (k as f32 / 8.0 * TAU).sin() * r);
+                m.quad(p(k + 1, r[0]), p(k, r[0]), p(k, r[1]), p(k + 1, r[1]), 0xffd9a0, 40, 0, 255, KIND_PLAIN);
+            }
+        }
+        m.cyl(0.0, 1.32, 5.86, 5.98, 0.1, 0.04, 6, 0x464c52, 120, 160, KIND_STEEL);
+        return m;
+    }
     m.cube(Vec3::new(0.0, 5.62, 1.32), Vec3::new(0.28, 0.10, 0.48), 0.0, 0.0, 0x464c52, 120, 160, 0, KIND_STEEL);
     m.cube(Vec3::new(0.0, 5.55, 1.32), Vec3::new(0.22, 0.05, 0.36), 0.0, 0.0, 0xffd898, 40, 0, 220, KIND_PLAIN);
     m
@@ -646,19 +702,42 @@ fn wheel(m: &mut Mesh, x: f32, z: f32, r: f32, col: u32) {
     }
 }
 
-/// A round bale of straw on its side.
+/// A round bale of straw on its side: rolled up in the ends, bound twice.
 fn bale() -> Mesh {
     let mut m = Mesh::default();
-    let at = |a: f32, r: f32, x: f32| Vec3::new(x, 0.72 + a.sin() * r, a.cos() * r);
-    for k in 0..14 {
-        let (a, b) = (k as f32 / 14.0 * TAU, (k + 1) as f32 / 14.0 * TAU);
-        m.quad(at(a, 0.74, 0.62), at(b, 0.74, 0.62), at(b, 0.74, -0.62), at(a, 0.74, -0.62), [0xffecb4, 0xf8e0a2][k % 2], 240, 0, 0, KIND_PLAIN);
-        for (x, s) in [(0.62, 1), (-0.62, 0)] {
-            for (r0, r1, c) in [(0.02, 0.3, 0xeed08c), (0.3, 0.52, 0xffeab0), (0.52, 0.74, 0xf4da9a)] {
-                let q = [at(a, r0, x), at(b, r0, x), at(b, r1, x), at(a, r1, x)];
-                if s == 0 { m.quad(q[0], q[3], q[2], q[1], c, 240, 0, 0, KIND_PLAIN) } else { m.quad(q[0], q[1], q[2], q[3], c, 240, 0, 0, KIND_PLAIN) }
+    const N: usize = 18;
+    let at = |k: usize, r: f32, x: f32| {
+        let a = k as f32 / N as f32 * TAU;
+        // It has settled on the ground a little.
+        Vec3::new(x, (0.7 + a.sin() * r).max(0.02), a.cos() * r)
+    };
+    let mut face = |p: [Vec3; 4], n: [Vec3; 4], c: [u32; 2], flip: bool| {
+        let v = [0, 1, 2, 3].map(|i| m.vert(p[i], n[i], c[i / 2], 245, 0, 0, [0.0, 0.0], KIND_THATCH));
+        m.i.extend(if flip { [v[0], v[2], v[1], v[0], v[3], v[2]] } else { [v[0], v[1], v[2], v[0], v[2], v[3]] });
+    };
+    let side = [(-0.62, 0.68, 0xe2c47a), (-0.52, 0.745, 0xf4dc98), (-0.24, 0.73, 0xd2b268), (-0.2, 0.745, 0xf0d690), (0.2, 0.745, 0xf4dc98), (0.24, 0.73, 0xd2b268), (0.52, 0.745, 0xf0d690), (0.62, 0.68, 0xe2c47a)];
+    for k in 0..N {
+        let round = |k: usize| at(k, 1.0, 0.0) - Vec3::Y * 0.7;
+        for w in side.windows(2) {
+            let ((x0, r0, c0), (x1, r1, c1)) = (w[0], w[1]);
+            let (a, b) = (round(k), round(k + 1));
+            face([at(k, r0, x0), at(k + 1, r0, x0), at(k + 1, r1, x1), at(k, r1, x1)], [a, b, b, a], [c0, c1], false);
+        }
+        for s in [-1.0f32, 1.0] {
+            let rings = [(0.0, 0xb8954e), (0.17, 0xf0d48c), (0.2, 0xb4924c), (0.36, 0xf2d892), (0.39, 0xb8964e), (0.54, 0xf0d48c), (0.57, 0xba9850), (0.68, 0xecd088)];
+            for w in rings.windows(2) {
+                let ((r0, c0), (r1, c1)) = (w[0], w[1]);
+                let n = Vec3::X * s;
+                // A spiral, not rings: each turn starts where the last one ended.
+                let turn = |k: usize, r: f32| at(k, if (0.1..0.6).contains(&r) { r + 0.19 * (k as f32 / N as f32 - 0.5) } else { r }, 0.62 * s);
+                face([turn(k, r0), turn(k + 1, r0), turn(k + 1, r1), turn(k, r1)], [n; 4], [c0, c1], s > 0.0);
             }
         }
+    }
+    // Loose straw round its foot.
+    for k in 0..5 {
+        let a = k as f32 * 1.26 + 0.4;
+        m.pad(Vec3::new(a.cos() * 0.75, 0.03, a.sin() * 0.85), 0.9, 0.9, a * 2.0, 0.05, UV_WEED, 0xd8bc78, (0.8, 1.0), 0);
     }
     m
 }
@@ -744,16 +823,14 @@ fn buoy(col: u32) -> Mesh {
     m
 }
 
-/// Three metres of low green rows.
+/// Three rows of leafy plants, 3 m along x.
 fn greens() -> Mesh {
     let mut m = Mesh::default();
-    for row in 0..2 {
-        for k in 0..4 {
-            let p = Vec3::new(-1.12 + k as f32 * 0.75, -0.04, -0.75 + row as f32 * 1.5);
-            for s in [0.6f32, -0.6] {
-                m.leaf_card(p + Vec3::new(0.0, 0.0, s * 0.1), 0.9, 0.55, if s > 0.0 { 0.0 } else { std::f32::consts::PI }, 0.75, 0.0, if k % 2 == 0 { UV_SMALL } else { UV_FERN }, if (row + k) % 2 == 0 { 0x6f863c } else { 0x7d9148 }, 90);
-            }
-        }
+    for i in 0..15 {
+        let (x, z) = (((i % 5) as f32 - 2.0) * 0.6 + dice(i, 1) * 0.2 - 0.1, (i / 5) as f32 - 1.0 + dice(i, 2) * 0.14 - 0.07);
+        let col = [0x6f863c, 0x7d9148, 0x66803a][i % 3];
+        m.pad(Vec3::new(x, 0.16, z), 0.98, 0.98, i as f32 * 2.4, 0.12, UV_BIG, col, (0.6, 0.6), 40);
+        m.pad(Vec3::new(x + 0.1, 0.36 + dice(i, 3) * 0.12, z), 0.8, 0.8, i as f32 * 1.7, 0.1 + dice(i, 4) * 0.3, UV_SMALL, col, (1.0, 1.1), 90);
     }
     m
 }
@@ -811,7 +888,10 @@ pub fn add_models(out: &mut Models) {
     flowers(0xe8c850).into_model(out, "env:flowers_gold");
     flowers(0xa890d0).into_model(out, "env:flowers_violet");
     flowers(0xd8604a).into_model(out, "env:flowers_red");
-    crop().into_model(out, "env:crop");
+    crop(0.78, [0xc2a860, 0xb49a55, 0xccb46c]).into_model(out, "env:crop");
+    crop_side(0.78, 0xb49a55).into_model(out, "env:crop_side");
+    crop(1.3, [0x8c9a48, 0x7e8e42, 0x97a452]).into_model(out, "env:corn");
+    crop_side(1.3, 0x728240).into_model(out, "env:corn_side");
     greens().into_model(out, "env:greens");
     blossom([0xf2d21e, 0xe6c41a, 0xf6dc3a]).into_model(out, "env:rape");
     blossom([0x8ea4f0, 0x7f94e4, 0xa2b4f4]).into_model(out, "env:flax");
@@ -832,7 +912,9 @@ pub fn add_models(out: &mut Models) {
     woodpile().into_model(out, "env:woodpile");
     fallen_log().into_model(out, "env:log");
     stump().into_model(out, "env:stump");
-    streetlamp().into_model(out, "env:lamp");
+    streetlamp(false).into_model(out, "env:lamp");
+    streetlamp(true).into_model(out, "env:lamp_lit");
+    tree_pit().into_model(out, "env:tree_pit");
     utility_pole().into_model(out, "env:pole");
     guardrail().into_model(out, "env:guardrail");
     jersey_barrier().into_model(out, "env:barrier");
