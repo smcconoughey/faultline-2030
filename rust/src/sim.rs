@@ -4167,9 +4167,9 @@ impl Game {
                                     amount = amount * weapons::ramp(entity, target) / 1000;
                                     let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
                                     amount = amount * mods.milli / 1000;
-                                    // Ambush: the first shot from hiding hits twice as hard, a tank's six times.
+                                    // Ambush: the first shot from hiding hits twice as hard, a tank's three times.
                                     if abilities::in_ambush(entity, tick) {
-                                        amount *= 6;
+                                        amount *= 3;
                                     } else if abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["ghillie"]))
                                         && tick.saturating_sub(entity.still_since) >= 8 * u64::from(TICKS_PER_SECOND)
                                         && entity.fired_at.is_none_or(|f| tick.saturating_sub(f) >= 8 * u64::from(TICKS_PER_SECOND))
