@@ -354,7 +354,9 @@ fn main() {
                 if let Some((q, _)) = by.filter(|b| b.0 < n) { hurt[owner][q] += v; }
                 if trace == Some(owner) {
                     let home = (f64::from(g.starts[owner].0) / 1000.0, f64::from(g.starts[owner].1) / 1000.0);
-                    println!("  {:.2} {} by {:?} at {:.0} m", g.tick as f64 / 1800.0, catalog_id.as_deref().unwrap_or("?"), by, gap(home, (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0)));
+                    // On what errand the bot had sent the killer out.
+                    let errand = by.and_then(|(q, id)| g.bots.get(&q)?.stance.get(&id).map(|s| format!("{s:?}")));
+                    println!("  {:.2} {} by {:?} {} at {:.0} m", g.tick as f64 / 1800.0, catalog_id.as_deref().unwrap_or("?"), by, errand.as_deref().unwrap_or("home"), gap(home, (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0)));
                 }
                 let real = building && d.is_some_and(|d| d["mine"].is_null() && d["obst"].is_null() && v >= 300);
                 if real && first_bld[owner] == 0 { first_bld[owner] = g.tick; }

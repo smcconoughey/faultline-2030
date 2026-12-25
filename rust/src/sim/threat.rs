@@ -114,6 +114,10 @@ pub(super) fn phase(level: u8, t: f64) -> Phase {
     }
 }
 
+pub(crate) fn truck(e: &Entity) -> bool {
+    e.kind == EntityKind::Unit && e.spec.damage <= 0 && abilities::unit_def(e).is_some_and(|d| d["role"] == "hauler")
+}
+
 /// Seconds without an enemy at the door after which somebody should go.
 pub(super) const QUIET: f64 = 100.0;
 
@@ -151,6 +155,28 @@ impl Game {
         for q in after {
             self.players[q].hunted += 1;
         }
+    }
+
+    /// Early on three trucks are a lesson, all of them the end of a match that
+    /// goes on for another ten minutes: after the third, bots leave the rest of
+    /// that side's trucks alone for two minutes.
+    pub(crate) fn count_truck(&mut self, killer: usize, e: &Entity) {
+        let tick = self.tick;
+        let minute = u64::from(TICKS_PER_SECOND) * 60;
+        if tick > minute * 10 || !self.bots.contains_key(&killer) || !truck(e) {
+            return;
+        }
+        let p = &mut self.players[e.owner];
+        p.trucks_shot = (if tick - p.trucks_shot.1 > minute * 2 { 1 } else { p.trucks_shot.0 + 1 }, tick);
+        if p.trucks_shot.0 >= 3 {
+            p.trucks_shot.0 = 0;
+            p.trucks_safe = tick + minute * 2;
+        }
+    }
+
+    /// Whether bots are to keep off this player's trucks for now.
+    pub(super) fn trucks_safe(&self, q: usize) -> bool {
+        self.tick < self.players[q].trucks_safe
     }
 
     /// How long nobody has been at this player's door, seconds.

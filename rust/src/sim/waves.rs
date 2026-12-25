@@ -448,6 +448,7 @@ impl Game {
         // A truck or two is enough.
         let score = a.raid_foe.and_then(|q| self.players[q].hurt_by.get(&owner)).copied().unwrap_or(0) - a.raid_score;
         let mut enough = t < super::threat::late(level) && score as f64 > a.front.map_or(1100.0, |f| (f * 0.8).max(1100.0));
+        enough |= a.raid_foe.is_some_and(|q| self.trucks_safe(q));
         if let Some(f) = a.front.filter(|_| !out.is_empty()) {
             let (ours, theirs) = self.bot_odds(team, &out);
             enough |= theirs > ours * 1.6 || out.iter().map(|e| e.cost()).sum::<f64>() < f * 0.5;
@@ -485,7 +486,7 @@ impl Game {
                 _ => {}
             }
         }
-        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 {
+        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) {
             return;
         }
         let (every, first) = [(0.0, 0.0), (150.0, 270.0), (90.0, 225.0), (75.0, 205.0)][usize::from(level.min(3))];
