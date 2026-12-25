@@ -1050,8 +1050,9 @@ impl Game {
             let spare = p.power - p.power_use;
             a.no_room.retain(|_, until| *until > t);
             let mut shut: Vec<String> = a.no_room.keys().cloned().collect();
-            // Nor a works where this general has nothing to train.
-            shut.extend(f["trains"].as_object().into_iter().flatten().map(|(r, _)| r).filter(|r| !self.bot_trains(owner, r)).cloned());
+            // Nor a works where this general has nothing to train. The tech
+            // building is wanted for what it unlocks.
+            shut.extend(f["trains"].as_object().into_iter().flatten().map(|(r, _)| r).filter(|r| *r != "tech" && !self.bot_trains(owner, r)).cloned());
             let fits = |r: &str| !shut.iter().any(|s| s == r);
             let mut want: Option<String> = None;
             if has("hq") == 0 {
@@ -2200,7 +2201,7 @@ impl Game {
     /// in command: one that trains units has to have some he may field.
     fn bot_trains(&self, owner: usize, role: &str) -> bool {
         let list = self.force(owner)["trains"][role].as_array();
-        list.is_none_or(|l| l.is_empty() || l.iter().filter_map(Value::as_str).filter_map(|id| crate::data::GameCatalog::embedded().unit(id)).any(|d| self.commands(owner, d)))
+        list.is_none_or(|l| l.iter().filter_map(Value::as_str).filter_map(|id| crate::data::GameCatalog::embedded().unit(id)).any(|d| self.commands(owner, d)))
     }
 
     /// Whether his roster has a unit made against aircraft.
