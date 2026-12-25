@@ -194,10 +194,12 @@ Object.assign(HELI, {
       b.lathe([[.11, -.1], [.12, .32], [.19, .5], [.2, .68], [.17, .84], [.1, .94], [0, .97]], x, 2.52, 0, D, { seg: 12, crease: 1.2 }); cv(b, [[.4, 2.34, .82], [.4, 2.68, .82], [.8, 2.4, .78], [.8, 2.62, .78], [.4, 2.34, .5], [.4, 2.68, .5], [.8, 2.4, .54], [.8, 2.62, .54]].map(([a, y, z]) => [s * a, y, z]), M, { bv: .02 });
       ring([[.31, .81, .81, 1], [.06, .84, .84, 1], [-.2, .82, .82, .86], [-.7, .79, .79, .66], [-1.2, .72, .74, .5]], M); for (const [z, w, e] of [[.07, .845, 1], [-.62, .8, .68]]) ring([[z + .008, w, w, e], [z - .008, w, w, e]], INK); ring([[.03, .85, .85, 1], [-.03, .847, .847, 1]], L);
       b.box(.006, .012, 1.0, x + s * .398, 2.44, -.6, INK, B0); for (const z of [-.3, -.52, -.78]) { b.box(.02, .09, .05, x + s * .395, 2.44, z, L, B0); b.box(.02, .03, .036, x + s * .403, 2.46, z, RUBBED, B0); } b.box(.014, .14, .3, x + s * .387, 2.64, -.86, D, B0); for (let i = 0; i < 3; i++) b.box(.02, .012, .28, x + s * .392, 2.6 + i * .04, -.86, L, B0);
-      /* suppressor: fairing running down into the flank, trough open to the top with turning vanes, rim drawn out aft */
-      const E = pts => pts.map(([a, y, z]) => [s * a, y, z]); cv(b, E([[.56, 2.15, -1.16], [1.28, 2.19, -1.16], [.56, 2.85, -1.16], [1.27, 2.86, -1.16], [.56, 2.86, -1.72], [1.3, 2.86, -1.72], [1.34, 2.5, -1.7]]), M, { bv: .04 }); cv(b, E([[.56, 2.15, -1.6], [1.27, 2.2, -1.6], [.56, 2.58, -1.6], [1.33, 2.58, -1.6], [.6, 2.2, -2.5], [1.16, 2.24, -2.5], [.56, 2.5, -3.12], [1.1, 2.54, -3.02], [1.3, 2.58, -2.4]]), M, { bv: .04 });
-      cv(b, E([[1.25, 2.5, -1.68], [1.32, 2.5, -1.68], [1.24, 2.86, -1.68], [1.3, 2.86, -1.68], [1.1, 2.5, -2.95], [1.17, 2.52, -2.95], [1.26, 2.9, -3.2], [1.32, 2.9, -3.18]]), M2, { bv: .012 }); cv(b, E([[.58, 2.5, -2.95], [1.16, 2.52, -2.9], [.58, 2.5, -3.04], [1.16, 2.52, -3.0], [.64, 2.88, -3.12], [1.3, 2.9, -3.26], [.64, 2.88, -3.06], [1.3, 2.9, -3.18]]), M2, { bv: .012 }); cv(b, E([[.56, 2.5, -1.68], [.66, 2.5, -1.68], [.58, 2.87, -1.68], [.66, 2.87, -1.68], [.56, 2.5, -3.04], [.66, 2.5, -3.04], [.6, 2.88, -3.1], [.67, 2.88, -3.1]]), M, { bv: .012 });
-      cv(b, E([[.62, 2.58, -1.72], [1.27, 2.58, -1.72], [.62, 2.58, -2.97], [1.12, 2.58, -2.95], [.62, 2.6, -1.72], [1.27, 2.6, -1.72], [.62, 2.6, -2.97], [1.12, 2.6, -2.95]]), SOOT, { bv: 0 }); b.box(.6, .3, .02, s * .96, 2.72, -1.735, SOOT, B0); for (let i = 0; i < 5; i++) b.box(.58 - i * .03, .26, .02, s * (.955 - i * .015), 2.7, -1.95 - i * .22, i % 2 ? SOOT : GUNM, { rx: .75, bevel: 0 });
+      /* suppressor: the cowling carried on as a round-bottomed trough, open to the top with turning vanes, its stern rising to the rim */
+      const U = [[-1.68, .555, 1.31, 2.87, 2.17, 0], [-2.1, .56, 1.32, 2.875, 2.2, 0], [-2.5, .57, 1.32, 2.88, 2.28, .2], [-2.82, .59, 1.315, 2.885, 2.42, .5], [-3.1, .63, 1.3, 2.89, 2.6, .95]], aft = (q, y) => q[0] - Math.max(0, y - 2.6) * q[5], tub = q => { const [z, a, o, yt, yb] = q; return [[s * a, yt, z], ...Array.from({ length: 9 }, (_, i) => { const t = PI * i / 8, c = -Math.cos(t); return [s * ((a + o) / 2 + (o - a) / 2 * Math.sign(c) * Math.abs(c) ** .5), 2.7 - (2.7 - yb) * Math.sin(t) ** .65, z]; }), [s * o, yt, z]].map(k => [k[0], k[1], aft(q, k[1])]); };
+      ring([[-1.18, .74, .74, .5], [-1.45, .755, .73, .42], [-1.72, .76, .71, .36]], M); b.box(.7, .27, .03, x + s * .003, 2.735, -1.7, M2, B0);
+      sheet(b, U.map(tub), M, { c: [x, 2.52] }); const E = tub(U[4]); sheet(b, [E, E.map(q => [q[0], U[4][3], aft(U[4], U[4][3])])], M, { c: [x, 2.52], flip: 1 }); b.box(.66, .4, .04, s * .965, 2.745, -3.205, D, { rx: -.76, bevel: 0 });
+      sheet(b, U.map(q => [[q[1] + .05, q[3]], [q[1] + .07, 2.6], [q[2] - .07, 2.6], [q[2] - .05, q[3]]].map(([k, y]) => [s * k, y, aft(q, y)])), D, { c: [x, 2.52], flip: 1 }); for (const k of [1, 2]) sheet(b, U.map(q => { const e = q[k], d = k === 1 ? .055 : -.055; return [[s * e, q[3] + .003, aft(q, q[3])], [s * (e + d), q[3] + .003, aft(q, q[3])]]; }), L, { c: [x, 0] });
+      b.box(.6, .3, .02, s * .96, 2.72, -1.735, SOOT, B0); for (let i = 0; i < 5; i++) b.box(.58 - i * .03, .26, .02, s * (.955 - i * .015), 2.7, -1.95 - i * .22, i % 2 ? SOOT : [0x2b2e30, 0, 0, .05, 0, .85], { rx: .75, bevel: 0 });
     });
 
     /* ---- fairing over the gearbox, from the cockpit roof back on to the boom ---- */
@@ -282,19 +284,22 @@ Object.assign(HELI, {
     bar(b, [0, .98, -7.1], [0, .28, -7.66], .055, D, 6); bar(b, [0, 1.0, -7.62], [0, .56, -7.68], .06, D, 7); bar(b, [0, .58, -7.68], [0, .32, -7.7], .038, CHROME, 7); b.sym(s => b.box(.03, .26, .08, s * .1, .28, -7.71, D, B0)); b.box(.24, .05, .1, 0, .41, -7.7, D, B0); wheel(b, 0, .19, -7.72, .19, .13, 0, 12);
 
     /* ---- rotors ---- */
-    /* hub of bare metal, four slim arms with sleeve, damper and pitch rod, vibration absorber on top; at speed the game keeps what is within .14 of the radius */
+    /* head as in the photographs: barrel of a hub on a stepped bare mast, four stout arms with damper, pitch horn and rod, and between the
+       blades the four box weights that take out the vibration; at speed the game keeps what is within .14 of the radius */
     {
-      const HY = 3.42, RR = 8.18, C = .56, BL = A(0x363b41, .75, .7), HUB = A(0x5a6066, .5, .5); b.part('rotor', [0, HY, 0], null);
-      lat(b, [[.1, -.45], [.1, -.14], [.24, -.1], [.27, -.03], [.27, .06], [.18, .12], [.14, .2], [0, .22]], 0, HY, 0, HUB, { axis: 'y', seg: 12 }); lat(b, [[.08, -.33], [.3, -.31], [.3, -.26], [.08, -.23]], 0, HY, 0, D, { axis: 'y', seg: 14 });
+      const HY = 3.42, RR = 8.18, C = .56, BL = A(0x363b41, .75, .7), HUB = A(0x24282c, .15, .6), PLATE = A(0x3b4146, .2, .55), BOX = A(0x42484d, .15, .6), STEEL = A(0xa6aaab, .85, .38); b.part('rotor', [0, HY, 0], null);
+      b.lathe([[.15, -.5], [.15, -.33], [.185, -.3], [.185, -.16]], 0, HY, 0, STEEL, { axis: 'y', seg: 14, crease: .6 }); lat(b, [[.16, -.43], [.36, -.42], [.38, -.37], [.16, -.35]], 0, HY, 0, D, { axis: 'y', seg: 14 });
+      b.lathe([[.18, -.22], [.36, -.18], [.41, -.08], [.41, .08], [.35, .17], [0, .19]], 0, HY, 0, HUB, { axis: 'y', seg: 16, crease: .5 }); b.lathe([[.2, .18], [.2, .33], [.15, .36], [0, .365]], 0, HY, 0, PLATE, { axis: 'y', seg: 12, crease: .5 }); b.cyl(.07, .03, 0, HY + .375, 0, STEEL, { seg: 8 });
       const cut = ([r, k, t = .11, sw = 0, lift = 0]) => ({ at: r * RR, pts: naca((sw - .3 * k) * C, k * C, t, .05 - .02 * RR * r * r + lift, 1) });
       for (let i = 0; i < 4; i++) {
         const a = i * HP + .4, c = Math.cos(a), n = Math.sin(a), P = (r, w, y) => [c * r + n * w, HY + y, -n * r + c * w], L = [[.128, .4, .28], [.155, 1, .15], [.55, 1], [.935, 1], [1, .66, .08, -.5, -.12]].map(cut);
         b.loft(L.slice(0, 4), 0, HY, 0, BL, { axis: 'x', ry: a, crease: 1.1 }); b.loft(L.slice(3), 0, HY, 0, A(0x454b52, .75, .7), { axis: 'x', ry: a, crease: 1.1 });
-        bar(b, P(.2, 0, .02), P(.62, 0, .045), .075, HUB, 6); b.box(.5, .15, .2, ...P(.84, 0, .05), D, { ry: a, bevel: .03 }); b.box(.07, .17, .23, ...P(1.07, 0, .05), M2, { ry: a, bevel: 0 });
-        bar(b, P(.24, -.2, .05), P(.86, -.15, .06), .035, M2, 6); b.box(.12, .05, .26, ...P(.62, .16, .03), D, { ry: a, bevel: 0 }); bar(b, P(.62, .27, .03), P(.22, .2, -.28), .02, CHROME, 5);
-        const e = a + PI / 4, q = [Math.cos(e), -Math.sin(e)]; b.box(.44, .035, .07, q[0] * .24, HY + .27, q[1] * .24, D, { ry: e, bevel: 0 }); b.cyl(.075, .11, q[0] * .5, HY + .27, q[1] * .5, D, { seg: 8 });
+        /* arm, bearing housing on it, cuff with the two bolts that hold the blade */
+        b.loft([[.3, .44, .32], [.52, .47, .31], [.78, .36, .26], [1.0, .25, .2]].map(([r, w, h]) => ({ at: r, pts: S.sup(w, h, 4, .02, 0, 8) })), 0, HY, 0, HUB, { axis: 'x', ry: a, crease: .7 }); b.box(.3, .07, .24, ...P(.56, 0, .19), PLATE, { ry: a, bevel: .02 }); b.box(.13, .24, .3, ...P(1.04, 0, .03), PLATE, { ry: a, bevel: 0 }); for (const w of [-.07, .07]) b.cyl(.035, .06, ...P(1.04, w, .17), STEEL, { seg: 6 });
+        /* damper on the one side, horn and rod on the other, lead to the blade's heating */
+        bar(b, P(.3, -.4, .06), P(.66, -.34, .06), .062, D, 7); bar(b, P(.64, -.34, .06), P(.97, -.2, .05), .032, STEEL, 6); b.box(.14, .1, .26, ...P(.74, .26, -.02), D, { ry: a, bevel: 0 }); bar(b, P(.72, .36, .02), P(.6, .34, -.5), .027, 'k', 5); b.tube([P(.24, .12, .24), P(.5, .2, .27), P(.78, .17, .2), P(1.0, .1, .19)], .016, 'k', { seg: 4, n: 5 });
+        const e = a + PI / 4, q = r => [Math.cos(e) * r, -Math.sin(e) * r]; b.box(.62, .06, .15, q(.42)[0], HY + .28, q(.42)[1], D, { ry: e, bevel: 0 }); b.box(.27, .19, .46, q(.82)[0], HY + .29, q(.82)[1], BOX, { ry: e, bevel: .025 });
       }
-      b.cyl(.13, .08, 0, HY + .26, 0, D, { seg: 10 });
     }
     b.part('tailrotor', [-.42, 3.5, -9.93]); b.cyl(.1, .16, -.44, 3.5, -9.93, D, { rz: HP, seg: 10 }); b.cyl(.05, .26, -.46, 3.5, -9.93, 'm', { rz: HP, seg: 7 });
     for (let i = 0; i < 4; i++) b.loft([[.06, .45, .4], [.2, 1, .14], [1, .9, .11]].map(([r, k, t]) => ({ at: r * 1.675, pts: naca(k * .0875, k * .25, t, -.06).map(q => [q[1], q[0]]) })), -.42, 3.5, -9.93, A(0x363b41, .75, .7), { axis: 'y', rx: i * HP + .3, crease: 1.1 });
