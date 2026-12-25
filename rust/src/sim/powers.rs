@@ -399,22 +399,40 @@ impl Game {
 
     /// Whether a power cannot be used yet (JS `pl.locked`).
     pub fn power_locked(&self, owner: usize, slot: &PowerSlot) -> bool {
-        let p = &self.players[owner];
         // No base, no fire support.
         let based = self.entities.values().any(|e| {
             e.owner == owner && e.kind == EntityKind::Building && e.construction.is_none() && !civ::is_civ(e)
         });
-        if !based {
-            return true;
-        }
+        !based || self.slot_locked(owner, slot, |role| self.has_completed_role(owner, role))
+    }
+
+    /// The same with a base standing; `has` tells which roles are built.
+    fn slot_locked(&self, owner: usize, slot: &PowerSlot, has: impl Fn(&str) -> bool) -> bool {
+        let p = &self.players[owner];
         match catalog().power(&slot.id).and_then(|d| d["gate"].as_str()) {
-            Some(gate) => !self.has_completed_role(owner, gate),
+            Some(gate) => !has(gate),
             None => {
                 !p.researched_powers.get(&slot.id).copied().unwrap_or(false)
                     || slot.tier > p.rank
-                    || (slot.tier >= 2 && !self.has_completed_role(owner, "tech"))
+                    || (slot.tier >= 2 && !has("tech"))
             }
         }
+    }
+
+    /// Per player, whether a base stands and the roles of all finished buildings.
+    fn standing(&self) -> Vec<(bool, BTreeSet<&'static str>)> {
+        let mut out = vec![(false, BTreeSet::new()); self.players.len()];
+        for e in self.entities.values() {
+            if e.kind != EntityKind::Building || e.construction.is_some() {
+                continue;
+            }
+            let Some(o) = out.get_mut(e.owner) else { continue };
+            o.0 |= !civ::is_civ(e);
+            if let Some(role) = e.catalog_id.as_deref().and_then(|id| catalog().building(id)?["role"].as_str()) {
+                o.1.insert(role);
+            }
+        }
+        out
     }
 
     /// Whether `owner` is researching `id` anywhere.
@@ -624,9 +642,7 @@ impl Game {
     /// Experience, ranks, power recharge, research and delayed effects.
     pub(crate) fn update_generals(&mut self) {
         self.pd_vs_strikes();
-        let relay: Vec<bool> = (0..self.players.len())
-            .map(|i| self.has_completed_role(i, "relay"))
-            .collect();
+        let standing = self.standing();
         let uplink = self.uplink_steps();
         for i in 0..self.players.len() {
             if self.players[i].defeated {
@@ -644,13 +660,14 @@ impl Game {
                 self.events.push(GameEvent::RankUp { owner: i, rank });
             }
             let low = self.players[i].low_power;
-            let step = if relay[i] && !low { 5 } else { 4 } + uplink[i];
+            let (based, built) = &standing[i];
+            let step = if built.contains("relay") && !low { 5 } else { 4 } + uplink[i];
             let slots = self.players[i].powers.clone();
             for (k, s) in slots.iter().enumerate() {
                 let gated = catalog()
                     .power(&s.id)
                     .is_some_and(|d| d.get("gate").is_some_and(|v| !v.is_null()));
-                let locked = self.power_locked(i, s);
+                let locked = !based || self.slot_locked(i, s, |role| built.contains(role));
                 let slot = &mut self.players[i].powers[k];
                 if gated {
                     if locked {
@@ -1001,6 +1018,7 @@ impl Game {
                 }
             }
             Effect::Jam { team, x, z, r } => {
+                self.hush_batteries(team, x, z, r, 15);
                 let until = self.tick + 30 * TPS;
                 let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
                 let smart: Vec<bool> = (0..teams.len()).map(|p| self.smart(p)).collect();
@@ -1499,6 +1517,7 @@ impl Game {
                 } else {
                     (10, false)
                 };
+                self.hush_batteries(team, x, z, r, secs);
                 let hit: Vec<(EntityId, usize)> = self
                     .entities
                     .values()

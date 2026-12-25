@@ -80,7 +80,11 @@ fn engine(e: &Entity, d: &serde_json::Value) -> Option<(Loop, f32, f32, f32)> {
         "ifv" => (Loop::Tank, 0.95, 1.2, 0.35),
         "truck" => (Loop::Wheeled, 0.78, 0.96, 0.3),
         "car" => (Loop::Wheeled, 0.95, 1.22, 0.28),
-        "heli" if !e.parked => (Loop::Heli, 0.96, 1.04, 0.9),
+        "heli" if !e.parked => match crate::landing::beat(id) {
+            // The big ones beat slower and lower.
+            Some(k) => (Loop::Heavy, k, k * 1.03, 1.0),
+            None => (Loop::Heli, 0.96, 1.04, 0.9),
+        },
         "drone" if !e.parked && !d["fly"].is_null() => (Loop::Drone, 0.92, 1.06, 0.8),
         "jet" | "plane" if !e.parked => (Loop::Jet, 0.9, 1.0, 0.8),
         "ship" => (Loop::Ship, 0.85, 1.05, 0.5),
@@ -147,7 +151,7 @@ pub fn tick(m: &Match) {
                 continue;
             }
             let Some((kind, rest, run, idle)) = engine(e, d) else { continue };
-            let air = matches!(kind, Loop::Heli | Loop::Jet);
+            let air = matches!(kind, Loop::Heli | Loop::Heavy | Loop::Jet);
             let Some((v, pan, far)) = hear(x, z, if air { 1.0 } else { 0.6 }) else { continue };
             // A little apart from its neighbours, always the same for one unit.
             let own = 1.0 + ((e.id * 37 % 11) as f32 - 5.0) * 0.008;
@@ -164,6 +168,7 @@ pub fn tick(m: &Match) {
         let i = l as usize;
         let level = match l {
             Loop::Heli | Loop::Jet => 0.35 + 0.65 * low,
+            Loop::Heavy => 0.45 + 0.75 * low,
             _ => low * 1.5,
         };
         want[i] = sums[i].steer(level);

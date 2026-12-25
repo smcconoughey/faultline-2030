@@ -452,7 +452,7 @@ fn jet(
                     t.hp > 0
                         && t.inside.is_none()
                         && teams[t.owner] != team
-                        && (!fog || vision.visible(team, t.x, t.z))
+                        && (!fog || vision.shows(team, t))
                         && e.spec.can_hit(t)
                 })
                 .filter_map(|t| {

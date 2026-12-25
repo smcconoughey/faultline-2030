@@ -2326,7 +2326,8 @@ pub mod dev {
     /// FL_POWER=<id>@<x>,<z>[@<seat>[@<after secs>]][;...]: call those powers a
     /// few frames in (`drop:<unit>` shows that vehicle being parachuted in,
     /// `spawn:<unit>` puts one there, `launch` a Starship going up seven
-    /// seconds later).
+    /// seconds later, `battery` gives that seat the nearest heavy battery,
+    /// shelling the spot).
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
     pub fn frame(ctx: &egui::Context, m: &mut Match) {
@@ -2364,6 +2365,17 @@ pub mod dev {
                 }
                 if let (Source::Local(g), &[x, z], Some(unit)) = (&mut m.src, &at[..], id.strip_prefix("spawn:")) {
                     g.command(seat, Command::SpawnCatalogUnit { unit_id: unit.into(), x, z }).ok();
+                    continue;
+                }
+                if let (Source::Local(g), &[x, z], "battery") = (&mut m.src, &at[..], id) {
+                    let near = g.objectives.iter_mut().filter(|o| o.gun.is_some()).min_by_key(|o| i64::from(o.x - x).pow(2) + i64::from(o.z - z).pow(2));
+                    if let Some(o) = near {
+                        o.owner = Some(seat);
+                        if let Some(gun) = &mut o.gun {
+                            (gun.crew, gun.ready) = (Some(seat), 150);
+                            gun.order = Some(faultline_core::battery::Fire { target: None, at: (x, z), salvos: 3 });
+                        }
+                    }
                     continue;
                 }
                 if let (Source::Local(g), &[x, z], "launch") = (&mut m.src, &at[..], id) {

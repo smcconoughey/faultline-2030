@@ -651,6 +651,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Enemy hackers drained ${amount}."), MsgKind::Warn, Some("siphon"));
             }
         }
+        GameEvent::BatteryFired { site, owner, barrel, to, .. } => crate::guns::fired(m, site, owner, barrel, to),
         GameEvent::Healed { .. } | GameEvent::Suppressed { .. } => {}
         GameEvent::BridgeDown { at, .. } => {
             if m.sees_all() || m.game().sees_point(m.team(), at.0, at.1) || m.game().explored(m.team(), at.0, at.1) {
@@ -3596,11 +3597,17 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             near = d;
             let desc = match o.kind {
                 ObjectiveKind::Port => "Repairs its holder's ships close by.",
-                ObjectiveKind::Battery => "Shells the holder's enemies far around it.",
+                ObjectiveKind::Battery => "Shells its holder's enemies inside the ring.",
                 _ => "",
             };
             let desc = crate::pads::rows(m, o).pop().map_or(desc.to_owned(), |r| r.0 + ".");
-            tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc, ..Default::default() }));
+            let stats = if o.gun.is_some() {
+                p.with_clip_rect(r).circle_stroke(c, faultline_core::battery::REACH as f32 / 1000.0 * k, Stroke::new(1.0, theme::alpha(col, 0.9)));
+                crate::guns::terms()
+            } else {
+                String::new()
+            };
+            tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc, stats, ..Default::default() }));
         }
     }
     let pulse = (ui.input(|i| i.time) as f32 * 1000.0 / 160.0).sin() * 1.5;
