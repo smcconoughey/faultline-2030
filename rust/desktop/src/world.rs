@@ -3062,7 +3062,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         // Only the top rank, once it is earned, shows without asking.
         let badge = e.vet > 0 && !mk.building && (h || s && !crowd || e.vet >= 3 && e.xp >= faultline_core::RANKS[3].1);
-        if !bar && !badge && !rising {
+        // A Robot Tank without its link says so even unhurt and unselected.
+        let leashed = cat::def_of(e).is_some_and(|d| cat::n(d, "leash") > 0.0);
+        let lost = leashed && e.stall && e.owner == me;
+        if !bar && !badge && !rising && !lost {
             continue;
         }
         let w = mk.bar * 2.0;
@@ -3123,7 +3126,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.rect_filled(Rect::from_min_size(pos2(x, y + 7.0), Vec2::new(w * k, 3.0)), 0.0, theme::hex(0xffe066));
         }
         if !mk.building && e.owner == me && e.stall {
-            let size = if cat::def_of(e).is_some_and(|d| cat::n(d, "leash") > 0.0) { 13.0 } else { 10.0 };
+            let size = if leashed { 13.0 } else { 10.0 };
             theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, size), theme::sig(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
         }
         let dark = e.emp_ticks > 0 && (s || h || e.owner == me);
