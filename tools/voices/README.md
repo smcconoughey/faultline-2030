@@ -27,7 +27,9 @@ There are two kinds of speaker, and they do not wait for each other. The **comma
 | `start`, `victory`, `defeat` | the match begins and ends | once | 4 each |
 | `base_attack` | a new attack on your base, unseen | 20 s | 5, United States 7 |
 | `ally_attack` | a new attack on an ally's base, unseen | 30 s | 3 |
-| `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_guns`, `in_hyper` | an enemy strike is on its way | 20 s +, each | 3 each |
+| `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_raid`, `in_guns`, `in_hyper` | an enemy strike is on its way | 20 s +, each | 3 each |
+| `raided`, `raid_taken`, `raid_locked` | a night raid on you: raiders at your headquarters; they have your commander; your powers are locked | 5 to 20 s | 3 each |
+| `raid_hold`, `raid_got`, `raid_paid`, `raid_back`, `raid_home`, `raid_lost` | your own night raid (United States only) | 5 to 20 s | 3 each |
 | `super_enemy`, `built_super`, `super_ready` | an enemy has built a superweapon; yours is built; yours is charged | 5 s | 3 each |
 | `launch` | you fire your superweapon | 4 s | 3 |
 | `building_lost` | a building is destroyed, unseen | 45 s | 4 |
