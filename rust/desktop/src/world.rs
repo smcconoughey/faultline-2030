@@ -1900,6 +1900,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
+            // Whoever holds it flies the flag; nobody's stands dark.
+            match holder.and_then(|p| flag_of(g.players.get(p)?.faction.key(), false)) {
+                Some(n) => inst.team[3] += 2000.0 * (n + 1) as f32,
+                None if holder.is_none() => inst.team[3] = view3d::IDLE,
+                None => {}
+            }
             if let Some(gun) = &o.guns {
                 let model = &models.list[mi];
                 let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z));
@@ -1913,10 +1919,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 if t.moves() {
                     inst.m[0][3] = 0.5;
                 }
-                // Whoever holds it flies the flag, and has the lamps on.
-                if let Some(n) = holder.and_then(|p| flag_of(g.players.get(p)?.faction.key(), false)) {
-                    inst.team[3] += 2000.0 * (n + 1) as f32;
-                }
                 push_model(&mut draws, model, base, inst, |name| match name {
                     "flag" | "mark" | "lamps" if holder.is_none() => Some(Mat4::from_scale(Vec3::ZERO)),
                     _ => t.pose(name),
@@ -1926,21 +1928,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let turn = f32::from(g.site_facing(o)) * std::f32::consts::PI / 12.0;
             let lights = (o.kind == ObjectiveKind::Pad).then(|| {
                 inst.pc[3] = slab_of(&models.list[mi]);
-                if let Some(n) = holder.and_then(|p| flag_of(g.players[p].faction.key(), false)) {
-                    inst.team[3] += 2000.0 * (n + 1) as f32;
-                }
                 m.world.landing.lights(g, o.id, holder.is_some(), in_sight(o.x, o.z))
             });
+            let (held, earns) = (holder.is_some(), holder.is_some() && crate::sites::pay(o.kind) > 0);
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
                 _ if lights.is_some() => lights.as_ref().and_then(|l| l.part(name)),
-                "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
-                "spin" => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
+                "flag" | "side" | "sidebeam" if !held => Some(Mat4::from_scale(Vec3::ZERO)),
+                "crew" | "flame" if !earns => Some(Mat4::from_scale(Vec3::ZERO)),
+                "beam" if earns => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
+                "spin" if held => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
                 _ => None,
             });
         }
         // A fortress gun nobody has manned yet; once held it is a building.
         if let Some(mi) = models.get("b:fortgun").filter(|_| o.kind == ObjectiveKind::Battery && (o.gun.is_none() || !known)) {
-            let inst = mats.neutral();
+            let mut inst = mats.neutral();
+            inst.team[3] = view3d::IDLE;
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y((o.x as f32 * 0.37).sin() * 3.0), inst, |_| None);
         }
     }
