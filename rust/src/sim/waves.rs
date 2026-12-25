@@ -96,13 +96,15 @@ impl Game {
     }
 
     /// The building a wave at `from` should break next: near, valuable and
-    /// lightly covered.
+    /// lightly covered. An early attack goes for what stands at the edge of a
+    /// base, not for its heart at `core`.
     pub(super) fn bot_objective(
         &self,
         team: u8,
         enemies: &[usize],
         only: Option<usize>,
         from: (f64, f64),
+        core: Option<P>,
     ) -> Option<(f64, f64, EntityId)> {
         let guns = self.scouted_guns(team, enemies);
         self.entities
@@ -118,9 +120,13 @@ impl Game {
                     return None;
                 }
                 let p = at(e);
+                if role == "hq" && core.is_some() {
+                    return None;
+                }
                 let known = self.explored(team, e.x, e.z);
+                let deep = core.map_or(0.0, |c| (45.0 - gap(p, c)).max(0.0));
                 let cover = guns.iter().filter(|g| gap(**g, p) < 26.0).count().min(4) as f64;
-                let score = gap(p, from) - if known { worth(role) } else { 0.0 } + cover * 11.0;
+                let score = gap(p, from) - if known { worth(role) } else { 0.0 } + cover * 11.0 + deep;
                 Some((score, p.0, p.1, e.id))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))

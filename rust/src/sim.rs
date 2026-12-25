@@ -5,6 +5,7 @@ mod aircraft;
 pub use aircraft::airborne;
 mod ai;
 mod levels;
+mod threat;
 mod waves;
 mod ways;
 mod garrison;
@@ -911,6 +912,9 @@ pub struct Player {
     /// Tick this player was knocked out.
     #[serde(default)]
     pub out_at: Option<u64>,
+    /// Value lost to each other player's weapons so far.
+    #[serde(default)]
+    pub hurt_by: BTreeMap<usize, i64>,
 }
 
 impl Player {
@@ -1688,6 +1692,7 @@ impl Game {
                     inputs: 0,
                     orders: [0; 2],
                     out_at: None,
+                    hurt_by: BTreeMap::new(),
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -4792,6 +4797,7 @@ impl Game {
                             .and_then(|d| d["cost"].as_f64())
                             .unwrap_or(0.0);
                         self.players[killer].xp += (cost * 500.0) as i64;
+                        *self.players[entity.owner].hurt_by.entry(killer).or_default() += cost as i64;
                     }
                 }
                 if let Some((out, die)) = fallout {

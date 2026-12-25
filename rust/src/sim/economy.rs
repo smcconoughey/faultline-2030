@@ -80,6 +80,16 @@ pub(crate) fn strain_skips(band: u8, tick: u64) -> bool {
     }
 }
 
+/// Strategic points a second for whoever holds a site.
+pub(super) fn site_points(kind: ObjectiveKind) -> i64 {
+    match kind {
+        ObjectiveKind::Refinery => VP_REFINERY,
+        ObjectiveKind::Port => VP_PORT,
+        ObjectiveKind::Landmark => VP_LANDMARK,
+        ObjectiveKind::Derrick | ObjectiveKind::Depot => VP_DERRICK,
+    }
+}
+
 impl Game {
     /// Turn strategic points on or off (before the first tick).
     pub fn set_strategic_points(&mut self, on: bool) {
@@ -252,12 +262,7 @@ impl Game {
         let mut total = 0;
         let contested = self.contested_sites();
         for o in &self.objectives {
-            let w = match o.kind {
-                ObjectiveKind::Refinery => VP_REFINERY,
-                ObjectiveKind::Port => VP_PORT,
-                ObjectiveKind::Landmark => VP_LANDMARK,
-                ObjectiveKind::Derrick | ObjectiveKind::Depot => VP_DERRICK,
-            };
+            let w = site_points(o.kind);
             total += w;
             if contested.contains(&o.id) {
                 continue;

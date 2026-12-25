@@ -1,0 +1,281 @@
+//! What each enemy could do to a bot: whom it goes for, whether an attack has a
+//! chance, when to call one off, and how much of the army answers a raid. The
+//! same rules for people and bots. A bot knows what its side has seen, and who
+//! holds which site, which is on everybody's screen.
+
+use serde::{Deserialize, Serialize};
+
+use super::ai::{BotMemory, Seen, Stance};
+use super::levels::P;
+use super::*;
+
+/// What a bot makes of one enemy.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rival {
+    /// What the army is worth: as seen, and when nobody has looked for a while
+    /// more and more like the bot's own.
+    pub army: f64,
+    /// The same two minutes behind: the difference is how it grows.
+    pub was: f64,
+    /// Armed buildings and a strategic weapon, as scouted.
+    pub guns: f64,
+    pub big: bool,
+    /// What it has destroyed of ours lately, fading, and the count so far.
+    pub grudge: f64,
+    pub taken: i64,
+    /// How far it is to their start, once looked up.
+    pub way: f64,
+}
+
+/// Everything about an enemy that others have to fear.
+fn weight(army: f64, big: bool, points: i64) -> f64 {
+    army + points as f64 * 900.0 + if big { 7000.0 } else { 0.0 }
+}
+
+fn at(e: &Entity) -> P {
+    (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0)
+}
+
+fn gap(a: P, b: P) -> f64 {
+    exact_hypot(a.0 - b.0, a.1 - b.1)
+}
+
+fn milli(p: P) -> (i32, i32) {
+    ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32)
+}
+
+/// What something is worth in a fight right now.
+fn force(e: &Entity) -> f64 {
+    f64::from(e.spec.cost) * f64::from(e.hp.max(0)) / f64::from(e.spec.hp.max(1))
+}
+
+pub(super) fn strength(e: &Seen) -> f64 {
+    e.cost() * f64::from(e.hp) / f64::from(e.max_hp.max(1))
+}
+
+/// Defences count for more than they cost: they stand in cover, with repairs at
+/// hand and the rest of the base behind them.
+const DUG_IN: f64 = 1.6;
+
+/// A picked site: where, and what stands there against us.
+pub(super) struct Danger {
+    pub(super) at: P,
+    pub(super) force: f64,
+    pub(super) from: P,
+}
+
+impl Game {
+    /// Bring the picture of every enemy up to date. `own` is what the bot's
+    /// army is worth.
+    pub(super) fn bot_scan(&self, owner: usize, a: &mut BotMemory, enemies: &[usize], own: f64, t: f64) {
+        let dt = (t - a.scan_at).clamp(0.0, 10.0);
+        a.scan_at = t;
+        let team = self.players[owner].team;
+        a.rivals.retain(|q, _| enemies.contains(q));
+        let mut now: BTreeMap<usize, (f64, f64, bool)> = enemies.iter().map(|&q| (q, (0.0, 0.0, false))).collect();
+        for e in self.entities.values() {
+            let Some(n) = now.get_mut(&e.owner) else { continue };
+            if e.kind == EntityKind::Unit {
+                if e.spec.damage > 0 && self.sees(team, e) {
+                    n.0 += f64::from(e.spec.cost);
+                }
+            } else if e.construction.is_none() && self.explored(team, e.x, e.z) {
+                if e.spec.damage > 0 {
+                    n.1 += f64::from(e.spec.cost);
+                }
+                n.2 |= abilities::unit_def(e).is_some_and(|d| d["role"] == "super");
+            }
+        }
+        for (q, (seen, guns, big)) in now {
+            let taken = self.players[owner].hurt_by.get(&q).copied().unwrap_or(0);
+            let r = a.rivals.entry(q).or_insert(Rival { army: own, was: own, taken, ..Rival::default() });
+            // Out of sight they build as we do.
+            let guess = seen.max(own * 0.9);
+            r.army = if seen > r.army { seen } else { r.army + (guess - r.army) * dt / 150.0 };
+            r.was += (r.army - r.was) * dt / 120.0;
+            r.guns = guns;
+            r.big = big;
+            r.grudge = r.grudge * (1.0 - dt / 100.0) + (taken - r.taken) as f64;
+            r.taken = taken;
+        }
+    }
+
+    /// Strategic points per player: the sites they hold.
+    fn bot_points(&self) -> BTreeMap<usize, i64> {
+        let mut out = BTreeMap::new();
+        for o in &self.objectives {
+            if let Some(q) = o.owner {
+                *out.entry(q).or_default() += super::economy::site_points(o.kind);
+            }
+        }
+        out
+    }
+
+    /// Whom to go for. The one who has grown past everybody else is everybody's
+    /// problem; otherwise whoever is near, hurt us lately and is not already
+    /// busy with somebody. The weakest is not automatically next.
+    pub(super) fn bot_pick(&mut self, owner: usize, level: u8, a: &mut BotMemory, homes: &BTreeMap<usize, P>, start: P, strike: f64, t: f64) -> Option<usize> {
+        if homes.len() < 2 {
+            return homes.keys().next().copied();
+        }
+        let team = self.players[owner].team;
+        // (their side is ours, whom they are after)
+        let others: Vec<(bool, usize)> = self
+            .bots
+            .iter()
+            .filter(|&(&q, _)| q != owner && !self.players[q].defeated)
+            .filter_map(|(&q, b)| Some((self.players[q].team == team, b.foe?)))
+            .collect();
+        let mut far: BTreeMap<usize, f64> = BTreeMap::new();
+        for (&q, &p) in homes {
+            let known = a.rivals.get(&q).map_or(0.0, |r| r.way);
+            let way = if known > 0.0 { known } else { self.bot_march(start, p) };
+            if let Some(r) = a.rivals.get_mut(&q) {
+                r.way = way;
+            }
+            far.insert(q, way);
+        }
+        let near = far.values().copied().fold(f64::MAX, f64::min).max(1.0);
+        let points = self.bot_points();
+        let held = |q: usize| points.get(&q).copied().unwrap_or(0);
+        let own = weight(strike, false, held(owner));
+        let power: BTreeMap<usize, f64> = homes.keys().map(|&q| (q, a.rivals.get(&q).map_or(own, |r| weight(r.army.max(r.army * 2.0 - r.was), r.big, held(q))))).collect();
+        let keen = [0.0, 0.6, 1.0, 1.0][usize::from(level.min(3))];
+        let mut best: Option<(f64, usize)> = None;
+        for (&q, away) in &far {
+            let r = a.rivals.get(&q).copied().unwrap_or_default();
+            // Against the average of the others, us included.
+            let rest = (power.values().sum::<f64>() - power[&q] + own) / power.len() as f64;
+            let lead = power[&q] / rest.max(1000.0);
+            let ahead = (lead - 1.2).clamp(0.0, 1.2);
+            let mut score = -0.7 * (away / near - 1.0).min(3.0);
+            score += keen * (ahead * 2.2 + (r.grudge / 4000.0).min(1.0) * 0.8);
+            // Leave the beaten one to recover while there are bigger fish.
+            if lead < 0.6 && t < 1080.0 {
+                score -= keen * 0.7;
+            }
+            // Nobody storms a fortress alone.
+            let odds = strike / (r.army * 0.7 + r.guns * DUG_IN).max(1.0);
+            score -= keen * (0.9 - odds).clamp(0.0, 0.9);
+            for &(ally, foe) in &others {
+                if foe == q {
+                    score += match (ally, level >= 2) {
+                        (true, true) => 0.9,
+                        (true, false) => -0.4,
+                        // Everybody may join in against the leader.
+                        (false, _) => -1.3 + ahead.min(0.6) * 2.0 * keen,
+                    };
+                }
+            }
+            if a.foe == Some(q) {
+                score += if t - a.foe_at < 150.0 { 0.9 } else { 0.35 };
+            }
+            score += self.bot_random() * 0.35;
+            if best.is_none_or(|b| score > b.0) {
+                best = Some((score, q));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Whether `strike` is enough to go for `foe` at `target`, asking for better
+    /// odds the shorter it has waited.
+    pub(super) fn bot_dares(&self, team: u8, a: &BotMemory, foe: usize, target: P, strike: f64, waited: f64) -> bool {
+        let r = a.rivals.get(&foe).copied().unwrap_or_default();
+        let guns: f64 = self
+            .entities
+            .values()
+            .filter(|e| e.owner == foe && e.kind == EntityKind::Building && e.spec.damage > 0 && e.construction.is_none())
+            .filter(|e| gap(at(e), target) < 34.0 && self.explored(team, e.x, e.z))
+            .map(force)
+            .sum();
+        // Part of their army is somewhere else, and more so if they are at war.
+        let busy = self.bots.values().filter(|b| b.foe == Some(foe)).count() as f64;
+        let home = r.army * (0.8 - 0.1 * busy).max(0.4);
+        let need = home + guns * DUG_IN;
+        strike > need * (1.1 - waited / 300.0).max(0.55)
+    }
+
+    /// What fights near these units, ours (the side's) and theirs, as far as it
+    /// can be seen.
+    pub(super) fn bot_odds(&self, team: u8, group: &[&Seen]) -> (f64, f64) {
+        let step = group.len().div_ceil(8).max(1);
+        let spots: Vec<P> = group.iter().step_by(step).map(|e| (e.x, e.z)).collect();
+        let (mut ours, mut theirs) = (0.0, 0.0);
+        for e in self.entities.values() {
+            if e.spec.damage <= 0 || e.inside.is_some() || e.construction.is_some() || civ::is_civ(e) || !spots.iter().any(|p| gap(*p, at(e)) < 34.0) {
+                continue;
+            }
+            let k = if e.kind == EntityKind::Building { DUG_IN } else { 1.0 };
+            if self.players[e.owner].team == team {
+                ours += force(e) * k;
+            } else if self.sees(team, e) {
+                theirs += force(e) * k;
+            }
+        }
+        (ours, theirs)
+    }
+
+    /// Enemies in sight near what the bot owns, the worst of them first: how
+    /// strong they are where they stand thickest, and what they are at.
+    pub(super) fn bot_danger(&self, owner: usize, base: P) -> Option<Danger> {
+        let team = self.players[owner].team;
+        let own: Vec<P> = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner)
+            .filter(|e| match abilities::unit_def(e).and_then(|d| d["role"].as_str()) {
+                Some("hauler" | "builder") => true,
+                Some("derrick") => false,
+                _ => e.kind == EntityKind::Building && !civ::is_civ(e),
+            })
+            .map(at)
+            .collect();
+        let near = |p: P| own.iter().map(|o| gap(*o, p)).fold(f64::MAX, f64::min);
+        let foes: Vec<(P, f64)> = self
+            .entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && self.players[e.owner].team != team && self.sees(team, e))
+            .map(|e| (at(e), force(e), f64::from(e.spec.range_milli) / 1000.0))
+            // Guns that reach us count from further off.
+            .filter(|(p, _, reach)| near(*p) < reach.clamp(24.0, 60.0) + 12.0)
+            .map(|(p, v, _)| (p, v))
+            .collect();
+        foes.iter()
+            .map(|&(p, _)| (p, foes.iter().filter(|f| gap(f.0, p) < 28.0).map(|f| f.1).sum::<f64>()))
+            .map(|(p, v)| (v / (1.0 + gap(p, base) / 80.0), p, v))
+            .max_by(|x, y| x.0.total_cmp(&y.0))
+            .map(|(_, p, v)| {
+                let hit = own.iter().copied().min_by(|x, y| gap(*x, p).total_cmp(&gap(*y, p))).unwrap_or(base);
+                Danger { at: p, force: v, from: hit }
+            })
+    }
+
+    /// Meet a danger near home with as much as it takes: a patrol for a scout,
+    /// everybody for an army, and behind the own guns when it is too strong.
+    pub(super) fn bot_guard(&mut self, owner: usize, a: &BotMemory, home: &[&Seen], d: &Danger, base: P) {
+        let ready = |e: &Seen| !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing | Stance::Raid | Stance::Hold | Stance::Capture));
+        let mut us: Vec<&Seen> = home.iter().copied().filter(|e| ready(e)).collect();
+        us.sort_by(|p, q| gap((p.x, p.z), d.at).total_cmp(&gap((q.x, q.z), d.at)).then(p.id.cmp(&q.id)));
+        let all: f64 = us.iter().map(|e| strength(e)).sum();
+        // Too many of them: fight where the turrets are.
+        let spot = if d.force > all * 1.7 && gap(d.at, base) > 45.0 { ((d.from.0 + base.0) / 2.0, (d.from.1 + base.1) / 2.0) } else { d.at };
+        let mut sent = 0.0;
+        let mut ids = Vec::new();
+        for (k, e) in us.iter().enumerate() {
+            if k >= 2 && sent > d.force * 1.8 {
+                break;
+            }
+            sent += strength(e);
+            let there = gap((e.x, e.z), spot) < 10.0;
+            let going = matches!(e.order, Order::AttackMove { x, z } if gap((f64::from(x) / 1000.0, f64::from(z) / 1000.0), spot) < 14.0);
+            if !e.targeting() && !there && !going && !matches!(e.order, Order::Enter { .. }) {
+                ids.push(e.id);
+            }
+        }
+        if !ids.is_empty() {
+            let (x, z) = milli(spot);
+            let _ = self.command(owner, Command::AttackMove { ids, x, z });
+        }
+    }
+}
