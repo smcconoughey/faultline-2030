@@ -75,7 +75,7 @@ fn the_plateau_has_four_ways_up_and_no_fifth() {
     let up = px(PLATEAU.0, PLATEAU.1);
     let has = |seen: &[bool], p: (i32, i32)| seen[((p.1 + n) / 2 * n + (p.0 + n) / 2) as usize];
     let starts: Vec<(i32, i32)> = [(285, 78), (408, 232), (428, 428), (222, 424), (68, 290)].map(|(x, y)| px(x, y)).to_vec();
-    let ramps = [(133, 120), (41, 155), (283, 230), (225, 298)].map(|(x, y)| (px(x, y).0, px(x, y).1, 24));
+    let ramps = [(133, 120), (54, 152), (283, 230), (225, 298)].map(|(x, y)| (px(x, y).0, px(x, y).1, 24));
     for k in 0..ramps.len() {
         // Any one ramp will do.
         let shut: Vec<_> = ramps.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, r)| *r).collect();
@@ -84,6 +84,13 @@ fn the_plateau_has_four_ways_up_and_no_fifth() {
     }
     let seen = flood(&g, up, &ramps);
     assert!(starts.iter().all(|s| !has(&seen, *s)), "there is a way up besides the ramps");
+    // Round the massif from valley to valley, well clear of everybody else's base.
+    for (i, a) in starts.iter().enumerate() {
+        for (j, b) in starts.iter().enumerate().skip(i + 1) {
+            let others = starts.iter().enumerate().filter(|(k, _)| *k != i && *k != j).map(|(_, s)| (s.0, s.1, 80));
+            assert!(has(&flood(&g, *a, &ramps.iter().copied().chain(others).collect::<Vec<_>>()), *b), "no way from {i} to {j}");
+        }
+    }
 }
 
 #[test]
