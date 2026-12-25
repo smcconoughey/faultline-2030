@@ -84,15 +84,22 @@ fn the_plateau_has_four_ways_up_and_no_fifth() {
     }
     let seen = flood(&g, up, &ramps);
     assert!(starts.iter().all(|s| !has(&seen, *s)), "there is a way up besides the ramps");
+    // Round the massif from valley to valley, well clear of everybody else's base.
+    for (i, a) in starts.iter().enumerate() {
+        for (j, b) in starts.iter().enumerate().skip(i + 1) {
+            let others = starts.iter().enumerate().filter(|(k, _)| *k != i && *k != j).map(|(_, s)| (s.0, s.1, 80));
+            assert!(has(&flood(&g, *a, &ramps.iter().copied().chain(others).collect::<Vec<_>>()), *b), "no way from {i} to {j}");
+        }
+    }
 }
 
 #[test]
-fn rivers_are_crossed_at_the_gaps_of_the_sketch_only() {
+fn rivers_are_crossed_at_the_gaps_and_the_bridge_only() {
     let g = game(&[Faction::Coalition, Faction::Russia]);
     let n = g.terrain.as_ref().unwrap().n as i32;
     let has = |seen: &[bool], p: (i32, i32)| seen[((p.1 + n) / 2 * n + (p.0 + n) / 2) as usize];
     let [north, east, south_east, south, west] = [(285, 78), (408, 232), (428, 428), (222, 424), (68, 290)].map(|(x, y)| px(x, y));
-    let gaps = [(172, 70), (332, 236), (476, 330), (334, 466), (234, 345), (36, 198)].map(|(x, y)| (px(x, y).0, px(x, y).1, 45));
+    let gaps = [(172, 70), (332, 236), (476, 330), (334, 466), (234, 345), (36, 198), (345, 331)].map(|(x, y)| (px(x, y).0, px(x, y).1, 45));
     let seen = flood(&g, north, &gaps);
     assert!(has(&seen, east) && !has(&seen, south_east) && !has(&seen, south) && !has(&seen, west));
     let seen = flood(&g, south, &gaps);

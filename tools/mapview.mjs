@@ -32,7 +32,8 @@ const put = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < W) { const o = y
 for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
   const cx = Math.floor(x / Z), cz = Math.floor(y / Z), i = cz * N + cx, wx = x / Z * 2 - HALF, wz = y / Z * 2 - HALF, v = M.getH(wx, wz), t = (Math.max(v, 0) - lo) / (hi - lo);
   const s = 1 + (M.getH(wx + 2, wz) - v + M.getH(wx, wz + 2) - v) * .25, road = M.fieldAt(M.fRoad, wx, wz) < 0;
-  let c = blk[i] === 1 ? [50, 90, 170] : blk[i] === 2 ? [190, 70, 50] : !land[i] ? [120, 20, 60] : road ? [90, 90, 90] : [80 + 150 * t, 110 + 90 * t, 60 + 60 * t];
+  const plot = M.inFarm(wx, wz);
+  let c = blk[i] === 1 ? [50, 90, 170] : blk[i] === 2 ? [190, 70, 50] : !land[i] ? [120, 20, 60] : road ? [90, 90, 90] : plot ? [190, 160, 80] : [80 + 150 * t, 110 + 90 * t, 60 + 60 * t];
   put(x, y, c.map(q => Math.max(0, Math.min(255, q * s))));
 }
 const dot = (p, r, c) => { const x = Math.round((p[0] + HALF) / 2 * Z), y = Math.round((p[1] + HALF) / 2 * Z), R = Math.round(r / 2 * Z); for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) if (a * a + b * b <= R * R) put(x + a, y + b, c); };

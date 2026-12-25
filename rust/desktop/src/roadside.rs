@@ -13,6 +13,10 @@ pub enum Crop {
     Grain,
     Greens,
     Stubble,
+    Plough,
+    Rape,
+    Corn,
+    Flax,
 }
 
 /// A tilled field beside a road: its middle, its long side's direction, half
@@ -24,6 +28,8 @@ pub struct Field {
     pub l: f32,
     pub d: f32,
     pub crop: Crop,
+    /// Walled or hedged round, as those by the road are.
+    pub closed: bool,
 }
 
 impl Field {
@@ -52,14 +58,27 @@ fn open_ground(w: &World, x: f32, z: f32) -> bool {
     s[1] < 0.12 && s[2] < 0.03 && s[3] < 0.12 && w.height(x, z) > 0.75 && hx.hypot(hz) < 0.75
 }
 
+/// The plots a map lays out itself: `farms` in src/maps.js.
+fn farms(w: &World) -> Vec<Field> {
+    const ALL: [Crop; 7] = [Crop::Grain, Crop::Greens, Crop::Stubble, Crop::Plough, Crop::Rape, Crop::Corn, Crop::Flax];
+    let list = w.info["id"].as_str().and_then(crate::cat::map).and_then(|m| m["sector"]["farms"].as_array());
+    list.into_iter()
+        .flatten()
+        .map(|p| {
+            let v = |i: usize| p[i].as_f64().unwrap_or(0.0) as f32;
+            Field { x: v(0), z: v(1), dir: [v(4).cos(), v(4).sin()], l: v(2), d: v(3), crop: ALL[v(5) as usize % ALL.len()], closed: false }
+        })
+        .collect()
+}
+
 /// Fields for the maps where something would be grown.
 pub fn fields(w: &World, roads: &[Road]) -> Vec<Field> {
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
     if !matches!(biome, "temperate" | "steppe" | "tropical") {
         return Vec::new();
     }
-    let mut out: Vec<Field> = Vec::new();
-    let most = (w.half / 15.0) as usize;
+    let mut out = farms(w);
+    let most = (w.half / 15.0) as usize + out.len();
     for r in roads.iter().filter(|r| r.kind < 1.5) {
         let mut s = 9.0;
         for p in r.pts.windows(2) {
@@ -73,7 +92,7 @@ pub fn fields(w: &World, roads: &[Road]) -> Vec<Field> {
                     let h = |k: u32| hash(cx.round() + side, cz.round(), 960 + k);
                     let (l, d) = (9.0 + h(0) * 8.0, 7.0 + h(1) * 6.0);
                     let off = side * (r.half + 4.5 + d);
-                    let mut f = Field { x: cx - dir[1] * off, z: cz + dir[0] * off, dir, l, d, crop: Crop::Grain };
+                    let mut f = Field { x: cx - dir[1] * off, z: cz + dir[0] * off, dir, l, d, crop: Crop::Grain, closed: true };
                     let k = h(2);
                     f.crop = match biome {
                         "tropical" => Crop::Greens,
@@ -182,7 +201,7 @@ impl Country {
         Some(Plot { under, edge: (a.min(1.0 - a) * PLOT).min(b.min(1.0 - b) * ROW), across: b * ROW })
     }
 
-    pub fn new(w: &World, roads: &[Road]) -> Self {
+    pub fn new(w: &World, roads: &[Road], fields: &[Field]) -> Self {
         let biome = w.info["biome"].as_str().unwrap_or("temperate");
         let a = hash(w.half, 7.0, 944) * 0.9 + 0.2;
         let mut me = Self { turn: [a.cos(), a.sin()], plots: HashMap::new(), lines: Vec::new() };
@@ -190,7 +209,8 @@ impl Country {
             return me;
         }
         let near = |x: f32, z: f32, r: f32| w.starts.iter().any(|s| (x - s.0).hypot(z - s.1) < r);
-        let fit = |x: f32, z: f32| x.abs().max(z.abs()) < w.half - 7.0 && !near(x, z, 56.0) && open_ground(w, x, z);
+        let farmed = |x: f32, z: f32| fields.iter().any(|f| !f.closed && f.at(x, z).2 > -1.5);
+        let fit = |x: f32, z: f32| !farmed(x, z) && x.abs().max(z.abs()) < w.half - 7.0 && !near(x, z, 56.0) && open_ground(w, x, z);
         let m = (w.half * 1.5 / ROW) as i32 + 1;
         for row in -m..m {
             for i in -m..m {
@@ -355,12 +375,18 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 let (x, z) = f.point(u, v);
                 let r = hash(x, z, 971);
                 match f.crop {
-                    Crop::Grain if r < 0.93 => put("env:crop", x, z, Vec3::new(1.0, 0.8 + vnoise(x / 6.0, z / 6.0, 972) * 0.4, 1.0), yaw, [1.0; 4], [0.95 + r * 0.12, 0.95 + r * 0.1, 0.92, 2.0]),
-                    Crop::Greens if r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.75 + r * 0.4, 1.0), yaw, [1.0; 4], leafy(x, z)),
-                    Crop::Stubble if r < 0.16 => put("env:bale", x + r * 4.0, z, Vec3::ONE, yaw + r * 30.0, solid, [0.0; 4]),
+                    Crop::Grain if !f.closed || r < 0.93 => put("env:crop", x, z, Vec3::new(1.0, 0.8 + vnoise(x / 6.0, z / 6.0, 972) * 0.4, 1.0), yaw, [1.0; 4], [0.95 + r * 0.12, 0.95 + r * 0.1, 0.92, 2.0]),
+                    Crop::Greens if !f.closed || r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.75 + r * 0.4, 1.0), yaw, [1.0; 4], leafy(x, z)),
+                    Crop::Rape => put("env:rape", x, z, Vec3::new(1.0, 0.9 + vnoise(x / 6.0, z / 6.0, 972) * 0.3, 1.0), yaw, [1.0; 4], [1.5 + r * 0.2, 1.3 + r * 0.15, 0.8, 2.0]),
+                    Crop::Corn => put("env:crop", x, z, Vec3::new(1.0, 1.5 + vnoise(x / 6.0, z / 6.0, 972) * 0.35, 1.0), yaw, [1.0; 4], [0.36 + r * 0.06, 0.62 + r * 0.08, 0.3, 2.0]),
+                    Crop::Flax => put("env:flax", x, z, Vec3::new(1.0, 0.75 + vnoise(x / 6.0, z / 6.0, 972) * 0.25, 1.0), yaw, [1.0; 4], [1.2 + r * 0.15, 1.2 + r * 0.15, 2.1, 2.0]),
+                    Crop::Stubble if r < if f.closed { 0.16 } else { 0.09 } => put("env:bale", x + r * 4.0, z, Vec3::ONE, yaw + r * 30.0, solid, [0.0; 4]),
                     _ => {}
                 }
             }
+        }
+        if !f.closed {
+            continue;
         }
         // A wall, fence or hedge round it with a gate on the road side.
         let kind = hash(f.x, f.z, 973);

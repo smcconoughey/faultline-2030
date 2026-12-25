@@ -9,10 +9,10 @@
 //! defence can stop them, and whoever keeps moving can walk out from under
 //! them.
 //!
-//! It holds its fire where its own side stands in the blast, while enemy
-//! infantry stand in the capture circle, and while a commander power has
-//! blinded or shut it down. It cannot be destroyed, only taken.
-use super::ai::{BotMemory, Seen, Stance, DIRS};
+//! It holds its fire where its own side stands in the blast, while an enemy
+//! squad storms it, and while a commander power has blinded or shut it down.
+//! It cannot be destroyed, only taken.
+use super::ai::{BotMemory, Seen, DIRS};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -85,7 +85,7 @@ pub enum BatteryState {
     /// Has a target: turning or loading.
     Laying,
     Firing,
-    /// Enemy infantry stand at the guns.
+    /// An enemy squad is storming it.
     Contested,
     /// Blinded or shut down by a commander power.
     Hushed,
@@ -131,6 +131,18 @@ impl Gun {
 /// The guns as a weapon, for the height rules.
 fn spec() -> UnitSpec {
     UnitSpec { damage: DAMAGE, damage_kind: DamageKind::Arty, class: UnitClass::Building, range_milli: REACH, min_range_milli: DEAD, splash_milli: SPLASH, ..UnitSpec::tank() }
+}
+
+/// Share of a shell's damage a target takes, in thousandths. Buildings stand
+/// up to it: it wears down an outpost, but no base falls to it in a minute.
+/// Men on foot, who have to walk in to take the guns, die of two or three
+/// shells close by, not of one.
+pub(super) fn bite(target: UnitClass) -> i32 {
+    match target {
+        UnitClass::Building => 500,
+        UnitClass::Infantry => 200,
+        _ => damage_multiplier_milli(DamageKind::Arty, target),
+    }
 }
 
 /// How much a shell on it is worth.
@@ -193,16 +205,21 @@ impl Game {
         self.objectives.get(site as usize).is_some_and(|o| o.guns.is_some() && self.gun_covers(o, x, z))
     }
 
-    /// Enemy infantry stand where they could take it.
+    /// An enemy squad is storming it: enough men told to take it, and more
+    /// than the holder has standing there. One or two don't stop the crew.
     fn battery_contested(&self, o: &Objective, team: u8) -> bool {
-        let reach = i64::from(o.radius + 4500);
-        self.entities.values().any(|e| {
-            e.spec.class == UnitClass::Infantry
-                && e.hp > 0
-                && e.inside.is_none()
-                && self.players[e.owner].team != team
-                && distance_sq(e.x, e.z, o.x, o.z) <= reach * reach
-        })
+        let reach = i64::from(o.radius + 4500).pow(2);
+        let near = |e: &&Entity| e.spec.class == UnitClass::Infantry && e.hp > 0 && e.inside.is_none() && distance_sq(e.x, e.z, o.x, o.z) <= reach;
+        let (mut own, mut foes) = (0, BTreeSet::new());
+        for e in self.entities.values().filter(near) {
+            let t = self.players[e.owner].team;
+            if t == team {
+                own += 1;
+            } else if (e.order == Order::Capture { objective: o.id }) {
+                foes.insert(t);
+            }
+        }
+        foes.into_iter().any(|t| self.squad_at(o, t) >= SQUAD.max(own + 1))
     }
 
     /// Whether `team` has anything of its own in the blast at (x, z).
@@ -379,7 +396,7 @@ impl Game {
         let flight = (powers::hypot(i64::from(to.0 - from.0), i64::from(to.1 - from.1)) * i64::from(TICKS_PER_SECOND) / (SHELL_SPEED * 1000)).max(i64::from(TICKS_PER_SECOND));
         let kind = DamageKind::Arty;
         let damage = gun.target.and_then(|id| self.entities.get(&id)).map_or(DAMAGE, |t| {
-            let mut d = i64::from(DAMAGE) * i64::from(damage_multiplier_milli(kind, t.spec.class)) / 1000 * t.perks.taken(kind, true) / 1000;
+            let mut d = i64::from(DAMAGE) * i64::from(bite(t.spec.class)) / 1000 * t.perks.taken(kind, true) / 1000;
             if t.spec.class == UnitClass::Infantry && t.dig.stage() > DigStage::None {
                 d = d * t.dig.taken() / 1000;
             }
@@ -480,81 +497,26 @@ impl Game {
         self.objectives.iter().filter(manned).filter_map(|o| Some((self.players[o.owner?].team, o.x, o.z, sight(o), cap(o)))).collect()
     }
 
-    /// A bot and the batteries: a few riflemen go and take one, more if it
-    /// is held, two or three stay to guard it, and nobody waits about in the
-    /// reach of an enemy's.
-    pub(super) fn bot_battery(&mut self, owner: usize, level: u8, a: &mut BotMemory, army: &[&Seen], base: (f64, f64), gather: (f64, f64), t: f64) {
+    /// Nobody waits about in the reach of an enemy's guns. Who takes them is up
+    /// to `holdings.rs`.
+    pub(super) fn bot_battery(&mut self, owner: usize, a: &mut BotMemory, army: &[&Seen], gather: (f64, f64), t: f64) {
         if self.tick % 150 >= 15 || t < 60.0 || !self.objectives.iter().any(|o| o.guns.is_some()) {
             return;
         }
         let team = self.players[owner].team;
-        let gap = |x: f64, z: f64, o: &(u32, f64, f64, Option<usize>)| exact_hypot(x - o.1, z - o.2);
-        let mut guns: Vec<(u32, f64, f64, Option<usize>)> = self
+        let gap = |x: f64, z: f64, o: &(f64, f64)| exact_hypot(x - o.0, z - o.1);
+        let foes: Vec<(f64, f64)> = self
             .objectives
             .iter()
-            .filter(|o| o.guns.is_some() && a.on_foot.get(&o.id).is_none_or(|k| *k))
-            .map(|o| (o.id, f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0, o.owner))
+            .filter(|o| o.guns.is_some() && o.owner.is_some_and(|p| self.players[p].team != team))
+            .map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0))
             .collect();
-        guns.sort_by(|p, q| gap(base.0, base.1, p).total_cmp(&gap(base.0, base.1, q)).then(p.0.cmp(&q.0)));
-        let mut taken: BTreeSet<EntityId> = BTreeSet::new();
-        for (n, o) in guns.iter().enumerate() {
-            let ours = o.3.is_some_and(|p| self.players[p].team == team);
-            // An ally looks after his own, and one battery at a time is enough
-            // to go after.
-            if ours && o.3 != Some(owner) || !ours && n > 0 && guns[..n].iter().any(|g| g.3.is_none_or(|p| self.players[p].team != team)) {
-                continue;
-            }
-            let held = !ours && o.3.is_some();
-            if held && level == 0 {
-                continue;
-            }
-            let want = if held { 4 } else if level >= 2 { 3 } else { 2 };
-            let on_it = |e: &&&Seen| a.stance.get(&e.id) == Some(&Stance::Capture) && match e.order {
-                Order::Capture { objective } => objective == o.0,
-                Order::AttackMove { x, z } | Order::Guard { x, z, .. } | Order::Move { x, z } => exact_hypot(f64::from(x) / 1000.0 - o.1, f64::from(z) / 1000.0 - o.2) < 4.0,
-                Order::Idle | Order::Attack { .. } => gap(e.x, e.z, o) < 26.0,
-                _ => false,
-            };
-            let there: Vec<&&Seen> = army.iter().filter(|e| e.flag("capt")).filter(on_it).collect();
-            let (x, z) = ((o.1 * 1000.0) as i32, (o.2 * 1000.0) as i32);
-            // Those who have arrived raise the flag, or stand guard under it.
-            let ids: Vec<EntityId> = there
-                .iter()
-                .filter(|e| gap(e.x, e.z, o) < 16.0 && !e.targeting() && !matches!((&e.order, ours), (Order::Capture { .. }, false) | (Order::Guard { .. }, true)))
-                .map(|e| e.id)
-                .collect();
-            if !ids.is_empty() {
-                let _ = self.command(owner, if ours { Command::Guard { ids, x, z, radius: 14_000 } } else { Command::Capture { ids, objective: o.0 } });
-            }
-            if there.len() >= want {
-                continue;
-            }
-            let mut free: Vec<&&Seen> = army
-                .iter()
-                .filter(|e| e.flag("capt") && !a.stance.contains_key(&e.id) && !taken.contains(&e.id) && !matches!(e.order, Order::Capture { .. } | Order::Enter { .. }))
-                .collect();
-            free.sort_by(|p, q| gap(p.x, p.z, o).total_cmp(&gap(q.x, q.z, o)).then(p.id.cmp(&q.id)));
-            // An occupied one takes the whole party or nobody.
-            if held && there.is_empty() && free.len() < want {
-                continue;
-            }
-            let ids: Vec<EntityId> = free.iter().take(want - there.len()).map(|e| e.id).collect();
-            if !ids.is_empty() {
-                for id in &ids {
-                    a.stance.insert(*id, Stance::Capture);
-                    taken.insert(*id);
-                }
-                let _ = self.command(owner, Command::AttackMove { ids, x, z });
-            }
-        }
-        // Out of an enemy battery's circle unless there is business there.
-        let foes: Vec<_> = guns.iter().filter(|o| o.3.is_some_and(|p| self.players[p].team != team)).copied().collect();
         let under = |x: f64, z: f64| foes.iter().any(|o| gap(x, z, o) < f64::from(REACH) / 1000.0 + 4.0);
         if a.stage.is_some_and(|s| under(s.0, s.1)) {
             a.stage = None;
         }
         if !under(gather.0, gather.1) {
-            let ids: Vec<EntityId> = army.iter().filter(|e| e.idle() && !a.stance.contains_key(&e.id) && !taken.contains(&e.id) && under(e.x, e.z)).map(|e| e.id).collect();
+            let ids: Vec<EntityId> = army.iter().filter(|e| e.idle() && !a.stance.contains_key(&e.id) && under(e.x, e.z)).map(|e| e.id).collect();
             if !ids.is_empty() {
                 let _ = self.command(owner, Command::AttackMove { ids, x: (gather.0 * 1000.0) as i32, z: (gather.1 * 1000.0) as i32 });
             }
