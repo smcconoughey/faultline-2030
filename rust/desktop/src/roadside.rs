@@ -210,7 +210,8 @@ impl Country {
         }
         let near = |x: f32, z: f32, r: f32| w.starts.iter().any(|s| (x - s.0).hypot(z - s.1) < r);
         let farmed = |x: f32, z: f32| fields.iter().any(|f| !f.closed && f.at(x, z).2 > -1.5);
-        let fit = |x: f32, z: f32| !farmed(x, z) && x.abs().max(z.abs()) < w.half - 7.0 && !near(x, z, 56.0) && open_ground(w, x, z);
+        let pit = crate::land::works(w.info["id"].as_str().unwrap_or(""));
+        let fit = |x: f32, z: f32| !farmed(x, z) && !pit.at(w, x, z) && x.abs().max(z.abs()) < w.half - 7.0 && !near(x, z, 56.0) && open_ground(w, x, z);
         let m = (w.half * 1.5 / ROW) as i32 + 1;
         for row in -m..m {
             for i in -m..m {
@@ -484,6 +485,36 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 put(cars[(hash(cx, cz, 985) * cars.len() as f32) as usize % cars.len()], x, z, Vec3::ONE, yaw, solid, [0.0; 4]);
             }
             s -= len;
+        }
+    }
+    // Car parks and storage yards of a town: cars in their bays, goods in heaps.
+    for l in w.info["lots"].as_array().into_iter().flatten() {
+        let v = |i: usize| l[i].as_f64().unwrap_or(0.0) as f32;
+        let (x0, z0, rot, hw, hd) = (v(1), v(2), v(3), v(4) / 2.0, v(5) / 2.0);
+        let at = |a: f32, b: f32| (x0 + a * rot.cos() - b * rot.sin(), z0 + a * rot.sin() + b * rot.cos());
+        if l[0] == "park" {
+            // One row of bays, the rest is room to turn.
+            let (n, side) = (((hd * 2.0 - 0.4) / 2.6) as i32, if hash(x0, z0, 987) < 0.5 { -1.0 } else { 1.0 });
+            for k in 0..n {
+                let (x, z) = at(side * (hw - 2.4), (k as f32 - (n - 1) as f32 / 2.0) * 2.6);
+                if hash(x, z, 986) < 0.3 {
+                    continue;
+                }
+                let yaw = -rot + side * std::f32::consts::FRAC_PI_2 + (hash(x, z, 987) - 0.5) * 0.1;
+                put(cars[(hash(x, z, 985) * cars.len() as f32) as usize % cars.len()], x, z, Vec3::ONE, yaw, solid, [0.0; 4]);
+            }
+        } else {
+            let goods: &[&'static str] = &["env:crates", "env:drums", "env:load", "env:reel", "env:woodpile", "env:crates"];
+            let (nu, nv) = ((hw * 2.0 / 2.7) as i32, (hd * 2.0 / 2.7) as i32);
+            for k in 0..nu * nv {
+                let (x, z) = at(((k % nu) as f32 - (nu - 1) as f32 / 2.0) * 2.7, ((k / nu) as f32 - (nv - 1) as f32 / 2.0) * 2.7);
+                // Like stands by like, with a way through.
+                if hash(x, z, 988) < 0.34 {
+                    continue;
+                }
+                let kind = hash((x / 5.0).floor(), (z / 5.0).floor(), 989);
+                put(goods[(kind * goods.len() as f32) as usize % goods.len()], x, z, Vec3::ONE, -rot + (hash(x, z, 990) * 4.0).floor() * std::f32::consts::FRAC_PI_2, solid, [0.0; 4]);
+            }
         }
     }
     // Fishing boats above the tide line.

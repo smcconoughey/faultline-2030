@@ -227,7 +227,7 @@ export function exportMaps(only = '', houses = false) {
     const means = lids.map(id => MEANS[id] || [.5, .5, .5]);
     const trees = [...new Set(M.trees.map(t => t.type))];
     const cl = CLUTTER[def.biome] || [['grass', 0x7aa84a, 1]];
-    const info = { id: def.id, biome: def.biome, sea: !!(def.sea || def.ocean), N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)) };
+    const info = { id: def.id, biome: def.biome, sea: !!(def.sea || def.ocean), N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)), ...(M.lots.length && { lots: M.lots.map(l => [l.type, +l.x.toFixed(2), +l.z.toFixed(2), +l.rot.toFixed(4), l.w, l.d]) }) };
     w.raw(Buffer.from('FLW1')); w.str(JSON.stringify(info));
     const ht = new Int16Array(V * V); for (let i = 0; i < V * V; i++) ht[i] = Math.round(clamp(M.HT[i], -300, 300) * 100); w.raw(ht);
     const sp = M.buildSplat(); w.u32(sp.SP); w.raw(sp.data);
