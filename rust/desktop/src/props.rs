@@ -1004,6 +1004,7 @@ pub fn add_models(out: &mut Models) {
     power_wire().into_model(out, "env:wire");
     cable(0xa8442c).into_model(out, "env:cable_gg");
     cable(0x9aa2a8).into_model(out, "env:cable_bay");
+    cable(0x2c2f26).into_model(out, "env:rope");
     bulb().into_model(out, "env:bulb");
     fence_wood().into_model(out, "env:fence_wood");
     wall_adobe().into_model(out, "env:wall_adobe");
