@@ -27,8 +27,8 @@ From VSCO 2 CE: string sections, solo contrabass and violin, horn, trombone, tru
 
 The menu theme and the two stingers are played by the same band, in D: the menu unfolds from a sequenced pulse over sixty bars, victory is the band's last cadence, defeat the machine losing power.
 
-Every piece runs at 108 bpm, 98,000 samples a bar at 44.1 kHz, which is also the grid of the older match themes. The mixer relies on it.
+Every piece runs at 108 bpm, 98,000 samples a bar at 44.1 kHz. The mixer relies on it.
 
-## Earlier tracks
+## Earlier track
 
-`audio/faultline-ambient.ogg`, `audio/faultline-early-game.ogg`, `audio/faultline-losing.ogg` and `audio/faultline-winning.ogg` are the project's own, from before this score. The ambient bed was a WAV and is now Ogg Vorbis at quality 7, otherwise untouched.
+`audio/faultline-ambient.ogg` is the project's own, from before this score. It was a WAV and is now Ogg Vorbis at quality 7, otherwise untouched.
