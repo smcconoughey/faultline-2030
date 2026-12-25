@@ -320,6 +320,9 @@ pub struct BotMemory {
     pub claims: BTreeMap<u32, super::holdings::Claim>,
     #[serde(default)]
     pub men_short: bool,
+    /// Places a night raid could go to, as they were when last in sight.
+    #[serde(default)]
+    pub looks: Vec<super::sorties::Look>,
 }
 
 fn never() -> f64 {
@@ -1617,7 +1620,7 @@ impl Game {
         // A missing factory or barracks is saved for even with a thin army:
         // otherwise the money all goes into units that die and it never comes.
         let reserve = if want_cash > 0
-            && (calm || a.save_core && bulk >= 4)
+            && (calm || a.save_core && bulk >= 4 || bulk >= 5 && self.raid_to_come(owner))
         {
             want_cash
         } else if sites.is_empty() {
@@ -3513,7 +3516,7 @@ impl Game {
                     || s.tier > self.players[owner].rank
                     || self.researching(owner, &s.id)
                     || self.left_alone(owner, &s.id)
-                    || best.as_ref().is_some_and(|b| res >= b.2)
+                    || best.as_ref().is_some_and(|b| b.0 == "nightraid" || s.id != "nightraid" && res >= b.2)
                 {
                     continue;
                 }
@@ -3522,7 +3525,7 @@ impl Game {
                 }
             }
             a.rsave = match &best {
-                Some((_, _, res)) if army.len() >= 8 => res + 300,
+                Some((id, _, res)) if army.len() >= if id == "nightraid" { 5 } else { 8 } => res + 300,
                 _ => 0,
             };
             if let Some((power_id, building, res)) = best {
@@ -3727,7 +3730,7 @@ impl Game {
             } else if id == "airdrop" || id == "arsenal" {
                 at = al_at.or(target.map(|_| gather));
             } else if id == "nightraid" {
-                at = self.raid_spot(owner).filter(|_| t > a.first * 0.6);
+                at = self.raid_spot(owner, &a.looks).filter(|_| t > a.first * 0.6);
             } else if id == "blackout" {
                 at = target.filter(|_| pushing);
             } else if id == "ewjam" || id == "ukjam" {

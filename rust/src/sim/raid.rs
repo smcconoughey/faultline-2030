@@ -179,6 +179,12 @@ impl Game {
         best.1
     }
 
+    /// Whether the rank for it is there and the research isn't.
+    pub(super) fn raid_to_come(&self, owner: usize) -> bool {
+        let p = &self.players[owner];
+        p.powers.iter().any(|s| s.id == "nightraid" && s.tier <= p.rank) && !p.researched_powers.get("nightraid").copied().unwrap_or(false)
+    }
+
     pub(super) fn raiding(&self, owner: usize) -> bool {
         self.raids.iter().any(|r| r.owner == owner)
     }
@@ -371,6 +377,8 @@ impl Game {
                         .entities
                         .values()
                         .filter(|u| u.owner == r.owner && u.kind == EntityKind::Unit && u.spec.class == UnitClass::Infantry && u.inside.is_none())
+                        // A bot's other men have work to do there.
+                        .filter(|u| r.team.contains(&u.id) || !self.bots.contains_key(&r.owner))
                         .map(|u| (!r.team.contains(&u.id), sq((u.x, u.z), r.at), u.id))
                         .filter(|m| m.1 < REACH * REACH)
                         .min();

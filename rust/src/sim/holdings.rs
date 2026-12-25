@@ -77,7 +77,7 @@ fn milli(p: P) -> (i32, i32) {
     ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32)
 }
 
-fn worth(kind: ObjectiveKind) -> f64 {
+pub(super) fn worth(kind: ObjectiveKind) -> f64 {
     match kind {
         ObjectiveKind::Bank => 3.0,
         ObjectiveKind::Pad | ObjectiveKind::Armsworks | ObjectiveKind::Airhead => 2.4,
