@@ -1663,7 +1663,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let geom_n = normalize(i.n);
   let world_curv = length(fwidth(geom_n)) / max(length(fwidth(i.w.xyz)), 0.004);
   if (!fol && !site && !burnt && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
-    let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.3, 0.8, dirt.b) * (1.0 - du * 0.7);
+    // The side's colour has to stay readable: an arm band is all tight curve.
+    let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.3, 0.8, dirt.b) * (1.0 - du * 0.7) * (1.0 - 0.9 * saturate(i.mat.x));
     albedo = mix(albedo, vec3(0.46, 0.48, 0.52), chip * 0.52);
     metal = mix(metal, 0.80, chip * 0.65);
     rough = mix(rough, 0.22, chip * 0.65);
