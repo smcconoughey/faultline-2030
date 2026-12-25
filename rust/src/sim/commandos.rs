@@ -78,6 +78,15 @@ impl Game {
         self.later(secs, powers::Effect::Homing { target, r: (r * 1000.0) as i32, dmg, kind, team, mk: 0 });
     }
 
+    /// A person's SEALs hold their fire while no enemy sees them, unless they
+    /// are told to attack or somebody has just hit them.
+    pub(super) fn lies_low(&self, e: &Entity) -> bool {
+        abilities::unit_def(e).is_some_and(|d| tactics::has(&d["quiet"]))
+            && !self.bots.contains_key(&e.owner)
+            && self.tick > e.hit_at + 4 * u64::from(TICKS_PER_SECOND)
+            && !self.players.iter().any(|p| p.team != self.players[e.owner].team && self.sees(p.team, e))
+    }
+
     /// Share of its reach (thousandths) air defense on the ground has against
     /// each player's low-flying aircraft.
     pub(super) fn low_flight(&self) -> Vec<i64> {
