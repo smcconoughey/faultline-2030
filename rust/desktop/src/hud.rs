@@ -3355,6 +3355,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         if o.tac.lead_until > g.tick {
             chips.push(("Led by F-47".into(), "+25%".into()));
         }
+        if o.owner == m.me && d.is_some_and(|d| cat::n(d, "guard") > 0.0) {
+            chips.push(("Protection".into(), if o.aps_ready <= g.tick { "Ready".into() } else { format!("{}s", (o.aps_ready - g.tick).div_ceil(faultline_core::TICKS_PER_SECOND as u64)) }));
+        }
         if o.owner == m.me && d.is_some_and(|d| cat::n(d, "leash") > 0.0) {
             chips.push(("Link".into(), if !o.stall { "Steered" } else if o.jam_until > g.tick { "Jammed" } else { "No crewed tank near" }.into()));
         }

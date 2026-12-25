@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 mod abilities;
 mod aircraft;
+pub use abilities::quad_up;
 pub use aircraft::airborne;
 mod ai;
 mod levels;
@@ -3663,6 +3664,7 @@ impl Game {
         let mut pd_used: Vec<(EntityId, (i32, i32))> = Vec::new();
         let mut era_events: Vec<EntityId> = Vec::new();
         let mut aps_events: Vec<EntityId> = Vec::new();
+        let guards = self.aps_guards();
         let mut flares: Vec<EntityId> = Vec::new();
         let mut new_zones: Vec<FireZone> = Vec::new();
         let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
@@ -4186,6 +4188,12 @@ impl Game {
                                     if mods.aps && !aps_events.contains(&target) {
                                         aps_events.push(target);
                                         amount = 0;
+                                    } else if mods.guided && amount > 0 {
+                                        let t = &snapshot[&target];
+                                        if let Some(by) = doctrine::guard_for(&guards, t, &aps_events) {
+                                            aps_events.push(by);
+                                            amount = 0;
+                                        }
                                     }
                                     if era {
                                         era_events.push(target);

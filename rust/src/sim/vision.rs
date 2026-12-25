@@ -259,7 +259,14 @@ impl Game {
             if let Some(s) = self.covert_sight(e) {
                 sight = sight.max(s);
             }
-            let cap = if airborne(e) {
+            // A scout quadcopter goes up while its vehicle stands (`quad`).
+            let quad = def
+                .and_then(|d| d["quad"].as_f64())
+                .filter(|_| super::abilities::quad_up(e, self.tick) >= 1.0 && e.jam_until <= self.tick);
+            if let Some(s) = quad {
+                sight = sight.max(s * 1000.0);
+            }
+            let cap = if airborne(e) || quad.is_some() {
                 f32::MAX
             } else {
                 (self.terrain.as_ref().map_or(0.0, |t| super::elevation::ground(t, e.x, e.z)) + BLIND_UP) as f32
