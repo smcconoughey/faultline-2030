@@ -376,7 +376,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         // The money rises from the spot where it landed.
         GameEvent::CargoInbound { .. } | GameEvent::Departed { .. } | GameEvent::CargoDropped { .. } => {}
         GameEvent::LiftInbound { .. } | GameEvent::LiftLanded { .. } | GameEvent::LiftLost { .. } | GameEvent::LiftTurned { .. } => crate::pads::on_event(m, &ev),
-        GameEvent::RaidPickup { .. } | GameEvent::RaidHolding { .. } | GameEvent::RaidPrisoner { .. } | GameEvent::RaidCaptive { .. } | GameEvent::RaidHome { .. } => crate::raids::on_event(m, &ev),
+        GameEvent::Raid { .. } => crate::raids::on_event(m, &ev),
         GameEvent::Strain { owner, band } => {
             if mine(owner) {
                 let depot = m.game().force(owner)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();

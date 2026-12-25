@@ -960,6 +960,7 @@ impl Match {
                     | faultline_core::GameEvent::EntityDestroyed { .. }
                     | faultline_core::GameEvent::Exited { .. }
                     | faultline_core::GameEvent::ChargeSet { .. }
+                    | faultline_core::GameEvent::Raid { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
                     | faultline_core::GameEvent::CrateOpened { .. }
