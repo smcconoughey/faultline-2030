@@ -314,6 +314,18 @@ fn drift(d: f32, wide: f32, p: vec2<f32>, grain: f32) -> f32 {
   let s = k * k * (3.0 - 2.0 * k);
   return clamp(s + (grain - 0.5) * 7.0 * s * (1.0 - s), 0.0, 1.0);
 }
+// Here and there the wind has laid a tongue across: streaks that lean its own
+// way, thinning out as they go.
+fn tongue(d: f32, half: f32, p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, grain: f32) -> f32 {
+  let side = vec2(-WIND.y, WIND.x);
+  let q = vec2(dot(p, WIND), dot(p, side));
+  let far = smoothstep(0.1, 0.95, sin(q.y * 0.34 + 1.4 * sin(q.x * 0.12 + 0.7)) * sin(q.x * 0.14 + 1.8 * sin(q.y * 0.09 + 2.0)));
+  let k = vec2(0.009, 0.075);
+  let streak = textureSampleGrad(t_noise, s_rep, q * k, vec2(dot(dx, WIND), dot(dx, side)) * k, vec2(dot(dy, WIND), dot(dy, side)) * k).g;
+  let out = d / half;
+  let lie = far * 1.15 - out + (streak - 0.5) * 2.6 * smoothstep(0.02, 0.3, out);
+  return smoothstep(-0.1, 0.75, lie + (grain - 0.5) * 0.25) * smoothstep(0.0, 0.3, far);
+}
 // Asphalt in the desert: bleached by the sun and filmed with dust, never
 // blue-black.
 fn sunned(c: vec3<f32>, sand: vec3<f32>) -> vec3<f32> {
@@ -830,11 +842,13 @@ fn mirrored(i: TV) -> vec4<f32> {
       c = sunned(c, l0.a);
       // Sand lies on it from either side, and thinly where no wheel sweeps
       // it off.
-      let creep = max(drift(e1 + 0.12, min(hw * 0.45, 1.7) + (1.0 - left) * hw, p, nb.b) * 0.95, (0.1 + 0.14 * na.g) * (1.0 - 0.6 * wheel));
+      let edge = max(drift(e1 + 0.12, min(hw * 0.45, 1.7) + (1.0 - left) * hw, p, nb.b) * 0.95, (0.1 + 0.14 * na.g) * (1.0 - 0.6 * wheel));
+      let creep = max(edge, tongue(e1, hw * 1.2, p, gx.xz, gy.xz, nb.b) * (0.94 - 0.3 * wheel));
       c = mix(c, mix(l0.a * land.rgb, col, smoothstep(0.6, 0.0, e1)), creep);
       r = mix(r, 0.85, creep);
     } else {
-      let creep = drift(e1 + 0.05, mix(0.9, 0.35, white) + (1.0 - left) * hw, p, nb.b) * (1.0 - town) * 0.85;
+      let edge = drift(e1 + 0.05, mix(0.9, 0.35, white) + (1.0 - left) * hw, p, nb.b);
+      let creep = max(edge, 0.8 * tongue(e1, hw * 0.6, p, gx.xz, gy.xz, nb.b) * (1.0 - white)) * (1.0 - town) * 0.85;
       c = mix(c, col, creep);
       r = mix(r, rg, creep);
     }
