@@ -27,7 +27,7 @@ const farm = (x, y, w, d, turn, ...crops) => {
 };
 
 export const FALKENJOCH = {
-  id: 'falkenjoch', name: 'Falkenjoch', players: 5, N: 384, biome: 'temperate', sym: 1, seed: 197, desktop: true, snowline: 12.5, dry: 1.3,
+  id: 'falkenjoch', name: 'Falkenjoch', players: 5, N: 384, biome: 'temperate', sym: 1, seed: 197, desktop: true, swept: true, snowline: 12.5, dry: 1.3,
   desc: 'Five valleys in the Alps around one great massif. Rivers part the valleys from the narrow way round its foot, which joins them all, and the few gaps in between are easy to hold; only the south-eastern valley has a bridge. Four ramps lead up to a fortified town on the high plateau: an airfield that brings in fresh troops, a tank works, a gold reserve, a command bunker, a radar, a hospital and heavy fortress guns, all for whoever takes them.',
   trees: [['pine', 7], ['birch', 1], ['oak', 1]], scatter: .0045,
   lots: [],

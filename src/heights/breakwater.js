@@ -5,7 +5,8 @@ const HEAD = 8;
 
 export const BREAKWATER = {
   id: 'breakwater', name: 'Breakwater Terminal', players: 2, N: 176, biome: 'tropical', sym: 2, seed: 91, sea: 190, beach: -6, rows: 14, joints: true,
-  desc: 'A container port under two headlands. The stacked yard between them is a maze for infantry round a landing pad. Quay roads run past both harbours, where the refineries and the port offices are.',
+  homes: { at: [[-88, -147, 1.6]], kinds: ['lighthouse', 'crane'] },
+  desc: 'A container port under two headlands. The stacked yard between them is a maze for infantry round a landing pad. Quay roads run past both harbours to the two refineries, each as far from one base as from the other.',
   sector: {
     starts: [[-94, -112]],
     massifs: [{ pts: [[-220, -220], [-34, -220], [-28, -132], [-44, -92], [-92, -62], [-132, -58], [-220, -70]], h: HEAD }],
@@ -33,7 +34,6 @@ export const BREAKWATER = {
     derricks: [[4, -122], [84, -80]],
     refineries: [[-128, 114]],
     forts: [[-62, -76], [-36, -34]],
-    ports: [[-119, 40]],
   },
   center: { towns: [[0, 0, 44, 30, 'port']], pads: [[0, 0]] },
 };

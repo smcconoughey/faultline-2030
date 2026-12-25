@@ -2,6 +2,7 @@
 //! `cargo run --release --example rosterprobe -- <minutes> <map>/<seats>/<seed> ...`
 //! Seats by start: `general[:level][@team]`, `-` for the nation's whole roster under no general at all
 //! (`uk-:2`). e.g. `25 dustdevil2/b_sf:2,r_tank:2/1`.
+//! `<map>~` gives the last seat the first start and so on.
 //! `general+air` gets $5000 of aircraft a minute from minute 8 on, and the other seats the same in cash:
 //! a player who flies, which bots hardly do. `FL_REC=<file>` also writes the match down as a replay; `rosterprobe replay <file>` plays one back.
 //! `rosterprobe list` prints what every general trains, builds and can buy.
@@ -97,7 +98,7 @@ fn main() {
     let c = GameCatalog::embedded();
     for spec in &a[1..] {
         let p: Vec<&str> = spec.split('/').collect();
-        let (map, seed) = (p[0], p[2].parse::<u32>().expect("seed"));
+        let (map, seed) = (p[0].trim_end_matches('~'), p[2].parse::<u32>().expect("seed"));
         let mut seats: Vec<(Faction, String, u8, u8)> = Vec::new();
         let mut flies: Vec<bool> = Vec::new();
         for (i, s) in p[1].split(',').enumerate() {
@@ -111,7 +112,9 @@ fn main() {
         }
         let n = seats.len();
         let players = seats.iter().map(|s| PlayerConfig { faction: s.0, team: s.3, starting_credits: 5000 }).collect();
-        let mut g = Game::new_on_map_at(Config { seed, half_extent_milli: 1, players }, map, &(0..n).map(Some).collect::<Vec<_>>()).expect("map");
+        // `<map>~`: the last seat gets the first start.
+        let at: Vec<Option<usize>> = (0..n).map(|i| Some(if p[0].ends_with('~') { n - 1 - i } else { i })).collect();
+        let mut g = Game::new_on_map_at(Config { seed, half_extent_milli: 1, players }, map, &at).expect("map");
         for (i, s) in seats.iter().enumerate() {
             if c.general(&s.1).is_some() {
                 g.set_general(i, &s.1).expect("general");
@@ -237,7 +240,7 @@ fn main() {
             println!(
                 "{}",
                 serde_json::json!({
-                    "map": map, "seed": seed, "seat": i, "gen": seats[i].1, "f": seats[i].0.key(), "level": seats[i].2,
+                    "map": p[0], "seed": seed, "seat": i, "gen": seats[i].1, "f": seats[i].0.key(), "level": seats[i].2,
                     "vs": (0..n).filter(|&q| seats[q].3 != seats[i].3).map(|q| seats[q].1.clone()).collect::<Vec<_>>(),
                     "mins": g.tick as f64 / 1800.0, "over": g.over, "share": share, "income": income[i], "spent": spent[i],
                     "rows": rows[i], "works": works[i], "kinds": k, "gifts": poor[i], "downed": downed[i],

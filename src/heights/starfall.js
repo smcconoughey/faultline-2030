@@ -9,6 +9,7 @@ const ring = [0, 12, 24, 36, 48, 60, 72].map(d => at(80, d));
 
 export const STARFALL = {
   id: 'starfall', name: 'Starfall Basin', players: 5, N: 240, biome: 'desert', sym: 5, seed: 59, table: RIM, rows: 12, joints: true,
+  homes: { at: [[18, -209, 2.1]], kinds: ['ksar', 'dish', 'plane', 'watertower', 'furnace'] },
   desc: 'Five armies on the rim of an impact crater, with a ruined oil city on its floor. Every base has a wide ramp down to the city and a narrow way into the breach beside it, where its own oil lies. Terraces half way down the wall are made for artillery.',
   sector: {
     starts: [[0, -178]],
@@ -40,7 +41,7 @@ export const STARFALL = {
     forests: [[...at(222, 33), 30, .55], [...at(214, -12), 16, .3], [...at(118, 38), 9, .3], [...at(168, -28), 12, .3], [...at(180, 24), 16, .7], [...at(224, -17), 12, .55]],
     towns: [[...at(200, 47), 16, 5], [...at(80, 47), 17, 4]],
     piles: [at(206, -9), at(206, 10), at(196, 30), at(92, -14), at(56, 52)],
-    derricks: [at(158, 37), at(209, 23), [12, -69]],
+    derricks: [at(158, 37), [12, -69]],
     pads: [at(97, 47)],
   },
   center: { basins: [[0, 0, 116, 116, 0]], towns: [[0, 0, 56, 60]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.2]], craters: [[0, 33, 7.5]], marks: [[0, 33, .6, 'meteor']] },

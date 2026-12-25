@@ -20,12 +20,12 @@ const WORN: u8 = 25;
 const HUB: f32 = 25.0;
 const QUAY: f32 = 2.3;
 
-fn v(x: f32, y: f32, z: f32) -> Vec3 {
+pub fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
 /// A square bar from one point to another.
-fn beam(m: &mut Mesh, a: Vec3, b: Vec3, t: f32, col: u32) {
+pub fn beam(m: &mut Mesh, a: Vec3, b: Vec3, t: f32, col: u32) {
     let z = (b - a).normalize_or(Vec3::Z);
     let x = if z.y.abs() > 0.95 { Vec3::X } else { Vec3::Y.cross(z).normalize() } * t * 0.5;
     let y = z.cross(x).normalize() * t * 0.5;
@@ -36,7 +36,7 @@ fn beam(m: &mut Mesh, a: Vec3, b: Vec3, t: f32, col: u32) {
 }
 
 /// A lattice girder `w` wide and `h` high in `n` bays, its middle on the line.
-fn truss(m: &mut Mesh, a: Vec3, b: Vec3, w: f32, h: f32, n: usize, col: u32) {
+pub fn truss(m: &mut Mesh, a: Vec3, b: Vec3, w: f32, h: f32, n: usize, col: u32) {
     let z = (b - a).normalize_or(Vec3::Z);
     let x = Vec3::Y.cross(z).normalize_or(Vec3::X) * w * 0.5;
     let y = z.cross(x).normalize() * h * 0.5;
@@ -649,7 +649,7 @@ fn ramp() -> Mesh {
 }
 
 /// Into the list, with what years of weather need to know about each panel.
-fn add(out: &mut Models, m: Mesh, id: &str) {
+pub fn add(out: &mut Models, m: Mesh, id: &str) {
     m.into_model(out, id);
     let p = &mut out.list.last_mut().expect("just added").parts[0];
     crate::wear::part(id, "body", &serde_json::Value::Null, &mut out.vertices[p.base as usize..], &out.indices[p.first as usize..(p.first + p.count) as usize]);
@@ -694,6 +694,23 @@ fn entries(id: &str, key: &str) -> Vec<(Vec<f32>, f32, String)> {
     out
 }
 
+/// The landmark beside each start (`homes` in src/maps.js), in the same shape.
+fn homes(id: &str) -> Vec<(Vec<f32>, f32, String)> {
+    let Some(m) = crate::cat::map(id) else { return Vec::new() };
+    let sym = m["sym"].as_u64().unwrap_or(1).max(1) as usize;
+    let mut kinds = m["homes"]["kinds"].as_array().into_iter().flatten().filter_map(|k| k.as_str());
+    let mut out = Vec::new();
+    for p in m["homes"]["at"].as_array().into_iter().flatten() {
+        let n = |i: usize| p[i].as_f64().unwrap_or(0.0) as f32;
+        for k in 0..sym {
+            let Some(kind) = kinds.next() else { return out };
+            let a = k as f32 / sym as f32 * TAU;
+            out.push((vec![n(0) * a.cos() - n(1) * a.sin(), n(0) * a.sin() + n(1) * a.cos(), n(2)], a, kind.to_owned()));
+        }
+    }
+    out
+}
+
 /// Hubs of the map's wind turbines, which way they look and where they are in their turn.
 pub fn rotors(id: &str, w: &World) -> Vec<(Vec3, f32, f32)> {
     entries(id, "marks").into_iter().filter(|e| e.2 == "turbine").map(|(f, ..)| {
@@ -703,7 +720,7 @@ pub fn rotors(id: &str, w: &World) -> Vec<(Vec3, f32, f32)> {
 }
 /// Mouths of the map's cooling towers.
 pub fn vents(id: &str, w: &World) -> Vec<Vec3> {
-    entries(id, "marks").into_iter().filter(|e| e.2 == "cooler").map(|(f, ..)| v(f[0], w.height(f[0], f[1]) + 11.6, f[1])).collect()
+    entries(id, "marks").into_iter().chain(homes(id)).filter(|e| e.2 == "cooler").map(|(f, ..)| v(f[0], w.height(f[0], f[1]) + 11.6, f[1])).collect()
 }
 
 /// All of them face the same wind.
@@ -712,7 +729,7 @@ const WIND: f32 = 0.9;
 pub fn all(id: &str, w: &World) -> Vec<Prop> {
     let mut out = Vec::new();
     let mut put = |id: &str, at: Vec3, yaw: f32| out.push(Prop { id: id.to_owned().into(), at, scale: Vec3::ONE, yaw, tint: [1.0, 1.0, 1.0, 3.0], dust: [0.0; 4] });
-    for (f, turn, what) in entries(id, "marks") {
+    for (f, turn, what) in entries(id, "marks").into_iter().chain(homes(id)) {
         let (y, yaw) = (w.height(f[0], f[1]), -(turn + f.get(2).copied().unwrap_or(0.0)));
         let (y, yaw) = match what.as_str() {
             "turbine" => (y, WIND + (f[0] * 0.7).sin() * 0.12),

@@ -1,8 +1,9 @@
-/* A canyon between two mesa shelves. Each base looks down on its refinery; the outer lanes lead from one side's
-   main ramp to the other side's back way, the middle one from main ramp to main ramp through the town. */
+/* A canyon between two mesa shelves. The one refinery stands in the town at the crossing, as far from either base and
+   under its guns; the outer lanes lead from one side's main ramp to the other side's back way, the middle one from
+   main ramp to main ramp through the town. */
 export const DUST = {
   id: 'dustdevil2', name: 'Dust Devil', players: 2, N: 176, biome: 'desert', sym: 2, seed: 11,
-  desc: 'Both bases sit on high mesas, each with a wide ramp and a narrow back way. The refineries and the oil are down in the canyon, under four overlooks made for artillery and rockets.',
+  desc: 'Both bases sit on high mesas, each with a wide ramp and a narrow back way. The only refinery lies between them in the canyon town, under four overlooks made for artillery and rockets.',
   sector: {
     starts: [[-112, -110]],
     plateaus: [
@@ -26,7 +27,7 @@ export const DUST = {
     towns: [[-116, 40, 16, 5]],
     piles: [[-142, -98], [-98, -142], [118, -138], [-88, 14]],
     derricks: [[-116, -6]],
-    refineries: [[-8, -112]],
+    yards: [[-8, -112, 1]],
   },
-  center: { towns: [[0, 0, 24, 9]], derricks: [[0, 0]] },
+  center: { towns: [[0, 0, 24, 9]], refineries: [[0, 0]] },
 };
