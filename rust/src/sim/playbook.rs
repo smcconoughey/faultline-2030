@@ -68,6 +68,10 @@ impl Playbook {
     pub(super) fn wings(&self) -> u8 {
         self.later[PLANE] + self.later[HELI]
     }
+    /// No tanks and mostly men: they do on foot what others do with vehicles.
+    pub(super) fn on_foot(&self) -> bool {
+        self.later[TANK] == 0 && self.later[INF] >= 35
+    }
     /// Guns and rockets first of all.
     pub(super) fn shells(&self) -> bool {
         self.later[ARTY] >= 40

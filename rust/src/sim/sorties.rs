@@ -299,8 +299,9 @@ impl Game {
                     self.fight_at(owner, s.craft, s.drop);
                 }
                 let hot = hurt || self.covered(owner, s.craft, flak, at, at);
-                if gone && matches!(s.target, Goal::Site(_)) {
+                if let (true, Goal::Site(site)) = (gone, s.target) {
                     // Theirs now, and they stay to keep it.
+                    self.guard_site(owner, site, &ground);
                     s.men.clear();
                     next = Leg::Home;
                 } else if hot {

@@ -609,7 +609,9 @@ impl Game {
         let need = (danger.max(if back { saw } else { 0.0 }) * 1.5).max(guess);
         let few = if foe || p.relief { 2 } else if level >= 2 && t > 120.0 { 1 } else { 0 };
         let cap = if c.failed > 1 || back || level >= 2 && foe { 6 } else { 4 };
-        let mut cars: Vec<&&Seen> = army.iter().filter(free).filter(|e| escorts(e) && e.hp * 10 > e.max_hp * 6).collect();
+        let on_foot = level >= 2 && super::playbook::of(&self.players[owner].general).is_some_and(|b| b.on_foot());
+        let walks = |e: &Seen| on_foot && e.def["armor"] == "inf" && e.def["w"].is_object() && !men.contains(&e.id);
+        let mut cars: Vec<&&Seen> = army.iter().filter(free).filter(|e| (escorts(e) || walks(e)) && e.hp * 10 > e.max_hp * 6).collect();
         order(&mut cars);
         if back && c.tries > 0 {
             // Something else than the first time: what is good against those there.
@@ -662,6 +664,20 @@ impl Game {
             let gun = e.def["w"]["minRange"].as_f64().unwrap_or(0.0) > 0.0;
             let (x, z) = milli(self.post_spot(owner, to, radius, base, k, gun));
             let _ = self.command(owner, Command::Guard { ids: vec![e.id], x, z, radius: 5_000 });
+        }
+    }
+
+    /// Men who came by helicopter and took `site` stand guard there like any others.
+    pub(super) fn guard_site(&mut self, owner: usize, site: u32, men: &[EntityId]) {
+        let Some(base) = self.bot_home(owner) else { return };
+        let Some((to, radius)) = self.objectives.iter().find(|o| o.id == site).map(|o| (spot(o), f64::from(o.radius) / 1000.0)) else { return };
+        let until = self.tick as f64 / f64::from(TICKS_PER_SECOND) + 90.0;
+        for (k, &id) in men.iter().enumerate() {
+            let Some(a) = self.bots.get_mut(&owner) else { return };
+            a.stance.insert(id, Stance::Ground);
+            a.sentries.insert(id, until);
+            let (x, z) = milli(self.post_spot(owner, to, radius, base, k, false));
+            let _ = self.command(owner, Command::Guard { ids: vec![id], x, z, radius: 5_000 });
         }
     }
 
