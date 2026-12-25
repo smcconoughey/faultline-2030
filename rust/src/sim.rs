@@ -1633,15 +1633,8 @@ pub enum GameEvent {
     LiftLost { owner: usize, pad: u32, unit_id: String, at: (i32, i32) },
     /// The pad was lost before it got there: it turned back.
     LiftTurned { owner: usize, pad: u32 },
-    /// Night raid: the Chinook is on its way back to `at`.
-    RaidPickup { owner: usize, at: (i32, i32) },
-    /// Raiders have an enemy headquarters surrounded; then they have its
-    /// commander; then he is off the map, and `victim`'s powers with him.
-    RaidHolding { owner: usize, victim: usize, at: (i32, i32) },
-    RaidPrisoner { owner: usize, victim: usize, at: (i32, i32) },
-    RaidCaptive { owner: usize, victim: usize },
-    /// So many came home.
-    RaidHome { owner: usize, men: u32 },
+    /// Something `owner`'s night raid does, and where (see `raid.rs`).
+    Raid { owner: usize, at: (i32, i32), beat: raid::Beat },
     /// A unit left the map (supply flights).
     Departed {
         id: EntityId,
