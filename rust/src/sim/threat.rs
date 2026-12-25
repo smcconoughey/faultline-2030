@@ -23,8 +23,12 @@ pub struct Rival {
     /// What it has destroyed of ours lately, fading, and the count so far.
     pub grudge: f64,
     pub taken: i64,
+    /// What we have destroyed of theirs so far.
+    pub killed: i64,
     /// How far it is to their start, once looked up.
     pub way: f64,
+    /// When we last sent an attack there.
+    pub hit_at: f64,
 }
 
 /// Everything about an enemy that others have to fear.
@@ -57,11 +61,18 @@ pub(super) fn strength(e: &Seen) -> f64 {
 /// hand and the rest of the base behind them.
 const DUG_IN: f64 = 1.6;
 
-/// A picked site: where, and what stands there against us.
+/// Enemies near home: where, how strong, and what they are at.
 pub(super) struct Danger {
     pub(super) at: P,
     pub(super) force: f64,
     pub(super) from: P,
+}
+
+/// From here on attacks are meant to end the match. Until then they break
+/// something at the edge of a base and go home, unless the other side is a
+/// match for us.
+pub(super) fn late(level: u8) -> f64 {
+    [900.0, 840.0, 780.0, 720.0][usize::from(level.min(3))]
 }
 
 impl Game {
@@ -72,7 +83,9 @@ impl Game {
         a.scan_at = t;
         let team = self.players[owner].team;
         a.rivals.retain(|q, _| enemies.contains(q));
-        let mut now: BTreeMap<usize, (f64, f64, bool)> = enemies.iter().map(|&q| (q, (0.0, 0.0, false))).collect();
+        // Army in sight, guns and a strategic weapon ever seen, and how many of
+        // the buildings we know of are in sight.
+        let mut now: BTreeMap<usize, (f64, f64, bool, [u32; 2])> = enemies.iter().map(|&q| (q, (0.0, 0.0, false, [0; 2]))).collect();
         for e in self.entities.values() {
             let Some(n) = now.get_mut(&e.owner) else { continue };
             if e.kind == EntityKind::Unit {
@@ -84,14 +97,20 @@ impl Game {
                     n.1 += f64::from(e.spec.cost);
                 }
                 n.2 |= abilities::unit_def(e).is_some_and(|d| d["role"] == "super");
+                n.3[0] += 1;
+                n.3[1] += u32::from(self.sees(team, e));
             }
         }
-        for (q, (seen, guns, big)) in now {
+        for (q, (seen, guns, big, [known, open])) in now {
             let taken = self.players[owner].hurt_by.get(&q).copied().unwrap_or(0);
-            let r = a.rivals.entry(q).or_insert(Rival { army: own, was: own, taken, ..Rival::default() });
-            // Out of sight they build as we do.
-            let guess = seen.max(own * 0.9);
-            r.army = if seen > r.army { seen } else { r.army + (guess - r.army) * dt / 150.0 };
+            let r = a.rivals.entry(q).or_insert(Rival { army: own, was: own, taken, killed: self.players[q].hurt_by.get(&owner).copied().unwrap_or(0), ..Rival::default() });
+            let killed = self.players[q].hurt_by.get(&owner).copied().unwrap_or(0);
+            r.army -= (killed - r.killed) as f64 * 0.7;
+            r.killed = killed;
+            // With their base in sight it is what we see there. Otherwise they
+            // are taken to build as we do.
+            let (guess, soon) = if open >= 3 && open * 3 >= known { (seen * 1.15, 12.0) } else { (own * 0.9, 200.0) };
+            r.army = (r.army + (guess - r.army) * dt / soon).max(seen);
             r.was += (r.army - r.was) * dt / 120.0;
             r.guns = guns;
             r.big = big;
@@ -150,10 +169,13 @@ impl Game {
             let ahead = (lead - 1.2).clamp(0.0, 1.2);
             let mut score = -0.7 * (away / near - 1.0).min(3.0);
             score += keen * (ahead * 2.2 + (r.grudge / 4000.0).min(1.0) * 0.8);
-            // Leave the beaten one to recover while there are bigger fish.
-            if lead < 0.6 && t < 1080.0 {
-                score -= keen * 0.7;
+            // The beaten one is left alone while there are bigger fish, and put
+            // out of the game later on.
+            if lead < 0.6 {
+                score += keen * if t < late(level) { -0.6 } else { 0.5 };
             }
+            // Nobody gets to build in peace for long.
+            score += keen * ((t - r.hit_at) / 360.0).min(1.0) * 0.8;
             // Nobody storms a fortress alone.
             let odds = strike / (r.army * 0.7 + r.guns * DUG_IN).max(1.0);
             score -= keen * (0.9 - odds).clamp(0.0, 0.9);
@@ -178,9 +200,8 @@ impl Game {
         best.map(|b| b.1)
     }
 
-    /// Whether `strike` is enough to go for `foe` at `target`, asking for better
-    /// odds the shorter it has waited.
-    pub(super) fn bot_dares(&self, team: u8, a: &BotMemory, foe: usize, target: P, strike: f64, waited: f64) -> bool {
+    /// What it takes to win at `target` against `foe`, as far as known.
+    pub(super) fn bot_need(&self, team: u8, a: &BotMemory, foe: usize, target: P) -> f64 {
         let r = a.rivals.get(&foe).copied().unwrap_or_default();
         let guns: f64 = self
             .entities
@@ -191,9 +212,7 @@ impl Game {
             .sum();
         // Part of their army is somewhere else, and more so if they are at war.
         let busy = self.bots.values().filter(|b| b.foe == Some(foe)).count() as f64;
-        let home = r.army * (0.8 - 0.1 * busy).max(0.4);
-        let need = home + guns * DUG_IN;
-        strike > need * (1.1 - waited / 300.0).max(0.55)
+        r.army * (0.8 - 0.1 * busy).max(0.4) + guns * DUG_IN
     }
 
     /// What fights near these units, ours (the side's) and theirs, as far as it

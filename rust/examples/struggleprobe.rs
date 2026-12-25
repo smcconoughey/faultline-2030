@@ -106,7 +106,7 @@ impl Human {
             let (b, h) = (f["builder"].as_str().unwrap_or(""), f["hauler"].as_str().unwrap_or(""));
             let want = if builders.len() + queued(b) < if t > 60.0 { 2 } else { 1 } {
                 Some(b)
-            } else if haulers.len() + queued(h) < (4 * has("depot")).min(12) {
+            } else if haulers.len() + queued(h) < (5 * has("depot")).min(13) && army.len() >= 2 || haulers.len() + queued(h) < 3 {
                 Some(h)
             } else {
                 None
@@ -120,10 +120,12 @@ impl Human {
             g.command(me, Command::Haul { ids: idle, pile: None }).ok();
         }
         // Building: unfinished sites, then repairs, then the next thing on the list.
-        const LIST: [&str; 26] = [
-            "power", "depot", "barracks", "factory", "depot", "turret", "tech", "turret", "factory", "aa", "turret", "turret", "depot", "aa", "factory", "turret", "airfield", "turret", "aa", "barracks", "turret",
-            "turret", "aa", "factory", "turret", "turret",
+        const LIST: [&str; 27] = [
+            "power", "depot", "barracks", "factory", "income", "depot", "turret", "tech", "turret", "factory", "aa", "turret", "turret", "depot", "aa", "factory", "turret", "airfield", "turret", "aa", "barracks",
+            "turret", "turret", "aa", "factory", "turret", "turret",
         ];
+        let earner = ["market", "dropzone", "datacenter", "cyber", "gas", "pit", "uor"].into_iter().find(|r| builds(r));
+        let mut save = 0;
         for b in builders.iter().filter(|b| b.order == Order::Idle) {
             let taken = |id: EntityId| builders.iter().any(|o| o.order == (Order::Build { target: id }));
             let job = blds.iter().find(|s| s.construction.is_some() && !taken(s.id)).or_else(|| blds.iter().find(|s| s.construction.is_none() && s.hp * 10 < s.spec.hp * 7 && !taken(s.id)));
@@ -133,7 +135,7 @@ impl Human {
             }
             let p = &g.players[me];
             let mut need: BTreeMap<&str, usize> = BTreeMap::new();
-            let mut want = LIST.iter().copied().filter(|r| builds(r)).find(|r| {
+            let mut want = LIST.iter().map(|r| if *r == "income" { earner.unwrap_or("depot") } else { r }).filter(|r| builds(r)).find(|r| {
                 let n = need.entry(r).or_default();
                 *n += 1;
                 has(r) < *n
@@ -146,6 +148,8 @@ impl Human {
             }
             let Some(d) = want.and_then(|r| c.force_building(f, r)) else { continue };
             if p.credits < g.cost_for(me, d) || !g.requirements_met(me, d.get("req")) {
+                // Puts money by for it once there is something to defend with.
+                save = if army.len() as f64 >= (t / 45.0).min(12.0) { g.cost_for(me, d) } else { 0 };
                 continue;
             }
             let spot = match want.unwrap_or("") {
@@ -181,7 +185,7 @@ impl Human {
             let mut best: Option<(f64, &str)> = None;
             for id in f["trains"][role(b)].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
                 let (Some(d), Some(w)) = (c.unit(id), f["armyW"][id].as_f64()) else { continue };
-                if !d["w"].is_object() || !g.may_field(me, d) || !g.requirements_met(me, d.get("req")) || g.players[me].credits < g.cost_for(me, d) + 300 {
+                if !d["w"].is_object() || !g.may_field(me, d) || !g.requirements_met(me, d.get("req")) || g.players[me].credits < g.cost_for(me, d) + 150 + save {
                     continue;
                 }
                 let n = army.iter().filter(|e| e.catalog_id.as_deref() == Some(id)).count();
