@@ -94,6 +94,11 @@ export function rider(b, id, x, y, z, bars, pegs, o = {}) {
   const hd = s => ({ p: [s * bars[0], bars[1], bars[2]], f: [-s * .1, -.25, 1], n: [0, -1, -.25], elbow: [s, -.35, -.3] }), ft = s => ({ p: [s * pegs[0], pegs[1] + .088, pegs[2]], yaw: s * .12, knee: [s * .5, .4, 1] });
   stamp(b, 'r' + [id, bars, pegs, o.seat, o.back, o.hands ? 1 : 0], m => infantry(m, { id, crew: { q: { yaw: 0, twist: 0, lean: o.lean ?? .22, bend: .16, hip: [0, o.seat || 0, o.back || 0], feet: { L: ft(1), R: ft(-1) }, look: { pitch: .06 } }, hands: o.hands || { L: hd(1), R: hd(-1) } }, wear: o.wear }), new THREE.Matrix4().makeTranslation(x, y, z), o.legs ?? true);
 }
+/* one of an army's own soldiers at work round a gun: `pose` as for the deckhands below */
+export function gunhand(b, id, x, y, z, ry, k, pose = 1) {
+  const cell = .058, hands = Object.fromEntries(Object.entries(DO[pose].hands).map(([n, q]) => [n, { ...q, w: q.w || [n === 'L' ? .26 : -.26, .88, .04] }]));
+  stamp(b, 'h' + [id, pose], m => infantry(m, { id, crew: { cell, q: { yaw: 0, twist: 0, lean: pose === 1 ? .14 : .05, bend: .1, hip: [0, .91, 0], feet: { L: { p: [.13, .088, .1], yaw: .2 }, R: { p: [-.13, .088, -.1], yaw: -.3 } }, look: { pitch: pose === 1 ? .2 : .04 } }, hands } }), new THREE.Matrix4().makeRotationY(ry).scale(new THREE.Vector3(k, k, k)).setPosition(x, y, z));
+}
 /* small figure on a deck or quay: coat and hat colours, a handful of working poses */
 const DO = [
   { hands: side(.26, .88) },

@@ -123,6 +123,10 @@ impl Game {
             }
             c.ours = ours;
         }
+        if level < 2 {
+            self.bot_flags(owner, a, army, base, t);
+            return;
+        }
         let by_id: BTreeMap<EntityId, &Seen> = army.iter().map(|e| (e.id, *e)).collect();
         // Sentries whose time is up, and those from before there were parties.
         a.sentries.retain(|id, _| by_id.contains_key(id));
@@ -170,6 +174,47 @@ impl Game {
                 // Not enough people for it yet: something else next time round.
                 a.claims.entry(site).or_default().wait = t + 12.0;
             }
+        }
+    }
+
+    /// Easy and Medium send single men to the nearest sites, and leave alone
+    /// what takes a squad or pays a refinery's money.
+    fn bot_flags(&mut self, owner: usize, a: &mut BotMemory, army: &[&Seen], base: P, t: f64) {
+        if t <= a.capture_at {
+            return;
+        }
+        a.capture_at = t + 15.0;
+        let team = self.players[owner].team;
+        let men: Vec<&Seen> = army.iter().copied().filter(|e| e.flag("capt")).collect();
+        let busy: Vec<u32> = men.iter().filter_map(|e| if let Order::Capture { objective } = e.order { Some(objective) } else { None }).collect();
+        if busy.len() >= if self.vp.on { 3 } else { 2 } {
+            return;
+        }
+        let far = |o: &Objective| {
+            gap(spot(o), base)
+                * match o.kind {
+                    ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 0.6,
+                    ObjectiveKind::Battery => 0.7,
+                    ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 0.85,
+                    _ => 1.0,
+                }
+        };
+        let best = self
+            .objectives
+            .iter()
+            .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k) && !busy.contains(&o.id))
+            .filter(|o| !o.held_by_squad() && !matches!(o.kind, ObjectiveKind::Refinery | ObjectiveKind::Pad | ObjectiveKind::HeavyGun))
+            .filter(|o| o.owner.is_none_or(|q| self.players[q].team != team))
+            .min_by(|p, q| far(p).total_cmp(&far(q)))
+            .map(|o| (o.id, spot(o)));
+        let Some((objective, to)) = best else { return };
+        let man = men
+            .iter()
+            .filter(|e| a.stance.get(&e.id) != Some(&Stance::Capture) || e.idle())
+            .min_by(|p, q| gap((p.x, p.z), to).total_cmp(&gap((q.x, q.z), to)));
+        if let Some(man) = man {
+            a.stance.insert(man.id, Stance::Capture);
+            let _ = self.command(owner, Command::Capture { ids: vec![man.id], objective });
         }
     }
 

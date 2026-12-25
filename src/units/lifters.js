@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { HELI, foil, fin, spl } from './air.js';
-import { A, INK, RED, GRN, at, hull, onSkin, skin, skin2, seam, blades, tailBlades, wheel, glass, chinook } from './west_air.js';
+import { A, INK, RED, GRN, at, hull, onSkin, skin, skin2, mark, seam, blades, tailBlades, wheel, glass, chinook } from './west_air.js';
 import { TAU, lat, GUNM, HOLE, SENS, bar, rail, grow } from './west_kit.js';
 
 const K = .6, F0 = { bevel: 0 }, STRUT = A(0xa6acae, .4, .45), FAN = A(0x1d2022, .3, .7), LEG = A(0x6d7375, .4, .5);
@@ -27,7 +27,6 @@ function blot(b, fr, z, a, l, w, col, id = 0, d = .01) {
 /* body of an upright fairing or cowl: rows [z, width, bottom, top, roundness] */
 const cowl = (b, rows, x, col, k = 4) => b.loft(spl(rows.map(q => q.length < 5 ? [...q, 3] : q), k).map(([z, w, u, t, e]) => ({ at: z, pts: S.sup(w, t - u, e, (t + u) / 2, x, 22) })), 0, 0, 0, col, { crease: 1 });
 /* whose it is: a stretch of the tail boom in the side's colour all round */
-const mark = (b, fr, z0, z1) => skin(b, fr, z0, z1, 0, TAU, 't', { d: .022 });
 const port = (b, fr, z, y, r, rim) => { for (const s of [1, -1]) { const p = onSkin(fr, z, ang(fr, z, y), .0), a = ang(fr, z, y) * .6; b.cyl(r, .05, s * p[0], p[1], z, SENS, { rz: HP + s * a, seg: 14 }); b.torus(r * 1.08, .022, s * (p[0] + .012), p[1], z, rim, { ry: HP, seg: 14 }); } };
 const done = (b, hook, mh) => { b.meta.hook = [0, hook * K, 0]; b.meta.mh = mh; grow(b, K); };
 
@@ -91,7 +90,7 @@ function halo(b, cn) {
     let i = 0; for (const [z, a, l, w, c] of [[7.4, 1.25, 1.5, .5, 0], [4.9, .35, 1.7, .42, 0], [6.2, 2.5, 1.6, .5, 0], [1.2, 2.9, 1.9, .4, 0], [-.4, .3, 1.6, .5, 0], [-5.9, .75, 1.8, .55, 0], [-4.4, 2.6, 2.0, .5, 0], [-8.9, 1.7, 1.4, .9, 0], [2.6, .45, .9, .36, 1], [6.6, .45, .8, .3, 1], [-2.9, .5, 1.0, .4, 1], [3.6, 2.75, .9, .34, 1], [-7.8, 2.6, 1.1, .4, 1], [-1.6, 2.6, .9, .36, 1]]) blot(b, fr, z, a, l, w, c ? SAND : DRK, i++, .02 + c * .008);
   }
   /* gearbox house with its fan intake, engines side by side ahead of it */
-  cowl(b, [[3.7, 2.2, 4.6, 6.3, 3], [3.0, 2.5, 4.6, 7.0, 3.4], [2.2, 2.6, 4.6, 7.3, 3.6], [-.6, 2.6, 4.6, 7.44, 3.6], [-2.2, 2.4, 4.7, 7.4, 3.4], [-3.4, 1.9, 4.9, 7.2, 3], [-4.3, 1.3, 5.0, 6.5, 2.8], [-6.0, .8, 5.2, 5.72, 2.6]], 0, M); b.box(1.7, .18, 1.9, 0, 7.44, -1.5, cn ? 't' : M2, { bevel: .06 });
+  cowl(b, [[3.7, 2.2, 4.6, 6.3, 3], [3.0, 2.5, 4.6, 7.0, 3.4], [2.2, 2.6, 4.6, 7.3, 3.6], [-.6, 2.6, 4.6, 7.44, 3.6], [-2.2, 2.4, 4.7, 7.4, 3.4], [-3.4, 1.9, 4.9, 7.2, 3], [-4.3, 1.3, 5.0, 6.5, 2.8], [-6.0, .8, 5.2, 5.72, 2.6]], 0, M); if (cn) for (const s of [1, -1]) b.box(.85, .18, 1.9, s * .43, 7.44, -1.5, 't', { bevel: .06 }); else b.box(1.7, .18, 1.9, 0, 7.44, -1.5, M2, { bevel: .06 });
   lat(b, [[.5, .3], [.62, .3], [.66, .1], [.62, -.3], [.001, -.3]], 0, 6.86, 3.28, M2, { seg: 20, crease: .7 }); b.cyl(.48, .02, 0, 6.86, 3.36, FAN, { rx: HP, seg: 18 }); for (let k = 0; k < 6; k++) b.box(.06, .44, .02, Math.sin(k * TAU / 6) * .24, 6.86 + Math.cos(k * TAU / 6) * .24, 3.38, M2, { rz: -k * TAU / 6, bevel: 0 });
   b.sym(s => {
     const X = s * .98, Y = 5.5; lat(b, [[.4, 5.35], [.56, 5.3], [.66, 5.0], [.7, 4.4], [.7, 2.4], [.6, 2.0]], X, Y, 0, M, { seg: 20, crease: .8 }); b.sph(.56, X, Y, 5.62, cn ? M : M2, { seg: 16 }); lat(b, [[.565, .05], [.6, .03], [.6, -.03], [.565, -.05]], X, Y, 5.55, INK, { seg: 20 }); b.cyl(.42, .05, X, Y, 5.32, HOLE, { rx: HP, seg: 18 });
@@ -106,7 +105,7 @@ function halo(b, cn) {
   bar(b, [0, 1.5, 7.1], [0, .48, 7.24], .1, STRUT, 8); bar(b, [-.4, .48, 7.24], [.4, .48, 7.24], .06, LEG, 6); bar(b, [0, 1.3, 8.0], [0, .7, 7.3], .05, STRUT, 6);
   /* boom cap, swept fin, tail rotor on its starboard side */
   mark(b, fr, cn ? -9.0 : -10.6, cn ? -16.6 : -15.4);
-  const V = [[4.1, -15.1, 3.4, .16], [5.0, -15.8, 2.95, .16], [7.7, -19.1, 2.5, .15], [8.1, -19.75, 1.9, .14]].map(([y, z, c, t]) => ({ y, x: 0, z, c, t })); fin(b, V, M); fin(b, V.slice(1, 3).map(q => ({ ...q, t: q.t + .012 })), 't', { r: [.06, .55] });
+  const V = [[4.1, -15.1, 3.4, .16], [5.0, -15.8, 2.95, .16], [7.7, -19.1, 2.5, .15], [8.1, -19.75, 1.9, .14]].map(([y, z, c, t]) => ({ y, x: 0, z, c, t })); fin(b, V, M); const F = t => Object.fromEntries(Object.entries(V[1]).map(([k, v]) => [k, v + (V[2][k] - v) * t + (k === 't' ? .012 : 0)])); for (const t of [0, .5]) fin(b, [F(t), F(t + .49)], 't', { r: [.06, .55] });
   b.cyl(.3, .7, -.42, 7.72, -20.05, M2, { rz: HP, seg: 14 }); for (const s of [1, -1]) bar(b, [s * .16, 3.95, -16.4], [0, 3.1, -17.5], .05, STRUT, 5); bar(b, [0, 3.95, -17.9], [0, 3.06, -17.6], .05, STRUT, 5);
   rail(b, [[-.9, 5.2, -5.2], [-.8, 5.75, -6], [-.3, 5.3, -14.4]], .02, 'k', 4); b.box(.04, .5, .5, 0, 5.75, -8.2, M2, F0); b.box(.05, .34, .34, .5, .72, 5.2, 'd', F0); b.box(.6, .3, .8, 0, 1.3, 9.0, M2, { bevel: .1 }); for (const z of [3.2, -.6]) b.box(.24, .2, .3, 0, .84, z, 'k', { bevel: .03 });
   const st = [[.16, 1, 0, .16], [.5, 1, 0, .12], [.95, .92, 0, .09], [.96, .92, 0, .09], [1, .7, 0, .08]]; blades(b, 'rotor', 0, 7.98, 0, 16, 8, .92, st, { long: 1, root: [[.035, .36, 0, .6], [.145, .4, 0, .5]], hub: .7, mast: .8, droop: .016, col: A(0x2a2d2e, .3, .6), tip: cn ? A(0xe4e2da, .1, .5) : A(0xc7a53c, .1, .6) });
@@ -152,7 +151,7 @@ function hip(b, ash) {
 
 Object.assign(HELI, {
   c_stallion: stallion,
-  b_chinook(b) { chinook(b, { col: A(0x4a5340, .1, .66), col2: A(0x3a4233, .1, .7), tip: A(0xc9a83e, .1, .6), roof: [3.7, -3.4], long: 1 }); b.meta.hook = [0, .7 * K, 0]; grow(b, K, .07); },
+  b_chinook(b) { chinook(b, { col: A(0x4a5340, .1, .66), col2: A(0x3a4233, .1, .7), tip: A(0xc9a83e, .1, .6), roof: [-.4, -3.4, -.2, PI + .2], long: 1 }); b.meta.hook = [0, .7 * K, 0]; grow(b, K, .07); },
   r_halo(b) { halo(b); },
   m_halo(b) { halo(b, 1); },
   k_mi17(b) { hip(b); },

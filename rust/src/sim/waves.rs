@@ -494,11 +494,13 @@ impl Game {
             a.raid_next = first + self.bot_random() * 25.0;
             return;
         }
-        // The quickest there are: two or three at first, more later on.
+        // The quickest there are: two or three at first, more later on. To a side
+        // that has long been left in peace goes whoever is free.
+        let lonely = self.quiet(foe, t) > super::threat::QUIET;
         let mut fast: Vec<&Seen> = army
             .iter()
             .copied()
-            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
+            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
             .collect();
         fast.sort_by(|p, q| q.def["speed"].as_f64().unwrap_or(6.0).total_cmp(&p.def["speed"].as_f64().unwrap_or(6.0)).then(p.id.cmp(&q.id)));
         let most = if t > super::threat::late(level) { 6 } else if level < 2 || t < 330.0 { 3 } else { 4 };

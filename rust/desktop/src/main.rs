@@ -86,6 +86,7 @@ mod weather;
 mod world;
 
 fn main() -> eframe::Result {
+    prefs::report_crashes();
     let mut wgpu_options = eframe::WgpuConfiguration::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
         setup.power_preference = eframe::egui_wgpu::wgpu::PowerPreference::HighPerformance;
@@ -123,7 +124,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = App::new(cc);
-            app.gfx_note = note;
+            app.note = note.map(|n| ("Graphics set to Low", n));
             update::start();
             Ok(Box::new(app))
         }),
@@ -303,6 +304,8 @@ pub struct Match {
     pub speed: f32,
     pub acc: f32,
     pub last: Instant,
+    /// In the middle of `step`: an error now leaves the match half moved.
+    pub stepping: bool,
     pub overlay: Overlay,
     pub ended: Option<Ended>,
     pub stats: Vec<Stats>,
@@ -609,6 +612,12 @@ impl Match {
 
     /// Advance the simulation by real time, running bots for computer seats.
     pub fn step(&mut self) {
+        self.stepping = true;
+        self.advance();
+        self.stepping = false;
+    }
+
+    fn advance(&mut self) {
         let now = Instant::now();
         let raw = now.duration_since(self.last).as_secs_f32();
         let dt = strikes::dev::dt(raw.min(0.1));
@@ -1101,8 +1110,10 @@ pub struct App {
     pub discovered: Vec<LanAdvertisement>,
     pub gpu_3d: bool,
     pub loading: Option<(menu::Setup, u8)>,
-    /// Shown once on the menu after a crash dropped graphics to Low.
-    pub gfx_note: Option<String>,
+    /// Shown once on the menu, with its title: what went wrong last time.
+    pub note: Option<(&'static str, String)>,
+    /// Frames in a row that ended in an error.
+    falls: u32,
     /// Campaign progress, the mission picked on its screen, and a launch error.
     pub camp_save: campaign::Save,
     pub camp_pick: usize,
@@ -1119,6 +1130,9 @@ pub struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let gpu_3d = cc.wgpu_render_state.as_ref().is_some_and(|rs| {
+            // The default for both is to end the game.
+            rs.device.on_uncaptured_error(std::sync::Arc::new(|e: eframe::egui_wgpu::wgpu::Error| prefs::report("graphics error", &e.to_string())));
+            rs.device.set_device_lost_callback(|why, text| prefs::report("graphics device lost", &format!("{why:?}: {text}")));
             view3d::install(rs);
             true
         });
@@ -1172,7 +1186,8 @@ impl App {
             replay_note: None,
             save_list: None,
             save_note: None,
-            gfx_note: None,
+            note: None,
+            falls: 0,
             camp_save: campaign::Save::load(),
             camp_pick: 0,
             camp_error: None,
@@ -2008,6 +2023,7 @@ impl Match {
             speed: 1.0,
             acc: 0.0,
             last: Instant::now(),
+            stepping: false,
             overlay: Overlay::None,
             ended: None,
             stats: vec![Stats::default(); n],
@@ -2086,6 +2102,43 @@ impl eframe::App for App {
         hudshots::mouse(raw);
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // A match without a picture is no use to anybody either.
+        let blank = view3d::BLANK.load(std::sync::atomic::Ordering::Relaxed) > 30;
+        if blank {
+            view3d::BLANK.store(0, std::sync::atomic::Ordering::Relaxed);
+            self.falls = 4;
+            self.stumble();
+        }
+        if prefs::guarded(|| self.frame(ui)).is_some() {
+            self.falls = 0;
+        } else {
+            self.stumble();
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+impl App {
+    /// A frame ended in an error. One is let pass, unless it hit the match in
+    /// the middle of a step; a match that keeps failing is saved and closed.
+    fn stumble(&mut self) {
+        self.falls += 1;
+        let torn = self.m.as_ref().is_some_and(|m| m.stepping);
+        if !torn && self.falls < 4 {
+            return;
+        }
+        self.falls = 0;
+        self.demo = None;
+        self.loading = None;
+        self.screen = Screen::Menu;
+        let Some(mut m) = self.m.take() else { return };
+        let kept = !torn && m.ended.is_none() && prefs::guarded(|| saves::save(&mut m, &self.career, saves::Kind::Auto, "Autosave").is_ok()).unwrap_or(false);
+        let _ = prefs::guarded(move || drop(m));
+        let go_on = if kept { "It was saved" } else { "It is saved every three minutes" };
+        self.note = Some(("The match was closed by an error", format!("{go_on}: open Load game to go on. The details are in crash.txt, beside your saved games.")));
+    }
+
+    fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
         audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
@@ -2247,15 +2300,15 @@ impl eframe::App for App {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }
         menu::screens(ui, self);
-        if let Some(note) = self.gfx_note.clone() {
-            egui::Window::new("Graphics set to Low")
+        if let Some((title, note)) = self.note.clone() {
+            egui::Window::new(title)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 16.0))
                 .show(&ctx, |ui| {
                     ui.label(note);
                     if ui.button("OK").clicked() {
-                        self.gfx_note = None;
+                        self.note = None;
                     }
                 });
         }
