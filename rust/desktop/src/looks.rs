@@ -572,6 +572,9 @@ fn set(map: &str, biome: &str) -> Look {
             grass: 0x738451,
             weather: Weather::Ash,
             weather_k: 0.6,
+            // Settling ponds, stained by the works.
+            shallow: 0x8a6432,
+            deep: 0x3c2c1c,
             ..b
         },
         // Sunset over the ruined oil city: crimson-gold light, violet shade.

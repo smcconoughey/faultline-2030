@@ -5,6 +5,10 @@ import { DUST } from './heights/dustdevil.js';
 import { TRI } from './heights/tripoint.js';
 import { CROSS } from './heights/crossroads.js';
 import { VALLEY } from './heights/deathvalley.js';
+import { STARFALL } from './heights/starfall.js';
+import { SIXWINDS } from './heights/sixwinds.js';
+import { SLAGWORKS } from './heights/slagworks.js';
+import { TWINFRONTS } from './heights/twinfronts.js';
 import { FALKENJOCH, inPlot } from './heights/falkenjoch.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
@@ -132,41 +136,6 @@ export const MAPS = [
     center: { mesas: [[0, -112, 12, 38, 10], [0, 112, 12, 38, 10], [0, 0, 10, 24, 9]] },
   },
   {
-    id: 'starfall', name: 'Starfall Basin', players: 5, N: 240, biome: 'desert', sym: 5, seed: 59,
-    desc: 'Five armies ring a ruined oil city. Mesas wall off each neighbour, so every path bends toward the centre.',
-    sector: {
-      starts: [[0, -176]],
-      mesas: [[0, -90, 12, 20, 10], [80, -126, 22, 12, 11], [44, -176, 9, 20, 8], [-22, -224, 26, 9, 9], [26, -52, 8, 7, 6]],
-      lakes: [[104, -168, 19, 13]],
-      roads: [
-        { pts: [[0, -176], [-30, -138], [-34, -92], [-18, -50], [0, -18], [0, 0]], w: 7 },
-        { pts: [[0, -176], [34, -142], [58, -84], [74, -22], [94, 22]], w: 5 },
-        { pts: [[0, -176], [56, -206], [112, -196], [150, -150], [167, -54]], w: 5 },
-      ],
-      forests: [[104, -168, 32, .55], [-60, -200, 16, .3], [40, -110, 10, .3]],
-      towns: [[62, -70, 15, 6], [130, -182, 13, 4]],
-      piles: [[-30, -204], [34, -204], [72, -98], [-14, -66], [142, -168]],
-      derricks: [[58, -52], [118, -150]],
-      pads: [[48, -92]],
-    },
-    center: { towns: [[0, 0, 42, 22]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.4]] },
-  },
-  {
-    id: 'sixwinds', name: 'Six Winds', players: 6, N: 240, biome: 'steppe', sym: 6, seed: 67,
-    desc: 'Six camps on the open steppe. A ring road joins the neighbours and six spokes meet at the depot town.',
-    sector: {
-      starts: [[0, -190]],
-      mesas: [[86, -132, 9, 22, 9], [38, -72, 9, 10, 7]],
-      lakes: [[-62, -132, 12, 14]],
-      roads: [{ pts: [[0, -190], [0, -120], [0, -50], [0, 0]], w: 7 }, { pts: [[0, -190], [60, -186], [122, -150], [164.5, -95]], w: 5 }],
-      forests: [[-62, -132, 22, .45], [60, -214, 16, .45], [28, -104, 10, .4]],
-      towns: [[-28, -92, 10, 3]],
-      piles: [[-28, -214], [28, -214], [32, -152], [16, -86]],
-      derricks: [[46, -138], [-16, -62]],
-    },
-    center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
-  },
-  {
     id: 'circuit', name: 'Iron Circuit', players: 8, N: 256, biome: 'temperate', sym: 8, seed: 71,
     desc: 'Eight bases on a ring road around an industrial city. Lakes and ridges fence every neighbour.',
     sector: {
@@ -180,26 +149,6 @@ export const MAPS = [
       derricks: [[40, -164], [-18, -100]],
     },
     center: { towns: [[0, 0, 46, 26]], derricks: [[0, 0]] },
-  },
-  {
-    id: 'twinfronts', name: 'Twin Fronts', players: 8, N: 256, biome: 'steppe', sym: 2, seed: 83, teams: [1, 1, 1, 1, 2, 2, 2, 2],
-    desc: 'Four bases a side, a wide river between them and four bridges to fight over. Built for 4 v 4.',
-    sector: {
-      starts: [[-196, -186], [-204, -64], [-204, 64], [-196, 186]],
-      mesas: [[-110, -126, 12, 20, 8], [-110, 0, 10, 22, 9], [-110, 126, 12, 20, 8], [-150, -244, 40, 8, 8], [-244, 0, 8, 30, 8], [-56, -60, 9, 8, 6], [-56, 66, 9, 8, 6]],
-      lakes: [[-150, -124, 11, 8], [-150, 124, 11, 8]],
-      roads: [
-        { pts: [[-196, -186], [-140, -186], [-70, -180], [0, -176], [70, -180]], w: 6 }, { pts: [[-204, -64], [-150, -62], [-80, -60], [0, -58], [80, -60]], w: 6 },
-        { pts: [[-204, 64], [-150, 62], [-80, 60], [0, 58], [80, 60]], w: 6 }, { pts: [[-196, 186], [-140, 186], [-70, 180], [0, 176], [70, 180]], w: 6 },
-        { pts: [[-150, -186], [-152, -62], [-152, 62], [-150, 186]], w: 5 }, { pts: [[-62, -180], [-64, -60], [-64, 60], [-62, 180]], w: 5 },
-      ],
-      forests: [[-100, -230, 16, .5], [-100, 230, 16, .5], [-180, -124, 12, .5], [-180, 124, 12, .5], [-30, -120, 14, .45], [-30, 120, 14, .45], [-30, 0, 12, .4]],
-      towns: [[-82, -150, 12, 4], [-82, 150, 12, 4], [-84, -26, 12, 4], [-84, 26, 12, 4]],
-      piles: [[-226, -206], [-170, -216], [-232, -84], [-232, -40], [-232, 84], [-232, 40], [-226, 206], [-170, 216], [-128, -62], [-128, 62], [-40, -150], [-40, 150], [-40, -30], [-40, 30]],
-      derricks: [[-96, -184], [-96, 184], [-100, -62], [-100, 62], [-24, -176], [-24, 176], [-24, -58], [-24, 58]],
-      forts: [[-30, -78], [-30, 78]],
-    },
-    center: { rivers: [{ pts: [[8, -270], [-6, -180], [6, -120], [-4, -58], [0, 0], [4, 58], [-6, 120], [6, 180], [-8, 270]], w: 22 }] },
   },
   {
     id: 'breakwater', name: 'Breakwater Terminal', players: 2, N: 176, biome: 'tropical', sym: 2, seed: 91, sea: 190,
@@ -253,23 +202,6 @@ export const MAPS = [
       forts: [[18, -50]],
     },
     center: { roads: [{ pts: [[0, -44], [0, 44]], w: 9 }], refineries: [[0, 0]] },
-  },
-  {
-    id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97,
-    desc: 'Four bases around a steel town and its refinery. A rail embankment walls off each base with one underpass, and the slag heaps between neighbours are the only high ground for miles.',
-    sector: {
-      starts: [[0, -156]],
-      hills: [[-84, -84, 30, 30, 7.5]],
-      mesas: [[0, -98, 46, 6, 5.5], [52, -150, 8, 18, 7]],
-      lakes: [[58, -112, 13, 9]],
-      roads: [{ pts: [[0, -156], [0, -98], [0, -40], [0, 0]], w: 7 }, { pts: [[0, -156], [-60, -152], [-116, -116], [-152, -60], [-156, 0]], w: 5 }],
-      forests: [[-146, -146, 16, .5], [100, -182, 16, .45], [-40, -184, 10, .4]],
-      towns: [[-34, -128, 12, 4, 'industrial']],
-      piles: [[-26, -182], [26, -182], [-170, -170], [30, -70]],
-      derricks: [[-184, -158], [-36, -66]],
-      forts: [[-84, -84]],
-    },
-    center: { towns: [[0, 0, 52, 44, 'industrial']], refineries: [[0, 0]] },
   },
   {
     id: 'manifold', name: 'Polar Manifold', players: 5, N: 240, biome: 'winter', sym: 5, seed: 109,
@@ -408,17 +340,13 @@ export const HIGH_GROUND = {
   crossroads: [[32, -120, 16, 16, 5.0], [80, -48, 20, 12, 3.8]],
   atoll: [[100, 40, 16, 16, 5.0]],
   whiteout: [[-80, 108, 24, 24, 7.5], [-88, -100, 20, 12, 3.8]],
-  slagworks: [[72, 164, 16, 16, 5.0], [80, -164, 25, 15, 4.7]],
-  starfall: [[-208, -116, 18, 18, 5.6], [172, -164, 20, 12, 3.8]],
   manifold: [[24, -84, 16, 16, 5.0], [-136, 160, 25, 15, 4.7]],
-  sixwinds: [[-104, -184, 21, 21, 6.6], [-160, -164, 20, 12, 3.8]],
   circuit: [[-32, -72, 16, 16, 5.0], [104, -200, 20, 12, 3.8]],
-  twinfronts: [[-172, -4, 16, 16, 5.0], [128, 160, 20, 12, 3.8], [128, -160, 16, 16, 5.0], [-44, -100, 20, 12, 3.8]],
 };
 for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hills || []), ...HIGH_GROUND[m.id]];
 /* Reworked with real height. The campaign still plays on the first versions, which no picker lists. */
 for (const m of [DUST, TRI, CROSS]) { mapOld(m.id.slice(0, -1)).old = true; MAPS.push(m); }
-MAPS.push(VALLEY, FALKENJOCH);
+MAPS.push(VALLEY, FALKENJOCH, SLAGWORKS, STARFALL, SIXWINDS, TWINFRONTS);
 MAPS.sort((a, b) => a.players - b.players);
 function mapOld(id) { return MAPS.find(m => m.id === id); }
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
@@ -943,6 +871,9 @@ export function buildMap(def, opts = {}) {
       }
     }
   }
+  /* nothing grows through a wall or a bridge (last, so that no other tree moves) */
+  const pinned = t => M.civ.some(c => { const dx = t.x - c.x, dz = t.z - c.z, s = Math.sin(-c.rot), q = Math.cos(-c.rot); return Math.max(Math.abs(dx * q - dz * s) - c.w / 2, Math.abs(dx * s + dz * q) - c.d / 2) < .6 + t.s * .5; }) || X.bridges.some(b => polyDist(t.x, t.z, b.pts) < b.w / 2 + 2.2 * t.s);
+  M.trees = M.trees.filter(t => { if (!pinned(t)) return true; const i = cellOf(t.x, t.z); if (blk[i] === 3) blk[i] = 0; return false; });
   M.roads = X.roads;
   M.buildSplat = () => buildSplat(M);
   M.miniColors = () => miniColors(M);
