@@ -42,7 +42,7 @@ export function fatigues(b, J, o) {
     const S = J[n], near = (s, c, r) => Math.max(0, 1 - Math.abs(s - c) / r), L = .285, T = Math.hypot(...sub(S.knee, S.hip)), H = Math.hypot(...sub(S.ankle, S.knee)), s = n === 'L' ? 1 : -1;
     on(b, J, 'arm' + n); const c = cuff(n), d = unit(sub(c, S.elbow)), fa = bunched(S.sh, S.elbow, q => .005 + .009 * near(q, L, .13) + .003 * near(q, .05, .1), 21, k, c); sew(arm[n], fa, .0345, top, () => o.tile);
     /* rolled cuff, bare forearm */
-    const sk = lin(o.skin).map((v, i) => v * [.62, .58, .55][i]), r = [-.031, -.03, -.016, .003, .012, .013]; put(b, tubeMesh(r.map(q => add(c, d, q)), [.044, .054, .059, .058, .052, .038], 11), (p, m) => top.map(v => v * ao(p, m) * (.86 + .2 * noise(p[0] * 60, p[1] * 60, p[2] * 60))), { tile: () => o.tile, rough: .93 });
+    const sk = lin(o.skin).map((v, i) => v * [.74, .7, .67][i]), r = [-.031, -.03, -.016, .003, .012, .013]; put(b, tubeMesh(r.map(q => add(c, d, q)), [.044, .054, .059, .058, .052, .038], 11), (p, m) => top.map(v => v * ao(p, m) * (.86 + .2 * noise(p[0] * 60, p[1] * 60, p[2] * 60))), { tile: () => o.tile, rough: .93 });
     const a = add(c, d, -.02), w = S.wrist; put(b, tubeMesh([a, mid(a, w, .3), mid(a, w, .7), w], [.0415, .041, .034, .0285], 10), (p, m) => sk.map(v => v * lerp(.7, 1, m[1] * .5 + .5) * (.8 + .4 * noise(p[0] * 70, p[1] * 70, p[2] * 70))), { rough: .75 });
     const gl = lin(GLOVE), z = unit(sub(w, a)); put(b, tubeMesh([add(w, z, -.034), add(w, z, -.004), add(w, z, .012)], [.0375, .038, .033], 8), (p, m) => gl.map(v => v * lerp(.75, 1, m[1] * .5 + .5)), { rough: .85 });
     if (n === 'L') { const q = add(w, z, -.056), up = unit(cross(z, cross([.5, 1, 0], z))); put(b, tubeMesh([add(q, z, -.011), add(q, z, .011)], [.0385, .0375], 8), () => lin(0x1c1d1e), { rough: .8 }); carry(b, aim(add(q, up, .0385), z, up), () => box(b, .034, .012, .036, 0, 0, 0, [0x141516, 0, 0, .3, 0, .35], { bevel: .004 })); }
@@ -61,15 +61,16 @@ function boot(b, J, n, o, s, ao) {
 }
 
 /* narrow band of worn cloth in the side's colour, laid on field f round the axis from a to c */
+const SIDE = [1, 0, 0, 0];
 function tape(b, f, a, c, cap = .09) {
   const d = unit(sub(c, a)), u = unit(cross(Math.abs(d[1]) > .9 ? [0, 0, 1] : [0, 1, 0], d)), v = cross(d, u), n = 16, P = [], N = [], I = [];
   for (const [t, e] of [[0, -.003], [.08, .005], [.92, .005], [1, -.003]]) for (let i = 0; i < n; i++) { const g = i / n * TAU, m = add([u[0] * Math.cos(g), u[1] * Math.cos(g), u[2] * Math.cos(g)], v, Math.sin(g)), q = mid(a, c, t + .12 * Math.sin(g * 2 + 1)), h = leave(f, q, m, cap); P.push(add(h.p, m, e)); N.push(unit(add(m, d, t ? (t === 1 ? .7 : 0) : -.7))); }
   for (let k = 0; k < 3; k++) for (let i = 0; i < n; i++) { const A = k * n + i, B = k * n + (i + 1) % n; I.push(A, B, B + n, A, B + n, A + n); }
-  put(b, { P, N, I }, wear, { mat: () => [1, 0, 0, 0], rough: .95 });
+  put(b, { P, N, I }, p => wear(p), { mat: () => SIDE, rough: .95 });
 }
-/* strips fn() lays down, worn like the rest */
-const worn = (b, fn) => { const l = b.parts.get(b.cur), n = l.length; fn(); for (const g of l.slice(n)) { const { position: p, color: c } = g.attributes; for (let i = 0; i < c.count; i++) c.setXYZ(i, ...wear([p.getX(i), p.getY(i), p.getZ(i)])); } };
-const wear = p => { const q = .36 + .58 * noise(p[0] * 48, p[1] * 48, p[2] * 48); return [q, q, q]; };
+/* strips fn() lays down, less faded than the rest: they are read from high up */
+const worn = (b, fn) => { const l = b.parts.get(b.cur), n = l.length; fn(); for (const g of l.slice(n)) { const { position: p, color: c } = g.attributes; for (let i = 0; i < c.count; i++) c.setXYZ(i, ...wear([p.getX(i), p.getY(i), p.getZ(i)], .88, .12)); } };
+const wear = (p, lo = .36, by = .58) => { const q = lo + by * noise(p[0] * 48, p[1] * 48, p[2] * 48); return [q, q, q]; };
 
 /* plate with rounded edges and cut upper corners: rows [y, width, depth, z of the face against the body], stacked upwards */
 const plate = (b, rows, col, bow, e = 5) => b.loft(rows.map(([y, w, d, z]) => ({ at: y, pts: Array.from({ length: 14 }, (_, i) => { const a = -(i + .5) / 14 * TAU, q = v => Math.sign(v) * Math.abs(v) ** (2 / e), x = q(Math.cos(a)) * w / 2; return [x, z + d / 2 + q(Math.sin(a)) * Math.abs(d) / 2 - Math.sign(d) * x * x * bow]; }) })), 0, 0, 0, col, { axis: 'y', crease: .9 });
@@ -152,9 +153,10 @@ export function lid(b, J) {
   on(b, J, 'head');
   shell(b, J, { c: HC, hex: 0x84795a, edge: th => rimAt(HC, rimY(th), Math.hypot(RA[0] * Math.sin(th), RA[2] * Math.cos(th)) * .97), rad: (d, th, t) => lidR(d) * (1 + .025 * t ** 8), off: () => 0, lip: .92, nl: 22, nr: 6, rough: .72 });
   { const P = [], N = [], I = [], n = 18; for (let i = 0; i <= n; i++) { const g = i / n * TAU, y = rimY(g), x = Math.sin(g), z = Math.cos(g); for (const [k, u] of [[.95, .006], [.7, -.012]]) { P.push(at(F, HC[0] + RA[0] * x * k, y + u, HC[2] + RA[2] * z * k)); N.push(dirOf(F, x, -.6, z)); } if (i < n) I.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2); } put(b, { P, N, I }, () => lin(0x24231e), { rough: 1 }); }
-  /* loop fields for patches, the side's band round the back half */
+  /* loop fields for patches, the side's band round the back half and over the crown */
   for (const s of [-1, 0, 1]) line(arc(5, t => { const a = lerp(s ? -.6 : -.95, s ? .8 : .28, t), q = s ? .87 : 1; return onLid([s * .49, Math.cos(a) * q, -Math.sin(a) * q]); }), s ? .034 : .042, .0036, LOOP, { rough: 1 });
-  worn(b, () => line(arc(14, t => { const th = lerp(1.62, TAU - 1.62, t); return overRim(th, lerp(.098, .066, -Math.cos(th)) - rimY(th)); }), .03, .0035, KHA, { mat: [1, 0, 0, 0], rough: .95 }));
+  worn(b, () => line(arc(9, t => { const a = lerp(-.8, 1.12, t); return onLid([0, Math.cos(a), -Math.sin(a)]); }), .028, .0074, KHA, { mat: SIDE, rough: .95 }));
+  worn(b, () => line(arc(14, t => { const th = lerp(1.62, TAU - 1.62, t); return overRim(th, lerp(.098, .066, -Math.cos(th)) - rimY(th)); }), .028, .0062, KHA, { mat: SIDE, rough: .95 }));
   /* rails */
   for (const s of [-1, 1]) { line(arc(6, t => overRim(s * lerp(.8, 2.2, t), .017)), .021, .0075, PL[0], { rough: .6 }); line(arc(4, t => overRim(s * lerp(.95, 1.95, t), .017)), .007, .011, 0x3a3b3d, { rough: .6 }); }
   const cb = (pts, r, hex) => cord(b, pts.map(q => at(F, ...(q.p || q))), r, hex, 4);
@@ -170,7 +172,7 @@ export function lid(b, J) {
 }
 /* full beard: a lump of hair on the jaw that thins out to the skin at its edges */
 function beard(b, F, hex) {
-  const f = skullOf({}), C = lin(hex), S = lin(0x80553c), c = [0, -.035, .012], P = [], N = [], I = [], K = [], grow = (nu, nv, A, hi, lo, thick) => { const i0 = P.length, m = nu + 1; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const u = i / nu * 2 - 1, v = j / nv, a = u * A, y = lerp(hi(Math.abs(u)), lo(Math.abs(u)), v), d = unit([Math.sin(a), Math.tan(y), Math.cos(a)]), h = leave(f, c, d, .2), e = Math.min(1, 3.2 * (1 - Math.abs(u))) * Math.min(1, 3 * v) * (.75 + .5 * noise(i * 3.1, j * 2.3, 4)); P.push(add(h.p, h.n, -.002 + thick * e)); N.push(unit(add(h.n, [0, .3 - v * .5, 0]))); K.push([lerp(1.5, .8, v) * (.75 + .5 * noise(i * 1.7, j * 5.1, 1)), Math.min(1, 4 * (1 - Math.abs(u))) * Math.min(1, .1 + 2.6 * v)]); } for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const A = i0 + j * m + i; I.push(A, A + 1, A + m + 1, A, A + m + 1, A + m); } };
+  const f = skullOf({}), C = lin(hex), S = lin(0x94664a), c = [0, -.035, .012], P = [], N = [], I = [], K = [], grow = (nu, nv, A, hi, lo, thick) => { const i0 = P.length, m = nu + 1; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const u = i / nu * 2 - 1, v = j / nv, a = u * A, y = lerp(hi(Math.abs(u)), lo(Math.abs(u)), v), d = unit([Math.sin(a), Math.tan(y), Math.cos(a)]), h = leave(f, c, d, .2), e = Math.min(1, 3.2 * (1 - Math.abs(u))) * Math.min(1, 3 * v) * (.75 + .5 * noise(i * 3.1, j * 2.3, 4)); P.push(add(h.p, h.n, .0006 + thick * e)); N.push(unit(add(h.n, [0, .3 - v * .5, 0]))); K.push([lerp(1.5, .8, v) * (.55 + .9 * noise(i * 1.7, j * 5.1, 1)), Math.min(1, .15 + 7 * (1 - Math.abs(u))) * Math.min(1, .3 + 3.4 * v)]); } for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const A = i0 + j * m + i; I.push(A, A + 1, A + m + 1, A, A + m + 1, A + m); } };
   grow(12, 4, 1.62, u => lerp(-.46, .2, u ** 1.4), u => lerp(-1.05, -.55, u ** 2), .013); grow(6, 2, .34, () => -.13, u => -.27 - .12 * u, .007);
   put(b, { P: P.map(p => at(F, ...p)), N: N.map(n => dirOf(F, ...n)), I }, (p, n, i) => C.map((v, k) => lerp(S[k], v * K[i][0], K[i][1])), { rough: .9 });
 }

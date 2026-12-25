@@ -6,11 +6,10 @@ each other and with synthesis, and levelled. Every one has been changed from
 its original. The music is credited elsewhere.
 
 Made entirely by synthesis, no recording: `ui-deny`, `ui-ready`, `rank-up`, `medal`, `multi`, `alert`, `incoming`, `foghorn`, `loop-base`, `cruise-pass`, `bomb-fall`, `drone-wave`,
-`suppressed`, `minigun-down`, `rocket-pod`, `charge-beep`, `rotor-flare`, `power-down`, `power-up`, `locked`, `loop-littlebird`,
-`loop-chinook`.
+`suppressed`, `minigun-down`, `rocket-pod`, `charge-beep`, `power-down`, `power-up`, `locked`.
 
 Built from effects of this list: `charge-blast` and `night-bomb` from `heavy-explosion`, `rope` from `step-stone`, `night-jet` from
-`loop-jet`, `loop-blackhawk` from `loop-heli`, `loop-minigun` from `rifle`.
+`loop-jet`, `loop-minigun` from `rifle`.
 
 ## US military footage (public domain)
 
@@ -25,7 +24,7 @@ imply or constitute DoW endorsement.**
 | Paladin Live Fire 4-29 (04.29.2026 260429-A-VT268-4949) | Spc. Patrick Connery, III Armored Corps | Public domain (US government work) | https://www.dvidshub.net/video/1005278 | artillery, far-artillery |
 | Abrams Tanks (06.10.2014 140610-Z-OL915-002) | Sgt. Ellis McDaniels, 70th Mobile Public Affairs Detachment | Public domain (US government work) | https://www.dvidshub.net/video/343997 | cannon |
 | Take off B-roll of F-16s (07.22.2020 200722-F-XG201-761) | Staff Sgt. Heidi Goodsell, 31st Fighter Wing | Public domain (US government work) | https://www.dvidshub.net/video/760559 | jet-pass |
-| AH-64E v6 Apache helicopter take off B-roll (04.08.2022 220408-A-TR140-023) | Capt. Frank Spatt, 2nd Combat Aviation Brigade | Public domain (US government work) | https://www.dvidshub.net/video/843935 | loop-blackhawk, loop-heli |
+| AH-64E v6 Apache helicopter take off B-roll (04.08.2022 220408-A-TR140-023) | Capt. Frank Spatt, 2nd Combat Aviation Brigade | Public domain (US government work) | https://www.dvidshub.net/video/843935 | loop-heli |
 | B-Roll: 1-114th Infantry Regiment Soldiers fire 120mm mortar weapon system (06.03.2022 220603-Z-NI803-1003) | Master Sgt. Matthew Hecht, New Jersey National Guard | Public domain (US government work) | https://www.dvidshub.net/video/846187 | mortar |
 | M1 Abrams Tanks Offloaded by 1181st DDSB, Kuwait, Mar 2023 (03.03.2023 230303-D-VN697-291) | Claudia LaMantia, Area Support Group - Kuwait | Public domain (US government work) | https://www.dvidshub.net/video/876178 | loop-tank |
 | M1A2 SEPV3 Abrams Main Battle Tank Live Fire B-Roll (05.13.2023 230513-A-JN384-778) | Spc. Jacob Nunnenkamp, 2nd Armored Brigade Combat Team, 1st Cavalry Division Public Affairs | Public domain (US government work) | https://www.dvidshub.net/video/883259 | cannon, far-cannon, tank-gun |
@@ -58,12 +57,20 @@ imply or constitute DoW endorsement.**
 | Former rail line, Jindřichovice pod Smrkem, Czechia - wind in the forest trees | john grzinich | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_37592_43037 | bed-forest |
 | Tall Grass Prairie - Wind blowing in the countryside during spring, Tall Grass Prairie, Oklahoma, USA | Felix BLUME | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_38613_44126 | bed-steppe |
 | Recordings in a Fatsia, Malvern, Worcestershire, UK - Wind Storm | david.j.pitt | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_52815_60335 | bed-winter |
+| Alfold Bypass, Cranleigh GU6 8JS, UK - chinook | johnmagner | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_55447_63382 | loop-chinook, rotor-flare |
 | Buryanek State Recreation Area - Camp Fire | Matt Todd | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_57170_65435 | impact-fire, loop-fire, vehicle-kill |
 | 2CX6+FR Corral, Chili - LCQA_AMB_CHAIHUÍN_BEACH_WAVES_MS MKH MATRICED | henry.yohann | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_58041_66542 | bed-surf |
 | Nørgårdvej 45, 7600 Struer, Danimarca - Bulldozer machine working | calamiagiuseppe07 | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_58348_66939 | loop-works |
 | 619 Chau. Laurent-Désiré Kabila, Lubumbashi, République démocratique du Congo - Road, cars and trucks. | Flavien Gillié | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_61568_70813 | bed-town |
 | dry hillside, parched wind | abyssence | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_67722_78391 | bed-desert |
 | Henderson County, North Carolina, United States - Dawn Chorus in a Forest | peterjnichols | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_70023_81561 | bed-forest |
+
+## Other recordings on archive.org
+
+| Title | By | Licence | Source | Used in |
+|---|---|---|---|---|
+| Helicòpter | Albert Murillo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://archive.org/details/helicopter_202212 | loop-littlebird |
+| Marine One | Anon6116 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://archive.org/details/MarineOne_201604 | loop-blackhawk |
 
 ## OpenGameArt packs
 

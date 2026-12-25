@@ -69,7 +69,7 @@ pub struct WorldCache {
     /// "+$32" over whatever just earned us money: where, text, born at.
     floats: Vec<(Vec3, String, f32)>,
     /// Soldiers on their way down a helicopter's rope: who, from where and since when.
-    ropes: Vec<(EntityId, Vec3, f32)>,
+    ropes: Vec<(EntityId, Vec3, f32, EntityId)>,
     /// Charges stuck to something, until they go off.
     charges: Vec<Charge>,
     /// Box-select start (screen) while the left button is held.
@@ -867,7 +867,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             faultline_core::GameEvent::Exited { id, carrier } => {
                 if let Some(d) = m.world.views.get(&carrier).filter(|v| v.alt > 2.0).and_then(|v| v.doors) {
-                    m.world.ropes.push((id, d[id as usize % 2], time));
+                    m.world.ropes.push((id, d[id as usize % 2], time, carrier));
                 }
             }
             faultline_core::GameEvent::Defected { at, .. } if in_sight(at.0, at.1) => {
@@ -975,6 +975,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (to, scar) = met.unwrap_or((to, None));
                 let shot = crate::fx::Volley { from, feet: f, to, kind, splash, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship, scar };
                 let arms = m.world.views.get(&by).filter(|_| g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "heli")).map(|v| ([v.guns, v.pods], v.shots));
+                if cabin.is_some() && kind == faultline_core::DamageKind::Bullet {
+                    m.world.fx.door(shot);
+                    continue;
+                }
                 m.world.fx.arms(shot, g.entities.get(&by).and_then(|e| e.catalog_id.as_deref()).unwrap_or(""), arms);
             }
             faultline_core::GameEvent::BatteryFired { site, barrel, from, to, flight, round, .. } => {
@@ -1167,7 +1171,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     {
         let (views, now) = (&m.world.views, (g.tick as f32 + m.acc * faultline_core::TICKS_PER_SECOND as f32) / faultline_core::TICKS_PER_SECOND as f32);
         let scale = crate::prefs::unit_scale();
-        let ramp = |id| views.get(&id).and_then(|v| v.doors).map(|d| (d[0] + d[1]) * 0.5);
+        let ramp = |id| views.get(&id).and_then(|v| Some(((v.doors?[0] + v.doors?[1]) * 0.5, glam::Vec2::new(v.x, v.z))));
         let model = |id| g.entities.get(&id).and_then(|e| e.catalog_id.as_deref()).and_then(|c| models.get(&format!("u:{c}")));
         for r in m.world.strikes.raid.running(now, time, dt, scale, ramp, |x, z| ground(g, x, z), model) {
             let from = g.players.get(r.owner).map(|p| p.faction.key());
@@ -1576,7 +1580,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         };
         // Down the rope: hand over hand from the door, then onto the feet.
         let (x, y, z) = match m.world.ropes.iter().find(|r| r.0 == e.id) {
-            Some(&(_, top, t0)) => {
+            Some(&(_, top, t0, _)) => {
                 let k = ((time - t0) / SLIDE).clamp(0.0, 1.0);
                 let near = (k * 4.0 - 3.0).max(0.0);
                 (top.x + (x - top.x) * near, top.y - 0.6 + (y - top.y + 0.6) * k, top.z + (z - top.z) * near)
@@ -1658,14 +1662,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // over half a second: below zero its number, then how far.
             let to = if own_team && unseen(g, e) { 1.0 } else { 0.0 };
             v.unseen += (to - v.unseen).clamp(-dt * 2.0, dt * 2.0);
-            if v.unseen > 0.01 {
-                // Of a soldier there is too little for that, and of a submarine
-                // the water hides enough.
-                let thin = match mk {
-                    "inf" => 0.45,
-                    "ship" => 0.25,
-                    _ => 1.0,
-                };
+            // Not a soldier, there is too little of him: he has the eye over him.
+            if v.unseen > 0.01 && mk != "inf" {
+                // Of a submarine the water hides enough.
+                let thin = if mk == "ship" { 0.25 } else { 1.0 };
                 inst.tint[3] = -1.0 - (e.id as u32 % 62) as f32 - v.unseen.min(1.0) * thin * 0.9;
             }
             // Team-coloured outline, and the hit flash (see fs_model).
@@ -1734,7 +1734,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let tube = model.part("tube").is_some();
         // Of two guns side by side, only the one that fired runs back.
         let idle = model.part("tube2").map(|_| if v.shots % 2 == 0 { "tube" } else { "tube2" });
-        if def.is_some_and(|d| cat::n(d, "doors") > 0.0) {
+        if def.is_some_and(|d| cat::n(d, "doors") > 0.0 || cat::n(d, "ropes") > 0.0) {
             let d = &model.meta["doors"];
             let d = if d.is_array() { [point(&d[0]), point(&d[1])] } else { [Vec3::new(0.95, 0.1, 0.0), Vec3::new(-0.95, 0.1, 0.0)] };
             v.doors = Some(d.map(|p| base.transform_point3(p)));
@@ -1752,7 +1752,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let low = if e.tac.hover_until > g.tick { 1.0 } else { (1.5 - 1.9 * alt / fly_alt.max(1.0)).clamp(0.0, 1.0) };
                 if low > 0.0 && lift.is_none() {
                     let near = |u: &faultline_core::Entity| u.inside.is_none() && u.spec.class == faultline_core::UnitClass::Infantry && (u.x as f32 / 1000.0 - x).hypot(u.z as f32 / 1000.0 - z) < 8.0;
-                    let k = low * if g.entities.values().any(near) { 0.45 } else { 1.0 };
+                    let k = low * if g.entities.values().any(near) { 0.6 } else { 1.0 };
                     m.world.fx.downwash(Vec3::new(x, under, z), model.radius * scale * 0.75, k, dt);
                 }
                 if lift.is_some() {
@@ -1823,8 +1823,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         // Men climb aboard over the ramp when it comes back for them.
         let boarding = g.raids.iter().any(|r| r.chinook == Some(e.id) && r.stage == faultline_core::sim::raid::Stage::Boarding);
-        if e.tac.hover_until > g.tick && !boarding {
-            for top in v.doors.into_iter().flatten() {
+        if !boarding {
+            // The rope and the men on it go along while it settles.
+            if let Some(d) = v.doors.filter(|_| e.tac.hover_until > g.tick) {
+                m.world.ropes.iter_mut().filter(|r| r.3 == e.id).for_each(|r| r.1 = d[r.0 as usize % 2]);
+            }
+            // It stays down until the last man on it is off.
+            let hang = |top: &Vec3| e.tac.hover_until > g.tick || m.world.ropes.iter().any(|r| (r.1 - *top).length() < 1.5);
+            for top in v.doors.into_iter().flatten().filter(hang) {
                 let foot = Vec3::new(top.x, ground(g, top.x, top.z), top.z);
                 let Some(mi) = models.get("env:rope") else { continue };
                 let at = Mat4::from_translation(foot) * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2) * Mat4::from_scale(Vec3::new(0.06, 0.06, top.y - foot.y));

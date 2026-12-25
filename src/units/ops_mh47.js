@@ -3,19 +3,21 @@
    at its own height in flight. Brought to game size at the end. */
 import * as THREE from 'three';
 import { S } from '../kit.js';
+import { flagUV } from '../skins.js';
 import { HP, PI } from '../util.js';
 import { HELI, naca, spl } from './air.js';
 import { TAU, lat, GUNM, HOLE, SENS, cv, bar, rail, grow } from './west_kit.js';
 import { A, RED, GRN, at, onSkin } from './west_air.js';
 
 /* paints: dull infrared black-grey, its faded and its fresh patches, bare metal, soot, oil */
-const M = A(0x3e454d, .15, .62), D = A(0x292e33, .2, .6), L = A(0x515962, .15, .62), DARK = A(0x343a41, .12, .68), BARE = A(0x8b9299, .75, .4), WORN = A(0x68717a, .45, .5), SOOT = A(0x15171a, 0, .95), OIL = A(0x1a1d21, .1, .22), DUST = A(0x5b564e, 0, .95);
+/* the paint has a trace of glow: that keeps desert grime and plates off other vehicles away from it */
+const P0 = (hex, m, r) => [hex, 0, 0, m, .03, r], M = P0(0x3e454d, .15, .62), D = P0(0x292e33, .2, .6), L = P0(0x515962, .15, .62), DARK = P0(0x343a41, .12, .68), BARE = A(0x8b9299, .75, .4), WORN = A(0x68717a, .45, .5), SOOT = A(0x15171a, 0, .95), OIL = A(0x1a1d21, .1, .22), DUST = A(0x5b564e, 0, .95);
 const LINE = A(0x20242a, .1, .8), RIV = A(0x646d76, .2, .55), GL = [0x1c2429, 0, 0, .85, 0, .1], SKY = [0x586873, 0, 0, .9, 0, .12], BUB = [0x65747f, 0, 0, .9, 0, .07], PALE = A(0x9aa3a6, 0, .6), BLK = A(0x191c20, .1, .8), YEL = A(0xb0832a, .1, .5), GLOW = [0x767f78, 0, 0, 0, .1, .7], LENS = [0x2e3940, 0, 0, .8, 0, .12], TYRE = [0x1d1e20, 0, 0, 0, 0, .92];
 /* inside: quilted lining, deck, red seat webbing, all faintly lit by the green cabin lamps */
-const LIN = [0x39423d, 0, 0, 0, .05, .95], RIB = [0x59645d, 0, 0, .1, .05, .7], DECK = [0x2b302e, 0, 0, .1, .04, .8], SEAT = [0x521d1a, 0, 0, 0, .05, .9], WEB = [0x23282a, 0, 0, 0, .04, .9], EDGE = [0x35b08a, 0, 0, 0, .35, .4], LAMP = [0x4dffc0, 0, 0, 0, .9, .4], COCK = [0x1a1f1e, 0, 0, 0, .02, .9], SCREEN = [0x58e08a, 0, 0, 0, .5, .4], NVG = [0x1d5238, 0, 0, 0, .04, .3];
-const CLOTH = A(0x5b5642, 0, .95), VEST = A(0x2d2f28, 0, .95), POUCH = A(0x43432f, 0, .95), HELM = A(0x33363a, .1, .6), GLOVE = A(0x1f1f1d, 0, .95), BOOT = A(0x51462f, 0, .95);
-/* the holder's colour as old paint: a trace of glow keeps the game from rubbing it off on tight curves */
-const SIDE = [0xa8a8a8, 1, 0, .05, .03, .8];
+const LIN = [0x39423d, 0, 0, 0, .12, .95], RIB = [0x59645d, 0, 0, .1, .12, .7], DECK = [0x2b302e, 0, 0, .1, .11, .8], SEAT = [0x451a18, 0, 0, 0, .05, .9], WEB = [0x23282a, 0, 0, 0, .06, .9], EDGE = [0x35b08a, 0, 0, 0, .35, .4], LAMP = [0x4dffc0, 0, 0, 0, .9, .4], COCK = [0x1a1f1e, 0, 0, 0, .02, .9], SCREEN = [0x58e08a, 0, 0, 0, .5, .4], NVG = [0x1d5238, 0, 0, 0, .04, .3];
+const CLOTH = [0x5b5642, 0, 0, 0, .05, .95], VEST = [0x2d2f28, 0, 0, 0, .05, .95], POUCH = [0x43432f, 0, 0, 0, .05, .95], HELM = [0x33363a, 0, 0, .1, .05, .6], GLOVE = [0x1f1f1d, 0, 0, 0, .05, .95], BOOT = [0x51462f, 0, 0, 0, .05, .95];
+/* the holder's colour, off the sheet of flags: as plain side colour the game flakes it down to desert tan */
+const SIDE = [0xc4c4c4, 0, 0, .2, .03, .6], side = (b, m) => { const n = m.P.length / 3, [u, v] = flagUV('team', .5, .5), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(m.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(m.Q, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: n * 2 }, (_, i) => i & 1 ? v : u), 2)); b._add(g, SIDE, 0, 0, 0, 1, 1, 1, { uv: 1 }); };
 
 /* ---------------- surfaces ---------------- */
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -202,7 +204,7 @@ Object.assign(HELI, {
       for (const y of [3.95, 4.4]) { joint(J, K2, [y, s * .08], [y, s * .98]); rivets(V, K2, [y + .035, s * .1], [y + .035, s * .97], 20); }
       patch(fade, K2, 3.98, 4.47, s * .53, s * .81); patch(fade, K2, 3.4, 3.92, s * .33, s * .5);
        for (const [t, y] of [[.55, 4.2], [.6, 4.55], [.47, 4.4]]) joint(oil, K2, [5.2, s * t], [y, s * (t + .004)], .02, .014);
-      const m = sheet(), chip = sheet(); patch(m, K2, 4.46, 4.78, 0, s * .985, .026); patch(m, K2, 4.93, 5.2, 0, s * .03, .026); put(b, m, SIDE); for (const [y, t, w, h] of [[4.46, .1, .02, .03], [4.46, .27, .035, .022], [4.755, .34, .025, .025], [4.46, .52, .02, .035], [4.75, .6, .04, .03], [4.46, .74, .03, .025], [4.6, .82, .008, .06], [4.74, .9, .025, .04], [4.46, .93, .02, .03]]) patch(chip, K2, y, y + h, s * t, s * (t + w), .036); put(b, chip, D); if (s > 0) box(b, .37, .32, .012, 0, 4.62, te(4.62, .02), SIDE, { rx: .13 });
+      const m = sheet(), chip = sheet(); patch(m, K2, 4.46, 4.78, 0, s * .985, .026); patch(m, K2, 4.93, 5.2, 0, s * .03, .026); if (s > 0) m.quad([.185, 4.46, te(4.46, .026)], [-.185, 4.46, te(4.46, .026)], [-.185, 4.78, te(4.78, .026)], [.185, 4.78, te(4.78, .026)], [0, .13, -.99]); side(b, m); for (const [y, t, w, h] of [[4.46, .1, .02, .03], [4.46, .27, .035, .022], [4.755, .34, .025, .025], [4.46, .52, .02, .035], [4.75, .6, .04, .03], [4.46, .74, .03, .025], [4.6, .82, .008, .06], [4.74, .9, .025, .04], [4.46, .93, .02, .03]]) patch(chip, K2, y, y + h, s * t, s * (t + w), .036); put(b, chip, D);
       /* formation light strips: one a side on the post's shoulder, one a side along the edge of the roof */
       const g0 = sheet(), a = v => s > 0 ? v : PI - v; joint(g0, K2, [5.0, s * .42], [5.0, s * .6], .032, .026); joint(g0, F, [1.6, a(.96)], [.8, a(.96)], .032, .022); put(b, g0, GLOW);
       /* air outlets under the front cap, cooler intake with its slats in the raked front edge */
@@ -236,7 +238,7 @@ Object.assign(HELI, {
     for (const z of [2.0, .2, -1.6, -2.6, -4.3, -5.5, -6.6]) { const m = sheet(), lo = z < -5 ? an(z, CUT.find(c => c[0] < z)[1] - .02) : -.55, n = 8; for (let i = 0; i < n; i++) { const p = lo + (PI - 2 * lo) * i / n, q = lo + (PI - 2 * lo) * (i + 1) / n, k = up(G, z, (p + q) / 2).map(v => -v), a = G(z, p, -.07), c = G(z, q, -.07); m.quad(a, c, add(c, [0, 0, .07]), add(a, [0, 0, .07]), k); m.quad(a, c, G(z, q), G(z, p), [0, 0, -1]); } put(b, m, RIB); }
     b.sym(s => {
       /* seats folded up along the walls, straps, light strips, pipes under the roof */
-      for (const [d, z, col] of [[3.7, .35, SEAT], [1.9, -2.45, WEB]]) { box(b, .05, .5, d, s * 1.02, 1.42, z, col, { bevel: 0, rz: s * .12 }); box(b, .04, .42, d, s * 1.13, 2.0, z, col, { bevel: 0 }); } for (let i = 0; i < 5; i++) box(b, .025, 1.1, .05, s * 1.06, 1.72, 1.9 - i * 1.15, BLK, { bevel: 0, rz: s * .08 }); bar(b, [s * .98, 1.68, 2.3], [s * .98, 1.68, -3.5], .025, BARE, 5); bar(b, [s * 1.0, 1.18, 2.3], [s * 1.0, 1.18, -3.5], .025, BARE, 5);
+      for (const [d, z, col] of [[2.3, 1.05, WEB], [1.9, -1.05, SEAT], [1.4, -2.7, WEB]]) { box(b, .05, .5, d, s * 1.02, 1.42, z, col, { bevel: 0, rz: s * .12 }); box(b, .04, .42, d, s * 1.13, 2.0, z, col, { bevel: 0 }); } for (let i = 0; i < 5; i++) box(b, .025, 1.1, .05, s * 1.06, 1.72, 1.9 - i * 1.15, BLK, { bevel: 0, rz: s * .08 }); bar(b, [s * .98, 1.68, 2.3], [s * .98, 1.68, -3.5], .025, BARE, 5); bar(b, [s * 1.0, 1.18, 2.3], [s * 1.0, 1.18, -3.5], .025, BARE, 5);
       for (const z of [3, 1, -1, -3, -5]) box(b, .06, .035, .5, s * .62, 2.93, z, LAMP, { bevel: 0 }); rail(b, [[s * .86, 2.78, 4], [s * .86, 2.78, -5.4], [s * .84, 2.72, -7.2]], .025, RIB, 5); rail(b, [[s * 1.14, 1.5, -4.6], [s * 1.15, 1.95, -5.5], [s * 1.08, 2.3, -6.6]], .03, RIB, 5);
       box(b, .2, .34, .5, s * 1.02, 2.2, -5.0, [0x4a514c, 0, 0, .2, .04, .7]); b.cyl(.07, .4, s * 1.06, 1.75, -4.75, s > 0 ? A(0x8c1f18, .2, .5) : RIB, { seg: 8 });
       /* cockpit end: bulkhead with the way through, racks behind the pilots */

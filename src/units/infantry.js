@@ -16,7 +16,7 @@ const TAN = 0x84704e, BRN = 0x54422e, BLK = 0x232220, OLV = 0x4a4f35;
 const SCRIM = [0x3a4526, 0x6b6a3c, 0x2a2f1c, 0x4f4428, 0x55632f], CLAY = 0xa08860;
 const KIT = {
   ranger: { tex: 'ranger', nat: 'usa', boot: { hex: TAN, sole: 0x5c4c36, lace: 0x5a4a34 }, glove: 0x5f573f, belt: 0x6e6244, hel: ['high', { nvg: 2, rails: 1, box: 1, light: 1 }], eyes: 1, cups: 0x2b2c2a, vest: 1, knee: 1 },
-  delta: { tex: 'ranger', tint: 0xa9b18f, legs: 0xa9b18f, tape: 1, body: SP.fatigues, boot: { hex: 0x84704e, cup: 0x625440, mid: 0x5a4f3c, sole: 0x241f19, lace: 0x4a3e2c }, glove: 0x51452f, lid: SP.lid, marks: SP.bands },
+  delta: { tex: 'ranger', tint: 0xbcc3a2, legs: 0xbcc3a2, tape: 1, body: SP.fatigues, boot: { hex: 0x84704e, cup: 0x625440, mid: 0x5a4f3c, sole: 0x241f19, lace: 0x4a3e2c }, glove: 0x51452f, lid: SP.lid, marks: SP.bands },
   seal: { tex: 'sas', cloth: ['stormcorps', 'cloth'], trou: ['stormcorps', 'cloth'], tint: 0x979fcc, legs: 0x979fcc, rough: .5, suit: 1, boot: { hex: 0x1a1c1e, sole: 0x0c0d0e, shaft: .135, top: .047, rough: .62 }, glove: 0x2a2d32 },
   tommy: { tex: 'tommy', nat: 'uk', boot: { hex: BRN, sole: 0x2a231c, lace: 0x3a2e20 }, glove: 0x2e2e26, belt: 0x3c402b, hel: ['mk7', { nvg: 1 }], net: SCRIM, vest: 1 },
   sas: { tex: 'sas', nat: 'uk', boot: { hex: 0x3a3226, sole: 0x1e1a16, lace: 0x2e2820 }, glove: 0x1f2022, belt: 0x25271f, beret: 0xb09764, ears: 0x23241f, vest: 1, knee: 1 },

@@ -53,7 +53,8 @@ impl Hover {
                 let d = q - self.at;
                 (self.vel.dot(d.normalize_or_zero()) >= slow(d.length())).then_some(q)
             }
-            None => None,
+            // Arrived: the order is gone a moment before the speed is.
+            None => self.stop.filter(|s| (*s - to).length() < 3.0),
         };
         let n = (dt / 0.02).ceil().max(1.0);
         let h = dt / n;
