@@ -246,7 +246,7 @@ fn open_line(m: &crate::terrain::TerrainMap, from: (i32, i32), eyes: f64, to: (i
 /// How many hill guns a bot wants, and from when on, seconds. Enemies come up
 /// one ramp only now and then: a second gun would stand idle.
 const BOT_GUNS: usize = 1;
-const BOT_FROM: f64 = 240.0;
+const BOT_FROM: u64 = 240;
 
 fn milli(p: P) -> (i32, i32) {
     ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32)
@@ -283,6 +283,9 @@ impl Game {
 
     /// The hill gun this player would build, if there is room for another.
     fn bot_hill_gun(&self, owner: usize) -> Option<(String, UnitSpec)> {
+        if self.tick < BOT_FROM * u64::from(TICKS_PER_SECOND) {
+            return None;
+        }
         let f = self.players[owner].faction.key();
         let catalog = crate::data::GameCatalog::embedded();
         let lists = |v: &serde_json::Value| v.as_array().is_some_and(|l| l.iter().any(|r| r == "hillgun"));
@@ -303,10 +306,10 @@ impl Game {
 
     /// Puts a hill gun, or the Firebase that becomes one, on the edge of the
     /// bot's own high ground, over the ramp the enemy has to take.
-    pub(super) fn bot_hill_guns(&mut self, owner: usize, builder: EntityId, base: P, foe: P, gate: &levels::Ramp, t: f64) {
+    pub(super) fn bot_hill_guns(&mut self, owner: usize, builder: EntityId, base: P, foe: P, gate: &levels::Ramp) {
         // Looked at every 12 seconds, no two bots at once.
         let turn = self.tick / u64::from(TICKS_PER_SECOND) % 12 == owner as u64 % 12;
-        let (true, Some((id, spec))) = (turn && t > BOT_FROM, self.bot_hill_gun(owner)) else { return };
+        let (true, Some((id, spec))) = (turn, self.bot_hill_gun(owner)) else { return };
         let catalog = crate::data::GameCatalog::embedded();
         let Some(gun) = catalog.building(&id) else { return };
         let up = json_truthy(&gun["up"]);

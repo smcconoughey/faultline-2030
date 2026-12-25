@@ -1343,7 +1343,7 @@ impl Game {
         if let (true, Some(gate)) = (smart && t <= a.misc_at, gate) {
             let free = |b: &&&Seen| !assigned.contains(&b.id) && self.entities.get(&b.id).is_some_and(|e| matches!(e.order, Order::Idle));
             if let Some(b) = builders.iter().find(free).map(|b| b.id) {
-                self.bot_hill_guns(owner, b, base, foe_home, &gate, t);
+                self.bot_hill_guns(owner, b, base, foe_home, &gate);
             }
         }
 
