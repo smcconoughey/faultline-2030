@@ -36,12 +36,14 @@ used = set()
 
 def where(sid):
     """File of a source: a DVIDS id, aporee_x_y, fa:<gun>/<take>, <pack>:<file>,
-    or fx:<take> for one of the game's own, built before."""
+    ia:<item> on archive.org, or fx:<take> for one of the game's own, built before."""
     if sid.isdigit():
         return f"{SRC}/dv/{sid}/a.m4a"
     if sid.startswith("aporee_"):
         return glob.glob(f"{SRC}/ap/{sid}/a.*")[0]
     pack, f = sid.split(":")
+    if pack == "ia":
+        return glob.glob(f"{SRC}/ia/{f}/a.[wf]*")[0]
     if pack == "fx":
         return f"{OUT}/{f}.ogg"
     if pack == "fa":
@@ -1012,35 +1014,57 @@ def rotor(s, revs, blades, w, f, body, bright, air=0.35, phase=0.0, rough=0.08):
     return norm(round_(y, s) * gusts(s, 0.16))
 
 
-def turning(x, r):
-    """A loop played `r` times as fast: as many whole turns as fit eight seconds."""
-    x = np.atleast_2d(x)
-    L = int(round(x.shape[1] / r))
-    p = np.arange(L) * x.shape[1] / L
-    return np.stack([np.interp(p, np.arange(x.shape[1] + 1), np.append(c, c[0])) for c in x])
-
-
 def wide(x, d=0.0007):
     """A mono loop on two speakers, the right one a hair later."""
     return np.stack([x, np.roll(x, n(d))])
 
 
+def flyby(sid, t, s, rate, hiss, near, xf=1.0, k=1.5):
+    """A helicopter going over, held where it is loudest: `s` seconds from `t`,
+    cleaned with the background at `hiss`. The air has taken the top of it, so
+    every beat gets some back (`near`)."""
+    want = (s + xf + 0.2) * rate
+    x, bg = read(sid, t, want, 2), read(sid, hiss, 3.5, 2)
+    x = np.stack([pitch(quiet(hp(c, 35), hp(b, 35), k, 0.12), rate) for c, b in zip(x, bg)])
+    x = even(x, 0.85, 0.9)
+    m = x.mean(0)
+    beat = lp(np.abs(bp(m, 90, 1100)), 55)
+    beat = np.maximum(beat, 0) / (np.quantile(beat, 0.97) + 1e-9)
+    air = np.stack([bp(rng.standard_normal(len(m)), 900, 5000) for _ in range(2)])
+    return norm(x) + near * air * np.minimum(beat, 1.4) ** 2
+
+
 def loop_littlebird(i):
-    # Six short blades at eight turns a second: a buzz, with the tail's above it.
+    # A light helicopter by the pad, turned up until its three blades pass as
+    # often as six: a buzz. The blades close by are made.
     s = 6.0
+    real = ring(flyby("ia:helicopter_202212", 404, s, 1.92, 449, 0.05, k=0.6), s, 1.0)
     main = rotor(s, 48, 6, 0.0011, 165, 0.006, 6500, 0.5, rough=0.14)
-    tail_ = hum(s, [(206 * k, 0.5 / k ** 0.8) for k in range(1, 9)])
     whine = hum(s, [(2470, 0.5), (4940, 0.2), (3310, 0.25)])
-    wash = wrapnoise(s, 500, 4500) * (0.6 + 0.4 * np.sin(2 * np.pi * 48 * tt(s)))
-    return hp(np.concatenate([main, main]), 70)[n(s):][None] * [[1.0], [0.93]] + wide(norm(tail_) * 0.17 * gusts(s, 0.3) + norm(whine) * 0.03 + wash * 0.16 * gusts(s, 0.3))
+    x = norm(real) * 0.75 + wide(main * 0.5 + norm(whine) * 0.02)
+    return np.stack([hp(np.concatenate([c, c]), 75)[n(s):] for c in x])
 
 
 def loop_blackhawk(i):
     # Four long blades, seventeen a second: each one is a chop.
-    s = 6.0
-    main = weight(rotor(s, 26, 4, 0.0019, 104, 0.013, 2300, 1.1, rough=0.12), 0.3)
-    rec = norm(lp(turning(takes("loop-heli", 1, 8.0, 2), 0.84)[:, :n(s + 1)], 2600))
-    return wide(main, 0.0005) + ring(rec, s, 0.8) * 0.5 + wide(hum(s, [(79, 0.10), (158, 0.06), (1130, 0.02)]))
+    s = 7.0
+    x = ring(flyby("ia:MarineOne_201604", 22.4, s, 0.9, 79, 0.10), s, 0.9)
+    return x + wide(hum(s, [(79, 0.03), (158, 0.02)]))
+
+
+def loop_chinook(i):
+    # Two rotors through each other's air.
+    s = 8.0
+    x = ring(flyby("aporee_55447_63382", 43.6, s, 0.92, 0.5, 0.12), s, 0.9)
+    return np.stack([weight(c, 0.6) for c in x])
+
+
+def rotor_flare(i):
+    # It stands on its tail to stop, and every blade claps.
+    s = 2.8
+    x = flyby("aporee_55447_63382", [46.2, 48.3][i], s, [0.88, 0.92][i], 0.5, 0.2).mean(0)[:n(s)]
+    x = drive(np.sign(x) * np.abs(norm(x)) ** 1.25, 3.0)
+    return hp(x, 60) * np.interp(tt(s), [0, 0.7, 1.4, s], [0, 1, 0.9, 0]) ** 1.3
 
 
 def weight(x, k):
@@ -1048,32 +1072,6 @@ def weight(x, k):
     the mix has enough."""
     y = np.concatenate([x, x])
     return norm(y - (1 - k) * lp(y, 75))[len(x):]
-
-
-def tandem(s, revs, w=0.0024, bright=1900):
-    """Two rotors through each other's air: never quite evenly spaced."""
-    a = weight(rotor(s, revs, 3, w, 112, 0.015, bright, 1.6, 0.0, 0.10), 0.25)
-    b = weight(rotor(s, revs, 3, w * 1.3, 84, 0.020, bright * 0.7, 1.4, 0.38, 0.16), 0.25)
-    t = tt(s)
-    beat = 1 + 0.22 * np.sin(2 * np.pi * 2 / s * t)
-    return a * beat, b * (2 - beat)
-
-
-def loop_chinook(i):
-    s = 8.0
-    a, b = tandem(s, 30)
-    rumble = wrapnoise(s, 28, 130) * 0.35 + wrapnoise(s, 1500, 3800) * 0.05
-    x = np.stack([a + 0.75 * b, 0.75 * a + b]) + rumble + wide(hum(s, [(1420, 0.022), (2130, 0.014)]))
-    return np.tanh(1.3 * x / np.abs(x).max()) / np.tanh(1.3)
-
-
-def rotor_flare(i):
-    # It stands on its tail to stop, and every blade claps.
-    s = 2.8
-    a, b = tandem(s, [10, 11][i], 0.0018, 3000)
-    x = np.tanh(2.2 * (a + 0.8 * b)) + lp(white(s), 260) * 0.25
-    t = tt(s)
-    return x * np.interp(t, [0, 0.7, 1.3, s], [0, 1, 0.9, 0]) ** 1.3
 
 
 GUN_RATE = 62
