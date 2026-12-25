@@ -3185,7 +3185,7 @@ impl Game {
                 || e.parked
                 || e.sweep.is_some()
                 || e.tac.covert.disguised
-                || (matches!(e.order, Order::Idle) && aircraft::is_jet(e))
+                || (matches!(e.order, Order::Idle) && (aircraft::is_jet(e) || self.lies_low(e)))
                 // The strike plan picks these drones' targets.
                 || (aircraft::is_fixed_wing(e) && e.mission.as_ref().is_some_and(|m| m.doc == "fleet"))
             {
