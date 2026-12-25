@@ -55,8 +55,10 @@ function blades(b, name, x, y, z, R, n, c, st, o = {}) {
   for (let i = 0; i < n; i++) {
     const a = (o.a0 ?? .4) + i * TAU / n, L = [...(o.root || [[.05, .5, 0, .4], [.11, .5, 0, .4], [.14, 1, 0, .16]]), ...st], k = L.length - (o.cap || 2);
     b.loft(L.slice(0, k + 1).map(foilAt), x, y, z, col, { axis: 'x', ry: a, crease: 1.1 }); b.loft(L.slice(k).map(foilAt), x, y, z, o.tip || 0xb9b48a, { axis: 'x', ry: a, crease: 1.1 });
-    b.box(R * .09, .11, c * .6, x + Math.cos(a) * R * .085, y + .05, z - Math.sin(a) * R * .085, 'm', { ry: a, bevel: .02 }); bar(b, [x + Math.cos(a + .5) * hr * 1.1, y - .26, z - Math.sin(a + .5) * hr * 1.1], [x + Math.cos(a + .22) * R * .08, y + .02, z - Math.sin(a + .22) * R * .08], .018, 's', 5);
-    b.cyl(.03, c * .7, x + Math.cos(a) * R * .12, y + .06, z - Math.sin(a) * R * .12, 's', { rx: HP, ry: a, seg: 6 });
+    /* grips long enough go out of sight with the blades at speed (rotor.rs keeps what is within .14 of the radius) */
+    const [gl, ga, gp, gk] = o.long ? [.14, .1, .16, .05] : [.09, .085, .12, .08];
+    b.box(R * gl, .11, c * .6, x + Math.cos(a) * R * ga, y + .05, z - Math.sin(a) * R * ga, 'm', { ry: a, bevel: .02 }); bar(b, [x + Math.cos(a + .5) * hr * 1.1, y - .26, z - Math.sin(a + .5) * hr * 1.1], [x + Math.cos(a + .22) * R * gk, y + .02, z - Math.sin(a + .22) * R * gk], .018, 's', 5);
+    b.cyl(.03, c * .7, x + Math.cos(a) * R * gp, y + .06, z - Math.sin(a) * R * gp, 's', { rx: HP, ry: a, seg: 6 });
   }
 }
 function tailBlades(b, x, y, z, R, n, c, s = 1, o = {}) {
@@ -287,8 +289,8 @@ function chinook(b, o = {}) {
   /* long radio aerial on stand-offs, probe, blade aerials, hooks under the belly */
   rail(b, [[.95, 2.86, 4.7], [1.2, 3.02, 4.1], [1.2, 3.02, -2.2], [.95, 2.86, -2.6]], .018, 'k', 5); for (const z of [3.1, 2.0, .9, -.2, -1.3]) bar(b, [1.2, 3.02, z], [1.0, 2.8, z], .014, 'k', 4); bar(b, [-.1, 1.62, 7.5], [-.1, 1.7, 8.1], .025, 'm', 5);
   for (const z of [4.4, -.2, -3.3]) b.box(.03, .24, .22, z > 4 ? .3 : 0, .72, z, 'd'); for (const z of [2.4, 0, -2.4]) b.box(.16, .14, .16, 0, .78, z, 'k', { bevel: .02 }); b.cyl(.05, .1, 0, 5.4, -6.75, RED, { seg: 10 });
-  const st = [[.27, 1, 0, .13], [.6, 1, 0, .11], [.93, 1, 0, .09], [.94, 1, 0, .09], [1, .72, -.16, .08]], root = [[.05, .34, 0, .5], [.12, .34, 0, .5], [.19, .5, 0, .24]];
-  blades(b, 'rotor', 0, 4.11, 5.93, 9.144, 3, .81, st, { root, hub: .3, mast: .3, droop: .012, tip: o.tip || [0x24272a, 0, 0, .5, 0, .5] }); blades(b, 'rotor2', 0, 5.6, -5.93, 9.144, 3, .81, st, { root, hub: .3, mast: .3, droop: .012, tip: o.tip || [0x24272a, 0, 0, .5, 0, .5], dir: -1, a0: .4 + PI / 3 });
+  const st = [[.27, 1, 0, .13], [.6, 1, 0, .11], [.93, 1, 0, .09], [.94, 1, 0, .09], [1, .72, -.16, .08]], root = o.long ? [[.04, .34, 0, .5], [.16, .34, 0, .5], [.19, .5, 0, .24]] : [[.05, .34, 0, .5], [.12, .34, 0, .5], [.19, .5, 0, .24]];
+  blades(b, 'rotor', 0, 4.11, 5.93, 9.144, 3, .81, st, { root, long: o.long, hub: .3, mast: .3, droop: .012, tip: o.tip || [0x24272a, 0, 0, .5, 0, .5] }); blades(b, 'rotor2', 0, 5.6, -5.93, 9.144, 3, .81, st, { root, long: o.long, hub: .3, mast: .3, droop: .012, tip: o.tip || [0x24272a, 0, 0, .5, 0, .5], dir: -1, a0: .4 + PI / 3 });
   b.meta.mh = 6.1;
 }
 

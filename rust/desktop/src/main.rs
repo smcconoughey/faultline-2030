@@ -1451,6 +1451,9 @@ impl App {
                             }
                         }
                     }
+                    if let Source::Local(g) = &mut m.src {
+                        landing::dev(g);
+                    }
                     // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre
                     // (or near FL_DUEL_AT=<x>,<z>), FL_DUEL_GAP metres either side of it.
                     let at: Vec<i32> = std::env::var("FL_DUEL_AT").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).map(|f| (f * 1000.0) as i32).collect()).unwrap_or_default();
