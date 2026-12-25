@@ -193,6 +193,8 @@ pub enum Mode {
     FireAt,
     Guard,
     Sweep,
+    /// Helicopters with ropes: pick where the men go down.
+    RopeDown,
     Mission(String),
     Power(String),
     /// Recruiters: pick a civilian to win over.

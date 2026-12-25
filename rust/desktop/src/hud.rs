@@ -785,6 +785,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             ),
             Mode::Guard => ("Guard area".into(), "click where"),
             Mode::Sweep => ("Sweep for mines".into(), "click an area"),
+            Mode::RopeDown => ("Rope down".into(), "click where, or press the button again for right here"),
             Mode::Mission(doc) => (format!("{} zone", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")), "click where"),
             Mode::AttackMove => ("Attack move".into(), "click the destination"),
             Mode::FireAt => ("Force attack".into(), "click ground, a bridge or a building"),
@@ -1758,6 +1759,12 @@ fn press(m: &mut Match, b: &Btn, shift: bool) {
 
 /// Everybody out of whatever is selected.
 fn unload(m: &mut Match) {
+    // Those with ropes fly to where they are told; asked twice, it is here and now.
+    if m.mode != Some(Mode::RopeDown) && crate::ops::can_rope(m) {
+        m.mode = Some(Mode::RopeDown);
+        return;
+    }
+    m.mode = None;
     let g = m.game();
     let laden = |e: &Entity| e.owner == m.me && g.seats(e) > 0 && !g.occupants(e).is_empty();
     let carriers: Vec<EntityId> = m.sel.iter().filter(|id| g.entities.get(id).is_some_and(laden)).copied().collect();
@@ -2383,7 +2390,8 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             Act::Haul,
         ));
     }
-    if units.iter().any(|e| g.seats(e) > 0) {
+    // The helicopters of a night raid follow their own plan.
+    if units.iter().any(|e| g.seats(e) > 0 && !e.tac.raid) {
         let craft = units.iter().filter(|e| g.seats(e) > 0).all(|e| faultline_core::sim::naval::is_naval(e));
         let ropes = units.iter().filter(|e| g.seats(e) > 0).all(|e| cat::def_of(e).is_some_and(|d| cat::n(d, "ropes") > 0.0));
         let word = if ropes { "Rope down" } else { "Unload" };
@@ -2396,7 +2404,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 desc: if craft {
                     "Everyone aboard goes down the ramp onto dry ground within 16 m. Right-click the craft with ground units selected to board them from the beach; send it to a point ashore and it lands them there."
                 } else if ropes {
-                    "Everyone aboard goes down by rope on this spot, on the move too, and the helicopter flies on. Over open water it makes for the nearest shore first: only SEALs jump in. A click on one of the men on the card lets out just him. To load it, select soldiers and right-click the helicopter."
+                    "Click where the men go down: it flies there and ropes everyone out. Press twice to let them out right here, even in flight. Over water only SEALs jump, the rest go to the nearest shore. To load it, select soldiers and right-click the helicopter."
                 } else {
                     "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board."
                 }
@@ -2408,6 +2416,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         );
         b.key = keys::cap(Action::Unload);
         b.off = !b.tip.req.is_empty();
+        b.on = m.mode == Some(Mode::RopeDown);
         out.push(b);
     }
     out

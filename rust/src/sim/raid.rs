@@ -19,7 +19,7 @@ pub const GROUND: u64 = 45 * TPS;
 pub const WAIT: u64 = 7 * TPS;
 /// One man every so many ticks up the ladder, from this far round it.
 const CLIMB: u64 = 6;
-const REACH: i64 = 9000;
+pub const REACH: i64 = 9000;
 /// The last one aboard is up the ramp after this.
 const RAMP: u64 = 45;
 /// A headquarters counts as held after this, with raiders this close to its

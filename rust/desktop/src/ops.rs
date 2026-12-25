@@ -5,9 +5,9 @@ use crate::skin::Skin;
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{cat, world, Match, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Vec2};
-use faultline_core::sim::raid::{Raid, Stage, GROUND, REACH, WAIT};
 use faultline_core::sim::naval;
-use faultline_core::{Entity, EntityId, EntityKind, Game, GameEvent, Order, UnitClass, TICKS_PER_SECOND};
+use faultline_core::sim::raid::{Raid, Stage, HOLD, REACH, WAIT};
+use faultline_core::{Command, Entity, EntityId, EntityKind, Game, GameEvent, Order, UnitClass, TICKS_PER_SECOND};
 
 const TPS: u64 = TICKS_PER_SECOND as u64;
 
@@ -63,6 +63,25 @@ pub fn boarding(m: &mut Match, c: EntityId, n: usize) {
     let sent = g.entities.values().filter(|e| e.owner == m.me && matches!(e.order, Order::Enter { target } if target == c)).count().max(n);
     if sent as i32 > free {
         m.msg(&format!("The {name} has {free} free {}: {} stay behind.", if free == 1 { "seat" } else { "seats" }, sent as i32 - free), MsgKind::Info, Some("room"));
+    }
+}
+
+/// The helicopters with ropes among those selected, with men aboard.
+fn laden(m: &Match, ids: &[EntityId]) -> Vec<EntityId> {
+    let g = m.game();
+    ids.iter().copied().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me && !e.tac.raid && has(e, "ropes") && !g.occupants(e).is_empty())).collect()
+}
+
+pub fn can_rope(m: &Match) -> bool {
+    !laden(m, &m.sel).is_empty()
+}
+
+pub fn rope_down(m: &mut Match, units: Vec<EntityId>, x: i32, z: i32) {
+    let ids = laden(m, &units);
+    if ids.is_empty() {
+        m.msg("Nobody aboard.", MsgKind::Info, Some("ropes"));
+    } else if m.submit(Command::UnloadAt { ids, x, z }) {
+        m.ping(x, z, theme::sig(0x66ff99));
     }
 }
 
@@ -136,8 +155,9 @@ pub fn chips(g: &Game, e: &Entity) -> Vec<(String, String)> {
         let seen = g.players.iter().any(|p| p.team != own && !g.hidden(p.team, e));
         out.push(("Enemy".into(), if seen { "Sees them" } else { "Doesn't see them" }.into()));
     }
-    if e.tac.ashore.is_some() {
-        out.push(("Unloading".into(), "At the nearest shore".into()));
+    if let Some((x, z, _)) = e.tac.ashore {
+        let left = f64::from(e.x - x).hypot(f64::from(e.z - z)) / f64::from(e.spec.speed_milli.max(1));
+        out.push(("Rope down".into(), format!("In {} s", left.ceil())));
     }
     out
 }
@@ -156,13 +176,9 @@ fn stand(g: &Game, r: &Raid) -> Option<(String, bool)> {
         Stage::Roping => ("The team is going down".into(), false),
         Stage::Ground | Stage::Return if n == 0 => ("The team is lost".into(), true),
         Stage::Ground | Stage::Return => {
-            let left = match craft.filter(|_| r.stage == Stage::Return) {
-                Some(c) => (f64::from(c.x - r.at.0).hypot(f64::from(c.z - r.at.1)) / f64::from(c.spec.speed_milli.max(1))).ceil() as u64,
-                None => secs(GROUND.saturating_sub(since)),
-            };
+            let left = secs(r.pickup.unwrap_or(0).saturating_sub(g.tick));
             if let Some((_, held)) = r.held {
-                let hold = faultline_core::sim::raid::HOLD;
-                (format!("Holding the headquarters: {} of {} s  ·  pick-up in {}", held / TICKS_PER_SECOND, hold / TICKS_PER_SECOND, theme::clock(left as f64)), false)
+                (format!("Holding the headquarters: {} of {} s  ·  pick-up in {}", held / TICKS_PER_SECOND, HOLD / TICKS_PER_SECOND, theme::clock(left as f64)), false)
             } else {
                 (format!("{taken}Pick-up in {}  ·  {there} of {n} at the spot", theme::clock(left as f64)), left <= 15 && there < n)
             }
@@ -201,6 +217,19 @@ pub fn clocks(ui: &mut egui::Ui, p: &Painter, m: &mut Match, screen: Rect, top: 
             let men = r.team.iter().copied().filter(|id| g.entities.get(id).is_some_and(|e| e.inside.is_none())).collect();
             lines.push(("Night Raid".into(), text, bad, Some(r.at), men));
         }
+    }
+    for r in g.raids.iter() {
+        let Some((hq, held)) = r.held.filter(|h| g.entities.get(&h.0).is_some_and(|e| e.owner == m.me)) else { continue };
+        let at = g.entities.get(&hq).map(|e| (e.x, e.z));
+        lines.push(("Raiders at your headquarters".into(), format!("{} s to drive them off", (HOLD - held.min(HOLD)).div_ceil(TICKS_PER_SECOND)), true, at, Vec::new()));
+    }
+    for r in g.raids.iter().filter(|r| r.prisoner == Some(m.me)) {
+        let craft = r.chinook.and_then(|c| g.entities.get(&c)).filter(|c| g.sees(g.players[m.me].team, c));
+        lines.push(("Your commander is taken".into(), "Shoot down the Chinook before it leaves the map".into(), true, craft.map(|c| (c.x, c.z)), Vec::new()));
+    }
+    for (i, q) in g.players.iter().enumerate().filter(|(_, q)| q.captive_until > tick) {
+        let who = if i == m.me { "Your commander is a prisoner".into() } else { format!("Commander of {} captured", m.seats.get(i).map_or("", |s| s.name.as_str())) };
+        lines.push((who, format!("No powers for {}", theme::clock(secs(q.captive_until - tick) as f64)), i == m.me, None, Vec::new()));
     }
     for c in m.hud.charges.iter().filter(|c| c.mine) {
         lines.push((format!("Charge on the {}", c.name), format!("goes off in {} s", secs(c.due - tick)), false, Some(c.at), Vec::new()));
