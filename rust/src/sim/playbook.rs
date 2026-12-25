@@ -35,24 +35,24 @@ const fn row(general: &'static str, open: [u8; CLASSES], later: [u8; CLASSES], s
 
 // Planes, helicopters, drones, tanks, IFVs, artillery, air defence, infantry, other vehicles.
 const BOOKS: [Playbook; 18] = [
-    row("c_air", [0, 20, 0, 15, 20, 0, 5, 28, 12], [42, 12, 6, 12, 8, 0, 5, 12, 3], &["c_apache"]),
-    row("c_armor", [0, 0, 0, 35, 25, 0, 5, 25, 10], [0, 10, 0, 42, 18, 8, 6, 13, 3], &["c_abrams"]),
-    row("c_ops", [0, 20, 0, 0, 20, 0, 5, 40, 15], [10, 26, 22, 0, 8, 6, 6, 18, 4], &["c_reaper"]),
-    row("m_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 4, 0, 56, 12, 6, 6, 16, 0], &["m_t90"]),
+    row("c_air", [0, 20, 0, 0, 30, 0, 5, 33, 12], [48, 16, 0, 0, 13, 0, 6, 14, 3], &["c_apache"]),
+    row("c_armor", [0, 0, 0, 38, 27, 0, 5, 30, 0], [0, 6, 0, 48, 20, 8, 6, 12, 0], &["c_abrams"]),
+    row("c_ops", [0, 20, 0, 0, 0, 0, 5, 45, 30], [10, 28, 24, 0, 0, 8, 6, 18, 6], &["c_reaper"]),
+    row("m_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 0, 0, 60, 12, 6, 6, 16, 0], &["m_t90"]),
     row("m_arty", [0, 0, 10, 20, 20, 15, 5, 30, 0], [0, 0, 8, 10, 10, 48, 6, 18, 0], &["m_msta"]),
-    row("m_air", [0, 25, 0, 20, 20, 0, 5, 30, 0], [20, 34, 0, 8, 8, 0, 5, 20, 5], &["m_hind"]),
-    row("a_swarm", [0, 0, 25, 0, 0, 5, 5, 45, 20], [0, 0, 46, 8, 0, 4, 6, 24, 12], &["a_fpv"]),
-    row("a_demo", [0, 0, 10, 15, 0, 15, 5, 35, 20], [0, 0, 6, 8, 0, 44, 6, 16, 20], &["a_scud", "a_grad"]),
+    row("m_air", [0, 25, 0, 0, 30, 0, 5, 35, 5], [22, 38, 0, 0, 12, 0, 6, 18, 4], &["m_hind"]),
+    row("a_swarm", [0, 0, 30, 10, 0, 5, 5, 45, 5], [0, 0, 50, 10, 0, 4, 6, 26, 4], &["a_fpv"]),
+    row("a_demo", [0, 0, 0, 20, 0, 15, 5, 38, 22], [0, 0, 0, 10, 0, 46, 6, 16, 22], &["a_scud", "a_grad"]),
     row("a_ghost", [0, 0, 10, 0, 0, 0, 5, 40, 45], [0, 0, 10, 0, 0, 10, 6, 28, 46], &["a_saboteur", "a_technical"]),
     row("b_armour", [0, 0, 0, 30, 35, 0, 5, 30, 0], [0, 6, 0, 36, 24, 14, 6, 14, 0], &["b_challenger"]),
-    row("b_air", [0, 20, 0, 10, 20, 0, 5, 30, 15], [38, 14, 8, 10, 8, 0, 5, 13, 4], &["b_typhoon", "b_wildcat"]),
-    row("b_sf", [0, 0, 0, 0, 15, 0, 5, 45, 35], [0, 14, 8, 0, 6, 8, 6, 34, 24], &["b_sniper"]),
+    row("b_air", [0, 20, 0, 0, 30, 0, 5, 45, 0], [40, 16, 10, 0, 12, 0, 6, 16, 0], &["b_typhoon", "b_wildcat"]),
+    row("b_sf", [0, 0, 0, 0, 0, 0, 5, 50, 45], [0, 16, 8, 0, 0, 10, 6, 34, 26], &["b_sniper"]),
     row("r_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 6, 0, 54, 12, 8, 6, 14, 0], &["r_t90m"]),
     row("r_arty", [0, 0, 5, 15, 25, 15, 5, 35, 0], [2, 0, 12, 8, 10, 46, 6, 16, 0], &["r_msta"]),
     row("r_vdv", [0, 15, 10, 0, 15, 0, 5, 40, 15], [8, 28, 12, 0, 20, 0, 6, 20, 6], &["r_ka52"]),
     row("k_arty", [0, 0, 5, 15, 20, 20, 5, 35, 0], [0, 0, 8, 10, 10, 46, 6, 20, 0], &["k_koksan"]),
     row("k_storm", [0, 10, 15, 10, 10, 0, 5, 50, 0], [6, 20, 10, 10, 6, 2, 6, 40, 0], &[]),
-    row("k_missile", [0, 0, 0, 30, 20, 0, 5, 35, 10], [4, 0, 6, 16, 8, 38, 6, 14, 8], &["k_chonma"]),
+    row("k_missile", [0, 0, 0, 30, 20, 0, 5, 35, 10], [6, 0, 0, 16, 8, 42, 6, 12, 10], &["k_chonma"]),
 ];
 
 pub(super) fn of(general: &str) -> Option<&'static Playbook> {
@@ -67,6 +67,13 @@ impl Playbook {
     pub(super) fn signature(&self, def: &Value) -> bool {
         def["gen"] == self.general || def["id"].as_str().is_some_and(|id| self.sig.contains(&id))
     }
+}
+
+/// A unit every general of the nation has.
+fn common(def: &Value) -> bool {
+    let id = &def["id"];
+    def["gen"].is_null()
+        && crate::data::GameCatalog::embedded().raw()["generals"].as_object().into_iter().flat_map(|g| g.values()).filter(|g| g["f"] == def["f"]).all(|g| !g["without"].as_array().is_some_and(|w| w.contains(id)))
 }
 
 pub(super) fn class_of(def: &Value) -> usize {
@@ -114,6 +121,11 @@ pub(super) struct Plan {
     wish: Option<(usize, i32)>,
     /// What the army and the queues are worth.
     pub worth: f64,
+    /// More money than it can spend and nearly all the army it may have: then
+    /// only the mix counts.
+    full: bool,
+    /// In the opening everybody may lean on the nation's basics.
+    early: bool,
 }
 
 impl Plan {
@@ -127,17 +139,45 @@ impl Plan {
     pub(super) fn wished(&self, class: usize) -> bool {
         self.wish.is_some_and(|w| w.0 == class)
     }
+    /// Whether there is enough of one kind, by what lives and by what was
+    /// bought lately: a quarter of the army, or 8% for what every general of
+    /// the nation has. What he is known for has no limit.
+    pub(super) fn crowded(&self, a: &BotMemory, book: &Playbook, def: &Value, n: usize) -> bool {
+        let class = class_of(def);
+        if book.signature(def) {
+            return false;
+        }
+        let cost = def["cost"].as_f64().unwrap_or(0.0);
+        let basic = common(def) || class == INF && cost < 250.0;
+        let most = if self.early || class == AA || !basic { 0.25 } else if a.men_short && class == INF { 0.12 } else { 0.08 };
+        let bought = def["id"].as_str().and_then(|id| a.bought.get(id)).copied().unwrap_or(0.0);
+        n >= 2 && (n + 1) as f64 * cost > self.worth.max(6_000.0) * most || bought + cost > a.bought.values().sum::<f64>().max(6_000.0) * most
+    }
+    pub(super) fn few_men(&self) -> bool {
+        self.count[INF] < 10
+    }
     /// What has to stay in the bank after buying one of this class. While what
-    /// he fights with is well short of its share, the rest stops at its floor:
-    /// twice that under attack.
+    /// he fights with is well short of its share, the rest stops at a floor,
+    /// a lower one once there is some sort of army.
     pub(super) fn leave(&self, class: usize, hot: bool) -> i32 {
-        let few = self.count[class] < FLOOR[class] * if hot { 2 } else { 1 };
+        let floor = FLOOR[class] / if self.worth < if hot { 6_000.0 } else { 3_500.0 } { 1 } else { 2 };
+        let few = self.count[class] < floor;
         let saved = match self.wish {
             Some((c, cost)) if c != class && self.gap(class) < self.gap(c) * 0.6 && !few => cost,
             _ => 0,
         };
         let (have, want) = (self.have[class], self.want[class]);
-        let over = if few { 0 } else if have > want * 1.7 + 0.06 { 6_000 } else if have > want * 1.3 + 0.03 { 1_500 } else { 0 };
+        let over = if few {
+            0
+        } else if have > want * 1.3 + 0.03 && self.full {
+            i32::MAX / 4
+        } else if have > want * 1.7 + 0.06 {
+            6_000
+        } else if have > want * 1.3 + 0.03 {
+            1_500
+        } else {
+            0
+        };
         saved.max(over)
     }
 }
@@ -151,9 +191,10 @@ fn share(v: f64, all: f64) -> f64 {
 }
 
 impl Game {
-    /// `flush`: with more money than it can spend.
+    /// `flush`: more money than it can spend. `full`: and nearly all the army
+    /// it may have.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn bot_plan(&self, owner: usize, a: &mut BotMemory, book: &Playbook, units: &[&Seen], buildings: &[&Seen], offers: &[Offer], enemy_air: bool, flush: bool, t: f64) -> Plan {
+    pub(super) fn bot_plan(&self, owner: usize, a: &mut BotMemory, book: &Playbook, units: &[&Seen], buildings: &[&Seen], offers: &[Offer], enemy_air: bool, flush: bool, full: bool, t: f64) -> Plan {
         let catalog = crate::data::GameCatalog::embedded();
         let f = self.force(owner);
         let fights = |d: &Value| d["role"].is_null() && !truthy(&d["naval"]) && !truthy(&d["auto"]);
@@ -165,11 +206,16 @@ impl Game {
         }
         // What lives and what was bought in the last minutes count alike: a
         // class that dies as fast as it is trained must not swallow everything.
-        a.bought.iter_mut().for_each(|b| *b *= 0.997);
-        let (worth, bought): (f64, f64) = (live.iter().sum(), a.bought.iter().sum());
+        a.bought.values_mut().for_each(|b| *b *= 0.997);
+        a.bought.retain(|_, b| *b > 20.0);
+        let mut spent = [0.0; CLASSES];
+        for (id, b) in &a.bought {
+            spent[catalog.unit(id).map_or(LIGHT, class_of)] += b;
+        }
+        let (worth, bought): (f64, f64) = (live.iter().sum(), spent.iter().sum());
         let have: [f64; CLASSES] = std::array::from_fn(|c| {
             let now = share(live[c], worth);
-            if bought > 1_000.0 { (now + share(a.bought[c], bought)) / 2.0 } else { now }
+            if bought > 1_000.0 { (now + share(spent[c], bought)) / 2.0 } else { now }
         });
         let late = ((t - 240.0) / 120.0).clamp(0.0, 1.0);
         let mut ideal: [f64; CLASSES] = std::array::from_fn(|c| (f64::from(book.open[c]) * (1.0 - late) + f64::from(book.later[c]) * late) / 100.0);
@@ -211,7 +257,7 @@ impl Game {
             _ => a.lack = lack.map(|role| (role.to_owned(), t)),
         }
 
-        let mut plan = Plan { have, want, count, wish: None, worth };
+        let mut plan = Plan { have, want, count, wish: None, worth, full, early: t < 300.0 };
         if !flush && t > a.save_since && worth > 1_500.0 {
             plan.wish = offers
                 .iter()
@@ -227,6 +273,7 @@ impl Game {
         } else if t - a.save_since > 90.0 {
             a.save_since = t + 20.0;
         }
+        a.saving = plan.wish.map_or(0, |w| w.1);
         plan
     }
 }

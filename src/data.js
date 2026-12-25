@@ -415,36 +415,39 @@ for (const g in OWN) { GENERALS[g].only = [GENERALS[g].sig, ...OWN[g]]; for (con
    empty. Everything stays in the game; an empty list gives a general the nation's whole roster back. The campaign
    and armies without a general never lose anything. `lacks` is what the lobby says about it. */
 const WITHOUT = {
-  c_air: ['c_medic', 'c_sniper', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas', 'c_altius'],
-  c_armor: ['c_sniper', 'c_avenger', 'c_himars', 'c_leonidas', 'c_raptor', 'c_reaper', 'c_altius'],
-  c_ops: ['c_abrams', 'c_paladin', 'c_jammer', 'c_leonidas', 'c_apache', 'c_raptor'],
-  m_tank: ['m_hacker', 'm_medic', 'm_sniper', 'm_phl', 'm_wingloong', 'm_flanker', 'm_wolf', 'wolfbay', 'cyber'],
+  c_air: ['c_abrams', 'c_reaper', 'c_medic', 'c_sniper', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas', 'c_altius'],
+  c_armor: ['c_humvee', 'c_sniper', 'c_avenger', 'c_himars', 'c_leonidas', 'c_raptor', 'c_reaper', 'c_altius'],
+  c_ops: ['c_abrams', 'c_bradley', 'c_paladin', 'c_jammer', 'c_leonidas', 'c_apache', 'c_raptor'],
+  m_tank: ['m_hacker', 'm_medic', 'm_sniper', 'm_phl', 'm_wingloong', 'm_flanker', 'm_hind', 'm_balloon', 'airfield', 'm_wolf', 'wolfbay', 'cyber'],
   m_arty: ['m_brem', 'm_phl', 'm_hind', 'm_flanker', 'm_balloon', 'm_wolf', 'wolfbay'],
-  m_air: ['m_hacker', 'm_sniper', 'm_brem', 'm_msta', 'm_phl', 'm_wingloong', 'cyber'],
-  a_swarm: ['a_saboteur', 'a_breacher', 'a_grad', 'a_scud'],
-  a_demo: ['a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'],
+  m_air: ['m_t90', 'm_hacker', 'm_sniper', 'm_brem', 'm_msta', 'm_phl', 'm_wingloong', 'cyber'],
+  a_swarm: ['a_technical', 'a_saboteur', 'a_breacher', 'a_grad', 'a_scud'],
+  a_demo: ['a_fpv', 'a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'],
   a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_scud'],
   b_armour: ['b_sniper', 'b_jackal', 'b_archer', 'b_wildcat', 'b_typhoon', 'b_protector'],
-  b_air: ['b_medic', 'b_sniper', 'b_dragonfire', 'b_archer'],
-  b_sf: ['b_challenger', 'b_dragonfire', 'b_apache', 'b_typhoon'],
+  b_air: ['b_jackal', 'b_challenger', 'b_medic', 'b_sniper', 'b_dragonfire', 'b_archer'],
+  b_sf: ['b_warrior', 'b_challenger', 'b_dragonfire', 'b_apache', 'b_typhoon'],
   r_tank: ['r_shturm', 'r_sniper', 'r_tigr', 'r_btr', 'r_krasukha', 'r_tornado', 'r_lancet', 'r_su34', 'r_su57'],
   r_arty: ['r_motor', 'r_sniper', 'r_tigr', 'r_bmp3', 'r_t90m', 'r_lancet', 'r_ka52', 'r_su57'],
   r_vdv: ['r_shturm', 'r_btr', 'r_bmp3', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tornado', 'r_su34'],
   k_arty: ['k_sniper', 'k_bulsae', 'k_chonma', 'k_kamikaze', 'k_mig29'],
   k_storm: ['k_bulsae', 'k_koksan', 'k_chonma', 'k_saetbyol'],
-  k_missile: ['k_mortar', 'k_sniper', 'k_koksan', 'k_kamikaze'],
+  k_missile: ['k_mortar', 'k_sniper', 'k_koksan', 'k_kamikaze', 'k_saetbyol'],
 };
 const LACKS = {
-  c_air: 'artillery, jammers, medics and snipers', c_armor: 'jets, drones and rocket launchers', c_ops: 'tanks except by airdrop, howitzers and fighters',
-  m_tank: 'jets, strike drones, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'artillery, hackers and recovery tanks',
-  a_swarm: 'rocket trucks, Scuds and saboteurs', a_demo: 'mortars, medics, saboteurs and snipers', a_ghost: 'tanks, mortars, Scuds and medics',
-  b_armour: 'jets, drones and scout cars', b_air: 'artillery, lasers, medics and snipers', b_sf: 'tanks, Apaches and jets',
+  c_air: 'tanks, artillery, strike drones and medics', c_armor: 'Humvees, jets, drones and rocket launchers', c_ops: 'tanks except by airdrop, IFVs, howitzers and fighters',
+  m_tank: 'all aircraft, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'battle tanks, artillery and hackers',
+  a_swarm: 'Technicals, rocket trucks, Scuds and saboteurs', a_demo: 'drones, medics, saboteurs and snipers', a_ghost: 'tanks, mortars, Scuds and medics',
+  b_armour: 'jets, drones and scout cars', b_air: 'tanks, Jackals, artillery and snipers', b_sf: 'tanks, IFVs, Apaches and jets',
   r_tank: 'jets, attack drones and rocket launchers', r_arty: 'helicopters, stealth jets and heavy armor', r_vdv: 'tanks and artillery',
-  k_arty: 'jets, suicide drones and modern tanks', k_storm: 'heavy guns, strike drones and modern tanks', k_missile: 'howitzers, mortars and suicide drones',
+  k_arty: 'jets, suicide drones and modern tanks', k_storm: 'heavy guns, strike drones and modern tanks', k_missile: 'howitzers, mortars and drones',
 };
 for (const g in WITHOUT) Object.assign(GENERALS[g], { without: WITHOUT[g], lacks: LACKS[g] });
 /* Where the nation's opening hands out something a general goes without. */
+GENERALS.c_armor.opening = { units: [{ id: 'c_ranger' }, { id: 'c_ranger' }, { id: 'c_javelin' }], plan: 'Two Ranger squads and a Javelin team start with you. For the first five minutes the Airfield goes up 30% faster for 25% less, but tanks cost 20% more. Hold with infantry, then let the armor roll.' };
+GENERALS.a_demo.opening = { units: [{ id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_rpg' }], plan: OPENING.ashfall.plan.replace('an FPV drone start', 'an RPG team start').replace('cost half, drones 25% less, and infantry', 'cost half and infantry') };
 GENERALS.b_armour.opening = { units: [{ id: 'b_rifle' }, { id: 'b_nlaw' }, { id: 'b_sapper' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'A Rifle Section, an NLAW team and a Royal Engineer start with you, all Elite.') };
+GENERALS.b_air.opening = GENERALS.b_armour.opening;
 GENERALS.r_arty.opening = { units: [{ id: 'r_orlan' }, { id: 'r_shturm' }, { id: 'r_shturm' }], plan: OPENING.russia.plan.replace('two motor riflemen', 'two assault teams') };
 GENERALS.k_missile.opening = { units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rpg' }], plan: OPENING.korea.plan.replace('a mortar team start', 'an RPG team start').replace('cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less', 'cost 25% less and Infiltration Tunnels 40% less') };
 

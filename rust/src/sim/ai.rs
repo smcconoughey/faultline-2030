@@ -202,12 +202,15 @@ pub struct BotMemory {
     /// before then when it lies ahead.
     #[serde(default)]
     pub save_since: f64,
-    /// What it trained of late, by class, and the works it needs for more of
+    /// What it trained of late, by value, and the works it needs for more of
     /// what its general wants, since when (`playbook.rs`).
     #[serde(default)]
-    pub bought: [f64; 9],
+    pub bought: BTreeMap<String, f64>,
     #[serde(default)]
     pub lack: Option<(String, f64)>,
+    /// What it keeps in the bank for the next of those units.
+    #[serde(default)]
+    pub saving: i32,
     /// Enemy army seen lately, by value: infantry, light, heavy, aircraft.
     #[serde(default)]
     pub seen_army: [f64; 4],
@@ -756,6 +759,9 @@ impl Game {
             }
             let at = build_order.iter().position(|r| r == "depot").map_or(0, |i| i + 1);
             build_order.splice(at..at, first.map(str::to_owned));
+            // And the second before the base is full: four stands are soon taken.
+            let at = build_order.iter().enumerate().filter(|(_, r)| *r == "depot").nth(1).map_or(build_order.len(), |(i, _)| i + 1);
+            build_order.insert(at, "airfield".into());
         }
         // One doctrine for the match, never the safe one (JS `A.pick`),
         // weighted by each option's `bot` value so a nation's bot leans on
@@ -1212,7 +1218,7 @@ impl Game {
             }
             // A Hard bot with money to burn adds factories rather than sit on it.
             let rich = sharp && credits > 7000;
-            if want.is_none() && credits > 2500 && a.extra < if credits > FLUSH && sharp { 30 } else if rich { 18 } else { 10 } {
+            if want.is_none() && credits > 2500 + a.saving && a.extra < if credits > FLUSH && sharp { 30 } else if rich { 18 } else { 10 } {
                 let skip = [
                     "ied",
                     "decoy",
@@ -1642,7 +1648,7 @@ impl Game {
                         }
                     }
                 }
-                (book, self.bot_plan(owner, a, book, &all_units, &buildings, &offers, enemy_air, flush, t))
+                (book, self.bot_plan(owner, a, book, &all_units, &buildings, &offers, enemy_air, flush, flush && (bulk + jets.len()) * 10 > cap * 7, t))
             });
             for b in &buildings {
                 if !b.done || b.queue.len() >= per_building || b.role == "hq" {
@@ -1701,15 +1707,12 @@ impl Game {
                     }
                     let mut leave = reserve;
                     if let Some((book, plan)) = &plan {
-                        // One kind is never more than a quarter of the army,
-                        // unless the general is known for it.
-                        let all = n + buildings.iter().flat_map(|b| &b.queue).filter(|q| *q == id).count() + 1;
-                        if all > 2 && all as f64 * list_cost > plan.worth.max(8_000.0) * 0.25 && !book.signature(def) {
+                        if plan.crowded(a, book, def, n + buildings.iter().flat_map(|b| &b.queue).filter(|q| *q == id).count()) {
                             continue;
                         }
                         let class = playbook::class_of(def);
                         score *= plan.pull(class);
-                        if !(a.men_short && has_k("capt") && list_cost < 400.0) {
+                        if !(a.men_short && has_k("capt") && list_cost < 400.0 && plan.few_men()) {
                             leave += plan.leave(class, hot);
                         }
                     } else if list_cost < 250.0 && !has_k("capt") && n >= 4 || def["armor"] == "inf" && list_cost < 350.0 && n >= 6 + (t / 100.0) as usize {
@@ -1746,7 +1749,7 @@ impl Game {
                         );
                         if done.is_ok() {
                             let class = playbook::class_of(def);
-                            a.bought[class] += def["cost"].as_f64().unwrap_or(0.0);
+                            *a.bought.entry(def["id"].as_str().unwrap_or_default().to_owned()).or_default() += def["cost"].as_f64().unwrap_or(0.0);
                             if plan.as_ref().is_some_and(|p| p.1.wished(class)) {
                                 a.save_since = t;
                             }
@@ -2393,7 +2396,7 @@ impl Game {
 
         // Firebases older than 20 s become TOW, radar or C-RAM firebases,
         // those that command the way up howitzers.
-        if self.players[owner].credits > 700 {
+        if self.players[owner].credits > 700 + a.saving {
             let role_of = |e: &Entity| abilities::unit_def(e).and_then(|d| d["role"].as_str());
             let mine: Vec<&Entity> = self
                 .entities
@@ -2434,7 +2437,7 @@ impl Game {
         }
 
         // Coalition fits kits to tanks and spotters when flush.
-        if self.players[owner].faction.has_trait("kits") && self.players[owner].credits > 900 {
+        if self.players[owner].faction.has_trait("kits") && self.players[owner].credits > 900 + a.saving {
             let pick = army
                 .iter()
                 .find(|u| !u.kit && tagged(u.def, "tank"))
