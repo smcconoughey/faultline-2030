@@ -109,7 +109,7 @@ export function infantry(b, o) {
   if (o.crew) { for (const n of ['L', 'R']) { const h = o.crew.hands[n], f = unit(h.f), nn = unit(h.n); H[n] = { f, n: nn, curl: h.curl ?? .92, elbow: h.elbow, w: h.w || wrist(h.p, f, nn) }; } }
   else if (K.gun) {
     /* builders report where the support hand goes, so measure on a scratch model first */
-    gun = GUN[K.gun](scratch(b)); const s = gun.support; hold('R', G, [-.004, -.04, -.006], [.2, -.22, 1], [1, 0, -.12], .95); hold('L', G, [.004, s[1], K.aim ? s[2] - .02 : s[2]], ...(gun.hand || [[-.72, -.1, .72], [-.35, .93, .05], .72]));
+    gun = GUN[K.gun](scratch(b)); const s = gun.support; hold('R', G, ...(gun.grip || [[-.004, -.04, -.006], [.2, -.22, 1], [1, 0, -.12], .95])); hold('L', G, [.004, s[1], K.aim ? s[2] - .02 : s[2]], ...(gun.hand || [[-.72, -.1, .72], [-.35, .93, .05], .72]));
     H.R.elbow = K.aim ? [-.6, -.9, -.1] : [-.28, -1, -.35]; H.L.elbow = [.16, -1, .02];
     parts.push(() => { A('R')(); carry(b, G, () => GUN[K.gun](b)); }); b.meta.muzzle = at(G, 0, .05, gun.muzzle);
   } else if (K.launch) {
