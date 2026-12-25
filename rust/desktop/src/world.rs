@@ -277,6 +277,9 @@ struct Mark {
     ring: f32,
     /// A building's plot: its turn, half-width and half-depth.
     plot: Option<[f32; 3]>,
+    /// How far above the ground its ring lies: a house in a town has it round
+    /// the roof, or it runs across the ones in front.
+    lift: f32,
     building: bool,
 }
 
@@ -1819,6 +1822,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 world: (x, y, z),
                 ring,
                 plot: def.filter(|_| building).map(|d| { let (w, l) = cat::halves(d); [building_yaw(e), w, l] }),
+                lift: 0.0,
                 building,
             });
         }
@@ -1907,6 +1911,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     world: (site.x, site.y, site.z),
                     ring,
                     plot: Some([-site.rot, site.w * 0.5, site.d * 0.5]),
+                    lift: roof,
                     building: true,
                 });
             }
@@ -2438,7 +2443,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             } else {
                 theme::sig(0xff3b2f)
             };
-            unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate, mk.plot);
+            // An empty house is only of use to somebody selected.
+            if picked || !neutral || mk.lift == 0.0 || !sel.is_empty() {
+                let (x, y, z) = mk.world;
+                unit_ring(&painter, (x, y + mk.lift, z), mk.ring, mk.r, c, picked, hostile && !m.spectate, mk.plot);
+            }
         }
     }
     // Trench cover, drawn on the ground: a band along each line in its
