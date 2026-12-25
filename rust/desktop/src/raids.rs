@@ -150,16 +150,19 @@ impl Staging {
             // An infrared strobe, for those with goggles on: ours.
             let beat = (now * 0.9).fract();
             if own {
-                // Between its blinks a chemlight marks the spot.
-                fx.dot(at + Vec3::Y * 0.2, [0.7, 1.7, 0.95], 0.55);
-                fx.dot(at + Vec3::Y * 0.2, [0.1, 0.32, 0.17], 3.4);
+                // Between its blinks a chemlight marks the spot. Its glow lies on the
+                // ground: a wide sprite this low would be cut off in a straight line.
+                fx.dot(at + Vec3::Y * 0.4, [0.7, 1.7, 0.95], 0.6);
+                if night > 0.0 {
+                    fx.shine.push(([at.x, at.y + 1.0, at.z, 6.0], [0.6 * night, 1.5 * night, 0.85 * night, 1.1 * night]));
+                }
             }
             if own && (beat < 0.07 || (0.16..0.23).contains(&beat)) {
-                let p = at + Vec3::Y * 0.35;
+                let p = at + Vec3::Y * 0.75;
                 fx.dot(p, [1.5, 2.4, 1.7], 0.85);
-                fx.dot(p, [0.35, 0.8, 0.45], 2.6);
+                fx.dot(p, [0.5, 1.1, 0.65], 1.3);
                 if night > 0.0 {
-                    fx.shine.push(([p.x, p.y + 1.2, p.z, 9.0], [3.0 * night, 5.5 * night, 3.6 * night, 4.0 * night]));
+                    fx.shine.push(([p.x, p.y + 0.8, p.z, 9.0], [3.0 * night, 5.5 * night, 3.6 * night, 4.0 * night]));
                 }
             }
             // By day a little smoke once it is on its way: everybody can see that.
