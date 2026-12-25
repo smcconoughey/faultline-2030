@@ -77,7 +77,8 @@ Object.assign(IFV, {
 });
 
 /* road wheel, bumper and body fittings of the Safir jeep */
-const BLACK = [0x1b1c1c, 0, 0, .4, 0, .6], RIM = [0x232524, 0, 0, .5, 0, .5], CLOTH = [0x4a4438, 0, 0, 0, 0, .95];
+/* the jeep stands a little larger than life, or it is lost among the others from high up */
+const JEEP = M_TANK * 1.12, BLACK = [0x1b1c1c, 0, 0, .4, 0, .6], RIM = [0x232524, 0, 0, .5, 0, .5], CLOTH = [0x4a4438, 0, 0, 0, 0, .95];
 Object.assign(SPG, {
   /* BvS 10 Viking with the 81 mm mortar: two tracked cars on one steering joint, 7.6 x 2.34 m. Measured off a side view: wedge bow,
      raked windscreen with the angular post between its panes, roof at 2.17 m; the second car is a closed locker in front and an open
@@ -123,7 +124,8 @@ Object.assign(SPG, {
     b.box(1.7, .84, .03, 0, 1.52, -1.875, HOLE, { bevel: 0 }); for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) if ((i * 5 + j * 3) % 7) { const x = -.7 + i * .2, y = 1.24 + j * .24; b.cyl(.052, .06, x, y, -1.9, [0x46503a, 0, 0, .1, 0, .6], { rx: HP, seg: 10 }); b.cyl(.03, .02, x, y, -1.935, 'm', { rx: HP, seg: 6 }); }
     crate(b, .5, .22, .3, .72, 1.12, -2.86, 0x4c5a3a); crate(b, .34, .2, .44, -.8, 1.11, -2.2, 0x4c5a3a); for (let i = 0; i < 3; i++) b.cyl(.045, .5, -.86 + i * .12, 1.16, -2.78, [0x3a4232, 0, 0, .1, 0, .6], { rx: HP, seg: 8 });
     b.sym(s => rail(b, X(s, [[1.02, 1.1, -3.52], [1.02, 1.78, -3.66], [.0, 1.86, -3.66]]), .022, 'd', 5)); roll(b, 0, 1.76, -3.56, 1.9, .16, CANVAS);
-    sitter(b, -.66, 1.42, -2.62, 0x5c5a40, 0x4a4a34, [.35, .4], { hat: 0x55573c });
+    /* loader on the right-hand bench, facing the tube from the side */
+    { const l = b.parts.get('body'), n = l.length; sitter(b, 0, 1.42, 0, 0x5c5a40, 0x4a4a34, [.35, .4], { hat: 0x55573c }); for (let i = n; i < l.length; i++) l[i].rotateY(HP).translate(-.84, 0, -2.36); }
     /* 81 mm tube on its turntable, carried at sixty degrees */
     b.part('turret', [0, 1.02, -2.42]);
     lat(b, [[.001, 0], [.48, 0], [.48, .05], [.3, .08], [.24, .14], [.001, .14]], 0, 1.03, -2.42, 'd', { axis: 'y', seg: 22, crease: .4 }); b.sph(.09, 0, 1.2, -2.6, 'm', { seg: 10 });
@@ -184,6 +186,6 @@ Object.assign(CAR, {
     /* pale sand with big round black blotches and black front mudguards, as one of the parade Safirs wears it */
     const spots = [[.66, .93, 1.14, .3], [-.66, .93, 1.14, .3], [.04, 1.16, .88, .27], [.66, .88, .3, .27], [-.68, .72, .1, .25], [.7, .98, -1.3, .32], [-.7, .92, -1.12, .33], [-.2, .84, -1.74, .27], [.5, 1.0, 1.5, .1]];
     bands(b, 0xb9af90, [[0x232220, (x, y, z) => max(...spots.map(([a, c, d, r], i) => r + .02 * sin(z * 9 + i) + .02 * sin(y * 8 + i * 3) - Math.hypot(x - a, y - c, z - d)))]], ['body'], .2);
-    b.meta.mh = 2.3; lifts(b, M_TANK, [[.6, 1.0, 1.4], [.62, 1.12, -1.6]]); grow(b, M_TANK);
+    b.meta.mh = 2.3; lifts(b, JEEP, [[.6, 1.0, 1.4], [.62, 1.12, -1.6]]); grow(b, JEEP);
   },
 });
