@@ -543,7 +543,7 @@ hillgun('meridian', { dmg: 115, range: 40, reload: 6, o: { splash: 5, minRange: 
 hillgun('ashfall', { dmg: 85, range: 38, reload: 5.5, o: { splash: 4.5, minRange: 8 } }, { hp: 1900, cost: 250, stealth: 1, show: 6 },
   'A captured D-30 in a pit of rocks and tyres, under a net. Hidden from the enemy until it fires, then in plain sight for 6 seconds. A lighter shell and thinner walls than the others.');
 /* the American gun is out; the other nations' gun turrets take theirs as an upgrade once they are listed here */
-const HILL_GUNS_OUT = ['uk', 'russia', 'meridian'];
+const HILL_GUNS_OUT = ['uk', 'russia', 'meridian', 'ashfall'];
 for (const f of HILL_GUNS_OUT) if (f === 'korea') { B.korea_turret.w.hill = 1; B.korea_turret.desc += ' ' + HILL; } else { B[f + '_turret'].ups = ['hillgun']; B[f + '_turret'].desc += ` Can be upgraded into a ${F[f].names.hillgun} that commands the ground below a hill.`; }
 B.korea_power.desc = 'An old coal-fired plant. Cheap and slow to build. Low power halves production and shuts down defenses.'; Object.assign(B.korea_power, { cost: 600, time: 14 });
 B.russia_heavy.desc = 'Vehicles and aircraft cost 15% less and the Armour Works builds 20% faster.';
