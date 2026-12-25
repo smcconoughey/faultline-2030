@@ -229,6 +229,8 @@ impl Game {
                             t.id,
                             (i64::from(r.base) * i64::from(scale) / 1000 / 2
                                 * t.perks.taken(r.kind, true)
+                                / 1000
+                                * hillguns::through_earth(t, r.kind)
                                 / 1000) as i32,
                         ))
                     } else {

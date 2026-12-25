@@ -30,7 +30,7 @@ export const F = {
     key: 'coalition', traits: ['kits', 'logi'], powers: ['tomahawk', 'ewjam', 'harm', 'airlift', 'mop'], name: 'United States', short: 'USA', force: 'Joint Task Force Lancer', answer: 'See first. Scouts and drones mark, and a marked target dies fast. You win by marking.', ui: '#6fa8dc', usesPower: true,
     paint: [0xc4a877, 0xb39668, 0x9c8259], pat: 0, dark: 0x34322c, accent: 0xd8dde2,
     blurb: 'US Army, Marines and Air Force. Networked precision: everything sees 10% farther, soldiers and vehicles shoot 5% farther, aircraft build 15% faster, scouts mark targets for artillery and aircraft, and every vehicle can take a field kit. The best supply chain in the world takes 8% off every unit, and they still cost the most, so every loss hurts.',
-    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex', bunker: 'Bunker', tower: 'Guard Tower', traps: 'Tank Traps', mine: 'AT Mine', sandbag: 'Sandbag Line', wire: 'Concertina Wire', mgnest: 'MG Nest' },
+    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', hillgun: 'Howitzer Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex', bunker: 'Bunker', tower: 'Guard Tower', traps: 'Tank Traps', mine: 'AT Mine', sandbag: 'Sandbag Line', wire: 'Concertina Wire', mgnest: 'MG Nest' },
     builder: 'c_dozer', hauler: 'c_chinook',
     mods: { sight: { all: 1.1 }, range: { inf: 1.05, veh: 1.05 }, time: { air: .85 }, cost: { inf: .92, veh: .92, air: .92 } },
     trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin', 'c_engineer', 'c_medic', 'c_sniper'], factory: ['c_humvee', 'c_avenger', 'c_guardian', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas'], airfield: ['c_apache', 'c_valor', 'c_raptor', 'c_reaper', 'c_cca', 'c_gunship', 'c_f35'], tech: ['c_altius'] },
@@ -403,6 +403,8 @@ const BR = {
   fb_cram: { size: 2, hp: 3400, cost: 500, time: 9, power: -2, sight: 36, det: 12, up: 1, pd: { range: 26, reload: .55, mag: 8, rearm: 8 }, w: W('autocannon', 18, 28, .12, { aa: true, ag: false, proj: 'tracer', heavy: 1 }) },
   fb_tow: { size: 2, hp: 3400, cost: 500, time: 9, power: -1, sight: 38, det: 12, up: 1, w: W('missile', 150, 36, 2.4, { proj: 'missile' }) },
   fb_radar: { size: 2, hp: 3000, cost: 400, time: 9, power: -2, sight: 46, det: 34, up: 1, cbr: 95 },
+  /* a howitzer dug in to command the ground below; each nation's own gun is set further down */
+  hillgun: { size: 3, hp: 3200, cost: 700, time: 12, power: 0, sight: 32, det: 10, up: 1, req: ['barracks', 'factory'], w: W('arty', 120, 40, 5.5, { splash: 5, minRange: 10, proj: 'arc', hill: 1 }) },
   heavy: { size: 6, hp: 5500, cost: 1800, time: 26, power: -4, req: 'factory', excl: 'cyber' },
   cyber: { size: 4, hp: 3000, cost: 1600, time: 22, power: -3, req: 'tech', excl: 'heavy', income: 32 },
   pillbox: { size: 2, hp: 3600, cost: 350, time: 8, power: 0, sight: 30, det: 10, req: 'barracks', gar: 4 },
@@ -434,6 +436,7 @@ const BINFO = {
   dropzone: ['Late economy', 'A cargo flight delivers $1,200 every 90 seconds. The aircraft can be shot down on the way in.'],
   relay: ['Network', 'Every enemy your team can see counts as marked for datalink. Enemy artillery that fires from the fog anywhere on the map is shown and marked for 15 seconds. General powers recharge 20% faster.'],
   fb_cram: ['Point defense', 'Shoots down rockets, artillery, mortar rounds and drones. Eight intercepts, then 8 seconds to reload: a salvo bigger than its magazine gets through. Cannot stop guided missiles or hit ground targets.'], fb_tow: ['Anti-armor', 'Long-range guided missiles against vehicles.'],
+  hillgun: ['Hill gun', ''],
   fb_radar: ['Counter-battery radar', 'Shows and marks enemy artillery for 15 seconds the moment it fires. Idle Paladins and HIMARS in range fire back on their own. Detects hidden units.'],
   heavy: ['Macro commitment', 'Vehicles and aircraft cost 10% less and the Tank Works builds 20% faster. Cannot be combined with a Cyber Operations Hub.'],
   cyber: ['Economy and tech', 'Steady income. Unlocks Cyber Specialists, their Deep Cover upgrade and EMP shells for artillery. Cannot be combined with a Heavy Industry Complex.'],
@@ -479,7 +482,7 @@ for (const f in FIELDS) { const [size, deep, stands] = FIELDS[f]; Object.assign(
 B.coalition_airfield.req = 'power';
 Object.assign(B.meridian_barracks, { cost: 450, time: 10, hp: 4200 }); Object.assign(B.meridian_factory, { cost: 1500, time: 20, hp: 6000 }); Object.assign(B.meridian_airfield, { cost: 2000, time: 30 }); Object.assign(B.meridian_depot, { cost: 1300, time: 20, hp: 4600 }); Object.assign(B.meridian_tech, { time: 30 }); B.coalition_tech.bw = 2; B.coalition_relay.bw = 4; B.meridian_cyber.bw = 3; B.meridian_tech.bw = 1;
 B.coalition_tech.desc = 'Unlocks advanced units and doctrines. Supplies 2 bandwidth for autonomous units.'; B.coalition_relay.desc += ' Supplies 4 bandwidth.'; B.meridian_cyber.desc += ' Supplies 3 bandwidth.'; B.coalition_tech.cost = 1600; B.ashfall_tech.req = 'barracks';
-Object.assign(B.coalition_turret, { cost: 450, time: 8, power: 0, desc: 'Sandbagged gun pit. Upgrade it into a C-RAM, TOW or radar firebase.', ups: ['fb_cram', 'fb_tow', 'fb_radar'], w: W('bullet', 20, 24, .16, { aa: true, proj: 'tracer' }) });
+Object.assign(B.coalition_turret, { cost: 450, time: 8, power: 0, desc: 'Sandbagged gun pit. Upgrade it into a C-RAM, TOW, radar or howitzer firebase.', ups: ['fb_cram', 'fb_tow', 'fb_radar', 'hillgun'], w: W('bullet', 20, 24, .16, { aa: true, proj: 'tracer' }) });
 B.ashfall_turret.camo = B.ashfall_aa.camo = 1; U.a_scud.camo = U.a_mortar.camo = 1;
 B.ashfall_aa.w = W('autocannon', 26, 34, .16, { aa: true, ag: false, proj: 'tracer', heavy: 1 });
 /* every soldier from a barracks digs in when left in place; an engineer's dig-in or a sandbag line gets them there faster */
@@ -507,6 +510,10 @@ B.ashfall_super.desc = 'Launches a wave of twenty-four Shahed drones at a target
 B.uk_aa.w = W('sam', 90, 40, 1.6, { aa: true, ag: false, proj: 'missile' }); B.uk_aa.desc = 'CAMM missiles reach farther than any other land air defense.';
 B.russia_aa.w = W('sam', 100, 40, 1.8, { aa: true, ag: false, proj: 'missile' }); B.russia_aa.desc = 'Long-range surface-to-air missiles. Hits aircraft hard and far.';
 B.korea_turret.w = W('arty', 110, 46, 5, { splash: 5, minRange: 10, proj: 'arc' }); Object.assign(B.korea_turret, { cost: 800, time: 12, hp: 3600, cls: 'Long-range artillery', desc: 'A gun dug into a hillside, firing from a hardened bunker. Outranges every other base defense, but cannot hit anything closer than 10 m.' });
+/* the guns that command the ground below: `hill` is how far the dead ground grows for each metre of height (rust/src/sim/hillguns.rs) */
+const HILL = 'From high ground it reaches 2.5% farther for every metre it stands above the target, up to 30%, and sees that far down, but it cannot hit the ground close below the cliff.';
+B.korea_turret.w.hill = 1; B.korea_turret.desc += ' ' + HILL;
+Object.assign(B.coalition_hillgun, { size: 2, r: 2, hp: 3400, cost: 700, tags: ['bld', 'arty'], link: 1, excal: 3, w: W('arty', 130, 40, 5.5, { splash: 5, minRange: 10, proj: 'arc', hill: 1 }), desc: 'An M777 in a HESCO ring. Every third shell is an Excalibur: it does not scatter and follows a vehicle. Answers enemy guns that a Radar Firebase finds. ' + HILL });
 B.korea_power.desc = 'An old coal-fired plant. Cheap and slow to build. Low power halves production and shuts down defenses.'; Object.assign(B.korea_power, { cost: 600, time: 14 });
 B.russia_heavy.desc = 'Vehicles and aircraft cost 15% less and the Armour Works builds 20% faster.';
 B.uk_relay.desc = 'Every enemy your team can see counts as marked for datalink. Enemy artillery that fires from the fog anywhere on the map is shown and marked for 15 seconds. General powers recharge 20% faster.';

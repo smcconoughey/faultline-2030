@@ -120,6 +120,8 @@ fn lobbed(spec: &UnitSpec) -> bool {
 pub fn reach_mult(spec: &UnitSpec, base_milli: f64, dh: f64) -> f64 {
     if spec.class == UnitClass::Aircraft {
         1.0
+    } else if spec.hill_milli > 0 {
+        hillguns::reach_mult(dh)
     } else if lobbed(spec) {
         1.0 + (dh.min(CLIFF_CAP) - EDGE_CAP).max(0.0) * LOB_PER_UNIT_MILLI / 1000.0
     } else if direct_fire(spec.damage_kind) {
@@ -139,7 +141,7 @@ pub fn range_down_to(
     base: f64,
 ) -> f64 {
     let dh = terrain.map_or(0.0, |t| ground(t, shooter.x, shooter.z) - ground(t, x, z));
-    if dh > EDGE_CAP {
+    if dh > EDGE_CAP || shooter.spec.hill_milli > 0 {
         base * reach_mult(&shooter.spec, base, dh)
     } else {
         base

@@ -4106,6 +4106,7 @@ fn parse_any_command(v: &Value) -> Option<Command> {
                     },
                     splash_milli: 0,
                     min_range_milli: 0,
+                    hill_milli: 0,
                     burst: 1,
                     burst_gap_ticks: 0,
                     aa: true,

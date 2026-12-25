@@ -31,6 +31,8 @@ pub struct Vision {
     pub size: usize,
     pub half_extent_milli: i32,
     pub teams: BTreeMap<u8, TeamVision>,
+    #[serde(skip)]
+    pub(super) rims: hillguns::Rims,
 }
 
 fn bit(words: &[u64], i: usize) -> bool {
@@ -44,6 +46,7 @@ impl Vision {
         Self {
             size,
             half_extent_milli,
+            rims: hillguns::Rims::default(),
             teams: teams
                 .into_iter()
                 .map(|t| {
@@ -171,6 +174,7 @@ impl Game {
         for (team, x, z, r) in stamps {
             self.vision.stamp(team, x, z, r);
         }
+        self.watch_from_rims();
     }
 
     /// Whether `team` can see the entity now. With fog off only concealed
