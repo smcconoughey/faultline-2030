@@ -858,6 +858,8 @@ fn mirrored(i: TV) -> vec4<f32> {
   col = dusk(col);
   col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
   var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
+  // Sunlit ground throws its own light up onto the cliffs above it.
+  c += col * tone(0) * g.sun_col.rgb * (SUN / PI * g.sun.y * 0.55 * smoothstep(0.05, 0.6, 1.0 - wn.y) * (1.0 - 0.6 * sh)) * ao;
   c += point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
   if (is_snow) {
     // Shade on snow is a pale grey-blue, or blue soldiers are lost in it.
