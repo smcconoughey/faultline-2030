@@ -153,8 +153,9 @@ export function lid(b, J) {
   on(b, J, 'head');
   shell(b, J, { c: HC, hex: 0x84795a, edge: th => rimAt(HC, rimY(th), Math.hypot(RA[0] * Math.sin(th), RA[2] * Math.cos(th)) * .97), rad: (d, th, t) => lidR(d) * (1 + .025 * t ** 8), off: () => 0, lip: .92, nl: 22, nr: 6, rough: .72 });
   { const P = [], N = [], I = [], n = 18; for (let i = 0; i <= n; i++) { const g = i / n * TAU, y = rimY(g), x = Math.sin(g), z = Math.cos(g); for (const [k, u] of [[.95, .006], [.7, -.012]]) { P.push(at(F, HC[0] + RA[0] * x * k, y + u, HC[2] + RA[2] * z * k)); N.push(dirOf(F, x, -.6, z)); } if (i < n) I.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2); } put(b, { P, N, I }, () => lin(0x24231e), { rough: 1 }); }
-  /* loop fields for patches, the side's band round the back half */
+  /* loop fields for patches, the side's band round the back half and over the crown */
   for (const s of [-1, 0, 1]) line(arc(5, t => { const a = lerp(s ? -.6 : -.95, s ? .8 : .28, t), q = s ? .87 : 1; return onLid([s * .49, Math.cos(a) * q, -Math.sin(a) * q]); }), s ? .034 : .042, .0036, LOOP, { rough: 1 });
+  worn(b, () => line(arc(9, t => { const a = lerp(-.8, 1.12, t); return onLid([0, Math.cos(a), -Math.sin(a)]); }), .028, .0074, KHA, { mat: SIDE, rough: .95 }));
   worn(b, () => line(arc(14, t => { const th = lerp(1.62, TAU - 1.62, t); return overRim(th, lerp(.098, .066, -Math.cos(th)) - rimY(th)); }), .028, .0062, KHA, { mat: SIDE, rough: .95 }));
   /* rails */
   for (const s of [-1, 1]) { line(arc(6, t => overRim(s * lerp(.8, 2.2, t), .017)), .021, .0075, PL[0], { rough: .6 }); line(arc(4, t => overRim(s * lerp(.95, 1.95, t), .017)), .007, .011, 0x3a3b3d, { rough: .6 }); }
