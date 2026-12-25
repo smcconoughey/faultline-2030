@@ -15,18 +15,18 @@ export const STANCE = { yaw: -.2, twist: -.1 }, HOLD = [[-.138, 1.29, .262], .03
 /* round-cornered rows [y, width, depth, z of the back], stacked upwards */
 const stack = (b, rows, x, col, e = 4, n = 16) => b.loft(rows.map(([y, w, d, z]) => ({ at: y, pts: Array.from({ length: n }, (_, i) => { const a = -(i + .5) / n * TAU, q = v => Math.sign(v) * Math.abs(v) ** (2 / e); return [x + q(Math.cos(a)) * w / 2, z + d / 2 + q(Math.sin(a)) * d / 2]; }) })), 0, 0, 0, col, { axis: 'y', crease: .75 });
 /* paint and tape in the side's colour, rubbed thin at the edges */
-const worn = (p, mid) => (mid ? .46 : .22) + (mid ? .46 : .44) * sstep(.2, .7, noise(p[0] * 60, p[1] * 60, p[2] * 60));
+const worn = (p, mid) => (mid ? .2 : .06) + (mid ? .72 : .4) * sstep(.3, .62, noise(p[0] * 60, p[1] * 60, p[2] * 60));
 function tape(b, pts, w, off) {
   const P = [], N = [], I = [], m = pts.length;
   pts.forEach((q, i) => { const d = unit(sub(pts[Math.min(i + 1, m - 1)].p, pts[Math.max(i - 1, 0)].p)), s = unit([d[1] * q.n[2] - d[2] * q.n[1], d[2] * q.n[0] - d[0] * q.n[2], d[0] * q.n[1] - d[1] * q.n[0]]); for (const [k, u] of [[-.5, -.004], [-.45, off], [0, off], [.45, off], [.5, -.004]]) { P.push(add(add(q.p, s, w * k), q.n, u)); N.push(unit(add(q.n, s, k * 1.2))); } });
   for (let i = 0; i < m - 1; i++) for (let k = 0; k < 4; k++) { const A = i * 5 + k; I.push(A, A + 6, A + 1, A, A + 5, A + 6); }
-  put(b, { P, N, I }, (p, n, i) => { const v = worn(p, i % 5 === 2); return [v, v, v]; }, { mat: () => T4, rough: .55 });
+  put(b, { P, N, I }, (p, n, i) => { const v = worn(p, i % 5 === 2); return [v, v, v]; }, { mat: () => T4, rough: .8 });
 }
 /* narrow band round a limb */
 function band(b, f, a, c, cap) {
   const d = unit(sub(c, a)), u = unit(Math.abs(d[1]) > .9 ? [d[1], -d[0], 0] : [d[2], 0, -d[0]]), v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], q = [];
   for (let i = 0; i <= 13; i++) { const g = i / 13 * TAU, m = add([u[0] * Math.cos(g), u[1] * Math.cos(g), u[2] * Math.cos(g)], v, Math.sin(g)), h = leave(f, mix(a, c, .5), m, cap); q.push({ p: h.p, n: m }); }
-  tape(b, q, Math.hypot(...sub(c, a)), .008);
+  tape(b, q, Math.hypot(...sub(c, a)), .0055);
 }
 
 /* flat pouch with a flap and one buckle */
@@ -41,6 +41,11 @@ function panel(b, f, a, c, dir, wide, off, hex, nu = 5, nv = 4, cap = .13) {
 export function bands(b, J) { const S = J.L; on(b, J, 'armL'); band(b, J.sleeve.L, mix(S.sh, S.elbow, .53), mix(S.sh, S.elbow, .69), .09); on(b, J, 'body'); }
 
 /* ---------------- suit ---------------- */
+/* soaked up to the chest: darker and glossier there than on the shoulders. Call it with only the clothes on him */
+export function soak(b) {
+  for (const [name, list] of b.parts) for (const g of list) { const { position: P, color: C, aRough: R, uv: U } = g.attributes, y0 = b.info[name].pivot[1]; if (!R || !U) continue;
+    for (let i = 0; i < P.count; i++) { if (U.getX(i) < 0) continue; const k = sstep(1.12, 1.44, P.getY(i) + y0 + .05 * noise(P.getX(i) * 22, 1, P.getZ(i) * 22)), c = lerp(.66, 1, k); R.setX(i, lerp(.3, .66, k)); C.setXYZ(i, C.getX(i) * c, C.getY(i) * c, C.getZ(i) * c); } }
+}
 /* glued and stitched seams, rubber on the knees, rolled tops of the boots */
 export function seams(b, J) {
   const line = (f, a, c, dir, cap = .14) => { const p = []; for (let i = 0; i <= 6; i++) p.push(add(leave(f, mix(a, c, i / 6), dir, cap).p, dir, -.0035)); cord(b, p, .0055, 0x0e0f10, 3, { rough: .5 }); }, X = J.F.pelvis;
@@ -76,7 +81,7 @@ export function mask(b, J) {
   put(b, { P, N, I }, (p, v, i) => C[i], { rough: .32 });
   for (const s of [-1, 1]) { const G = [], GN = [], T = [], m = 6; for (let i = 0; i <= m; i++) { const x = lerp(.008, .076, i / m), top = .037 * (1 - Math.max(0, (x - .03) / .052) ** 3), h = .026 * Math.sin(lerp(.55, 2.75, i / m)); for (const y of [top, top - h]) { G.push(at(M, s * x, y, .006 - bow(x, 3))); GN.push(dirOf(M, ...unit([s * x * 4, y * 5, 1]))); } if (i < m) T.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2); } put(b, { P: G, N: GN, I: T }, () => lin(0x6f8f9e), { rough: .05, mat: () => [0, 0, .85, 0] }); }
   carry(b, M, () => { pillow(b, .034, .05, .05, 0, -.026, -.006, RUB, { e: 2.6 }); box(b, .011, .042, .012, 0, .016, .006, BK); for (const s of [-1, 1]) box(b, .012, .02, .03, s * .086, .006, -.034, BK); });
-  const o = [0, .0, -.01], f = skullOf({}), q = []; for (let i = 0; i <= 15; i++) { const th = lerp(1.12, TAU - 1.12, i / 15), y = lerp(.5, .06, sstep(-.9, .4, Math.cos(th))), d = unit([Math.sin(th), y, Math.cos(th)]); q.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0085)), n: dirOf(F, ...d) }); } tape(b, q, .026, .006); on(b, J, 'body');
+  const o = [0, .0, -.01], f = skullOf({}), q = []; for (let i = 0; i <= 15; i++) { const th = lerp(1.12, TAU - 1.12, i / 15), y = lerp(.5, .06, sstep(-.9, .4, Math.cos(th))), d = unit([Math.sin(th), y, Math.cos(th)]); q.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0075)), n: dirOf(F, ...d) }); } tape(b, q, .026, .0035); on(b, J, 'body');
 }
 
 /* ---------------- breathing set and harness ---------------- */
@@ -92,15 +97,15 @@ export function breather(b, J) {
     /* joint of the shell, screws, blanking cap, compass, sockets of the hoses */
     box(b, .272, .006, .006, x0, .106, z + D, 0x0a0b0c); for (const x of [-.009, .009]) for (const y of [.236, .254]) box(b, .006, .006, .004, x0 + x, y, z + D - .001, STEEL);
     b.cyl(.026, .014, x0, .292, z + D - .01, BK, { rx: HP, seg: 12 }); b.cyl(.018, .014, x0, .292, z + D - .006, DULL, { rx: HP, seg: 10 }); for (const s of [-1, 1]) b.cyl(.026, .04, x0 + s * .083, .318, z + .044, DULL, { rz: -s * .5, seg: 9 });
-    b.cyl(.031, .016, x0 + .07, .15, z + D + .002, BK, { rx: HP, seg: 12 }); b.cyl(.025, .004, x0 + .07, .15, z + D + .011, [0x7d8278, 0, 0, 0, 0, .3], { rx: HP, seg: 12 }); box(b, .005, .036, .003, x0 + .07, .15, z + D + .014, BK, { rz: .5 }); box(b, .006, .018, .004, x0 + .066, .158, z + D + .0145, [0xa02a1c, 0, 0, 0, 0, .4], { rz: .5 });
+    b.cyl(.031, .016, x0 + .07, .15, z + D + .002, BK, { rx: HP, seg: 12 }); b.cyl(.025, .004, x0 + .07, .15, z + D + .011, [0x565b52, 0, 0, 0, 0, .3], { rx: HP, seg: 12 }); box(b, .005, .036, .003, x0 + .07, .15, z + D + .014, BK, { rz: .5 }); box(b, .006, .018, .004, x0 + .066, .158, z + D + .0145, [0xa02a1c, 0, 0, 0, 0, .4], { rz: .5 });
     /* oxygen bottle on the belt line, with its valve, clamps and label */
-    const y = -.008, Z = z + .05, r = .045; b.lathe([[.001, -.135], [.028, -.131], [r, -.11], [r, .108], [.032, .126], [.013, .133], [.013, .146], [.001, .146]], x0 + .012, y, Z, [0x23272b, 0, 0, .3, 0, .3], { axis: 'x', seg: 12, crease: .8 });
+    const y = -.003, Z = z + .052, r = .043; b.lathe([[.001, -.135], [.027, -.131], [r, -.11], [r, .108], [.032, .126], [.013, .133], [.013, .146], [.001, .146]], x0 + .012, y, Z, [0x23272b, 0, 0, .3, 0, .3], { axis: 'x', seg: 12, crease: .8 });
     for (const x of [-.056, .062]) b.cyl(r + .0025, .022, x0 + x, y, Z, BK, { rz: HP, seg: 12 }); b.cyl(r + .0015, .03, x0 + .026, y, Z, [0x8f7a26, 0, 0, 0, 0, .45], { rz: HP, seg: 12 }); box(b, .032, .03, .03, x0 - .138, y, Z, STEEL); b.cyl(.017, .026, x0 - .166, y, Z, BK, { rz: HP, seg: 9 }); b.tube([[x0 - .138, y + .015, Z], [x0 - .15, y + .07, Z + .01], [x0 - .13, y + .1, Z + .008]], .006, BK, { seg: 5, n: 6 });
   });
   /* from its shoulders out round the neck; the ends lie well inside the mouthpiece, which turns with the head */
   const e = J.F.chest.clone().invert(), H = (x, y, w) => at(e, ...at(J.F.head, x, y, w));
   for (const s of [-1, 1]) hose(b, F, [[x0 + s * .08, .312, z + .044], [x0 + s * .108, .362, z + .046], [s * .168, .412, .142], [s * .19, .468, .12], H(s * .128, -.066, .084), H(s * .078, -.063, .114), H(s * .028, -.064, .118)], 27, .021);
-  on(b, J, 'head'); carry(b, J.F.head, () => { b.cyl(.0245, .096, 0, -.064, .12, BK, { rz: HP, seg: 10 }); for (const s of [-1, 1]) b.cyl(.0285, .014, s * .048, -.064, .12, DULL, { rz: HP, seg: 10 }); pillow(b, .052, .034, .05, 0, -.066, .094, RUB, { e: 3 }); b.cyl(.012, .016, 0, -.064, .148, [0x7c2a1a, 0, 0, 0, 0, .45], { rx: HP, seg: 8 }); }); on(b, J, 'body');
+  on(b, J, 'head'); carry(b, J.F.head, () => { b.cyl(.0245, .096, 0, -.064, .12, BK, { rz: HP, seg: 10 }); for (const s of [-1, 1]) b.cyl(.0285, .014, s * .048, -.064, .12, DULL, { rz: HP, seg: 10 }); pillow(b, .052, .034, .05, 0, -.066, .094, RUB, { e: 3 }); b.cyl(.0095, .014, 0, -.064, .147, [0x501d14, 0, 0, 0, 0, .5], { rx: HP, seg: 8 }); }); on(b, J, 'body');
 }
 export function harness(b, J, f) {
   const F = J.F.chest, Z = backZ(J, f), w = { tile: WEB };
