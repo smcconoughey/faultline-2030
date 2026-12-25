@@ -69,7 +69,7 @@ pub struct WorldCache {
     /// "+$32" over whatever just earned us money: where, text, born at.
     floats: Vec<(Vec3, String, f32)>,
     /// Soldiers on their way down a helicopter's rope: who, from where and since when.
-    ropes: Vec<(EntityId, Vec3, f32)>,
+    ropes: Vec<(EntityId, Vec3, f32, EntityId)>,
     /// Charges stuck to something, until they go off.
     charges: Vec<Charge>,
     /// Box-select start (screen) while the left button is held.
@@ -867,7 +867,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             faultline_core::GameEvent::Exited { id, carrier } => {
                 if let Some(d) = m.world.views.get(&carrier).filter(|v| v.alt > 2.0).and_then(|v| v.doors) {
-                    m.world.ropes.push((id, d[id as usize % 2], time));
+                    m.world.ropes.push((id, d[id as usize % 2], time, carrier));
                 }
             }
             faultline_core::GameEvent::Defected { at, .. } if in_sight(at.0, at.1) => {
@@ -975,6 +975,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (to, scar) = met.unwrap_or((to, None));
                 let shot = crate::fx::Volley { from, feet: f, to, kind, splash, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship, scar };
                 let arms = m.world.views.get(&by).filter(|_| g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "heli")).map(|v| ([v.guns, v.pods], v.shots));
+                if cabin.is_some() && kind == faultline_core::DamageKind::Bullet {
+                    m.world.fx.door(shot);
+                    continue;
+                }
                 m.world.fx.arms(shot, g.entities.get(&by).and_then(|e| e.catalog_id.as_deref()).unwrap_or(""), arms);
             }
             faultline_core::GameEvent::BatteryFired { site, barrel, from, to, flight, round, .. } => {
@@ -1576,7 +1580,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         };
         // Down the rope: hand over hand from the door, then onto the feet.
         let (x, y, z) = match m.world.ropes.iter().find(|r| r.0 == e.id) {
-            Some(&(_, top, t0)) => {
+            Some(&(_, top, t0, _)) => {
                 let k = ((time - t0) / SLIDE).clamp(0.0, 1.0);
                 let near = (k * 4.0 - 3.0).max(0.0);
                 (top.x + (x - top.x) * near, top.y - 0.6 + (y - top.y + 0.6) * k, top.z + (z - top.z) * near)
@@ -1824,6 +1828,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Men climb aboard over the ramp when it comes back for them.
         let boarding = g.raids.iter().any(|r| r.chinook == Some(e.id) && r.stage == faultline_core::sim::raid::Stage::Boarding);
         if !boarding {
+            // The rope and the men on it go along while it settles.
+            if let Some(d) = v.doors.filter(|_| e.tac.hover_until > g.tick) {
+                m.world.ropes.iter_mut().filter(|r| r.3 == e.id).for_each(|r| r.1 = d[r.0 as usize % 2]);
+            }
             // It stays down until the last man on it is off.
             let hang = |top: &Vec3| e.tac.hover_until > g.tick || m.world.ropes.iter().any(|r| (r.1 - *top).length() < 1.5);
             for top in v.doors.into_iter().flatten().filter(hang) {
