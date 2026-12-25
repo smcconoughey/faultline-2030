@@ -613,6 +613,26 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let d = paths.iter().filter(near).map(|p| seg(x, z, p.0, p.1)).fold(9.0, f32::min);
         sstep(1.7, 0.2, d + (no.at(x / 2.6, z / 2.6, 28) - 0.5) * 0.4)
     };
+    // On maps of two levels the low ground and the high have a colour each, so
+    // that a slope shows from any height: how far up a place is, 0 to 1.
+    let (floor, upper) = {
+        let mut dry: Vec<f32> = hg.v.iter().copied().filter(|h| *h > 0.6).collect();
+        dry.sort_unstable_by(f32::total_cmp);
+        let q = |k: f32| dry.get((dry.len() as f32 * k) as usize).copied().unwrap_or(0.0);
+        (q(0.1), q(0.78))
+    };
+    let tiers = sstep(3.5, 6.5, upper - floor);
+    let tier = |h: f32, wob: f32| sstep(mix(floor, upper, 0.25), mix(floor, upper, 0.75), h + wob);
+    // A dried-up lake on the floor of a desert: salt, thinner towards its rim.
+    let salty = crate::cat::map(id).is_some_and(|m| m["salt"].as_bool() == Some(true));
+    let salt = |x: f32, z: f32| {
+        if !salty {
+            return 0.0;
+        }
+        let h = w.height(x, z);
+        let rim = (no.fbm(x / 34.0, z / 34.0, 171) - 0.5) * 4.2 + (no.fbm(x / 8.0, z / 8.0, 175) - 0.5) * 1.6;
+        sstep(4.4, 2.6, h + rim) * sstep(0.8, 1.7, h + rim * 0.2)
+    };
     // Tilled ground: how much, and which way along and across its rows.
     let tilled = |x: f32, z: f32| {
         fields.iter().map(|f| (sstep(-0.2, 2.4, f.at(x, z).2), f)).find(|k| k.0 > 0.0)
@@ -792,6 +812,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     let k = sstep(0.2, 5.0, p.edge + (n0 - 0.5) * 2.0);
                     patchy *= 1.0 - k * 0.9;
                 }
+                let patchy = patchy.max(salt(x, z) * 0.9);
                 let a = patchy.max(till).max(trodden(x, z) * if winter { 0.4 } else { 0.7 }).max(foot * 0.95 * earth).max(mud).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
                 [a * (1.0 - r), r, road, pave]
             })
@@ -873,7 +894,12 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             c = mul3(c, mix3([1.0; 3], [1.12, 1.14, 1.16], crust * 0.75));
             c = mul3(c, mix3([1.0; 3], [1.13, 1.12, 1.09], run * 0.9));
             c = mul3(c, mix3([1.0; 3], [0.8, 0.77, 0.75], bank * 0.6));
-            turf = sstep(2.6, 1.2, h + (m3 - 0.5) * 1.6) * (1.0 - sstep(0.9, 0.5, h)) + sstep(0.62, 0.78, m3 * 0.6 + m2 * 0.4) * 0.4 * (run + bank * 0.7);
+            let up = tier(h, (m2 - 0.5) * 1.5 + (m3 - 0.5) * 0.8);
+            c = mul3(c, mix3([1.0; 3], mix3([1.02, 1.05, 1.09], [0.94, 0.83, 0.72], up), tiers));
+            let white = salt(u, t) * open * (1.0 - run * 0.6);
+            let l = lum(c);
+            c = mix3(c, [l * 1.42, l * 1.5, l * 1.66], white);
+            turf = (1.0 - white) * sstep(2.6, 1.2, h + (m3 - 0.5) * 1.6) * (1.0 - sstep(0.9, 0.5, h)) + sstep(0.62, 0.78, m3 * 0.6 + m2 * 0.4) * 0.4 * (run + bank * 0.7);
         } else if winter {
             c = mul3(c, mix3([1.03, 1.03, 1.02], [0.87, 0.92, 1.0], (sstep(0.4, -1.0, pr) * 0.6 + sstep(0.42, 0.72, m1) * 0.6).min(1.0)));
             c = mul3(c, mix3([1.0; 3], [0.86, 0.92, 1.0], run * 0.6));
@@ -884,7 +910,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let wet = sstep(0.0, 0.16, moist.at(u, t)).max(sstep(3.0, 5.4, water) * 0.5);
             let shade = sstep(0.004, 0.05, wood.at(u, t));
             let dry = 0.52 + (m1 - 0.5) * 0.95 + (m2 - 0.5) * 0.3 + sstep(0.1, 2.0, pr) * 0.32 - sstep(-0.1, -1.4, pr) * 0.25 - wet * 0.45 - shade * 0.3;
-            c = mix3([0.78, 0.9, 0.82], [1.2, 1.06, 0.9], sstep(-0.1, 1.1, dry));
+            c = mix3([0.78, 0.9, 0.82], [1.2, 1.06, 0.9], sstep(-0.1, 1.1, dry + (tier(h, (m2 - 0.5) * 1.5) - 0.5) * 0.55 * tiers));
             c = mul3(c, mix3([1.0; 3], [0.92, 0.91, 0.86], run * 0.5));
             turf = sstep(0.3, 0.7, m2 * 0.75 + m3 * 0.25 + wet * 0.2);
             let k = |v: f32| ((v + half) / px).clamp(0.0, sp as f32 - 1.0) as usize;
