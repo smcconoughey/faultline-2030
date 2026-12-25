@@ -779,12 +779,13 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         .map(|(ri, r)| {
             [true, false].map(|front| {
                 let (p, d) = end(r, front);
-                // One that stops at the same place leads no further either.
+                // Where a track goes on, one that stops at the same place leads no further either.
+                let track = list.iter().any(|o| o.kind < 0.0 && o.edge(p[0], p[1]) > -1.5);
                 let too = |o: &Road| [true, false].map(|f| end(o, f)).into_iter().any(|(q, e)| (q[0] - p[0]).hypot(q[1] - p[1]) < 2.5 && e[0] * d[0] + e[1] * d[1] > 0.8);
                 (0.0..1.5).contains(&r.kind)
                     && r.pts[0] != r.pts[r.pts.len() - 1]
                     && far(p) < half - 2.0
-                    && !list.iter().enumerate().any(|(k, o)| k != ri && o.kind > 0.0 && o.edge(p[0], p[1]) > -1.5 && !too(o))
+                    && !list.iter().enumerate().any(|(k, o)| k != ri && o.kind > 0.0 && o.edge(p[0], p[1]) > -1.5 && !(track && too(o)))
                     && !w.decks.iter().any(|d| d.at(p[0], p[1]).is_some())
                     && !w.keepouts.iter().any(|k| (k.0 - p[0]).hypot(k.1 - p[1]) < k.2 + 4.0)
             })
