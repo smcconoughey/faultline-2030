@@ -131,16 +131,20 @@ impl Game {
                 way.push(((w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k), done + len * k));
             }
         }
-        let foot = self
+        // (foot, top) of every ramp climbed on the way, in metres walked.
+        let mut climbs: Vec<(f64, f64, bool)> = self
             .ramps()
             .iter()
-            .filter(|r| self.same_level(r.top(), to))
             .filter_map(|r| {
                 let near = |q: P| way.iter().position(|p| gap(p.0, q) < r.half + 8.0);
                 let (foot, top) = (near(r.foot())?, near(r.top())?);
-                (foot < top).then_some(way[foot].1)
+                (foot < top).then_some((way[foot].1, way[top].1, self.same_level(r.top(), to)))
             })
-            .max_by(f64::total_cmp)?;
+            .collect();
+        climbs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let last = climbs.iter().rposition(|c| c.2)?;
+        // Terraces one close above the other are one climb.
+        let foot = climbs[..last].iter().rev().fold(climbs[last].0, |foot, c| if foot - c.1 < BACK + 20.0 { c.0.min(foot) } else { foot });
         let at = way.iter().rev().find(|p| p.1 <= foot - BACK).or(way.first())?;
         Some((at.0 .0, at.0 .1, at.1))
     }
