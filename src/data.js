@@ -439,7 +439,7 @@ const WITHOUT = {
   k_missile: ['k_mortar', 'k_sniper', 'k_koksan', 'k_kamikaze'],
 };
 const LACKS = {
-  c_air: 'tanks, artillery, strike drones and medics', c_armor: 'jets, drones, snipers and rocket launchers', c_ops: 'tanks except by airdrop, IFVs, howitzers and fighters',
+  c_air: 'tanks, artillery, strike drones and medics', c_armor: 'jets, drones, snipers and rocket launchers', c_ops: 'tanks, IFVs, howitzers and fighters',
   m_tank: 'all aircraft, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'battle tanks, artillery and hackers',
   a_swarm: 'Technicals, rocket trucks, Scuds and saboteurs', a_demo: 'drones, medics, saboteurs and snipers', a_ghost: 'tanks, drones, mortars and medics',
   b_armour: 'jets, drones and scout cars', b_air: 'tanks, Jackals, artillery and snipers', b_sf: 'tanks, IFVs, Apaches and jets',
@@ -447,6 +447,17 @@ const LACKS = {
   k_arty: 'jets, suicide drones and modern tanks', k_storm: 'heavy guns, strike drones and modern tanks', k_missile: 'howitzers, mortars and suicide drones',
 };
 for (const g in WITHOUT) Object.assign(GENERALS[g], { without: WITHOUT[g], lacks: LACKS[g] });
+/* Where one of the powers does: the general's own card for it, with units of
+   his list worth about the same. */
+const RAID = { tunnelraid: { desc: 'Eight riflemen and four RPG teams come up out of a tunnel at the target.', units: [['k_rifle', 8], ['k_rpg', 4]] } };
+const CALLS = {
+  c_ops: { airdrop: { name: 'Light Airdrop', desc: 'A C-17 parachutes two Humvees, four Raiders and four Javelin teams onto the target.', units: [['c_humvee', 2], ['c_ranger', 4], ['c_javelin', 4]] } },
+  m_air: { reserve: { desc: 'Five ZBL-08s and a PGL-625 arrive at your headquarters and attack-move to the target.', units: [['m_btr', 5], ['m_tunguska', 1]] } },
+  r_tank: { shturmwave: { name: 'Motor Rifle Wave', desc: 'Eight motor riflemen and two Kornet teams muster at your headquarters and attack-move to the target.', units: [['r_motor', 8], ['r_kornet', 2]] } },
+  r_vdv: { shturmwave: { name: 'Airborne Wave', desc: 'A BMD-4M and five motor riflemen muster at your headquarters and attack-move to the target.', units: [['r_bmd4', 1], ['r_motor', 5]] } },
+  k_arty: RAID, k_missile: RAID,
+};
+for (const g in CALLS) GENERALS[g].calls = CALLS[g];
 /* Where the nation's opening hands out something a general goes without. */
 GENERALS.a_demo.opening = { units: [{ id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_rpg' }], plan: OPENING.ashfall.plan.replace('an FPV drone start', 'an RPG team start').replace('cost half, drones 25% less, and infantry', 'cost half and infantry') };
 GENERALS.a_ghost.opening = GENERALS.a_demo.opening;

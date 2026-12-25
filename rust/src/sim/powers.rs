@@ -397,6 +397,18 @@ impl Game {
         Ok(())
     }
 
+    /// The card of a power as `owner`'s general has it: whoever goes without
+    /// the units it calls in has other ones there (`calls` in data.js).
+    pub fn power_card(&self, owner: usize, id: &str) -> Option<&'static serde_json::Value> {
+        if self.lean(owner) {
+            let own = &catalog().raw()["calls"][&self.players[owner].general][id];
+            if own.is_object() {
+                return Some(own);
+            }
+        }
+        catalog().power(id)
+    }
+
     /// Whether a power cannot be used yet (JS `pl.locked`).
     pub fn power_locked(&self, owner: usize, slot: &PowerSlot) -> bool {
         // No base, no fire support.
@@ -1254,7 +1266,11 @@ impl Game {
             burn,
         };
         let (fx, fz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
+        let own = self.power_card(owner, id).and_then(|p| p["units"].as_array());
         let units = |list: &[(&str, usize)]| -> Vec<String> {
+            if let Some(own) = own {
+                return own.iter().flat_map(|u| std::iter::repeat_n(u[0].as_str().unwrap_or("").to_owned(), u[1].as_u64().unwrap_or(0) as usize)).collect();
+            }
             list.iter()
                 .flat_map(|(u, n)| std::iter::repeat_n(u.to_string(), *n))
                 .collect()
