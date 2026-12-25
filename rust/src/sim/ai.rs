@@ -89,6 +89,8 @@ pub enum Stance {
     Landing,
     /// Out hunting haulers with a few others (`waves.rs`).
     Raid,
+    /// At a cliff edge, on the own rim or an overlook (`waves.rs`).
+    Hold,
 }
 
 /// A bot's landing in progress.
@@ -201,6 +203,27 @@ pub struct BotMemory {
     pub help_at: f64,
     #[serde(default)]
     pub raid_at: Option<(f64, f64)>,
+    /// Cliff edges it holds, once looked for, and who stands where on which.
+    #[serde(default)]
+    pub perches: Option<Vec<super::levels::Perch>>,
+    #[serde(default)]
+    pub posts: BTreeMap<EntityId, (usize, f64, f64)>,
+    #[serde(default)]
+    pub perch_at: f64,
+    /// Top of the ramp the wave goes up, the part of it that takes another one
+    /// and where that closes up.
+    #[serde(default)]
+    pub crest: Option<(f64, f64)>,
+    #[serde(default)]
+    pub flank: Vec<EntityId>,
+    #[serde(default)]
+    pub flank_at: Option<(f64, f64)>,
+    /// When the rest follows the armour up, and when a wave that is strung out
+    /// may close up again.
+    #[serde(default)]
+    pub surge: f64,
+    #[serde(default)]
+    pub regroup_at: f64,
 }
 
 fn never() -> f64 {
@@ -309,6 +332,10 @@ impl Seen {
     }
     pub(super) fn flag(&self, key: &str) -> bool {
         truthy(&self.def[key])
+    }
+    /// Goes up a ramp first: it can take fire, or see what is up there.
+    pub(super) fn leads(&self) -> bool {
+        self.flag("fly") || self.def["armor"] == "heavy"
     }
     pub(super) fn idle(&self) -> bool {
         self.order == Order::Idle
@@ -721,9 +748,9 @@ impl Game {
             .unwrap_or(gather)
     }
 
-    /// Whom to go for: someone near whom few others are after already. Up to
-    /// Medium nobody piles on while there is anyone else to fight; Hard and
-    /// Brutal allies mostly share one target.
+    /// Whom to go for: someone near whom few others are after already. Nobody
+    /// piles on while there is anyone else to fight; Hard and Brutal allies
+    /// mostly share one target.
     fn bot_foe(&mut self, owner: usize, level: u8, homes: &BTreeMap<usize, (f64, f64)>, start: (f64, f64)) -> Option<usize> {
         let team = self.players[owner].team;
         let others: Vec<(u8, usize)> = self
@@ -739,7 +766,7 @@ impl Game {
         }
         let far: BTreeMap<usize, f64> = homes.iter().map(|(&q, &at)| (q, self.bot_march(start, at))).collect();
         let near = far.values().copied().fold(f64::MAX, f64::min).max(1.0);
-        let crowd = [1.6, 1.3, 0.6, 0.3][usize::from(level.min(3))];
+        let crowd = [1.6, 1.3, 1.2, 1.2][usize::from(level.min(3))];
         let mut best: Option<(f64, usize)> = None;
         for (&q, away) in &far {
             let after = others.iter().filter(|o| o.1 == q).count() as f64;
@@ -814,6 +841,7 @@ impl Game {
             None => (base.0 + fdir.0 * 22.0, base.1 + fdir.1 * 22.0),
         });
         let front = gate.map_or(fdir, |g| g.down());
+        let uphill = smart && self.bot_gate(foe_home, base).is_some();
         let mut have: BTreeMap<&str, usize> = BTreeMap::new();
         for b in &buildings {
             let role = if b.role.starts_with("fb_") {
@@ -905,7 +933,7 @@ impl Game {
                 }
                 let best = army
                     .iter()
-                    .filter(|u| !u.flag("fly") && !u.flag("auton"))
+                    .filter(|u| !u.flag("fly") && !u.flag("auton") && a.stance.get(&u.id) != Some(&Stance::Hold))
                     .map(|u| (crate::sim::exact_hypot(u.x - cx, u.z - cz), *u))
                     .filter(|(d, _)| *d < reach)
                     .min_by(|a, b| a.0.total_cmp(&b.0));
@@ -1458,6 +1486,17 @@ impl Game {
                     if sharp {
                         score *= super::waves::counters(def, &a.seen_army);
                     }
+                    // A base on high ground is taken from the air and from afar.
+                    if uphill {
+                        let (air, far) = if sharp { (1.6, 1.35) } else { (1.25, 1.15) };
+                        score *= if has_k("fly") && def["w"].is_object() {
+                            air
+                        } else if tagged(def, "arty") {
+                            far
+                        } else {
+                            1.0
+                        };
+                    }
                     if list_cost < 250.0 && !has_k("capt") && n >= 4 {
                         continue;
                     }
@@ -1513,6 +1552,7 @@ impl Game {
         // Commitments, kits, support units, drones, base works and garrisons.
         if t > a.misc_at {
             a.misc_at = t + 6.0;
+            self.bot_hold(owner, level, a, &army, base, foe_home, t);
             self.bot_misc(
                 owner,
                 level,
@@ -1543,7 +1583,7 @@ impl Game {
                 let ids: Vec<EntityId> = army
                     .iter()
                     .filter(|e| {
-                        !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing | Stance::Raid))
+                        !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing | Stance::Raid | Stance::Hold))
                             && !e.targeting()
                             && (e.idle()
                                 || (matches!(e.order, Order::Move { .. })
@@ -1749,6 +1789,14 @@ impl Game {
             a.goal = target.map(|t| t.2).filter(|_| smart);
             if let Some((tx, tz, _)) = target.filter(|_| launched && smart) {
                 self.bot_muster(owner, a, &attackers, (tx, tz), t);
+            } else if let Some((tx, tz, _)) = target.filter(|_| a.crest.is_some() && a.stage.is_none() && t > a.regroup_at) {
+                // Strung out below the ramp: close up again rather than trickle up.
+                a.regroup_at = t + 40.0;
+                let below: Vec<&Seen> = attackers.iter().copied().filter(|e| !e.flag("fly") && !self.same_level((e.x, e.z), (tx, tz))).collect();
+                let up = attackers.iter().filter(|e| !e.flag("fly")).count() - below.len();
+                if below.len() >= 4 && up * 3 < below.len() {
+                    self.bot_muster(owner, a, &below, (tx, tz), t);
+                }
             }
             if let Some((tx, tz, tid)) = target.filter(|_| a.stage.is_none()) {
                 a.target = Some((tx, tz));
@@ -1763,6 +1811,8 @@ impl Game {
                     let (mx, mz) = (front.iter().map(|e| e.x).sum::<f64>() / n, front.iter().map(|e| e.z).sum::<f64>() / n);
                     let d = dist(mx, mz, tx, tz).max(1.0);
                     let (px, pz) = (mx + (mx - tx) / d * 12.0, mz + (mz - tz) / d * 12.0);
+                    // Not over the edge the front has just climbed.
+                    let (px, pz) = if a.crest.is_none() || self.same_level((px, pz), (mx, mz)) { (px, pz) } else { (mx, mz) };
                     let ids: Vec<EntityId> = guns.iter().filter(|e| !e.targeting() && dist(e.x, e.z, px, pz) > 9.0).map(|e| e.id).collect();
                     if !ids.is_empty() {
                         let _ = self.command(owner, Command::AttackMove { ids, x: milli(px), z: milli(pz) });
@@ -1770,7 +1820,7 @@ impl Game {
                 }
                 let lagging: Vec<EntityId> = attackers
                     .iter()
-                    .filter(|e| e.idle() && !guns.iter().any(|g| g.id == e.id))
+                    .filter(|e| e.idle() && !guns.iter().any(|g| g.id == e.id) && (t >= a.surge || e.leads()))
                     .map(|e| e.id)
                     .collect();
                 if !lagging.is_empty() {
@@ -1803,6 +1853,7 @@ impl Game {
             a.target = None;
             a.goal = None;
             a.stage = None;
+            a.crest = None;
         }
         // Big bombers go out on their own as soon as they are loaded: power
         // and air defence first, the nearest of what is worth the trip.
@@ -1828,8 +1879,8 @@ impl Game {
             }
             if !hot {
                 self.bot_help(owner, a, &army, base, t);
-                self.bot_pads(owner, a, &army, base, t);
             }
+            self.bot_pads(owner, a, &army, base, hot, t);
         }
         if self.tick % 90 < 15 {
             let far: Vec<EntityId> = defenders
@@ -1858,6 +1909,9 @@ impl Game {
         // Ships: naval yard, fleet and sorties (naval.rs).
         self.bot_navy(owner, level, a, base, foe_home, t);
 
+        // Heavy batteries: take them, guard them, keep out of their reach.
+        self.bot_battery(owner, level, a, &army, base, gather, t);
+
         // Sites: send capture infantry to the nearest one not yet ours
         // (three at a time when strategic points count).
         if t > a.capture_at {
@@ -1883,6 +1937,7 @@ impl Game {
                 .iter()
                 .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k))
                 .filter(|o| o.kind != ObjectiveKind::Refinery || refineries)
+                .filter(|o| !o.held_by_squad())
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {
@@ -2511,7 +2566,7 @@ impl Game {
                 .iter()
                 .copied()
                 .filter(|e| {
-                    !matches!(stance(a, e.id), Some(Stance::Attack | Stance::Capture | Stance::Landing | Stance::Raid))
+                    !matches!(stance(a, e.id), Some(Stance::Attack | Stance::Capture | Stance::Landing | Stance::Raid | Stance::Hold))
                         && e.def["armor"] == "inf"
                         && e.armed()
                         && !matches!(e.order, Order::Enter { .. } | Order::Capture { .. })
@@ -2674,6 +2729,9 @@ const DAMAGE_POWERS: &[&str] = &[
     "hwasongsalvo",
     "kn25salvo",
 ];
+
+/// Powers that put troops down at the target.
+const LANDINGS: &[&str] = &["airdrop", "paradrop", "vdvdrop", "an2drop"];
 
 impl Game {
     /// Upgrades, power research and power use, after the matching parts of
@@ -2869,6 +2927,10 @@ impl Game {
                 .unwrap_or(8.0);
             let mut at: Option<(f64, f64)> = None;
             let id = s.id.as_str();
+            // Bombs, landings and the scan come when the wave goes up the ramp.
+            if a.crest.is_some() && a.stage.is_some() && alert.is_none() && (id == "recon" || DAMAGE_POWERS.contains(&id) || LANDINGS.contains(&id)) {
+                continue;
+            }
             if id == "harm" || id == "decoysalvo" {
                 // HARM goes where the most air defense and C-RAM is; the
                 // decoy salvo goes onto C-RAM just before something C-RAM
@@ -2996,7 +3058,7 @@ impl Game {
                     }
                 }
             } else if id == "recon" {
-                at = Some(foe_home);
+                at = Some(a.crest.filter(|_| pushing).unwrap_or(foe_home));
             } else if id == "repair" {
                 let hurt: Vec<(f64, f64)> = self
                     .entities

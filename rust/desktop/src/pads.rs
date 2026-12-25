@@ -5,7 +5,7 @@ use crate::theme::{self, hex, hexa};
 use crate::{cat, Match, MsgKind};
 use eframe::egui::{Align2, Color32, Painter, Pos2, Shape, Stroke, Vec2};
 use faultline_core::landpad::{PadStatus, EVERY};
-use faultline_core::{Command, GameEvent, Objective, ObjectiveKind, TICKS_PER_SECOND};
+use faultline_core::{Command, GameEvent, Objective, ObjectiveKind, SQUAD, TICKS_PER_SECOND};
 use std::f32::consts::{PI, TAU};
 
 const INBOUND: Color32 = hex(0x7fe0a0);
@@ -49,9 +49,22 @@ pub fn rows(m: &Match, o: &Objective) -> Vec<(String, Color32)> {
     vec![(format!("Flies in a {} for {whom} every {} s, free", unit(load), secs(EVERY)), Color32::WHITE)]
 }
 
+/// Too few of ours at a site that takes a squad: how many it wants.
+fn too_few(m: &Match, p: &Painter, o: &Objective, at: Pos2) {
+    let g = m.game();
+    if m.spectate || !o.held_by_squad() || o.owner.is_some_and(|q| g.players[q].team == m.team()) {
+        return;
+    }
+    let n = g.squad_at(o, m.team());
+    if (1..SQUAD).contains(&n) {
+        let t = theme::txt(&format!("{n} of {SQUAD} infantry needed to capture"), theme::font(theme::W::Bold, 12.0), PAUSED);
+        theme::paint_shadowed(p, &t, at + Vec2::new(0.0, 6.0), Align2::CENTER_TOP);
+    }
+}
+
 /// A small clock: the ring runs full as the landing comes closer.
 pub fn clock(m: &Match, p: &Painter, o: &Objective, at: Pos2) {
-    let Some(s) = status(m, o) else { return };
+    let Some(s) = status(m, o) else { return too_few(m, p, o, at) };
     let r = 13.0;
     let c = at + Vec2::new(0.0, r + 6.0);
     let col = if s.paused { PAUSED } else if s.inbound { INBOUND } else { Color32::WHITE };
