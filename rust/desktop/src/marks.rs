@@ -444,6 +444,104 @@ fn memorial() -> Mesh {
     m
 }
 
+/// A cooling tower: a waisted shell of concrete on short legs over its basin,
+/// dark inside, a band of faded paint round the rim.
+fn cooler() -> Mesh {
+    let mut m = Mesh::default();
+    const N: usize = 32;
+    m.cyl(0.0, 0.0, -2.2, 0.25, 6.2, 6.1, 28, 0x8f8c82, 225, 0, CONCRETE);
+    m.cyl(0.0, 0.0, 0.25, 0.3, 5.5, 5.5, 28, 0x2c3a3c, 60, 0, PLAIN);
+    for k in 0..16 {
+        let (s, c) = (k as f32 / 16.0 * TAU).sin_cos();
+        m.cube(v(c * 5.45, 0.8, s * 5.45), v(0.34, 1.8, 0.5), -(k as f32) / 16.0 * TAU, 0.0, 0x97948a, 225, 0, 0, CONCRETE);
+    }
+    let r = |y: f32| (3.5f32 * 3.5 + ((y - 8.6) / 1.78).powi(2)).sqrt();
+    let ys = [1.3f32, 2.6, 4.2, 6.0, 7.8, 9.4, 10.6, 11.4, 12.2];
+    for (off, sign) in [(0.0f32, 1.0f32), (-0.22, -1.0)] {
+        let (mut verts, mut tris) = (Vec::new(), Vec::new());
+        for (i, &y) in ys.iter().enumerate() {
+            for k in 0..N {
+                let (s, c) = (k as f32 / N as f32 * TAU).sin_cos();
+                let lean = (y - 8.6) / (1.78 * 1.78 * r(y));
+                // Rain has streaked the outside; inside it goes down into the dark.
+                let streak = 0.93 + 0.07 * ((k * 7 % 11) as f32 / 10.0) - if y < 3.0 { 0.06 } else { 0.0 };
+                let k0 = if sign > 0.0 { streak } else { 0.16 + 0.5 * (y / 12.2).powi(3) };
+                let base = if sign > 0.0 && (10.6..11.5).contains(&y) { [0xa6, 0x58, 0x48] } else { [0xb8, 0xb4, 0xa8] };
+                let col = base.iter().fold(0u32, |a, &b| a << 8 | (b as f32 * k0) as u32);
+                verts.push((v(c * (r(y) + off), y, s * (r(y) + off)), v(c, -lean, s).normalize() * sign, col));
+                if i + 1 < ys.len() {
+                    let (a, b, d, e) = (i * N + k, i * N + (k + 1) % N, (i + 1) * N + (k + 1) % N, (i + 1) * N + k);
+                    tris.extend(if sign > 0.0 { [[a, d, b], [a, e, d]] } else { [[a, b, d], [a, d, e]] });
+                }
+            }
+        }
+        m.shell(&verts, &tris, 225, CONCRETE);
+    }
+    let y = 12.2;
+    for k in 0..N {
+        let at = |k: usize, r: f32| { let (s, c) = (k as f32 / N as f32 * TAU).sin_cos(); v(c * r, y, s * r) };
+        m.quad(at(k + 1, r(y)), at(k, r(y)), at(k, r(y) - 0.22), at(k + 1, r(y) - 0.22), 0xc4c0b4, 225, 0, 0, CONCRETE);
+    }
+    for k in 0..4 {
+        let (s, c) = (k as f32 * FRAC_PI_2 + 0.4).sin_cos();
+        m.cube(v(c * r(y), y + 0.12, s * r(y)), v(0.24, 0.3, 0.24), 0.0, 0.0, 0xd8301e, 90, 0, 170, PLAIN);
+    }
+    m
+}
+
+/// A radar station in the mountains: a white dome of panels on its drum, a
+/// lattice mast in bands of orange, a hut under snow between them.
+fn radome() -> Mesh {
+    let mut m = Mesh::default();
+    let (grey, seam) = (0x7f8688, 0xb9c0c2);
+    m.cyl(0.0, 0.0, -2.5, 2.6, 3.5, 3.3, 24, 0x9aa0a0, 215, 0, CONCRETE);
+    m.cyl(0.0, 0.0, 2.6, 3.0, 3.75, 3.75, 24, 0xb9502e, 170, 40, STEEL);
+    let (rad, mid) = (4.1f32, 6.0f32);
+    let (rows, segs) = (9usize, 20usize);
+    let at = |i: usize, k: f32| {
+        let e = -0.82 + (FRAC_PI_2 + 0.82) * i as f32 / rows as f32;
+        let a = (k + (i % 2) as f32 * 0.5) / segs as f32 * TAU;
+        v(e.cos() * a.cos(), e.sin(), e.cos() * a.sin())
+    };
+    // Flat triangles, each a shade of its own, as such domes are put together.
+    for i in 0..rows {
+        for k in 0..segs {
+            let (k0, shift) = (k as f32, (i % 2) as f32);
+            let (a, b) = (at(i, k0), at(i, k0 + 1.0));
+            let (c, d) = (at(i + 1, k0 + shift), at(i + 1, k0 + shift - 1.0));
+            // The last row closes in one point.
+            for (n, t) in [[a, c, b], [a, d, c]].into_iter().enumerate().take(if i + 1 < rows { 2 } else { 1 }) {
+                let col = if (i * 3 + k * 5 + n) % 7 == 0 { seam } else if (i + k + n) % 2 == 0 { 0xe6e8e6 } else { 0xdcdfde };
+                m.tri(v(0.0, mid, 0.0) + t[0] * rad, v(0.0, mid, 0.0) + t[1] * rad, v(0.0, mid, 0.0) + t[2] * rad, col, 120, PLAIN);
+            }
+        }
+    }
+    m.cube(v(0.4, 0.9, 8.0), v(4.4, 3.4, 5.4), 0.0, 0.0, 0x8c4a34, 210, 10, 0, TIN);
+    m.cube(v(0.4, 2.75, 8.0), v(4.8, 0.3, 5.8), 0.0, 0.0, 0xe9eef2, 235, 0, 0, PLAIN);
+    m.cube(v(2.65, 1.3, 8.0), v(0.1, 0.8, 3.4), 0.0, 0.0, 0xffcf8a, 60, 0, 90, PLAIN);
+    let foot = v(-0.4, -0.6, 14.0);
+    let (h, n) = (15.0f32, 6usize);
+    let leg = |k: usize, t: f32| { let (s, c) = (k as f32 * FRAC_PI_2 + 0.785).sin_cos(); foot + v(c, 0.0, s) * (1.7 - 1.35 * t) + Vec3::Y * h * t };
+    for j in 0..n {
+        let (a, b) = (j as f32 / n as f32, (j + 1) as f32 / n as f32);
+        let col = if j % 2 == 0 { 0xc4532c } else { 0xe4e4de };
+        for k in 0..4 {
+            beam(&mut m, leg(k, a), leg(k, b), 0.17, col);
+            beam(&mut m, leg(k, a), leg((k + 1) % 4, b), 0.1, col);
+        }
+    }
+    m.cyl(foot.x + 0.45, foot.z, 8.2, 9.6, 0.62, 0.62, 12, 0xd9dad3, 150, 10, STEEL);
+    m.cyl(foot.x - 0.3, foot.z + 0.4, 10.6, 11.6, 0.45, 0.45, 12, 0xd9dad3, 150, 10, STEEL);
+    m.cube(foot + Vec3::Y * (h + 0.2), v(0.3, 0.4, 0.3), 0.0, 0.0, 0xd8301e, 90, 0, 200, PLAIN);
+    for z in [4.6f32, 11.2] {
+        m.cube(v(-1.4, -0.3, z), v(1.0, 1.0, 1.4), 0.2, 0.0, grey, 180, 60, 0, STEEL);
+    }
+    // Its middle between the dome and the mast.
+    let mut all = Mesh::default();
+    all.put(m, Quat::IDENTITY, v(0.0, 0.0, -6.0));
+    all
+}
+
 /// A freighter that ran on to the reef long ago and broke her back: bow +z.
 fn wreck() -> Mesh {
     let (rust, dark, deck) = (0x7a3f33, 0x4e3528, 0x6a4a3c);
@@ -564,6 +662,8 @@ pub fn add_models(out: &mut Models) {
     add(out, headframe(), "mark:headframe");
     add(out, memorial(), "mark:memorial");
     add(out, wreck(), "mark:wreck");
+    add(out, cooler(), "mark:cooler");
+    add(out, radome(), "mark:radome");
     add(out, quay(true), "mark:quay");
     add(out, quay(false), "mark:quay2");
     add(out, ramp(), "mark:ramp");
@@ -598,6 +698,11 @@ pub fn rotors(id: &str, w: &World) -> Vec<(Vec3, f32, f32)> {
         (v(f[0], w.height(f[0], f[1]) + HUB, f[1]) + v(yaw.sin(), 0.0, yaw.cos()) * 1.7, yaw, f[0] * 0.37 + f[1] * 0.21)
     }).collect()
 }
+/// Mouths of the map's cooling towers.
+pub fn vents(id: &str, w: &World) -> Vec<Vec3> {
+    entries(id, "marks").into_iter().filter(|e| e.2 == "cooler").map(|(f, ..)| v(f[0], w.height(f[0], f[1]) + 11.6, f[1])).collect()
+}
+
 /// All of them face the same wind.
 const WIND: f32 = 0.9;
 
