@@ -15,18 +15,23 @@ fn main() {
         let mut g = Game::new_on_map_at(cfg, map, &(0..n).map(Some).collect::<Vec<_>>()).unwrap();
         g.set_strategic_points(true);
         let mut was: BTreeMap<EntityId, (i32, i32)> = BTreeMap::new();
-        let (mut slow, mut lost, mut far) = (0f64, vec![0u32; n], vec![0u32; n]);
+        let (mut slow, mut think, mut lost, mut far) = (0f64, 0f64, vec![0u32; n], vec![0u32; n]);
+        let mut paid: Vec<BTreeMap<i32, i64>> = vec![BTreeMap::new(); n];
         let t0 = Instant::now();
         while !g.over && g.tick < mins * 1800 {
             let t = Instant::now();
             for i in 0..n {
                 g.ai_step(i, level).ok();
             }
+            let bots = t.elapsed().as_secs_f64() * 1000.0;
+            think += bots;
             g.step();
             slow = slow.max(t.elapsed().as_secs_f64() * 1000.0);
             for e in g.drain_events() {
-                if let GameEvent::EntityDestroyed { owner, .. } = e {
-                    if owner < n { lost[owner] += 1; }
+                match e {
+                    GameEvent::EntityDestroyed { owner, .. } if owner < n => lost[owner] += 1,
+                    GameEvent::Cash { owner, amount, .. } if owner < n => *paid[owner].entry(amount).or_insert(0i64) += i64::from(amount),
+                    _ => {}
                 }
             }
             if g.tick % 600 == 0 {
@@ -35,6 +40,12 @@ fn main() {
                 // Under way for 20 s without getting anywhere.
                 let held: Vec<&&Entity> = ground.iter().filter(|e| matches!(e.order, Order::Move { .. } | Order::AttackMove { .. } | Order::Haul { phase: HaulPhase::ToPile | HaulPhase::ToDropoff, .. }) && was.get(&e.id).is_some_and(|w| (w.0 - e.x).abs().max((w.1 - e.z).abs()) < 1500)).collect();
                 let crowd = held.iter().map(|e| held.iter().filter(|o| (o.x - e.x).abs().max((o.z - e.z).abs()) < 9000).count()).max().unwrap_or(0);
+                // Standing about on a slope, whatever the order: that blocks a way up.
+                let slope = |e: &Entity| (h(e.x + 3000, e.z) - h(e.x - 3000, e.z)).abs().max((h(e.x, e.z + 3000) - h(e.x, e.z - 3000)).abs()) > 0.6;
+                let block: Vec<&&Entity> = ground.iter().filter(|e| slope(e) && was.get(&e.id).is_some_and(|w| (w.0 - e.x).abs().max((w.1 - e.z).abs()) < 1500)).collect();
+                if let Some((most, e)) = block.iter().map(|e| (block.iter().filter(|o| (o.x - e.x).abs().max((o.z - e.z).abs()) < 9000).count(), e)).max_by_key(|m| m.0).filter(|m| m.0 >= 4) {
+                    println!("  {:4.1} min: {most} stand on the slope at ({},{})", g.tick as f64 / 1800.0, e.x / 1000, e.z / 1000);
+                }
                 for e in &ground {
                     for (q, s) in g.starts.iter().enumerate() {
                         if g.players[q].team != g.players[e.owner].team && e.spec.damage > 0 && f64::from(e.x - s.0).hypot(f64::from(e.z - s.1)) < 48_000.0 { far[e.owner] += 1; }
@@ -58,7 +69,19 @@ fn main() {
         // Same number, same match: to compare two builds on maps where nothing should change.
         let same = g.entities.values().fold(0xcbf29ce484222325u64, |k, e| [e.id as u64, e.x as u64, e.z as u64, e.hp as u64].iter().fold(k, |k, v| (k ^ v).wrapping_mul(0x100000001b3)));
         let wells: Vec<usize> = (0..n).map(|i| g.objectives.iter().filter(|o| o.owner == Some(i)).count()).collect();
+        for (i, p) in paid.iter().enumerate() {
+            let mut top: Vec<(i64, i32)> = p.iter().map(|(a, t)| (*t, *a)).collect();
+            top.sort_unstable_by(|a, b| b.cmp(a));
+            top.truncate(5);
+            println!("  seat {i} was paid {} (sum, each time): {top:?}", p.values().sum::<i64>());
+        }
+        let plants: Vec<String> = g.objectives.iter().filter(|o| o.kind == ObjectiveKind::Refinery).map(|o| format!("({},{}) {}", o.x / 1000, o.z / 1000, o.owner.map_or("free".into(), |i| i.to_string()))).collect();
+        for i in 0..n {
+            let guns: Vec<String> = g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Building && e.spec.damage > 0).map(|e| format!("({},{})", e.x / 1000, e.z / 1000)).collect();
+            println!("  guns {i}: {}", guns.join(" "));
+        }
+        println!("  refineries {}", plants.join(", "));
         println!("  sites held {wells:?}, state {same:x}");
-        println!("{map} seed {seed}: {:.1} min, winner {:?}, over {}, lost {lost:?}, seen in enemy base {far:?}, {:.2} ms a tick, worst {slow:.0}", g.tick as f64 / 1800.0, g.win_team, g.over, t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
+        println!("{map} seed {seed}: {:.1} min, winner {:?}, over {}, lost {lost:?}, seen in enemy base {far:?}, {:.2} ms a tick ({:.2} of it bots), worst {slow:.0}", g.tick as f64 / 1800.0, g.win_team, g.over, t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64, think / g.tick as f64);
     }
 }
