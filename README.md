@@ -10,7 +10,7 @@ It is an original modern-warfare RTS with a native desktop client written in Rus
 
 The forces, commanders, places and events are fiction. The nations are real, and so is the hardware, in service or announced for 2030. Store and press copy is in [`STORE.md`](STORE.md).
 
-All work merges to `main`, the only long-lived branch. The Rust desktop game is in `rust/`. The original browser version is still in `src/` and is the reference the Rust port is checked against: its catalog, maps, models and textures are exported from that code.
+All work merges to `main`, the only long-lived branch. The Rust desktop game is in `rust/`. The game is desktop only. `src/` holds what is left of the original browser version: the desktop catalog, maps, models and textures are exported from that code.
 
 ## Download
 
@@ -149,8 +149,6 @@ Headless tools in `rust/examples/` (run with `cargo run --release --example <nam
 - `netprobe`: LAN round-trip and throughput probe.
 - `catalog`: lists the imported content.
 
-The browser reference has its own checks: `npm test`.
-
 ## Project layout
 
 - `rust/`: the `faultline-core` crate, a deterministic 30 Hz simulation with no rendering code.
@@ -160,8 +158,8 @@ The browser reference has its own checks: `npm test`.
   - `data/`: the exported catalog, terrain grids and Rust-only JSON additions.
   - `tests/`: one integration test file per system. `examples/`: the headless tools above.
   - `desktop/`: the `faultline-desktop` client (eframe + wgpu). `main.rs` (app and screens), `menu.rs`, `hud.rs`, `world.rs` (camera and input), `view3d.rs`, `assets3d.rs`, `shader.wgsl` and `blit.wgsl` (3D renderer and post pass), `fx.rs`, `trenches.rs`, `audio.rs`, `soundtrack.rs` (which music a match plays), `prefs.rs`, `career.rs`. `assets/` holds the exported models, maps, textures, portraits, fonts and help text.
-- `src/`: the browser game (JavaScript ES modules) that the Rust port follows.
-- `tools/`: the exporters (`export-rust-catalog.mjs`, `export-rust-assets.mjs`, `portraits.cjs`) and the browser build and test scripts (see `tools/README.md`).
+- `src/`: the original browser game (JavaScript ES modules), kept as the source of the catalog, maps, models and textures.
+- `tools/`: the exporters (`export-rust-catalog.mjs`, `export-rust-assets.mjs`, `portraits.cjs`) and the preview scripts for models and maps (see `tools/README.md`).
 - `art/`, `tex/`, `audio/`: unit photos, ground textures, sound effects and music. `CREDITS.md` lists photo sources and licenses, `AUDIO_CREDITS.md` those of the sound effects in `audio/fx/` (built by `tools/sfxbuild.py`), `MUSIC_CREDITS.md` the music's (rendered by `tools/score/`), `VOICE_CREDITS.md` the voices'. [`tools/voices/README.md`](tools/voices/README.md) is the guide to everything spoken in a match: when, how often, and how to change a line.
 
 `rust/README.md` goes deeper into the simulation, data merging and the multiplayer protocol.
