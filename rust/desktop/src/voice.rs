@@ -27,6 +27,7 @@
 //! lines. `FL_VOICE_LOG=1` prints each line as it is spoken.
 
 use crate::{audio, cat, prefs, soundtrack, theme, Match, MsgKind};
+use faultline_core::sim::raid::Beat;
 use faultline_core::{Command, Entity, EntityId, EntityKind, Faction, GameEvent, Order, TICKS_PER_SECOND};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -290,9 +291,15 @@ struct Rule {
 fn rule(when: &str) -> Rule {
     let (rank, keep, gap) = match when {
         "victory" | "defeat" | "over" => (4, 30.0, 0.0),
-        "in_missile" | "in_hyper" | "in_bomber" | "in_drones" | "in_airborne" | "in_guns" => (3, 5.0, 20.0),
+        "in_missile" | "in_hyper" | "in_bomber" | "in_drones" | "in_airborne" | "in_raid" | "in_guns" => (3, 5.0, 20.0),
         "base_attack" => (3, 6.0, 20.0),
         "super_enemy" => (3, 12.0, 5.0),
+        // A night raid: at our own headquarters, then our own raiders.
+        "raided" => (3, 6.0, 20.0),
+        "raid_taken" => (3, 8.0, 5.0),
+        "raid_locked" | "raid_paid" | "raid_got" | "raid_lost" | "raid_back" => (2, 10.0, 5.0),
+        "raid_hold" => (2, 4.0, 20.0),
+        "raid_home" => (1, 3.0, 5.0),
         "ally_attack" => (2, 6.0, 30.0),
         "super_ready" | "built_super" => (2, 15.0, 5.0),
         "points_theirs" => (2, 15.0, 5.0),
@@ -321,7 +328,7 @@ fn tires(when: &str) -> bool {
 /// Still said with the announcer on "Warnings only".
 fn warning(when: &str) -> bool {
     rule(when).rank >= 3
-        || matches!(when, "ally_attack" | "hacked" | "building_lost" | "derrick_lost" | "site_lost" | "low_power" | "points_theirs" | "upkeep")
+        || matches!(when, "raid_locked" | "raid_lost" | "ally_attack" | "hacked" | "building_lost" | "derrick_lost" | "site_lost" | "low_power" | "points_theirs" | "upkeep")
 }
 
 /// Lines about the same thing share a gap and a place in the queue.
@@ -831,7 +838,8 @@ fn strike(id: &str) -> Option<&'static str> {
         | "brimstone" | "harm" | "dronestrike" | "barracuda" => "in_missile",
         "mop" | "carpet" | "strike" | "paveway" => "in_bomber",
         "shahedwave" | "swarm" | "kamikazes" | "lancets" => "in_drones",
-        "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" | "nightraid" => "in_airborne",
+        "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" => "in_airborne",
+        "nightraid" => "in_raid",
         "barrage" | "mortars" | "firestorm" | "kn25salvo" => "in_guns",
         _ => return None,
     })
@@ -945,6 +953,19 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
         }
         GameEvent::Hacking { victim, .. } | GameEvent::Uplinked { victim, .. } if mine(*victim) => "hacked",
         GameEvent::Defeated { owner } if !ally(*owner) => "enemy_out",
+        GameEvent::Raid { owner, beat, .. } => match beat {
+            Beat::Holding { victim, .. } if mine(*victim) => "raided",
+            Beat::Prisoner { victim } if mine(*victim) => "raid_taken",
+            Beat::Captive { victim, .. } if mine(*victim) => "raid_locked",
+            _ if !mine(*owner) => return,
+            Beat::Return { .. } => "raid_back",
+            Beat::Holding { .. } => "raid_hold",
+            Beat::Prisoner { .. } => "raid_got",
+            Beat::Captive { .. } => "raid_paid",
+            Beat::Home { .. } => "raid_home",
+            Beat::Lost { .. } => "raid_lost",
+            _ => return,
+        },
         GameEvent::PowerActivated { owner, id, x, z } => {
             let Some(kind) = strike(id) else { return };
             if mine(*owner) {

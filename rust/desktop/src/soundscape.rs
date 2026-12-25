@@ -244,8 +244,10 @@ pub fn tick(m: &Match) {
     for l in Loop::ALL {
         let i = l as usize;
         let level = match l {
-            Loop::Heli | Loop::LittleBird | Loop::BlackHawk | Loop::Jet => 0.35 + 0.65 * low,
-            Loop::Chinook => 0.42 + 0.6 * low,
+            Loop::Heli | Loop::Jet => 0.35 + 0.65 * low,
+            // The men in them have to be heard over them.
+            Loop::LittleBird | Loop::BlackHawk => 0.3 + 0.5 * low,
+            Loop::Chinook => 0.36 + 0.5 * low,
             Loop::Heavy | Loop::Minigun => 0.45 + 0.75 * low,
             _ => low * 1.5,
         };
