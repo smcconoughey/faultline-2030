@@ -1139,7 +1139,8 @@ impl Game {
             if want.is_none() && sharp && t > 150.0 && has("factory") > 0 && bulk >= 6 {
                 want = a.lack.as_ref().filter(|(role, since)| {
                     let most = match role.as_str() { "airfield" => 3, "factory" => 4, "barracks" => 3, _ => 1 };
-                    t - since > 15.0 && has(role) < most.min(1 + (t / 240.0) as usize) && fits(role) && !sites.iter().any(|s| s.role == role)
+                    let more = if credits > FLUSH { 2 } else { 0 };
+                    t - since > 15.0 && has(role) < more + most.min(1 + (t / 240.0) as usize) && fits(role) && !sites.iter().any(|s| s.role == role)
                 }).map(|l| l.0.clone());
             }
             // More guns as time goes by, and one more after an attack.

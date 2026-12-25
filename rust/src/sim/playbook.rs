@@ -52,7 +52,7 @@ const BOOKS: [Playbook; 18] = [
     row("r_vdv", [0, 15, 10, 0, 15, 0, 5, 40, 15], [8, 28, 12, 0, 20, 0, 6, 20, 6], &["r_ka52"]),
     row("k_arty", [0, 0, 5, 15, 20, 20, 5, 35, 0], [0, 0, 8, 10, 10, 46, 6, 20, 0], &["k_koksan"]),
     row("k_storm", [0, 10, 15, 10, 10, 0, 5, 50, 0], [6, 20, 10, 10, 6, 2, 6, 40, 0], &[]),
-    row("k_missile", [0, 0, 0, 30, 20, 0, 5, 35, 10], [6, 0, 0, 16, 8, 42, 6, 12, 10], &["k_chonma"]),
+    row("k_missile", [0, 0, 5, 30, 20, 0, 5, 30, 10], [6, 0, 4, 16, 8, 44, 6, 10, 6], &["k_chonma"]),
 ];
 
 pub(super) fn of(general: &str) -> Option<&'static Playbook> {
@@ -121,8 +121,9 @@ pub(super) struct Plan {
     wish: Option<(usize, i32)>,
     /// What the army and the queues are worth.
     pub worth: f64,
-    /// More money than it can spend and nearly all the army it may have: then
+    /// More money than it can spend, and nearly all the army it may have: then
     /// only the mix counts.
+    flush: bool,
     full: bool,
     /// In the opening everybody may lean on the nation's basics.
     early: bool,
@@ -150,6 +151,8 @@ impl Plan {
         let cost = def["cost"].as_f64().unwrap_or(0.0);
         let basic = common(def) || class == INF && cost < 250.0;
         let most = if self.early || class == AA || !basic { 0.25 } else if a.men_short && class == INF { 0.12 } else { 0.08 };
+        // With money to burn and few to command, more of anything will do.
+        let most = if self.flush && !self.full { most * 2.5 } else { most };
         let bought = def["id"].as_str().and_then(|id| a.bought.get(id)).copied().unwrap_or(0.0);
         n >= 2 && (n + 1) as f64 * cost > self.worth.max(6_000.0) * most || bought + cost > a.bought.values().sum::<f64>().max(6_000.0) * most
     }
@@ -257,7 +260,7 @@ impl Game {
             _ => a.lack = lack.map(|role| (role.to_owned(), t)),
         }
 
-        let mut plan = Plan { have, want, count, wish: None, worth, full, early: t < 300.0 };
+        let mut plan = Plan { have, want, count, wish: None, worth, flush, full, early: t < 300.0 };
         if !flush && t > a.save_since && worth > 1_500.0 {
             plan.wish = offers
                 .iter()
