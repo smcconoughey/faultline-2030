@@ -1715,7 +1715,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 pinned: e.tac.pin_until > g.tick,
                 dug: e.dig.stage() > faultline_core::DigStage::None,
                 sniper: def.is_some_and(|d| !d["ghillie"].is_null()),
-                swim: e.tac.swimming,
+                // The water's cells reach a little past the shore you see.
+                swim: e.tac.swimming && m.world.map3d.as_ref().is_none_or(|(_, w)| w.height(x, z) < 0.12),
                 busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }),
                 scale,
             };
