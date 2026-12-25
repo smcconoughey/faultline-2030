@@ -54,7 +54,8 @@ export const VALLEY = {
       ...both(s => [s * 74, -60]), ...both(s => [s * 78, -104]), ...both(s => [s * 164, -36]), ...both(s => [s * 288, -248]), [22, -300],
     ],
     forts: [...both(s => [s * 30, -140])],
-    pads: [...both(s => [s * 232, -204])],
+    /* at the head of the corner ramps, as far from one neighbour as from the other */
+    pads: [...both(s => [s * 208, -208])],
   },
   center: {
     basins: [[0, 0, 190, 112, 0]],
