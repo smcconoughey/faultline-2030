@@ -12,14 +12,14 @@ const BIRD: &str = "c_littlebird";
 const JETS: f64 = 2.0;
 const HELIS: u64 = 3 * TPS;
 /// The lights are out for so many seconds.
-const DARK: u32 = 15;
+pub const DARK: u32 = 15;
 /// On the ground until the Chinook is back.
 pub const GROUND: u64 = 45 * TPS;
 /// It waits this long for stragglers.
 pub const WAIT: u64 = 7 * TPS;
 /// One man every so many ticks up the ladder, from this far round it.
 const CLIMB: u64 = 6;
-const REACH: i64 = 9000;
+pub const REACH: i64 = 9000;
 /// The last one aboard is up the ramp after this.
 const RAMP: u64 = 45;
 /// A headquarters counts as held after this, with raiders this close to its

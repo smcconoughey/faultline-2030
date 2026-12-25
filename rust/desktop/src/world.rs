@@ -1393,11 +1393,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let (x, z) = if flies {
             let (x, z) = v.fl.track(x, z, dx, dz, moved, time, airborne);
             let (x, z) = if mk == "heli" && airborne {
-                let left = match e.order {
-                    faultline_core::Order::Move { x, z } | faultline_core::Order::AttackMove { x, z } => Some(((x - e.x) as f32).hypot((z - e.z) as f32) / 1000.0),
+                let goal = match e.order {
+                    faultline_core::Order::Move { x, z } | faultline_core::Order::AttackMove { x, z } => Some(glam::Vec2::new(x as f32, z as f32) / 1000.0),
                     _ => None,
                 };
-                v.hover.follow(glam::Vec2::new(x, z), v.fl.vel.into(), left, heft, dt).into()
+                v.hover.follow(glam::Vec2::new(x, z), v.fl.vel.into(), goal, heft, dt).into()
             } else {
                 v.hover.land();
                 (x, z)
@@ -3075,6 +3075,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             Mode::Guard => (30.0, theme::sig(0x66ff99)),
             Mode::Sweep => (14.0, theme::GOLD),
+            Mode::RopeDown => (4.0, theme::sig(0x66ff99)),
             Mode::Clear => (faultline_core::sim::clearing::CLEAR_RADIUS as f32 / 1000.0, theme::hex(0xc8a060)),
             Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
             _ => (0.0, Color32::WHITE),
@@ -3138,6 +3139,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         .map(|o| o.id);
     let shown = site_at.or(m.world.site.filter(|_| m.sel.is_empty()));
     crate::guns::rings(m, &painter, shown, |x, z| camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z)));
+    crate::ops::spots(m, &painter, |x, z| camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z)));
     if let Some(o) = shown.and_then(|id| g.objectives.iter().find(|o| o.id == id)) {
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         if let Some(at) = camera.project(Vec3::new(x, ground(g, x, z), z + o.radius as f32 / 1000.0 + 1.0)) {
@@ -3804,6 +3806,10 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.ping(milli(x), milli(z), theme::hex(0xc8a060));
             m.mode = None;
         }
+        Mode::RopeDown => {
+            crate::ops::rope_down(m, units, milli(x), milli(z));
+            m.mode = None;
+        }
         Mode::Sweep => {
             let engs: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).and_then(cat::def_of).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).collect();
             m.submit(Command::Sweep { ids: engs, x: milli(x), z: milli(z) });
@@ -4097,9 +4103,15 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             let carrier = t.id;
             let fits: Vec<EntityId> = units.iter().filter(|u| u.id != carrier && g.can_enter(u, t)).map(|u| u.id).collect();
             if !fits.is_empty() {
-                let (tx, tz) = (t.x, t.z);
+                let (tx, tz, n) = (t.x, t.z, fits.len());
                 m.submit(Command::Enter { ids: fits, target: carrier });
+                crate::ops::boarding(m, carrier, n);
                 m.ping(tx, tz, theme::hex(0x6fc3ff));
+                return;
+            }
+            if let Some(why) = crate::ops::no_room(g, t, &units) {
+                m.msg(&format!("{why}."), crate::MsgKind::Warn, Some("room"));
+                crate::audio::play(crate::audio::Sfx::Deny);
                 return;
             }
             if t.kind == EntityKind::Building {
@@ -4113,7 +4125,9 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 let haulers: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "hauler").map(|u| u.id).collect();
                 let role = cat::role_of(t);
                 if !haulers.is_empty() && (role == "depot" || role == "hq") {
+                    let (tx, tz) = (t.x, t.z);
                     m.submit(Command::Haul { ids: haulers, pile: None });
+                    m.ping(tx, tz, theme::sig(0x66ff99));
                     return;
                 }
             }

@@ -107,10 +107,10 @@ fn every_map_starts_for_its_authored_player_counts() {
             };
             let game = Game::new_on_map(cfg, id)
                 .unwrap_or_else(|e| panic!("{id} with {players} players: {e:?}"));
-            // Every player gets an HQ, a builder and the nation's opening force.
+            // Every player gets an HQ, a builder and the opening force of its general.
             for p in 0..players {
                 let owned = game.entities.values().filter(|e| e.owner == p).count();
-                let force = catalog.faction(game.players[p].faction.key()).unwrap()["opening"]["units"]
+                let force = game.force(p)["opening"]["units"]
                     .as_array()
                     .map_or(0, |u| u.len());
                 assert_eq!(owned, 2 + force, "{id}: player {p} starts with {owned} entities");

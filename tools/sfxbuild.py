@@ -35,12 +35,15 @@ used = set()
 
 
 def where(sid):
-    """File of a source: a DVIDS id, aporee_x_y, fa:<gun>/<take>, or <pack>:<file>."""
+    """File of a source: a DVIDS id, aporee_x_y, fa:<gun>/<take>, <pack>:<file>,
+    or fx:<take> for one of the game's own, built before."""
     if sid.isdigit():
         return f"{SRC}/dv/{sid}/a.m4a"
     if sid.startswith("aporee_"):
         return glob.glob(f"{SRC}/ap/{sid}/a.*")[0]
     pack, f = sid.split(":")
+    if pack == "fx":
+        return f"{OUT}/{f}.ogg"
     if pack == "fa":
         return f"{SRC}/firearm/x/Prepared SFX Library/{f}.wav"
     d = {"bang": "25-cc0-bang-firework-sfx/x", "metal": "100-cc0-metal-and-wood-sfx/x",
@@ -965,6 +968,265 @@ def alert(i):
     return lp(y, 4200)
 
 
+# ---------- special operations: rotors, miniguns, ropes, the raid ----------
+
+
+def takes(name, i, s, ch=1):
+    return read(f"fx:{name}_{i}", 0, s, ch)
+
+
+def round_(y, s):
+    """What runs over the end of a loop goes back to its start."""
+    k = n(s)
+    out = y[:k].copy()
+    out[:len(y) - k] += y[k:]
+    return out
+
+
+def slap(w, f, body, bright):
+    """One blade going by: a pressure step, the thump behind it and the air it cuts."""
+    s = 0.16
+    t = tt(s) - 4 * w
+    step_ = -t / w * np.exp(0.5 - 0.5 * (t / w) ** 2)
+    thump = np.where(t > 0, np.sin(2 * np.pi * f * np.maximum(t, 0)) * np.exp(-np.maximum(t, 0) / body), 0)
+    air = bp(white(s), 250, bright) * np.exp(-0.5 * ((t - w) / (2.2 * w)) ** 2)
+    return step_ + 0.8 * thump, air
+
+
+def gusts(s, depth):
+    """A slow, uneven swell that closes on itself."""
+    t = tt(s)
+    y = sum(np.sin(2 * np.pi * k / s * t + 2 * np.pi * rng.random()) / k ** 0.5 for k in (1, 2, 3, 5))
+    return 1 + depth * y / np.abs(y).max()
+
+
+def rotor(s, revs, blades, w, f, body, bright, air=0.35, phase=0.0, rough=0.08):
+    """`revs` whole turns in `s` seconds. No two blades of a rotor are alike,
+    and they come round again every turn."""
+    y = np.zeros(n(s + 0.3))
+    own = 1 + rough * rng.standard_normal(blades)
+    late = rng.normal(0, 0.012, blades)
+    for k in range(revs * blades):
+        hit_, wind = slap(w, f, body, bright)
+        put(y, own[k % blades] * rng.uniform(0.92, 1.08) * (hit_ + air * wind * rng.uniform(0.6, 1.4)), (k + phase + late[k % blades] + 0.006 * rng.standard_normal() + 0.05) * s / (revs * blades))
+    return norm(round_(y, s) * gusts(s, 0.16))
+
+
+def turning(x, r):
+    """A loop played `r` times as fast: as many whole turns as fit eight seconds."""
+    x = np.atleast_2d(x)
+    L = int(round(x.shape[1] / r))
+    p = np.arange(L) * x.shape[1] / L
+    return np.stack([np.interp(p, np.arange(x.shape[1] + 1), np.append(c, c[0])) for c in x])
+
+
+def wide(x, d=0.0007):
+    """A mono loop on two speakers, the right one a hair later."""
+    return np.stack([x, np.roll(x, n(d))])
+
+
+def loop_littlebird(i):
+    # Six short blades at eight turns a second: a buzz, with the tail's above it.
+    s = 6.0
+    main = rotor(s, 48, 6, 0.0011, 165, 0.006, 6500, 0.5, rough=0.14)
+    tail_ = hum(s, [(206 * k, 0.5 / k ** 0.8) for k in range(1, 9)])
+    whine = hum(s, [(2470, 0.5), (4940, 0.2), (3310, 0.25)])
+    wash = wrapnoise(s, 500, 4500) * (0.6 + 0.4 * np.sin(2 * np.pi * 48 * tt(s)))
+    return hp(np.concatenate([main, main]), 70)[n(s):][None] * [[1.0], [0.93]] + wide(norm(tail_) * 0.17 * gusts(s, 0.3) + norm(whine) * 0.03 + wash * 0.16 * gusts(s, 0.3))
+
+
+def loop_blackhawk(i):
+    # Four long blades, seventeen a second: each one is a chop.
+    s = 6.0
+    main = weight(rotor(s, 26, 4, 0.0019, 104, 0.013, 2300, 1.1, rough=0.12), 0.3)
+    rec = norm(lp(turning(takes("loop-heli", 1, 8.0, 2), 0.84)[:, :n(s + 1)], 2600))
+    return wide(main, 0.0005) + ring(rec, s, 0.8) * 0.5 + wide(hum(s, [(79, 0.10), (158, 0.06), (1130, 0.02)]))
+
+
+def weight(x, k):
+    """Leave `k` of what is under 75 Hz: small speakers have none of it, and
+    the mix has enough."""
+    y = np.concatenate([x, x])
+    return norm(y - (1 - k) * lp(y, 75))[len(x):]
+
+
+def tandem(s, revs, w=0.0024, bright=1900):
+    """Two rotors through each other's air: never quite evenly spaced."""
+    a = weight(rotor(s, revs, 3, w, 112, 0.015, bright, 1.6, 0.0, 0.10), 0.25)
+    b = weight(rotor(s, revs, 3, w * 1.3, 84, 0.020, bright * 0.7, 1.4, 0.38, 0.16), 0.25)
+    t = tt(s)
+    beat = 1 + 0.22 * np.sin(2 * np.pi * 2 / s * t)
+    return a * beat, b * (2 - beat)
+
+
+def loop_chinook(i):
+    s = 8.0
+    a, b = tandem(s, 30)
+    rumble = wrapnoise(s, 28, 130) * 0.35 + wrapnoise(s, 1500, 3800) * 0.05
+    x = np.stack([a + 0.75 * b, 0.75 * a + b]) + rumble + wide(hum(s, [(1420, 0.022), (2130, 0.014)]))
+    return np.tanh(1.3 * x / np.abs(x).max()) / np.tanh(1.3)
+
+
+def rotor_flare(i):
+    # It stands on its tail to stop, and every blade claps.
+    s = 2.8
+    a, b = tandem(s, [10, 11][i], 0.0018, 3000)
+    x = np.tanh(2.2 * (a + 0.8 * b)) + lp(white(s), 260) * 0.25
+    t = tt(s)
+    return x * np.interp(t, [0, 0.7, 1.3, s], [0, 1, 0.9, 0]) ** 1.3
+
+
+GUN_RATE = 62
+
+
+def loop_minigun(i):
+    # Sixty rounds a second. No single one is heard, only the tear.
+    s = 2.0
+    N = int(s * GUN_RATE)
+    y = np.zeros(n(s + 0.4))
+    pool = [norm(hp(fit(takes("rifle", k, 0.05), 0.05), 160) * dec(0.05, 0.0034)) for k in range(1, 7)]
+    for k in range(N):
+        x = fit(pitch(pool[rng.integers(6)], rng.uniform(0.94, 1.08)), 0.05)
+        g = [1.0, 0.8, 0.95, 0.75, 1.05, 0.88][k % 6] * rng.uniform(0.9, 1.1)
+        put(y, x + bp(white(0.05), 900, 7000) * dec(0.05, 0.0022) * 0.28, (k + 0.03 * rng.standard_normal() + 0.2) / GUN_RATE, g)
+    y = norm(round_(y, s))
+    x = np.tanh(1.9 * y) + wrapnoise(s, 200, 1600, 0.4) * 0.10 + hum(s, [(62, 0.06), (124, 0.07), (930, 0.02), (1860, 0.012)])
+    return wide(x, 0.0004)
+
+
+def minigun_down(i):
+    # The last rounds roll away while the barrels run out.
+    s = 1.15
+    t = tt(s)
+    f = 170 + 830 * np.exp(-t / 0.34)
+    ph = 2 * np.pi * np.cumsum(f) / R
+    y = (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.25 * np.sin(3.01 * ph)) * 0.10 * np.exp(-t / 0.42)
+    a = 0.0
+    while a < 0.8:
+        put(y, bp(white(0.012), 1800, 6500) * dec(0.012, 0.0025), a, 0.10 * np.exp(-a / 0.4))
+        a += 0.018 + 0.075 * a
+    echo = lp(white(s), 1500) * dec(s, 0.13) * 0.55 + lp(white(s), 420) * dec(s, 0.3) * 0.8
+    return y + echo * np.clip(t / 0.01, 0, 1)
+
+
+def clack(s, fs, tau, g=1.0):
+    t = tt(s)
+    y = sum(np.sin(2 * np.pi * f * rng.uniform(0.97, 1.03) * t + rng.random() * 6) * np.exp(-t / (tau * rng.uniform(0.7, 1.2))) for f in fs)
+    return g * (y / len(fs) + white(s) * np.exp(-t / 0.0008) * 0.5)
+
+
+def suppressed(i):
+    # The gas is caught; what is left is the bolt, and a cough.
+    s = 0.24
+    y = bp(white(s), 260, 1900) * dec(s, 0.013) * 0.55 + sub(s, 210, 110, 0.012, 0.35)
+    put(y, clack(0.05, (2350, 3720, 5100), 0.0035), 0.004, 0.55)
+    put(y, clack(0.05, (1850, 2900, 4300), 0.005), 0.041 + 0.004 * rng.random(), 0.5)
+    return hp(y, 90)
+
+
+def rocket_pod(i):
+    # Out of the tube with a thud, and away with a hiss.
+    s = 1.25
+    t = tt(s)
+    y = sub(s, 140, 58, 0.035, 0.42) + lp(white(s), 900) * dec(s, 0.03) * 0.6
+    lo, mid, hi = bp(white(s), 500, 1500), bp(white(s), 1500, 4000), bp(white(s), 4000, 10000)
+    burn = np.clip(t / 0.02, 0, 1) * (0.25 + 0.75 * np.exp(-t / 0.16)) * np.exp(-t / 0.42)
+    k = np.clip(t / 0.7, 0, 1)
+    y += 1.5 * burn * (lo * (0.4 + 0.3 * k) + mid * (0.75 - 0.35 * k) + hi * 0.5 * (1 - k) ** 2) * (1 + 0.25 * np.sin(2 * np.pi * rng.uniform(26, 38) * t))
+    return y
+
+
+def charge_beep(i):
+    s = 0.085
+    t = tt(s)
+    return np.sin(2 * np.pi * 2350 * t) * np.minimum(np.clip(t / 0.003, 0, 1), np.clip((s - t) / 0.02, 0, 1)) + 0.12 * clack(s, (3100, 5200), 0.003)
+
+
+def charge_blast(i):
+    # Set by hand against the wall: all of it at once, and gone.
+    s = 2.4
+    x = norm(fit(takes("heavy-explosion", i + 1, 1.6), s)) * dec(s, 0.42)
+    crack = hp(white(s), 900) * dec(s, 0.0045) * 1.1 + bp(white(s), 250, 2600) * dec(s, 0.03) * 0.9
+    y = drive(x * 0.9 + crack + sub(s, 130, 34, 0.09, 1.2), 2.4)
+    for a, g in ((0.11, 0.22), (0.19, 0.14)):
+        put(y, lp(crack[:n(0.4)], 2200), a + 0.02 * i, g)
+    return y
+
+
+def rope(i):
+    # Gloves on the rope, then both boots.
+    s = 0.95
+    t = tt(s)
+    down = 0.46 + 0.04 * (i % 3)
+    env = np.interp(t, [0, 0.05, down - 0.06, down, s], [0, 0.7, 1, 0, 0])
+    spin = np.cumsum(np.interp(t, [0, down], [34, 62])) / R
+    whirr = (bp(white(s), 900, 3200) + 0.5 * bp(white(s), 3200, 7000) * np.clip(t / down, 0, 1)) * (0.45 + 0.55 * np.sin(2 * np.pi * spin) ** 2)
+    y = norm(whirr * env) * 0.42
+    for k, a in enumerate((down + 0.01, down + 0.06 + 0.02 * rng.random())):
+        put(y, norm(takes("step-stone", 1 + (i + 3 * k) % 6, 0.3)), a, 0.8 - 0.2 * k)
+        put(y, sub(0.2, 120, 62, 0.03, 0.9), a, 0.7 - 0.2 * k)
+    return y
+
+
+def power_down(i):
+    # Relays let go one after another, and the hum runs out of breath.
+    s = 4.2
+    t = tt(s)
+    f = 24 + 76 * np.exp(-np.maximum(t - 0.35, 0) / 0.95)
+    ph = 2 * np.pi * np.cumsum(f) / R
+    y = sum(g * np.sin(k * ph + k) for k, g in ((1, 1.0), (2, 0.9), (3, 0.35), (4, 0.35), (6, 0.16), (8, 0.1)))
+    g = 2 * np.pi * np.cumsum(140 + 700 * np.exp(-np.maximum(t - 0.35, 0) / 0.6)) / R
+    y = (y + 0.10 * np.sin(g)) * np.clip(t / 0.05, 0, 1) * np.exp(-np.maximum(t - 0.4, 0) / 1.1) * 0.32
+    for a, k in ((0.0, 1.0), (0.21, 0.6), (0.34, 0.75), (0.58, 0.5), (0.83, 0.55), (0.97, 0.35)):
+        a += 0.04 * rng.random()
+        put(y, clack(0.12, (640, 1150, 1980, 3300), 0.012), a, 0.75 * k)
+        put(y, sub(0.3, 105, 52, 0.05, 1.0), a, 0.9 * k)
+    return land(lp(y, 5200), s, 0.25, 0.35, 1400, 0.05)
+
+
+def power_up(i):
+    s = 2.0
+    t = tt(s)
+    ph = 2 * np.pi * np.cumsum(100 - 60 * np.exp(-t / 0.3)) / R
+    y = sum(g * np.sin(k * ph) for k, g in ((1, 1.0), (2, 0.8), (3, 0.25), (4, 0.2))) * np.interp(t, [0, 0.5, 1.0, s], [0, 1, 0.6, 0]) * 0.3
+    put(y, clack(0.12, (720, 1300, 2300), 0.012), 0.02, 0.6)
+    put(y, sub(0.3, 120, 60, 0.05, 1.0), 0.02, 0.8)
+    return y
+
+
+def night_bomb(i):
+    # From far above, without a warning: the ground first, then the roll.
+    s = 5.0
+    x = lp(norm(fit(takes("heavy-explosion", i + 1, 3.0), s)), 1500)
+    y = x + sub(s, 85, 26, 0.22, 1.3)
+    roll = lp(white(s), 150) * swell(s, 0.12, 1.1) * 3.0 + bp(white(s), 120, 520) * swell(s, 0.25, 0.8) * 0.35
+    for a in (0.42, 0.95, 1.7):
+        put(y, lp(x[:n(1.4)], 420), a + 0.07 * i, 0.4 * np.exp(-a))
+    return drive(y + roll, 1.4)
+
+
+def night_jet(i):
+    # Long gone when it is heard.
+    s = 7.5
+    t = tt(s)
+    x = takes("loop-jet", 1, 9.0)[n([0, 1.3][i]):]
+    x = fit(x, s)
+    a = np.exp(-0.5 * ((t - 2.4) / np.where(t < 2.4, 0.95, 1.9)) ** 2)
+    k = np.clip((t - 1.8) / 2.5, 0, 1)
+    return (lp(x, 1100) * (1 - k) + lp(x, 330) * 1.5 * k) * a
+
+
+def locked(i):
+    # A steel door, and nothing after it.
+    s = 2.6
+    y = drive(sub(s, 95, 38, 0.12, 1.2) + clack(s, (210, 340, 565, 910, 1480), 0.16, 0.9) + lp(white(s), 900) * dec(s, 0.03), 1.8)
+    put(y, clack(0.5, (860, 1490, 2380), 0.03), 0.36, 0.45)
+    t = tt(s)
+    for f, g in ((73.4, 0.30), (77.8, 0.24), (146.8, 0.12)):
+        y += g * np.sin(2 * np.pi * f * t) * swell(s, 0.2, 0.8)
+    return land(y, s, 0.3, 0.5, 1800, 0.04)
+
+
 # ---------- far layers ----------
 
 
@@ -1059,6 +1321,10 @@ SOUNDS = {
     "far-rocket": (far_of(rocket, 3.4, 0.9, 900), 5, -19, 3, FAR),
     "far-boom": (far_of(explosion, 4.2, 1.3, 480, 6), 6, -16, 3, FAR),
     "far-heavy": (far_of(heavy_explosion, 5.5, 1.9, 340), 5, -13.5, 3, FAR),
+    "suppressed": (suppressed, 6, -25, 4, R), "minigun-down": (minigun_down, 3, -25, 4, R), "rocket-pod": (rocket_pod, 5, -18, 4, R),
+    "charge-beep": (charge_beep, 1, -31, 4, R), "charge-blast": (charge_blast, 3, -11.5, 4, R), "rope": (rope, 6, -22, 4, R),
+    "rotor-flare": (rotor_flare, 2, -22, 4, R), "power-down": (power_down, 2, -17, 4, R), "power-up": (power_up, 1, -24, 4, R),
+    "night-bomb": (night_bomb, 3, -12, 4, R), "night-jet": (night_jet, 2, -21, 3, R), "locked": (locked, 1, -15.5, 4, R),
     "ui-click": (ui_click, 3, -24, 4, R), "ui-deny": (ui_deny, 1, -20, 4, R), "ui-ready": (ui_ready, 1, -19, 4, R),
     "construction": (built, 1, -18, 4, R), "credits": (credits, 3, -22, 4, R), "placement": (placement, 2, -17, 4, R),
     "rank-up": (rank_up, 1, -18, 4, R), "medal": (medal, 1, -17, 4, R), "multi": (multi_kill, 1, -16, 4, R),
@@ -1066,7 +1332,9 @@ SOUNDS = {
 }
 LOOPS = {
     "loop-tank": (loop_tank, 1, -21, 4, R), "loop-tracks": (loop_tracks, 1, -24, 4, R), "loop-wheeled": (loop_wheeled, 1, -23, 4, R),
-    "loop-heli": (loop_heli, 1, -19, 4, R), "loop-jet": (loop_jet, 1, -21, 4, R), "loop-drone": (loop_drone, 1, -25, 4, R),
+    "loop-heli": (loop_heli, 1, -19, 4, R), "loop-littlebird": (loop_littlebird, 1, -20.5, 4, R),
+    "loop-blackhawk": (loop_blackhawk, 1, -19, 4, R), "loop-chinook": (loop_chinook, 1, -18, 4, R), "loop-minigun": (loop_minigun, 1, -19.5, 4, R),
+    "loop-jet": (loop_jet, 1, -21, 4, R), "loop-drone": (loop_drone, 1, -25, 4, R),
     "loop-ship": (loop_ship, 1, -23, 4, R), "loop-fire": (loop_fire, 1, -25, 4, R), "loop-works": (loop_works, 1, -25, 4, R),
     "loop-base": (loop_base, 1, -33, 4, R),
     "bed-forest": (bed_forest, 1, -31, 3, R), "bed-steppe": (bed_steppe, 1, -31, 3, R), "bed-desert": (bed_desert, 1, -31, 3, R),

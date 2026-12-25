@@ -58,6 +58,8 @@ pub struct Rig {
     robe: bool,
     /// Something bulky on the back.
     pack: f32,
+    /// How far the head turns while standing about, 1 = freely.
+    look: f32,
 }
 
 fn heading(a: f32) -> Vec3 {
@@ -109,6 +111,7 @@ impl Rig {
             crew: r["kneel"].as_u64() == Some(1),
             robe: r["robe"].as_u64() == Some(1),
             pack: f(&r["pack"]),
+            look: r["look"].as_f64().map_or(1.0, |v| v as f32),
         })
     }
 }
@@ -515,7 +518,7 @@ impl Gait {
         let calm = 1.0 - self.raise;
         let breath = (time * 1.7 + seed).sin();
         let shift = drift(time * 0.9, seed);
-        let look = (drift(time * 0.8, seed + 9.0) * 1.5).clamp(-1.0, 1.0);
+        let look = (drift(time * 0.8, seed + 9.0) * 1.5).clamp(-1.0, 1.0) * r.look;
         let mut s = Stance::rest(r);
         let deep = (r.hip.y / 0.92).min(1.0);
         s.hip += Vec3::new(shift * 0.028 * calm, breath * 0.0035 - shift.abs() * 0.008, 0.0);
