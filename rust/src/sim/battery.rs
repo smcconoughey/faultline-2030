@@ -44,10 +44,6 @@ const GROUND_SALVOS: u8 = 3;
 const MUZZLE: i64 = 8_500;
 const SPACING: i64 = 1_760;
 
-fn tune(k: &str, v: f64) -> f64 {
-    std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(v)
-}
-
 /// Target picked by the holder.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fire {
@@ -193,9 +189,8 @@ impl Game {
     /// mountain, like every gun that lobs its shells.
     pub fn battery_reach(&self, x: i32, z: i32, tx: i32, tz: i32) -> i64 {
         let h = |x, z| self.terrain_height_at(x, z).unwrap_or(0.0).max(0.0);
-        let far = tune("FL_BAT_REACH", f64::from(REACH));
-        let k = elevation::reach_mult(&spec(), far, h(x, z) - h(tx, tz));
-        (far * k) as i64
+        let k = elevation::reach_mult(&spec(), f64::from(REACH), h(x, z) - h(tx, tz));
+        (f64::from(REACH) * k) as i64
     }
 
     fn gun_covers(&self, o: &Objective, tx: i32, tz: i32) -> bool {
@@ -495,7 +490,7 @@ impl Game {
     /// The crew's own eyes: (team, x, z, sight, height it sees up to) of
     /// every held battery and reinforcement pad.
     pub(super) fn site_sight(&self) -> Vec<(u8, i32, i32, f64, f32)> {
-        let sight = |o: &Objective| crate::data::GameCatalog::embedded().building(o.kind.id()).and_then(|d| d["sight"].as_f64()).map_or(0.0, |s| if o.guns.is_some() { tune("FL_BAT_SIGHT", s) } else { s }) * 1000.0;
+        let sight = |o: &Objective| crate::data::GameCatalog::embedded().building(o.kind.id()).and_then(|d| d["sight"].as_f64()).unwrap_or(0.0) * 1000.0;
         let cap = |o: &Objective| (self.terrain.as_ref().map_or(0.0, |t| elevation::ground(t, o.x, o.z)) + vision::BLIND_UP) as f32;
         let manned = |o: &&Objective| matches!(o.kind, ObjectiveKind::HeavyGun | ObjectiveKind::Pad);
         self.objectives.iter().filter(manned).filter_map(|o| Some((self.players[o.owner?].team, o.x, o.z, sight(o), cap(o)))).collect()
