@@ -113,6 +113,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     let roads = crate::land::joined(id, w);
     let fields = crate::roadside::fields(w, &roads);
     let pit = crate::land::works(id);
+    let crags = crate::land::zones(id, "crags");
     let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();
     let low = crate::prefs::get().low();
@@ -626,6 +627,10 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             ok
         };
         for [x, z, r] in crate::land::roundabouts(id) {
+            // In a works the slab it stands on (bases.rs) runs out to the road.
+            if pit.at(w, x, z) {
+                continue;
+            }
             let up = w.height(x, z);
             put_xform(&mut out, "env:island", Vec3::new(x, up, z), Vec3::new(r, 1.0, r), Quat::IDENTITY, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
         }
@@ -898,7 +903,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     || on_deck(x, z)
                     || hits_civ(w, x, z, 1.6)
                     || near_road(w, x, z, 1.6, 0.14)
-                    || pit.at(w, x, z) && hash(gx, gz, 616) > 0.1
+                    || pit.at(w, x, z)
+                    || { let (up, bare, _) = crate::land::crag(&crags, w, x, z); up > 0.5 && hash(gx, gz, 616) > 0.35 * (1.0 - bare) }
                 {
                     continue;
                 }
@@ -1019,7 +1025,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     if s4[1] > 0.36 || s4[2] > 0.22 {
                         continue;
                     }
-                    if land.slab(w, x, z) || land.trodden(w, x, z, s4[3]) || pit.at(w, x, z) && hash(gx, gz, 22) > 0.05 {
+                    if land.slab(w, x, z) || land.trodden(w, x, z, s4[3]) || pit.at(w, x, z) || crate::land::crag(&crags, w, x, z).1 > 0.35 {
                         continue;
                     }
                     let verge_boost = if s4[2] > 0.008 { 1.65 } else { 1.0 };
@@ -1107,10 +1113,13 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 // Where a wall runs out beside a ramp there is always some.
                 let low = 0.5 * (1.0 - sstep(4.0, 7.0, rise));
                 let p = sstep(1.8, 3.6, rise) * sstep(0.3, 0.62, vnoise(gx / 11.0, gz / 11.0, 643)).max(low) * 0.62;
+                // And strewn over a bare hilltop.
+                let up = crate::land::crag(&crags, w, x, z).1;
+                let p = p.max(up * 0.34 * sstep(0.4, 0.7, vnoise(gx / 8.0, gz / 8.0, 649)));
                 if hash(gx, gz, 644) > p || y < 0.5 || slope(x, z) > 1.9 || !in_bounds(x, z, 5.0) || in_start(x, z, 40.0) || in_keepout(x, z, 1.5) || on_deck(x, z) || hits_civ(w, x, z, 1.4) || near_road(w, x, z, 1.8, 0.12) {
                     continue;
                 }
-                let s = 0.28 + hash(gx, gz, 645).powi(3) * 1.15;
+                let s = 0.28 + hash(gx, gz, 645).powi(3) * (1.15 + 0.7 * up);
                 let v = 0.84 + hash(gx, gz, 646) * 0.3;
                 let id = if s > 0.55 { crate::boulders::id(x, z) } else { ["rock:0", "rock:1", "rock:2"][(hash(gx, gz, 647) * 3.0) as usize % 3] };
                 put(&mut out, id, x, y - s * 0.32, z, s, 0.78, hash(gx, gz, 648) * TAU, [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
