@@ -727,11 +727,12 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let fog_col = srgb_to_hdr(g.fog.rgb) + g.sun_col.rgb * 0.035 * sun_scat;
     o = mix(o, fog_col, fog_k);
   }
-  // A power cut takes the shine off everything but fire and lamps.
-  let dusk = blackout(wp.xz) * p_dusk;
+  // A power cut at night takes the shine off everything but fire and lamps.
+  // By day the ground stays as it is: it would only look like a cloud.
+  let dusk = blackout(wp.xz) * p_dusk * step(0.01, g.fine.y);
   if (dusk > 0.0) {
     let hot = smoothstep(1.6, 5.0, max(o.r, max(o.g, o.b)));
-    o *= mix(vec3(1.0), mix(vec3(0.58, 0.63, 0.74), vec3(0.55, 0.6, 0.71), g.fine.y), dusk * (1.0 - hot));
+    o *= mix(vec3(1.0), vec3(0.55, 0.6, 0.71), dusk * (1.0 - hot));
   }
   // Fog of war darkens and remembers without blacking the map out: ground
   // never scouted reads as a dim, cold relief map; ground scouted before
