@@ -254,17 +254,18 @@ fn set(map: &str, biome: &str) -> Look {
             exposure: 1.0,
             ..b
         },
-        // White heat before noon: a high, hard sun, pale salt and a thin shimmer over the flats.
+        // White heat before noon: a high, hard sun, rust-brown fans round a dry lake of salt.
         "deathvalley" => Look {
             sun_az: 140.0,
             sun_el: 42.0,
             sun: 0xfff0da,
-            sun_i: 3.9,
+            sun_i: 3.7,
             fog: 0xd8cbb4,
             haze: 0xd9cdb8,
             haze_k: 0.12,
             patch: 0xd9cfbc,
-            patch_k: 0.26,
+            patch_k: 0.1,
+            layers: [[0.76, 0.84, 1.08], [0.78, 0.86, 1.06], [0.93, 0.9, 0.92], [0.9, 0.95, 1.08], ONE, [1.0, 1.0, 0.96]],
             fog_near: 190.0,
             fog_far: 720.0,
             ..set("dustdevil", biome)

@@ -847,7 +847,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     + vnoise(gx / 7.0, gz / 7.0, 602) * 0.35;
                 // Copses with open ground between them, not an even scatter.
                 let p = match biome {
-                    "desert" => 0.3 * sstep(0.26, 0.70, thicket),
+                    "desert" => 0.012 + 0.52 * sstep(0.55, 0.70, thicket),
                     "winter" => 0.02 + 0.62 * sstep(0.55, 0.68, thicket),
                     "tropical" => 0.05 + 0.72 * sstep(0.48, 0.66, thicket),
                     _ => 0.02 + 0.74 * sstep(0.54, 0.68, thicket),
@@ -906,7 +906,12 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     }
                 }
                 // Young spruce stand on the snow; the rest is bare brushwood.
-                let s = if biome == "winter" { 0.22 + hash(gx, gz, 606) * 0.2 } else { 0.78 + hash(gx, gz, 606) * 0.80 };
+                let s = match biome {
+                    "winter" => 0.22 + hash(gx, gz, 606) * 0.2,
+                    // Biggest in the middle of its clump.
+                    "desert" => 0.5 + hash(gx, gz, 606) * (0.45 + 0.9 * sstep(0.56, 0.76, thicket)),
+                    _ => 0.78 + hash(gx, gz, 606) * 0.80,
+                };
                 let v = 0.86 + hash(gx, gz, 607) * 0.28;
                 let id = if matches!(biome, "tropical" | "temperate") && r > 0.66 {
                     "env:fern_cluster"
@@ -988,7 +993,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         continue;
                     }
                     let pad_fade = 1.0 - sstep(0.55, 0.98, s4[3]) * 0.35;
-                    let dens = sstep(0.18, 0.62, drift) * 1.85 * verge_boost * pad_fade;
+                    // Desert tufts keep together and leave the sand between them bare.
+                    let grown = if biome == "desert" { sstep(0.48, 0.68, drift) * 1.25 } else { sstep(0.18, 0.62, drift) * 1.85 };
+                    let dens = grown * verge_boost * pad_fade;
                     if r0 > per_cell * dens {
                         continue;
                     }
