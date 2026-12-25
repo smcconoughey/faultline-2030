@@ -120,10 +120,14 @@ fn floor(pad: Vec2, dir: Vec2, s: f32, ground: impl Fn(f32, f32) -> f32) -> f32 
             (t, h(p).max(h(p + side)).max(h(p - side)))
         })
         .collect();
-    let over = |s: f32| tops.iter().fold(f32::MIN, |m, (t, h)| m.max(h - (t - s).abs() * SLOPE));
-    let (sum, n) = (-4..=4).fold((0.0, 0.0), |(sum, n), i: i32| {
-        let w = (5 - i.abs()) as f32;
-        (sum + over(s + i as f32 * 1.8) * w, n + w)
+    // The ground between two of them counts as well, or it would sag there.
+    let over = |s: f32| {
+        let between = tops.windows(2).find(|w| (w[0].0..=w[1].0).contains(&s)).map_or(here, |w| w[0].1 + (w[1].1 - w[0].1) * (s - w[0].0) / GRID);
+        tops.iter().fold(between, |m, (t, h)| m.max(h - (t - s).abs() * SLOPE))
+    };
+    let (sum, n) = (-9..=9).fold((0.0, 0.0), |(sum, n), i: i32| {
+        let w = (10 - i.abs()) as f32;
+        (sum + over(s + i as f32 * 1.1) * w, n + w)
     });
     here + (sum / n - here) * near
 }
