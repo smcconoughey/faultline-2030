@@ -5,7 +5,7 @@
 //! see right now and what it has ever seen. Every unit, every finished
 //! building and every building site with progress reveals a disc of its
 //! catalog sight radius. Ground units on high ground see further
-//! (`elevation::sight_mult`: +5% per unit above the plain, up to +30%). Vision is refreshed every 8 ticks, like the JS game.
+//! (`elevation::sight_over`: +5% per unit above the map's plain, up to +30%). Vision is refreshed every 8 ticks, like the JS game.
 //!
 //! Not ported yet: jamming (sight x0.6), stealth/infiltration/ghillie hiding,
 //! timed reveals from powers and exposed players.
@@ -125,6 +125,7 @@ impl Game {
             v.now.iter_mut().for_each(|w| *w = 0);
         }
         let catalog = crate::data::GameCatalog::embedded();
+        let table = self.table_level();
         let mut stamps = Vec::new();
         for e in self.entities.values() {
             let active = e.kind == EntityKind::Unit
@@ -149,7 +150,7 @@ impl Game {
                 None
             };
             let team = self.players[e.owner].team;
-            let mut sight = height.map_or(sight, |h| sight * super::elevation::sight_mult(h));
+            let mut sight = height.map_or(sight, |h| sight * super::elevation::sight_over(h, table));
             if let Some(d) = def {
                 sight *= self.sight_mult(e.owner, d);
             }
