@@ -391,8 +391,9 @@ def punch(key, much=0.35, floor_=-24.0):
     return (r ** much).astype(np.float32)
 
 
-def amp(di, model="wall", drive=1.0, noise=-62.0, gated=True, seed=0, over=8, cab=1, dyn=0.5, **k):
-    """A direct signal (mono ring) through one of AMPS and a cabinet."""
+def amp(di, model="wall", drive=1.0, noise=-62.0, gated=True, seed=0, over=8, cab=1, dyn=0.5, box={}, **k):
+    """A direct signal (mono ring) through one of AMPS and a cabinet, `box`
+    being settings of that."""
     a = {**AMPS[model], **k}
     key = di
     f, gain, q = a["push"]
@@ -412,7 +413,7 @@ def amp(di, model="wall", drive=1.0, noise=-62.0, gated=True, seed=0, over=8, ca
         y = y * gate(key)
     if dyn:
         y = y * punch(key, dyn)
-    return cabinet(y, cab) if cab else y
+    return cabinet(y, cab, **box) if cab else y
 
 
 def cabinet(x, seed=1, top=5200, bottom=112, dark=0.0):
@@ -794,10 +795,13 @@ def players_(t, perform, who, spread=1.0, **k):
         t.buf[:, 1] += y * np.float32(np.sin(a) * 1.414)
 
 
-def bassist(t, hits, seed=1, low=0.8, v=0.9, mute=1.0, length=0.92, model="grind", drive=1.0, split=150, **k):
-    """The bass guitar: below `split` Hz clean and level, above it torn up."""
+def bassist(t, hits, seed=1, low=0.8, v=0.9, mute=1.0, length=0.92, model="grind", drive=1.0, split=150, more=None, **k):
+    """The bass guitar: below `split` Hz clean and level, above it torn up.
+    `more(take)` plays what the riff text cannot say."""
     tk = Take(t.song.n, seed, "bass", push=0.0, loose=1.2, chord=(0,))
     tk.play(hits, v, mute, length, chug=(0,))
+    if more:
+        more(tk)
     x = tk.buf
     lo = E.under(x, split, 2)
     lo = E.compress(np.stack([lo, lo], 1), 20 * np.log10(np.sqrt((lo ** 2).mean()) + 1e-9) - 4, 5, 0.004, 0.09)[:, 0]

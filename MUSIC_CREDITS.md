@@ -22,8 +22,8 @@ From VSCO 2 CE: string sections, solo contrabass and violin, horn, trombone, tru
 | `china-*` | China | D and B pentatonic in stacked fourths, interlocking mallets and glass |
 | `ashfall-*` | Ashfall Front | D minor in twelve-eight, frame drum, cajon, struck scrap, cellos |
 | `uk-*` | United Kingdom | D dorian in 3+3+2, piano, organ, brass chorale, rope drum |
-| `russia-*` | Russia | D minor at half time, low strings, synthesised voices, deep brass |
-| `nkorea-*` | North Korea | D with a lowered second and raised fourth, one strict pulse |
+| `russia-*` | Russia | Industrial metal at half time in B with a flat second: long slides, great boots, drop hammer, press and tank engine |
+| `nkorea-*` | North Korea | Industrial metal in E on the tritone: one pulse of even eighths in unison, boots and claps on every beat, siren |
 
 Every piece runs at 108 bpm, 98,000 samples a bar at 44.1 kHz, which is also the grid of the older match themes. The mixer relies on it.
 
