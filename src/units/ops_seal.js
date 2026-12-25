@@ -64,9 +64,8 @@ const wrapBoot = (J, n) => { const S = J[n], u = unit(sub(S.knee, S.ankle)); ret
 export function hood(b, J, K) {
   on(b, J, 'head'); const o = [0, -.012, -.01], F = J.F.head, dye = 0x7a90a6;
   shell(b, J, { hex: dye, tile: K.cloth, c: o, edge: th => lerp(2.78 - .22 * Math.max(0, Math.cos(th)), rimAt(o, .05, .1), sstep(.52, .74, Math.cos(th))), off: (d, th, t) => .0085 + .0015 * Math.sin(th * 3) + .02 * sstep(.72, 1, t) * Math.max(0, .25 - Math.cos(th)), lip: .9, nl: 26, nr: 9, rough: K.rough });
-  /* bound edge round the face, stitched ridge over the crown */
+  /* bound edge round the face */
   { const q = []; for (let i = 0; i <= 18; i++) { const th = lerp(-1.03, 1.03, i / 18), h = lerp(2.3, rimAt(o, .05, .1), sstep(.52, .74, Math.cos(th))), d = [Math.sin(h) * Math.sin(th), Math.cos(h), Math.sin(h) * Math.cos(th)]; q.push(at(F, ...add(leave(skullOf({}), o, d, .2).p, d, .008))); } cord(b, q, .0045, 0x0e0f11, 4, { rough: .45 }); }
-  const q = []; for (let i = 0; i <= 8; i++) { const a = lerp(.42, 2.75, i / 8); q.push(at(F, ...add(leave(skullOf({}), o, [0, Math.sin(a), Math.cos(a)], .2).p, [0, Math.sin(a), Math.cos(a)], .0085))); } cord(b, q, .0032, 0x0c0d0e, 3, { rough: .5 });
   const p = [at(J.F.chest, 0, .345, -.016), at(J.F.chest, 0, .385, -.01), at(J.F.chest, 0, .42, -.004), at(F, 0, -.116, -.026), at(F, 0, -.084, -.03), at(F, 0, -.054, -.01)], c = lin(dye);
   put(b, tubeMesh(p, [.108, .083, .069, .066, .071, .073], 14, 1.12), (v, n) => { const k = .62 + .38 * Math.max(0, n[1] * .6 + .5); return c.map(w => w * k); }, { tile: () => K.cloth, rough: K.rough }); on(b, J, 'body');
 }
@@ -82,7 +81,9 @@ export function mask(b, J) {
   put(b, { P, N, I }, (p, v, i) => C[i], { rough: .32 });
   for (const s of [-1, 1]) { const G = [], GN = [], T = [], m = 6; for (let i = 0; i <= m; i++) { const x = lerp(.008, .076, i / m), top = .037 * (1 - Math.max(0, (x - .03) / .052) ** 3), h = .026 * Math.sin(lerp(.55, 2.75, i / m)); for (const y of [top, top - h]) { G.push(at(M, s * x, y, .006 - bow(x, 3))); GN.push(dirOf(M, ...unit([s * x * 4, y * 5, 1]))); } if (i < m) T.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2); } put(b, { P: G, N: GN, I: T }, () => lin(0x6f8f9e), { rough: .05, mat: () => [0, 0, .85, 0] }); }
   carry(b, M, () => { pillow(b, .034, .05, .05, 0, -.026, -.006, RUB, { e: 2.6 }); box(b, .011, .042, .012, 0, .016, .006, BK); for (const s of [-1, 1]) box(b, .012, .02, .03, s * .086, .006, -.034, BK); });
-  const o = [0, .0, -.01], f = skullOf({}), q = []; for (let i = 0; i <= 15; i++) { const th = lerp(1.12, TAU - 1.12, i / 15), y = lerp(.5, .06, sstep(-.9, .4, Math.cos(th))), d = unit([Math.sin(th), y, Math.cos(th)]); q.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0075)), n: dirOf(F, ...d) }); } tape(b, q, .026, .0035); on(b, J, 'body');
+  const o = [0, .0, -.01], f = skullOf({}), q = []; for (let i = 0; i <= 15; i++) { const th = lerp(1.12, TAU - 1.12, i / 15), y = lerp(.5, .06, sstep(-.9, .4, Math.cos(th))), d = unit([Math.sin(th), y, Math.cos(th)]); q.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0075)), n: dirOf(F, ...d) }); } tape(b, q, .026, .0035);
+  /* second strap over the crown, down to the first: the one the player's camera sees */
+  const t = []; for (let i = 0; i <= 7; i++) { const d = [0, Math.sin(lerp(.4, 2.62, i / 7)), Math.cos(lerp(.4, 2.62, i / 7))]; t.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0085)), n: dirOf(F, ...d) }); } tape(b, t, .03, .004); on(b, J, 'body');
 }
 
 /* ---------------- breathing set and harness ---------------- */
