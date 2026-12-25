@@ -2284,9 +2284,9 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
     // As big as a house: the sweep shows for itself over sand and snow, with
     // the blades darker in it and a line where their tips run.
     let edge = smoothstep(0.93 - soft, 0.96, r);
-    a = max(0.17 + 0.42 * blade * smoothstep(1.1, 0.5, r), 0.5 * edge) * smoothstep(0.05, 0.16, r) * rim * i.cells.w * mix(1.0, 0.6, night);
+    a = max(0.17 + 0.42 * blade * smoothstep(1.1, 0.5, r), 0.3 * edge) * smoothstep(0.05, 0.16, r) * rim * i.cells.w * mix(1.0, 0.6, night);
     let own = srgb_dec(i.col.rgb);
-    alb = mix(mix(vec3(0.16, 0.165, 0.17), own * 0.7, blade), alb, edge);
+    alb = mix(mix(vec3(0.16, 0.165, 0.17), own * 0.7, blade), mix(alb, vec3(lumi(alb)), 0.4), edge);
   }
   if (a < 0.003) {
     discard;
