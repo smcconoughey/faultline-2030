@@ -48,7 +48,7 @@ pub fn no_room(g: &Game, c: &Entity, units: &[&Entity]) -> Option<String> {
         Some(format!("The {name} is full"))
     } else if men.any(|u| u.spec.class == UnitClass::Infantry) {
         None
-    } else if has(c, "carry") && !has(c, "benches") {
+    } else if has(c, "carry") && !has(c, "ropes") {
         Some(format!("No room for that in the {name}"))
     } else {
         Some(format!("Only soldiers fit in the {name}"))
@@ -108,7 +108,18 @@ fn hint(m: &Match) -> Option<String> {
         }
         if building || t.parked || naval::is_naval(t) {
             let ready = units.iter().filter(|u| sets_charges(u)).map(|u| u.tac.c4_ready).min()?;
-            return Some(if ready <= g.tick { "Right click: blow it up".into() } else { format!("Next charge in {} s", secs(ready - g.tick)) });
+            if ready > g.tick {
+                return Some(format!("Next charge in {} s", secs(ready - g.tick)));
+            }
+            // Whether those they have with them are enough.
+            let each = units.iter().filter_map(|u| cat::def_of(u)).map(|d| cat::n(&d["c4"], "dmg") as i32).max().unwrap_or(1).max(1);
+            let with = units.iter().filter(|u| sets_charges(u) && u.tac.c4_ready <= g.tick).count() as i32;
+            let need = (t.hp + each - 1) / each;
+            return Some(match with {
+                _ if with >= need => "Right click: blow it up".into(),
+                1 => format!("Right click: set a charge  ·  {need} bring it down"),
+                _ => format!("Right click: set {with} charges  ·  {need} bring it down"),
+            });
         }
         return None;
     }
@@ -231,8 +242,12 @@ pub fn clocks(ui: &mut egui::Ui, p: &Painter, m: &mut Match, screen: Rect, top: 
         let who = if i == m.me { "Your commander is a prisoner".into() } else { format!("Commander of {} captured", m.seats.get(i).map_or("", |s| s.name.as_str())) };
         lines.push((who, format!("No powers for {}", theme::clock(secs(q.captive_until - tick) as f64)), i == m.me, None, Vec::new()));
     }
-    for c in m.hud.charges.iter().filter(|c| c.mine) {
-        lines.push((format!("Charge on the {}", c.name), format!("goes off in {} s", secs(c.due - tick)), false, Some(c.at), Vec::new()));
+    // Several on one target make one row.
+    let mine: Vec<&Charge> = m.hud.charges.iter().filter(|c| c.mine).collect();
+    for (i, c) in mine.iter().enumerate().filter(|(i, c)| mine[..*i].iter().all(|b| b.at != c.at)) {
+        let n = mine[i..].iter().filter(|b| b.at == c.at).count();
+        let (what, go) = if n > 1 { (format!("{n} charges on the {}", c.name), "go off") } else { (format!("Charge on the {}", c.name), "goes off") };
+        lines.push((what, format!("{go} in {} s", secs(c.due - tick)), false, Some(c.at), Vec::new()));
     }
     if let Some((name, at)) = blown {
         if m.msg_every(15, &format!("A charge went off at your {name}. Whoever set it is still close by."), MsgKind::Warn, "charge") {
