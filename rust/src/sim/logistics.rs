@@ -121,7 +121,8 @@ impl Game {
                 .entities
                 .values()
                 .filter(|b| b.owner == e.owner && b.kind == EntityKind::Building && b.construction.is_none() && (role(b, "depot") || role(b, "hq")))
-                .min_by_key(|b| (role(b, "hq"), distance_sq(e.x, e.z, b.x, b.z)))
+                // A depot before the headquarters, unless that is another base.
+                .min_by_key(|b| isqrt(distance_sq(e.x, e.z, b.x, b.z) as u64) + if role(b, "hq") { 60_000 } else { 0 })
             else {
                 continue;
             };

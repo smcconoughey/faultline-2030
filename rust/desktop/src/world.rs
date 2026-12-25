@@ -2043,10 +2043,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
             let seen = m.sees_all() || !g.fog || g.sees_point(team, mx, mz);
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
-            let ok = facing.is_some() && seen && paid;
+            let ok = facing.is_some() && seen && paid && !g.hq_too_near(m.me, d, mx, mz);
             hint = if ok {
                 None
-            } else if let Some(b) = g.placement_blocker(team, d, mx, mz, m.world.place_rot) {
+            } else if let Some(b) = g.placement_blocker(m.me, d, mx, mz, m.world.place_rot) {
                 Some(block_text(g, team, b))
             } else if !seen {
                 Some("Only on ground your forces can see.".to_owned())
@@ -2669,6 +2669,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         for (spec, at, own) in guns {
             crate::hillring::draw(&painter, g, &spec, at, own, |p| camera.project(p), |x, z| ground(g, x, z));
+        }
+    }
+    // How far another headquarters has to stay from the ones that stand.
+    if let Some(Mode::Place { def, .. }) = &m.mode {
+        if let Some(r) = cat::cat().building(def).and_then(|d| d["apart"].as_f64()) {
+            for hq in g.headquarters(me) {
+                let line: Vec<Option<Pos2>> = (0..120)
+                    .map(|i| {
+                        let (s, c) = (i as f32 / 120.0 * std::f32::consts::TAU).sin_cos();
+                        let (x, z) = (hq.x as f32 / 1000.0 + c * r as f32, hq.z as f32 / 1000.0 + s * r as f32);
+                        camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z))
+                    })
+                    .collect();
+                for dash in line.chunks(2) {
+                    if let [Some(a), Some(b)] = dash {
+                        painter.line_segment([*a, *b], Stroke::new(1.6, theme::alpha(theme::sig(0xff5544), 0.7)));
+                    }
+                }
+            }
         }
     }
     let mut tagged: Vec<EntityId> = Vec::new();
@@ -3504,6 +3523,7 @@ pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
         PlaceBlock::Ground => "Nothing can be built on that ground.".into(),
         PlaceBlock::Clearable => "Trees or rock in the way. Right-click them with a builder to clear the ground first.".into(),
         PlaceBlock::Unexplored => "Scout that ground first.".into(),
+        PlaceBlock::Headquarters => "Too close to your other headquarters.".into(),
         PlaceBlock::Building(id) => match g.entities.get(&id) {
             Some(e) if g.sees(team, e) => {
                 let name = cat::def_of(e).map_or("building", |d| cat::s(d, "name"));

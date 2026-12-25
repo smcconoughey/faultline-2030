@@ -467,7 +467,8 @@ GENERALS.r_arty.opening = { units: [{ id: 'r_orlan' }, { id: 'r_shturm' }, { id:
 GENERALS.k_missile.opening = { units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rpg' }], plan: OPENING.korea.plan.replace('a mortar team start', 'an RPG team start').replace('cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less', 'cost 25% less and Infiltration Tunnels 40% less') };
 
 const BR = {
-  hq: { size: 6, hp: 12000, cost: 2500, time: 50, power: 5, sight: 40 },
+  /* one to start with and two more, at least 60 apart; the third costs 1000 on top */
+  hq: { size: 6, hp: 12000, cost: 2500, time: 50, power: 5, sight: 40, max: 3, apart: 60, extra: 1000 },
   power: { size: 4, hp: 2500, cost: 700, time: 14, power: 6 },
   depot: { size: 5, hp: 4000, cost: 1200, time: 18, power: -1 },
   barracks: { size: 4, hp: 3500, cost: 500, time: 12, power: -1 },
@@ -507,7 +508,7 @@ const BR = {
   mgnest: { size: 2, hp: 1500, cost: 300, time: 6, power: 0, sight: 30, field: 1, w: W('bullet', 13, 22, .14, { proj: 'tracer', vsInf: 1.3 }) },
 };
 const BINFO = {
-  hq: ['Headquarters', 'Trains builders and haulers.'], power: ['Power plant', 'Supplies power. Low power halves production and shuts down defenses.'],
+  hq: ['Headquarters', 'Trains builders and haulers, and haulers unload here. You can have three, at least 60 m apart, so that losing one is not the end.'], power: ['Power plant', 'Supplies power. Low power halves production and shuts down defenses.'],
   depot: ['Supply depot', 'Drop-off point for haulers. Comes with one free hauler.'], barracks: ['Infantry', 'Trains infantry.'],
   factory: ['Vehicles', 'Builds ground vehicles.'], airfield: ['Aircraft', 'Builds aircraft. Each airfield rearms four jets.'],
   tech: ['Technology', 'Unlocks advanced units.'], turret: ['Ground defense', 'Engages ground targets automatically.'], aa: ['Air defense', 'Engages aircraft automatically.'],
