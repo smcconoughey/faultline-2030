@@ -1552,9 +1552,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if building {
             // One number for all its parts, however they turn.
             inst.tint[3] = 3.001 + 0.018 * crate::rubble::own(Vec3::new(x, y, z));
-            // All of a gun position is as low as the dust lies: spare the gun and its crew.
+            // All of a gun position is as low as the dust lies: spare the gun
+            // and its crew, that and the soil a wall takes on.
             if cid.ends_with("_hillgun") {
                 inst.pb[3] -= 0.3;
+                inst.dust[3] = 0.15;
             }
             if scale == 1.0 {
                 inst.pc[3] = slab_of(model);

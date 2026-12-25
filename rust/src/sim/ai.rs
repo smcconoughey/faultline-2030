@@ -1372,12 +1372,12 @@ impl Game {
             }
         }
 
-        // A gun on the rim over the way up. `bot_misc` has the builders when
+        // A gun over a site or a siege below. `bot_misc` has the builders when
         // its turn comes.
-        if let (true, Some(gate)) = (smart && t <= a.misc_at, gate) {
+        if smart && t <= a.misc_at {
             let free = |b: &&&Seen| !assigned.contains(&b.id) && self.entities.get(&b.id).is_some_and(|e| matches!(e.order, Order::Idle));
             if let Some(b) = builders.iter().find(free).map(|b| b.id) {
-                self.bot_hill_guns(owner, b, base, foe_home, &gate);
+                self.bot_hill_guns(owner, a, b, base, foe_home);
             }
         }
 
@@ -2344,7 +2344,7 @@ impl Game {
         }
 
         // Firebases older than 20 s become TOW, radar or C-RAM firebases,
-        // those that command the way up howitzers.
+        // those with something to shell below them howitzers.
         if self.players[owner].credits > 700 {
             let role_of = |e: &Entity| abilities::unit_def(e).and_then(|d| d["role"].as_str());
             let mine: Vec<&Entity> = self
@@ -2354,8 +2354,7 @@ impl Game {
                     e.owner == owner && e.kind == EntityKind::Building && e.construction.is_none()
                 })
                 .collect();
-            let gate = gate.filter(|_| level > 0);
-            let howitzer = |b: &Entity| gate.as_ref().is_some_and(|g| self.bot_hill_gun_here(owner, b, base, foe_home, g));
+            let howitzer = |b: &Entity| level > 0 && self.bot_hill_gun_here(owner, a, b, base);
             let ready = mine.iter().filter(|b| {
                 abilities::unit_def(b).is_some_and(|d| d["ups"].is_array() && d["role"] == "turret")
                     && self.tick.saturating_sub(b.still_since) > 20 * u64::from(TICKS_PER_SECOND)
