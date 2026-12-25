@@ -280,10 +280,11 @@ fn maize() -> Mesh {
 /// Stubble, a 3 m square: two rows of cut stalks along x.
 fn stubble() -> Mesh {
     let mut m = Mesh::default();
-    for i in 0..10 {
-        let x = ((i / 2) as f32 - 2.0) * 0.62 + dice(i, 1) * 0.2 - 0.1;
-        let z = (i % 2) as f32 * 1.5 - 0.75 + dice(i, 2) * 0.16 - 0.08;
-        m.leaf_card(Vec3::new(x, -0.04, z), 0.95, 0.34 + dice(i, 3) * 0.12, dice(i, 4) * 0.5 - 0.25, dice(i, 5) * 0.9 - 0.45, 0.0, UV_GRASS, [0xc8ac70, 0xb89c62, 0xd0b67c][i % 3], 20);
+    // Only the stalks of the picture, not the ears.
+    let uv = [UV_CROP[0], UV_CROP[1], UV_CROP[2], UV_CROP[1] + 0.125];
+    for i in 0..6 {
+        let (x, z) = ((i / 2) as f32 - 1.0, (i % 2) as f32 * 1.5 - 0.75 + dice(i, 2) * 0.12 - 0.06);
+        m.pad(Vec3::new(x + dice(i, 1) * 0.2 - 0.1, 0.16 + dice(i, 3) * 0.05, z), 1.3, 0.62 + dice(i, 5) * 0.2, dice(i, 4) * 0.16 - 0.08, 0.3, uv, [0xd2b87e, 0xc4a96e, 0xdcc48c][i % 3], (0.75, 1.05), 0);
     }
     m
 }
