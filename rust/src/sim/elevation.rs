@@ -7,6 +7,10 @@
 //!   (6 units, a hill top over the plain). Guided missiles get half of it.
 //! - Direct fire from above reaches further: +2% range per unit of height
 //!   over the target, up to +12%. Firing uphill keeps its normal range.
+//! - From a mountain, more than 6 units up, reach goes on growing with the
+//!   weapon's own range: a rifle gains next to nothing, a tank gun a few
+//!   metres, a sniper or a long missile a third and more (see `long_mult`).
+//!   Artillery and rockets reach a little further down from there too.
 //! - A crest between shooter and target blocks direct fire: the ground on
 //!   the line between them may not rise above the sight line. Units then
 //!   close in until they have a clear shot, so a reverse slope hides a
@@ -15,8 +19,9 @@
 //!   slopes) and going downhill is slightly quicker (up to +10%).
 //! - Sight grows with height (see `sight_mult`; used by `vision.rs`).
 //!
-//! Artillery, rockets, bombs, kamikaze drones, SAMs and anything shooting
-//! at or from the air ignore all of this: they arc or fly over the ground.
+//! Bombs, kamikaze drones, SAMs and anything shooting at or from the air
+//! ignore all of this: they fly over the ground. Artillery and rockets arc
+//! over it, and only gain the reach above.
 use super::*;
 
 /// Damage change per unit of height (milli).
@@ -25,6 +30,10 @@ pub const DAMAGE_PER_UNIT_MILLI: i64 = 25;
 pub const EDGE_CAP: f64 = 6.0;
 /// Extra range per unit of height above the target (milli of range).
 pub const RANGE_PER_UNIT_MILLI: f64 = 20.0;
+/// Height over the target at which the reach from a mountain stops growing.
+pub const CLIFF_CAP: f64 = 14.0;
+/// Extra range of artillery and rockets per unit of height above `EDGE_CAP`.
+pub const LOB_PER_UNIT_MILLI: f64 = 20.0;
 
 /// Weapons whose shots travel in a straight line and care about the ground.
 pub fn direct_fire(kind: DamageKind) -> bool {
@@ -88,6 +97,82 @@ pub fn range_mult(dh: f64) -> f64 {
     1.0 + dh.clamp(0.0, EDGE_CAP) * RANGE_PER_UNIT_MILLI / 1000.0
 }
 
+/// Extra range (as a share) from a mountain, past what `range_mult` gives:
+/// nothing up to 14 m of base range, then more the longer the weapon, up to
+/// 4.5% per unit of height for weapons of 32 m and over.
+pub fn long_mult(base_milli: f64, dh: f64) -> f64 {
+    let up = dh.min(CLIFF_CAP) - EDGE_CAP;
+    if up <= 0.0 {
+        return 0.0;
+    }
+    let per_unit = ((base_milli / 1000.0 - 14.0) * 2.5).clamp(0.0, 45.0);
+    up * per_unit / 1000.0
+}
+
+/// Shells, rockets and top-attack missiles that arc over the ground.
+fn lobbed(spec: &UnitSpec) -> bool {
+    matches!(spec.damage_kind, DamageKind::Arty | DamageKind::Rocket)
+        || (direct_fire(spec.damage_kind) && spec.min_range_milli > 0)
+}
+
+/// Range multiplier of a ground weapon of `base_milli` range firing at a
+/// ground target `dh` units below it (1 when level or uphill).
+pub fn reach_mult(spec: &UnitSpec, base_milli: f64, dh: f64) -> f64 {
+    if spec.class == UnitClass::Aircraft {
+        1.0
+    } else if lobbed(spec) {
+        1.0 + (dh.min(CLIFF_CAP) - EDGE_CAP).max(0.0) * LOB_PER_UNIT_MILLI / 1000.0
+    } else if direct_fire(spec.damage_kind) {
+        range_mult(dh) + long_mult(base_milli, dh)
+    } else {
+        1.0
+    }
+}
+
+/// Range from a mountain down to a spot of ground, for fire at a point.
+/// Below `EDGE_CAP` of height it is the plain range.
+pub fn range_down_to(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    x: i32,
+    z: i32,
+    base: f64,
+) -> f64 {
+    let dh = terrain.map_or(0.0, |t| ground(t, shooter.x, shooter.z) - ground(t, x, z));
+    if dh > EDGE_CAP {
+        base * reach_mult(&shooter.spec, base, dh)
+    } else {
+        base
+    }
+}
+
+/// Whether the shooter stands on a mountain above the target and has it in
+/// its longer reach, with a clear shot.
+pub fn commands(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    target: &Entity,
+    base: f64,
+) -> bool {
+    let Some(t) = terrain else { return false };
+    if airborne(target) || height_edge(t, shooter, target) <= EDGE_CAP {
+        return false;
+    }
+    let d = distance_sq(shooter.x, shooter.z, target.x, target.z) as f64;
+    d <= range_vs(terrain, shooter, target, base).powi(2) && clear_shot(terrain, shooter, target)
+}
+
+/// Whether a cliff (more than `EDGE_CAP` of height between them) keeps the
+/// shooter from hitting the target from where it stands.
+pub fn barred(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    target: &Entity,
+) -> bool {
+    terrain.is_some_and(|t| height_edge(t, shooter, target).abs() > EDGE_CAP)
+        && !clear_shot(terrain, shooter, target)
+}
+
 /// Effective weapon range against this target, in milli-units.
 pub fn range_vs(
     terrain: Option<&crate::terrain::TerrainMap>,
@@ -96,7 +181,9 @@ pub fn range_vs(
     base: f64,
 ) -> f64 {
     match terrain {
-        Some(t) if applies(shooter, target) => base * range_mult(height_edge(t, shooter, target)),
+        Some(t) if !airborne(target) => {
+            base * reach_mult(&shooter.spec, base, height_edge(t, shooter, target))
+        }
         _ => base,
     }
 }
@@ -177,4 +264,22 @@ pub fn speed_milli(grade: i32) -> i64 {
 /// above the usual plain (3), up to +30% on the tallest hills and mesas.
 pub fn sight_mult(h: f64) -> f64 {
     1.0 + ((h - 3.0) * 0.05).clamp(0.0, 0.3)
+}
+
+/// `sight_mult` on a map whose plain is lifted by `table`: height counts
+/// from the map's own level.
+pub fn sight_over(h: f64, table: f64) -> f64 {
+    sight_mult(h - table)
+}
+
+impl Game {
+    /// How far the map's plain is lifted above the usual level (`table` in
+    /// maps.js), 0 on most maps.
+    pub fn table_level(&self) -> f64 {
+        self.map
+            .as_ref()
+            .and_then(|m| crate::data::GameCatalog::embedded().map(&m.id))
+            .and_then(|m| m["table"].as_f64())
+            .unwrap_or(0.0)
+    }
 }
