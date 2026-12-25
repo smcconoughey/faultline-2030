@@ -40,6 +40,7 @@ mod walls;
 mod scrap;
 mod tow;
 mod weapons;
+mod leash;
 mod wingmen;
 pub mod covert;
 mod airships;
@@ -3619,6 +3620,7 @@ impl Game {
             self.update_fieldworks();
             self.update_autonomy();
             self.update_wingmen();
+            self.update_leash();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -3753,7 +3755,7 @@ impl Game {
                 entity.cooldown = entity.cooldown.max(1);
             }
             // Stunned, EMP'd or hacked: guns and tracks stop mid-fight.
-            if entity.emp_ticks > 0 && !airborne(entity) {
+            if (entity.emp_ticks > 0 || leash::cut(entity)) && !airborne(entity) {
                 entity.cooldown = entity.cooldown.max(1);
                 if entity.kind == EntityKind::Unit {
                     entity.path.clear();
