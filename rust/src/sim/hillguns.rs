@@ -243,7 +243,13 @@ impl Game {
 
     /// The hill gun this player would build, if there is room for another.
     fn bot_hill_gun(&self, owner: usize) -> Option<(String, UnitSpec)> {
-        let id = format!("{}_hillgun", self.players[owner].faction.key());
+        let f = self.players[owner].faction.key();
+        let catalog = crate::data::GameCatalog::embedded();
+        let lists = |v: &Value| v.as_array().is_some_and(|l| l.iter().any(|r| r == "hillgun"));
+        if !lists(&catalog.building(&format!("{f}_turret"))?["ups"]) && !lists(&catalog.faction(f)?["builds"]) {
+            return None;
+        }
+        let id = format!("{f}_hillgun");
         let spec = UnitSpec::from_building_catalog(&id)?;
         (self.owned_count(owner, &id) < BOT_GUNS as u64).then_some((id, spec))
     }
