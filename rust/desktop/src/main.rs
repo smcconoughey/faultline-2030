@@ -85,6 +85,7 @@ mod weather;
 mod world;
 
 fn main() -> eframe::Result {
+    prefs::report_crashes();
     let mut wgpu_options = eframe::WgpuConfiguration::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
         setup.power_preference = eframe::egui_wgpu::wgpu::PowerPreference::HighPerformance;

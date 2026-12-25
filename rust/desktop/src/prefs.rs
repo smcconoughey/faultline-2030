@@ -569,6 +569,32 @@ fn preview(s: crate::audio::Sfx) {
     }
 }
 
+/// The last error that brought the game down, kept beside the settings.
+pub const REPORT: &str = "crash.txt";
+
+/// Started from the Dock or the desktop there is no console: write what went
+/// wrong, and where, to a file before the game goes down.
+pub fn report_crashes() {
+    let old = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(dir) = crate::career::data_dir() {
+            let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let thread = std::thread::current();
+            let text = format!(
+                "build {}\n{} {}\nunix time {when}\nthread {}\n\n{info}\n\n{}\n",
+                crate::update::BUILD,
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                thread.name().unwrap_or("?"),
+                std::backtrace::Backtrace::force_capture()
+            );
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join(REPORT), text);
+        }
+        old(info);
+    }));
+}
+
 /// Crash guard (the browser game's `fl_gfx` fallback): a marker file exists
 /// while the game runs and is removed on a clean exit. If it is still there
 /// at start, the last session ended unexpectedly (often the graphics driver),
