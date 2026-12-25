@@ -45,7 +45,7 @@ export function bands(b, J) { for (const [n, w] of [['L', .15], ['R', .13]]) { c
 export function soak(b) {
   if (b.meta.rig) b.meta.rig.look = .45;   /* hoses to his mouth: he turns the head less than others */
   for (const [name, list] of b.parts) for (const g of list) { const { position: P, color: C, aRough: R, uv: U } = g.attributes, y0 = b.info[name].pivot[1]; if (!R || !U) continue;
-    for (let i = 0; i < P.count; i++) { if (U.getX(i) < 0) continue; const k = sstep(1.12, 1.44, P.getY(i) + y0 + .05 * noise(P.getX(i) * 22, 1, P.getZ(i) * 22)), c = lerp(.66, 1, k); R.setX(i, lerp(.3, .66, k)); C.setXYZ(i, C.getX(i) * c, C.getY(i) * c, C.getZ(i) * c); } }
+    for (let i = 0; i < P.count; i++) { if (U.getX(i) < 0) continue; const k = sstep(1.12, 1.44, P.getY(i) + y0 + .05 * noise(P.getX(i) * 22, 1, P.getZ(i) * 22)), c = lerp(.66, .86, k); R.setX(i, lerp(.3, name === 'head' ? .34 : .46, k)); C.setXYZ(i, C.getX(i) * c, C.getY(i) * c, C.getZ(i) * c); } }
 }
 /* glued and stitched seams, rubber on the knees, rolled tops of the boots */
 export function seams(b, J) {
@@ -135,10 +135,12 @@ export function limbs(b, J) {
 
 /* ---------------- fins ---------------- */
 /* one fin, heel strap at the origin, blade along -y, z out of its upper side */
+const EDGE = [0x9a9f92, 0, 0, 0, 0, .6], WORN = [0x5d625a, 0, 0, 0, 0, .55];
 function fin(b, swim) {
   stack(b, [[-.55, .17, .006, -.046], [-.532, .2, .01, -.046], [-.38, .162, .012, -.02], [-.215, .124, .015, .002], [-.18, .104, .03, -.002], [-.09, .1, .047, -.006], [-.012, .084, .038, -.004]], 0, RUB, 4.5, swim ? 8 : 10);
-  for (const q of [-1, 1]) { b.box(.011, .17, .02, q * .07, -.29, .0, DULL, { bevel: 0, rz: q * .108, rx: .135 }); b.box(.011, .17, .018, q * .088, -.455, -.028, DULL, { bevel: 0, rz: q * .108, rx: .165 }); }; if (swim) return;
-  for (const q of [-1, 1]) { box(b, .006, .3, .008, q * .026, -.37, -.007, BK, { rz: q * .05, rx: .15 }); box(b, .012, .03, .02, q * .05, -.022, .018, STEEL); }
+  /* rails and tip worn down to the pale rubber: that is what shows of them from above */
+  for (const q of [-1, 1]) { b.box(.016, .175, .024, q * .071, -.29, .0, WORN, { bevel: 0, rz: q * .108, rx: .135 }); b.box(.018, .175, .022, q * .09, -.455, -.028, EDGE, { bevel: 0, rz: q * .108, rx: .165 }); } b.box(.18, .016, .02, 0, -.543, -.046, EDGE, { bevel: 0 }); if (swim) return;
+  for (const q of [-1, 1]) box(b, .012, .03, .02, q * .05, -.022, .018, STEEL);
   for (let i = 0; i < 3; i++) box(b, .064 - i * .004, .008, .008, 0, -.075 - i * .024, .039, 0x0b0c0d); b.tube([[-.046, -.03, .016], [-.05, .012, .012], [0, .034, .008], [.05, .012, .012], [.046, -.03, .016]], .0075, BK, { seg: 4, n: 8 });
 }
 /* The pair low on the back, blades down along the seat and strapped to the belt, with the charges in their bag on the left hip.
@@ -146,7 +148,7 @@ function fin(b, swim) {
 export function slung(b, J, f) {
   const F = J.F.chest, e = F.clone().invert(), y0 = .225, k = .9, Z = backZ(J, f) - .036, seat = at(e, ...leave(f, at(F, 0, -.12, 0), dirOf(F, 0, 0, -1), .4).p)[2] - .036, up = [0, 1, (Z - seat) / (y0 + .12)]; b.part('slung', [0, 0, 0], 'body');
   const hang = (x, z, a) => { const M = aim(at(F, x, y0, Z + z), dirOf(F, 0, up[2], -1), dirOf(F, a, up[1], up[2])); return M.scale(new THREE.Vector3(k, k, k)); };
-  for (const s of [-1, 1]) carry(b, hang(s * .056, s > 0 ? 0 : -.016, -s * .1), () => { fin(b); box(b, .108, .026, .004, 0, -.07, .043, BK); box(b, .134, .026, .004, 0, -.2, .025, BK); });
+  for (const s of [-1, 1]) carry(b, hang(s * .066, s > 0 ? 0 : -.016, -s * .16), () => { fin(b); box(b, .108, .026, .004, 0, -.07, .043, BK); box(b, .134, .026, .004, 0, -.2, .025, BK); });
   carry(b, hang(0, -.008, 0), () => box(b, .034, .034, .006, 0, -.2, .03, STEEL));
   carry(b, spot(J, f, J.F.pelvis, .03, 1.66, .035), () => { pillow(b, .14, .15, .062, 0, 0, 0, 0x34372e, { e: 5 }); pillow(b, .146, .062, .068, 0, .048, .002, 0x2b2e26, { e: 5 }); for (const x of [-.038, .038]) { box(b, .018, .13, .006, x, -.005, .034, BK); box(b, .024, .014, .01, x, .012, .037, STEEL); } });
   b.part('body');
