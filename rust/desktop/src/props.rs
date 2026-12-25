@@ -5,7 +5,7 @@
 //! weathered wood/stone/adobe yard enclosures, curved sandbag barricades,
 //! firewood racks, village market stalls, and supply crates & fuel drums.
 //! Purely client-side visual scenery.
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use serde_json::Value;
 use std::f32::consts::TAU;
 
@@ -78,6 +78,27 @@ impl Mesh {
         self.quad(p(1., -1., -1.), p(-1., -1., -1.), p(-1., 1., -1.), p(1., 1., -1.), col, rough, metal, emis, kind);
         self.quad(p(1., -1., 1.), p(1., -1., -1.), p(1., 1., -1.), p(1., 1., 1.), col, rough, metal, emis, kind);
         self.quad(p(-1., -1., -1.), p(-1., -1., 1.), p(-1., 1., 1.), p(-1., 1., -1.), col, rough, metal, emis, kind);
+    }
+
+    /// Shared corners with their own normals and colours: a rounded solid.
+    pub fn shell(&mut self, verts: &[(Vec3, Vec3, u32)], tris: &[[usize; 3]], rough: u8, kind: u8) {
+        let first = self.v.len() as u32;
+        for &(p, n, col) in verts {
+            self.vert(p, n, col, rough, 0, 0, [0.0, 0.0], kind);
+        }
+        self.i.extend(tris.iter().flatten().map(|&k| first + k as u32));
+    }
+
+    /// Another mesh, turned and then moved.
+    pub fn put(&mut self, m: Mesh, turn: Quat, by: Vec3) {
+        let first = self.v.len() as u32;
+        self.i.extend(m.i.iter().map(|i| first + i));
+        self.v.extend(m.v.into_iter().map(|mut v| {
+            v.pos = (turn * Vec3::from_array(v.pos) + by).to_array();
+            let n = turn * Vec3::new(v.nrm[0] as f32, v.nrm[1] as f32, v.nrm[2] as f32);
+            (v.nrm[0], v.nrm[1], v.nrm[2]) = (n.x as i8, n.y as i8, n.z as i8);
+            v
+        }));
     }
 
     /// Tapered prism cylinder along Y (from y0 to y1) with `segs` sides.

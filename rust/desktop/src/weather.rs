@@ -147,7 +147,7 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
             let sand = [b[0] * 0.6 + 0.6, b[1] * 0.6 + 0.48, b[2] * 0.6 + 0.32];
             // Any thicker and it lies over a base like smeared paint.
             streamers(&v, &mut out, sand, 0.2 + 0.3 * k, 0.04, 1300.0 * budget, 8.0);
-            devils(&v, &mut out, sand, k, low);
+            devils(&v, &mut out, b, look.sun_dir(), low);
         }
         Weather::Leaves => {
             let cols = leaf_colours(look);
@@ -435,13 +435,20 @@ fn flurries(v: &View, out: &mut Vec<Sprite>, cols: &[[f32; 3]; 3], k: f32, budge
     });
 }
 
-/// Dust devils: a few whirlwinds that form, wander downwind across the map
-/// and fall apart, each a spinning funnel of dust standing on a skirt of
-/// sand.
-fn devils(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], k: f32, low: bool) {
-    let count = if low { 2 } else { 3 + (k * 3.0) as u32 };
+/// Dust devils: now and then a whirlwind forms, wanders downwind across the
+/// map and falls apart. Two ropes of dust wind up it, bright towards the sun
+/// and brown away from it, over a skirt of sand, and it throws a shadow.
+fn devils(v: &View, out: &mut Vec<Sprite>, base: [f32; 3], sun: Vec3, low: bool) {
     let reach = v.w.half * 0.82;
-    for d in 0..count {
+    let away = Vec2::new(-sun.x, -sun.z) / sun.y.max(0.3);
+    let lit = Vec2::new(sun.x, sun.z).normalize_or(Vec2::X);
+    let dust = [base[0] + 0.1, base[1] + 0.075, base[2] + 0.045];
+    let col = [dust[0] * 1.2, dust[1] * 1.2, dust[2] * 1.2];
+    let shaded = |ang: f32, mid: f32, k: f32| {
+        let k = mid + k * (ang.cos() * lit.x + ang.sin() * lit.y);
+        dust.map(|c| c * k)
+    };
+    for d in 0..if low { 1 } else { 2 } {
         let span = 55.0 + h(d, 11) * 35.0;
         let turn = (v.time / span + h(d, 12)).floor();
         let age = (v.time / span + h(d, 12)).rem_euclid(1.0) * span;
@@ -462,37 +469,44 @@ fn devils(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], k: f32, low: bool) {
         if wet || v.steep(c.x, c.y) || life < 0.02 {
             continue;
         }
-        let tall = 11.0 + h(i, 17) * 6.0;
-        let girth = 0.8 + h(i, 18) * 0.5;
-        let n = if low { 60 } else { 130 };
+        let tall = 11.0 + h(i, 17) * 4.0;
+        let girth = 0.7 + h(i, 18) * 0.3;
+        // The column leans with the wind and writhes.
+        let t = v.time;
+        let spine = |f: f32| c + WIND * (3.2 * f * f) + side * ((t * 0.8 + f * 4.5 + h(i, 19) * 6.0).sin() * 0.9 + (t * 1.3 + f * 9.0).sin() * 0.28) * f;
+        for j in 0..18 {
+            let f = (j as f32 + 0.5) / 18.0;
+            let q = spine(f) + away * f * tall;
+            let p = Vec3::new(q.x, v.ground(q.x, q.y) + 0.12, q.y);
+            out.push(sprite(p, 1.4 + 3.0 * f, [0.02, 0.015, 0.01, life * 0.24 * (1.0 - f).powf(0.7)], Vec3::new(away.x, 0.0, away.y) * 1.2, Vec3::ZERO, j as f32 * 1.7, WISP));
+        }
+        let n = if low { 90 } else { 190 };
         for j in 0..n {
             let (r1, r2, r3) = (h(i + j, 21), h(i + j, 22), h(i + j, 23));
-            // Dust climbs the funnel, turning fastest where it is tightest.
-            let f = (r1 + v.time * (0.16 + 0.1 * r2)).rem_euclid(1.0);
-            let rad = girth * (0.55 + 2.4 * f.powf(1.4)) * (0.85 + 0.3 * r3);
-            let ang = r2 * TAU + v.time * 5.5 / (0.6 + rad) + f * 2.0;
-            // The column leans with the wind and writhes.
-            let lean = WIND * (2.6 * f * f) + side * (v.time * 0.8 + f * 3.5 + h(i, 19) * 6.0).sin() * 0.9 * f;
-            let p = Vec3::new(c.x + lean.x + ang.cos() * rad, gy + 0.3 + f * tall, c.y + lean.y + ang.sin() * rad);
+            let f = (r1 + t * (0.13 + 0.05 * r2)).rem_euclid(1.0);
+            let rad = girth * (0.42 + 2.1 * f.powf(1.3)) * (0.85 + 0.3 * r3) * (1.0 + 0.22 * (f * 15.0 - t * 2.2).sin());
+            let ang = (j % 2) as f32 * TAU * 0.5 + (r2 - 0.5) * 1.7 + f * 8.0 - t * 4.2;
+            let q = spine(f);
+            let p = Vec3::new(q.x + ang.cos() * rad, gy + 0.25 + f * tall, q.y + ang.sin() * rad);
             if !v.sees(p) {
                 continue;
             }
-            let size = 1.0 + 2.6 * f + r3 * 0.6;
-            let a = life * 0.42 * sstep(0.0, 0.07, f) * (1.0 - f.powf(2.2)) * (0.7 + 0.3 * r3);
-            let tangent = Vec3::new(-ang.sin(), 0.35, ang.cos()) * size * 1.5;
-            out.push(sprite(p, size, [col[0], col[1], col[2], a], tangent, Vec3::ZERO, r1 * 9.0 + r2, WISP));
+            let a = life * 0.6 * sstep(0.0, 0.04, f) * (1.0 - f).powf(0.7) * (0.55 + 0.45 * r3);
+            let [r, g, b] = shaded(ang, 0.98, 0.44);
+            let tangent = Vec3::new(ang.sin(), -0.3, -ang.cos()) * (0.8 + 1.7 * f);
+            out.push(sprite(p, 0.6 + 1.3 * f + r3 * 0.35, [r, g, b, a], tangent, Vec3::ZERO, r1 * 9.0 + r2, WISP));
         }
         // The skirt: sand thrown outward along the ground.
-        for j in 0..n / 4 {
+        for j in 0..n / 3 {
             let (r1, r2) = (h(i + j, 31), h(i + j, 32));
-            let f = (r1 + v.time * 0.35).rem_euclid(1.0);
-            let rad = girth * (0.8 + 4.5 * f);
-            let ang = r2 * TAU + v.time * 2.4;
+            let f = (r1 + t * 0.3).rem_euclid(1.0);
+            let rad = girth * (0.7 + 4.4 * f);
+            let ang = r2 * TAU - t * 2.0 - f * 1.5;
             let (x, z) = (c.x + ang.cos() * rad, c.y + ang.sin() * rad);
-            let p = Vec3::new(x, v.ground(x, z) + 0.4 + f * 0.6, z);
-            let a = life * 0.36 * (1.0 - f) * sstep(0.0, 0.1, f);
-            let tangent = Vec3::new(-ang.sin(), 0.0, ang.cos()) * (2.5 + 2.0 * f);
-            out.push(sprite(p, 1.6 + 2.0 * f, [col[0], col[1], col[2], a], tangent, Vec3::ZERO, r1 * 5.0 + r2, WISP));
+            let p = Vec3::new(x, v.ground(x, z) + 0.25 + f * 0.5, z);
+            let [r, g, b] = shaded(ang, 0.98, 0.3);
+            let tangent = Vec3::new(-ang.sin(), 0.0, ang.cos()) * (1.5 + 2.0 * f);
+            out.push(sprite(p, 0.9 + 1.7 * f, [r, g, b, life * 0.46 * (1.0 - f) * sstep(0.0, 0.1, f)], tangent, Vec3::ZERO, r1 * 5.0 + r2, WISP));
         }
         // Grit and scraps whirled round it.
         for j in 0..n / 5 {

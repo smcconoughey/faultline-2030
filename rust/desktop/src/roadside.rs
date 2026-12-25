@@ -340,7 +340,7 @@ pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f
             } else if (-0.35..0.7).contains(&h) && r(2) < 0.07 && free(x, z, 0.4) {
                 let s = 0.25 + r(3) * r(4) * 0.75;
                 let v = 0.7 + r(4) * 0.35;
-                put(["rock:0", "rock:1", "rock:2"][(r(3) * 3.0) as usize % 3], h - s * 0.3, Vec3::new(s, s * 0.7, s), [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
+                put(if s > 0.55 { crate::boulders::id(x, z) } else { ["rock:0", "rock:1", "rock:2"][(r(3) * 3.0) as usize % 3] }, h - s * 0.3, Vec3::new(s, s * 0.7, s), [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
             }
         }
     }
