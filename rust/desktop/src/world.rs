@@ -150,7 +150,7 @@ pub fn mini_colors(map_id: &str) -> Option<&'static [u8]> {
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
         "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake",
-        "frozenisles", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley"
+        "frozenisles", "falkenjoch", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley"
     )
 }
 
@@ -352,7 +352,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         o.x as f32 / 1000.0,
                         o.z as f32 / 1000.0,
                         match o.kind {
-                            ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Pad => 11.5,
+                            ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Airhead => 11.5,
                             _ => 8.5,
                         },
                     )
@@ -371,8 +371,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             for (k, o) in g.objectives.iter().enumerate() {
                 let r = match o.kind {
                     // Round, and set straight into the soil.
-                    ObjectiveKind::Battery => continue,
-                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad => 6.0,
+                    ObjectiveKind::HeavyGun => continue,
+                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks => 6.0,
                     ObjectiveKind::Derrick => 2.4,
                     _ => 4.0,
                 };
@@ -397,7 +397,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.works.clear();
         m.world.turrets.clear();
         // Earth banked up against the foot of a battery.
-        for (k, o) in g.objectives.iter().enumerate().filter(|(_, o)| o.kind == ObjectiveKind::Battery) {
+        for (k, o) in g.objectives.iter().enumerate().filter(|(_, o)| o.kind == ObjectiveKind::HeavyGun) {
             let id = k as u32 | 1 << 30;
             let what = crate::digs::What::Works { hx: 5.75, hz: 5.75, yaw: 0.0, reach: 3.4, heap: 0.42 };
             m.world.works.insert(id, Some(crate::digs::Dig { id, what, stage: 1, at: vec![(o.x as f32 / 1000.0, o.z as f32 / 1000.0)], front: (0.0, 1.0) }));
@@ -914,7 +914,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 // A shot leaves the weapon where it was last drawn.
                 let v = m.world.views.get(&by);
-                let mz = if inf { v.filter(|v| v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0) } else { v.and_then(|v| v.muzzle) };
+                let mz = if inf { v.filter(|v| v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0) } else { v.and_then(|v| v.roof_gun.filter(|_| kind == faultline_core::DamageKind::Bullet).or(v.muzzle)) };
                 let dark = !in_sight(from.0, from.1);
                 let from = mz.map_or(f + Vec3::Y * if inf { 1.1 } else { sh }, |p| Vec3::new(p.x, p.y.max(f.y + 0.15), p.z));
                 let hit = match g.entities.get(&target) {
@@ -952,7 +952,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (f, t) = (at(from.0, from.1), at(to.0, to.1));
                 let base = Mat4::from_translation(at(o.x, o.z));
                 let turret = m.world.turrets.get_mut(&(site as usize)).filter(|_| !dark);
-                let from = turret.and_then(|b| b.fires(&models.list[models.get("b:battery")?], base, usize::from(barrel))).unwrap_or(f + Vec3::Y * 6.0);
+                let from = turret.and_then(|b| b.fires(&models.list[models.get("b:heavygun")?], base, usize::from(barrel))).unwrap_or(f + Vec3::Y * 6.0);
                 m.world.follow = Some((f.x, f.z));
                 if m.world.shots.len() < 600 {
                     m.world.shots.extend([(f.x, f.z, time), (t.x, t.z, time)]);
@@ -1528,7 +1528,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         // What the map comes with is lit already.
-        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "battery" | "landpad") {
+        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "heavygun" | "landpad" | "fortgun") {
             let half = def.filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)).map(cat::halves);
             let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
             if let Some(p) = fit.door {
@@ -1566,7 +1566,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let work = e.construction.as_ref().map(|c| c.ticks_done as f32 / c.ticks_required.max(1) as f32);
         if let Some(k) = work {
             let plan = m.world.plans.entry(mi).or_insert_with(|| crate::scaffold::Plan::of(models, mi));
-            crate::scaffold::rising(&mut inst, y, plan.reached(k));
+            crate::scaffold::begun(&mut inst, y, plan.reached(k), k);
             plan.draw(models, &base, view3d::Inst { team: inst.team, ..mats.neutral() }, k, &mut units);
             if !fogged || g.sees(team, e) {
                 if dark {
@@ -1616,6 +1616,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let elev = v.elev;
         let slide = if (0.0..0.5).contains(&rs) { (1.0 - rs / 0.5).powi(2) } else { 0.0 } * m3("recoil");
         v.muzzle = muzzle_of(model, base, turret, elev, v.shots);
+        v.roof_gun = model.meta["roof_gun"].is_array().then(|| base.transform_point3(point(&model.meta["roof_gun"])));
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
                 m.world.fx.downwash(Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.75, dt);
@@ -1890,7 +1891,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
-            if let Some(gun) = &o.gun {
+            if let Some(gun) = &o.guns {
                 let model = &models.list[mi];
                 let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z));
                 let look = in_sight(o.x, o.z);
@@ -1924,8 +1925,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
                 _ if lights.is_some() => lights.as_ref().and_then(|l| l.part(name)),
                 "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
+                "spin" => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
                 _ => None,
             });
+        }
+        // A fortress gun nobody has manned yet; once held it is a building.
+        if let Some(mi) = models.get("b:fortgun").filter(|_| o.kind == ObjectiveKind::Battery && (o.gun.is_none() || !known)) {
+            let inst = mats.neutral();
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y((o.x as f32 * 0.37).sin() * 3.0), inst, |_| None);
         }
     }
     if let Some(mi) = models.get("pile") {
@@ -2882,6 +2889,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let head = line(crate::sites::name(o.kind), theme::W::Bold, 13.0, Color32::WHITE);
             let owner = line(&who, theme::W::Semi, 11.5, col);
             let mut rows = vec![line(&crate::sites::worth_now(m, o), theme::W::Semi, 11.5, theme::GOLD)];
+            if !crate::sites::does(o.kind).is_empty() && !o.kind.takes_squad() {
+                rows.push(line(crate::sites::does(o.kind), theme::W::Regular, 11.5, Color32::WHITE));
+            }
+            if let Some(s) = o.delivery_in().filter(|_| !theirs || m.spectate) {
+                let what = if o.kind == ObjectiveKind::Airhead { "Next flight" } else { "Next tank" };
+                rows.push(line(&format!("{what} in {}:{:02}", s / 60, s % 60), theme::W::Semi, 11.5, theme::sig(0x66ff99)));
+            }
             rows.extend(crate::pads::rows(m, o).iter().map(|(t, c)| line(t, theme::W::Semi, 11.5, *c)));
             if crate::pads::chosen(m) == Some(o.id) {
                 rows.push(line("Right click to choose where they drive", theme::W::Regular, 11.0, theme::DIM));
@@ -3751,7 +3765,22 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 crate::audio::play(crate::audio::Sfx::Deny);
                 return;
             }
-            m.submit(Command::Attack { ids, target: tid });
+            // A fortress gun is taken by walking up to it: whoever can capture
+            // does, the rest shoot.
+            let battery = g.battery_of(tid).map(|o| o.id);
+            let (cap, rest): (Vec<EntityId>, Vec<EntityId>) = units
+                .iter()
+                .map(|e| (e.id, battery.is_some() && cat::def_of(e).is_some_and(|d| d["capt"].as_bool() == Some(true))))
+                .fold((vec![], vec![]), |mut v, (id, c)| {
+                    if c { v.0.push(id) } else { v.1.push(id) }
+                    v
+                });
+            if let Some(objective) = battery.filter(|_| !cap.is_empty()) {
+                m.submit(Command::Capture { ids: cap, objective });
+            }
+            if !rest.is_empty() {
+                m.submit(Command::Attack { ids: rest, target: tid });
+            }
             m.ping(tx, tz, theme::sig(0xff5544));
             return;
         }
@@ -3896,6 +3925,8 @@ pub struct View {
     shots: u32,
     elev: f32,
     muzzle: Option<Vec3>,
+    /// A machine gun with a mounting of its own (the Viking's, over its cab).
+    roof_gun: Option<Vec3>,
     /// How someone on foot is moving.
     gait: crate::gait::Gait,
     /// Sideways step out of its neighbours (see spread.rs).
@@ -3929,7 +3960,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, stood: None, shade: Default::default() }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, stood: None, shade: Default::default() }
     }
 }
 

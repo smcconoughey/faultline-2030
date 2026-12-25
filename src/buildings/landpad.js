@@ -1,6 +1,6 @@
 /* The capturable reinforcement pad: a forward landing site of interlocking aluminium matting with worn paint, its gear dug in at the four
    corners and all four sides open to drive off. What only shows while somebody holds it sits in parts of its own: 'flag', 'crew', the
-   edge lights 'run0' to 'run3' (every fourth lamp, so they can be run round the edge), 'flood' and 'beacon'. */
+   side-colour bars 'side', the edge lights 'run0' to 'run3' (every fourth lamp, so they can be run round the edge), 'flood' and 'beacon'. */
 import { GALV, rod, drum, pallet, gensetS, ladder, whip, ac, tires } from '../models_bld.js';
 import { cloth, pennant } from '../units/flags.js';
 import { deckhand } from '../units/people.js';
@@ -11,7 +11,7 @@ import { HP, PI, TAU } from '../util.js';
 
 const F0 = { bevel: 0 }, TOP = .06, PW = .37, PL = 2.1, R = 6.3, CUT = 2.1, UP = .12;
 /* matting worn by wheels, panels swapped for newer ones, the dark of the joints */
-const MATS = [0x92938b, 0x888981, 0x9b9b92, 0x7f8079, 0x8d8f86], NEWER = 0xb0b1a9, JOINT = 0x2b2a24, RUB = [0x57564c, 0x504f46, 0x5f5e53], OILY = 0x524e43;
+const MATS = [0x8e98a3, 0x86909b, 0x949eaa, 0x818b96, 0x8a949f], NEWER = 0xa9b3bd, JOINT = 0x2b2a24, RUB = [0x55585a, 0x4d5052, 0x5d6062], OILY = 0x524e43;
 const WHITE = [0xf4f2ea, 0xe6e3d9, 0xcfccc1], AMBER = [0xe0a52c, 0xcf982e, 0xb58a35], DUST = 0x9a8862, LANE = 0x8f7f5a;
 const SHELT = 0x7d7a62, SHELT2 = 0x6c6a55, BLAD = 0x8d835f, BLAD2 = 0x7a7152, LINER = 0x3b3d38, SOCK = 0xe8742a, SOCK2 = 0xe6e2d6, PLY = 0xa08a5e, STEEL = [0x7f8587, 0, 0, .5, 0, .45];
 const GREEN = [0x2ee07a, 0, 0, 0, 1, .3], WARM = [0xfff0c8, 0, 0, 0, 1.5, .3], FLASH = [0xff9a24, 0, 0, 0, 1.2, .3];
@@ -42,11 +42,11 @@ const ringOf = (r, w, n, skip) => Array.from({ length: n }, (_, i) => i).filter(
 const tracks = (x0, z0, a, bend, L, gauge) => { const c = Array.from({ length: 13 }, (_, i) => { const s = i / 12 * L, h = a + bend * s; return [x0 + Math.sin((a + h) / 2) * s, z0 + Math.cos((a + h) / 2) * s, h]; }); return [-1, 1].map(e => c.map(([x, z, h]) => [x + Math.cos(h) * e * gauge / 2, z - Math.sin(h) * e * gauge / 2])); };
 
 function matting(b) {
-  const floor = new Lay(), dark = new Lay(), paint = new Lay(), n = Math.round(R * 2 / PW), H = PL / 2, cells = [];
+  const floor = new Lay(), dark = new Lay(), paint = new Lay(), side = new Lay(), n = Math.round(R * 2 / PW), H = PL / 2, cells = [];
   /* white H in a broken amber ring, and a guide bar on each side */
   const marks = [[WHITE, .1, [[[-1.45, -1.9], [-.95, -1.9], [-.95, 1.9], [-1.45, 1.9]], [[.95, -1.9], [1.45, -1.9], [1.45, 1.9], [.95, 1.9]], [[-.95, -.25], [.95, -.25], [.95, .25], [-.95, .25]]]], [AMBER, .16, ringOf(3.75, .3, 48, i => i % 12 === 0)],
     [WHITE, .24, [0, 1, 2, 3].flatMap(k => { const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k], T = ([x, z]) => [x * c + z * s, z * c - x * s]; return [[[-.09, 4.15], [.09, 4.15], [.09, 5.1], [-.09, 5.1]], [[0, 3.95], [.36, 4.4], [-.36, 4.4]]].map(p => p.map(T)); })]];
-  const team = [0, 1, 2, 3].map(k => { const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k]; return [[-1.5, 5.62], [1.5, 5.62], [1.5, 5.84], [-1.5, 5.84]].map(([x, z]) => [x * c + z * s, z * c - x * s]); });
+  const team = [0, 1, 2, 3].map(k => { const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k]; return [[-1.9, 5.5], [1.9, 5.5], [1.9, 5.86], [-1.9, 5.86]].map(([x, z]) => [x * c + z * s, z * c - x * s]); });
   const rubber = [...tracks(.1, .6, .08, -.012, 5.6, 1.7), ...tracks(-.2, .9, -.2, -.17, 6.2, 1.7), ...tracks(.4, -.3, 1.5, .05, 5.6, 1.6)].flatMap(t => strip(t, .24));
   for (let j = 0; j < n; j++) {
     const z0 = -R + j * PW, z1 = z0 + PW, zc = (z0 + z1) / 2, half = []; for (let i = 0; i < 12; i++) if (Math.abs(-R + (i + .5) * H) <= reach(zc) - .3) half.push(i); cells.push(new Set(half));
@@ -55,14 +55,15 @@ function matting(b) {
       const id = i + j * 13, y = TOP + (rnd(id, 5) - .5) * .008, fresh = rnd(id, 1) > .965; floor.rect(fresh ? NEWER : MATS[Math.floor(rnd(id, 2) * 5)], x0 + .012, z0 + .012, x1 - .012, z1 - .012, y);
       /* paint goes on panel by panel and wears off in patches */
       if (!fresh) for (const [cols, bare, list] of marks) for (const p of list) for (let q = 0; q < (two ? 6 : 3); q++) { const u = x0 + q * H / 3, c = clip(p, Math.max(u, x0 + .014), z0 + .014, Math.min(u + H / 3, x1 - .014), z1 - .014); if (c && rnd(id * 7 + q, 3) > bare) paint.put(cols[Math.floor(rnd(id * 7 + q, 4) ** 1.6 * 3)], c, y + .006); }
-      for (const p of team) { const c = clip(p, x0 + .014, z0 + .014, x1 - .014, z1 - .014); if (c) paint.put('t', c, y + .006); }
+      for (const p of team) { const c = clip(p, x0 + .014, z0 + .014, x1 - .014, z1 - .014); if (c) side.put('t', c, y + .006); }
       for (const [m, p] of rubber.entries()) if (rnd(m, 8) > .2) { const c = clip(p, x0 + .012, z0 + .012, x1 - .012, z1 - .012); if (c && rnd(id + m, 6) > .25) paint.put(RUB[(id + m) % 3], c, y + .009); }
     }
     dark.rect(JOINT, -R + half[0] * H, z0, -R + (half.at(-1) + 1) * H, z1, TOP - .03);
   }
   /* oil dripped where they stand */
   for (const [x, z, r] of [[.3, .55, .42], [-.45, -.7, .3], [.75, -.35, .2]]) paint.put(OILY, Array.from({ length: 9 }, (_, i) => { const a = i / 9 * TAU, q = r * (.75 + .4 * rnd(i, x)); return [x + Math.sin(a) * q, z + Math.cos(a) * q]; }), TOP + .012);
-  floor.into(b, { rough: .62, metal: .35 }); dark.into(b, { rough: 1 }); paint.into(b, { rough: .85, metal: .2 });
+  floor.into(b, { rough: .6, metal: .6 }); dark.into(b, { rough: 1 }); paint.into(b, { rough: .85, metal: .2 });
+  b.part('side', [0, UP, 0]); side.into(b, { rough: .8 }); b.part('mat');
   /* ramped edge strips down to the ground */
   const lip = []; cells.forEach((row, j) => { for (const i of row) { const x0 = -R + i * H, x1 = x0 + H, z0 = -R + j * PW, z1 = z0 + PW, y = TOP - .004, w = .2, f = 0; const q = (a, c, d, e) => lip.push(...a, ...c, ...d, ...a, ...d, ...e);
     if (!row.has(i + 1)) q([x1, y, z1], [x1 + w, f, z1], [x1 + w, f, z0], [x1, y, z0]); if (!row.has(i - 1)) q([x0, y, z0], [x0 - w, f, z0], [x0 - w, f, z1], [x0, y, z1]);

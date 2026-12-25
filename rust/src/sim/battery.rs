@@ -190,7 +190,7 @@ impl Game {
     /// Whether the guns of site `site` reach the point: close enough, and
     /// outside the dead ground.
     pub fn battery_covers(&self, site: u32, x: i32, z: i32) -> bool {
-        self.objectives.get(site as usize).is_some_and(|o| o.gun.is_some() && self.gun_covers(o, x, z))
+        self.objectives.get(site as usize).is_some_and(|o| o.guns.is_some() && self.gun_covers(o, x, z))
     }
 
     /// Enemy infantry stand where they could take it.
@@ -230,7 +230,7 @@ impl Game {
     /// What the guns are up to, for the screen.
     pub fn battery_state(&self, site: u32) -> Option<BatteryState> {
         let o = self.objectives.get(site as usize)?;
-        let gun = o.gun.as_ref()?;
+        let gun = o.guns.as_ref()?;
         let Some(owner) = o.owner else { return Some(BatteryState::Neutral) };
         Some(if self.tick < gun.hush_until {
             BatteryState::Hushed
@@ -280,9 +280,9 @@ impl Game {
     /// Serve every battery for one tick.
     pub(super) fn update_batteries(&mut self) {
         for i in 0..self.objectives.len() {
-            if let Some(mut gun) = self.objectives[i].gun.take() {
+            if let Some(mut gun) = self.objectives[i].guns.take() {
                 self.serve_battery(i, &mut gun);
-                self.objectives[i].gun = Some(gun);
+                self.objectives[i].guns = Some(gun);
             }
         }
     }
@@ -426,7 +426,7 @@ impl Game {
     /// The holder picks the target: an enemy, a spot of ground, or neither
     /// to let the crew choose again.
     pub(super) fn order_battery(&mut self, owner: usize, site: u32, target: Option<EntityId>, at: Option<(i32, i32)>) -> Result<(), GameError> {
-        let o = self.objectives.get(site as usize).filter(|o| o.gun.is_some()).ok_or(GameError::InvalidObjective)?;
+        let o = self.objectives.get(site as usize).filter(|o| o.guns.is_some()).ok_or(GameError::InvalidObjective)?;
         if o.owner != Some(owner) {
             return Err(GameError::Unauthorized);
         }
@@ -447,7 +447,7 @@ impl Game {
             }
             (None, None) => None,
         };
-        if let Some(gun) = self.objectives[site as usize].gun.as_mut() {
+        if let Some(gun) = self.objectives[site as usize].guns.as_mut() {
             gun.order = order;
             if gun.salvo == 0 {
                 gun.target = None;
@@ -464,7 +464,7 @@ impl Game {
         for o in &mut self.objectives {
             let near = powers::hypot(i64::from(o.x - x), i64::from(o.z - z)) < i64::from(r + o.radius);
             if near && o.owner.is_some_and(|p| self.players[p].team != team) {
-                if let Some(gun) = &mut o.gun {
+                if let Some(gun) = &mut o.guns {
                     gun.hush_until = gun.hush_until.max(until);
                 }
             }
@@ -476,7 +476,7 @@ impl Game {
     pub(super) fn site_sight(&self) -> Vec<(u8, i32, i32, f64, f32)> {
         let sight = |o: &Objective| crate::data::GameCatalog::embedded().building(o.kind.id()).and_then(|d| d["sight"].as_f64()).unwrap_or(0.0) * 1000.0;
         let cap = |o: &Objective| (self.terrain.as_ref().map_or(0.0, |t| elevation::ground(t, o.x, o.z)) + vision::BLIND_UP) as f32;
-        let manned = |o: &&Objective| matches!(o.kind, ObjectiveKind::Battery | ObjectiveKind::Pad);
+        let manned = |o: &&Objective| matches!(o.kind, ObjectiveKind::HeavyGun | ObjectiveKind::Pad);
         self.objectives.iter().filter(manned).filter_map(|o| Some((self.players[o.owner?].team, o.x, o.z, sight(o), cap(o)))).collect()
     }
 
@@ -484,7 +484,7 @@ impl Game {
     /// is held, two or three stay to guard it, and nobody waits about in the
     /// reach of an enemy's.
     pub(super) fn bot_battery(&mut self, owner: usize, level: u8, a: &mut BotMemory, army: &[&Seen], base: (f64, f64), gather: (f64, f64), t: f64) {
-        if self.tick % 150 >= 15 || t < 60.0 || !self.objectives.iter().any(|o| o.gun.is_some()) {
+        if self.tick % 150 >= 15 || t < 60.0 || !self.objectives.iter().any(|o| o.guns.is_some()) {
             return;
         }
         let team = self.players[owner].team;
@@ -492,7 +492,7 @@ impl Game {
         let mut guns: Vec<(u32, f64, f64, Option<usize>)> = self
             .objectives
             .iter()
-            .filter(|o| o.gun.is_some() && a.on_foot.get(&o.id).is_none_or(|k| *k))
+            .filter(|o| o.guns.is_some() && a.on_foot.get(&o.id).is_none_or(|k| *k))
             .map(|o| (o.id, f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0, o.owner))
             .collect();
         guns.sort_by(|p, q| gap(base.0, base.1, p).total_cmp(&gap(base.0, base.1, q)).then(p.0.cmp(&q.0)));
