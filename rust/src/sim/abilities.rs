@@ -125,6 +125,16 @@ pub(crate) fn damage_multiplier(
 /// Seconds a tank with `ambush` stands before it is out of sight.
 pub const AMBUSH_STILL: f64 = 2.0;
 
+/// A tank in ambush that nobody has found: its next shot is the surprise.
+pub(super) fn in_ambush(e: &Entity, tick: u64) -> bool {
+    let d = unit_def(e);
+    let quiet = (number(d, "show") * TPS as f64) as u64;
+    has(d, "ambush")
+        && still_secs(e, tick) >= AMBUSH_STILL
+        && e.fired_at.is_none_or(|t| tick.saturating_sub(t) > quiet)
+        && e.detected.iter().all(|&(_, until)| until <= tick)
+}
+
 /// How far up the scout quadcopter of a standing vehicle is, 0 to 1.
 pub fn quad_up(e: &Entity, tick: u64) -> f32 {
     if e.emp_ticks > 0 || e.inside.is_some() { 0.0 } else { ((still_secs(e, tick) as f32 - 2.0) / 2.0).clamp(0.0, 1.0) }
