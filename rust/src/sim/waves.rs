@@ -488,8 +488,8 @@ impl Game {
         }
         // A side that has long been left in peace gets a visit from whoever is
         // free, and does not wait for this bot's next turn.
-        let lonely = self.quiet(foe, t) > super::threat::QUIET;
-        if lonely && a.raid_next > 0.0 && self.quiet(foe, t) > super::threat::QUIET * 1.5 {
+        let lonely = self.bot_home(foe).is_some_and(|h| self.lonely(foe, base, h, t));
+        if lonely && a.raid_until > 0.0 {
             a.raid_next = a.raid_next.min(a.raid_until + 20.0);
         }
         if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) {

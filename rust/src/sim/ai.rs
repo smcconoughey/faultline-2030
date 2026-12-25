@@ -2146,7 +2146,7 @@ impl Game {
         }
         if drilled && self.tick % 30 < 15 {
             // A few at whoever has had it quiet, else at its own opponent.
-            let idle = enemies.iter().copied().filter(|&q| homes.contains_key(&q) && self.quiet(q, t) > super::threat::QUIET && !self.bots.values().any(|b| b.raid_foe == Some(q) && b.raid_until > t));
+            let idle = enemies.iter().copied().filter(|&q| homes.get(&q).is_some_and(|&h| self.lonely(q, base, h, t)) && !self.bots.values().any(|b| b.raid_foe == Some(q) && b.raid_until > t && b.stance.values().any(|s| *s == Stance::Raid)));
             let q = idle.max_by(|&p, &q| self.quiet(p, t).total_cmp(&self.quiet(q, t))).filter(|_| enemies.len() > 1).unwrap_or(foe);
             // With a full army there is a second front as well: at the other
             // opponent if there is one, else elsewhere at the same one.
