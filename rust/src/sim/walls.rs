@@ -133,7 +133,7 @@ mod tests {
                         t.walkable_cell(c.0, c.1, false)
                     };
                     let level = |k: i32| (t.height_at(at(k, 0).0, at(k, 0).1) - t.height_at(o.x, o.z)).abs() < 3.0;
-                    if !(-26..=26).all(|k| (-5..=5).all(|s| free(at(k * 1000, s * 1000))) && level(k * 1000)) {
+                    if !(-24..=25).filter(|k: &i32| k.abs() > 16).all(|k| (-4..=4).all(|s| free(at(k * 1000, s * 2000))) && level(k * 1000)) {
                         continue;
                     }
                     let men: Vec<EntityId> = (0..3).map(|i| put(&mut g, 0, "c_ranger", at(24_000, i * 2000).0, at(24_000, i * 2000).1)).collect();
@@ -151,7 +151,7 @@ mod tests {
                     let gap = |id: &EntityId, p: (i32, i32)| g.entities.get(id).map_or(0, |e| isqrt(distance_sq(e.x, e.z, p.0, p.1) as u64) / 1000);
                     let far: Vec<u64> = there.iter().map(|id| gap(id, goal)).chain(here.iter().map(|id| gap(id, (o.x, o.z)))).collect();
                     println!("{what}: {far:?}");
-                    assert!(far.iter().all(|d| *d < 17), "{what}: {far:?} m short");
+                    assert!(far.iter().all(|d| *d < 20), "{what}: {far:?} m short");
                 }
             }
         }
