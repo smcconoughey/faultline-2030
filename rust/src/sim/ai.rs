@@ -1057,6 +1057,8 @@ impl Game {
             // Nor a works where this general has nothing to train. The tech
             // building is wanted for what it unlocks.
             shut.extend(f["trains"].as_object().into_iter().flatten().map(|(r, _)| r).filter(|r| *r != "tech" && !self.bot_trains(owner, r)).cloned());
+            // Nor what was refused time and again.
+            shut.extend(self.refused.get(&owner).into_iter().flatten().filter(|(id, _)| self.left_alone(owner, id)).filter_map(|(id, _)| catalog.building(id)?["role"].as_str()).map(str::to_owned));
             let fits = |r: &str| !shut.iter().any(|s| s == r);
             let mut want: Option<String> = None;
             if has("hq") == 0 {
@@ -1067,7 +1069,7 @@ impl Game {
                 && !sites.iter().any(|s| s.role == "power")
             {
                 // Grow a reactor that is already up before breaking ground.
-                let grow = buildings.iter().filter(|b| b.done && b.role == "power" && has("power") > 1).find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?))).filter(|_| robots);
+                let grow = buildings.iter().filter(|b| b.done && b.role == "power" && has("power") > 1).find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?))).filter(|g| robots && !self.left_alone(owner, g.1));
                 match grow {
                     Some((building, to)) => {
                         let _ = self.command(owner, Command::Firebase { building, to: to.to_owned() });
@@ -1401,7 +1403,7 @@ impl Game {
                 170.0
             };
             let builders_wanted = if d.prod > 0.7 && t > second_at { 2 } else { 1 };
-            if builders.len() + queued(builder_id) < builders_wanted {
+            if builders.len() + queued(builder_id) < builders_wanted && !self.left_alone(owner, builder_id) {
                 let _ = self.command(
                     owner,
                     Command::Train {
@@ -2256,7 +2258,43 @@ impl Game {
     }
 }
 
+impl Command {
+    /// What a bot is after with this, when the same request comes again as
+    /// long as it isn't met: such as these can hold up a whole queue.
+    pub(super) fn wish(&self) -> Option<String> {
+        Some(match self {
+            Command::Construct { building_id: id, .. } | Command::Train { unit_id: id, .. } | Command::Upgrade { upgrade_id: id, .. } | Command::Research { power_id: id, .. } | Command::Firebase { to: id, .. } | Command::Choose { id } => id.clone(),
+            Command::MarkPower { power_id } => format!("{power_id} mark"),
+            Command::BuyLogistics => "logi".into(),
+            Command::Capture { objective, .. } => format!("site {objective}"),
+            Command::Bridge { bridge, .. } => format!("bridge {bridge}"),
+            _ => return None,
+        })
+    }
+}
+
 impl Game {
+    /// Refused three times running and not to be asked for again yet.
+    pub(super) fn left_alone(&self, owner: usize, wish: &str) -> bool {
+        self.refused.get(&owner).and_then(|r| r.get(wish)).is_some_and(|r| self.tick as f64 / f64::from(TICKS_PER_SECOND) < r.1)
+    }
+
+    /// The game's answer to a bot's request. Too little money is no refusal.
+    pub(super) fn bot_answer(&mut self, owner: usize, wish: String, answer: Result<(), GameError>) {
+        if answer.is_ok() {
+            if let Some(r) = self.refused.get_mut(&owner) {
+                r.remove(&wish);
+            }
+        } else if answer != Err(GameError::InsufficientCredits) {
+            let t = self.tick as f64 / f64::from(TICKS_PER_SECOND);
+            let r = self.refused.entry(owner).or_default().entry(wish).or_default();
+            r.0 += 1;
+            if r.0 >= 3 {
+                r.1 = t + 30.0 * f64::from((r.0 - 2).min(4));
+            }
+        }
+    }
+
     /// Whether there is any point in a building of this role for the general
     /// in command: one that trains units has to have some he may field.
     fn bot_trains(&self, owner: usize, role: &str) -> bool {
@@ -3204,6 +3242,7 @@ impl Game {
                     .unwrap_or(false)
                     || s.tier > self.players[owner].rank
                     || self.researching(owner, &s.id)
+                    || self.left_alone(owner, &s.id)
                     || best.as_ref().is_some_and(|b| res >= b.2)
                 {
                     continue;

@@ -143,6 +143,9 @@ impl Game {
 
     /// Whether `owner`'s force has a use for upgrade `u` at all.
     pub fn upgrade_open(&self, owner: usize, u: &serde_json::Value) -> bool {
+        if u["id"].as_str().is_some_and(|id| self.left_alone(owner, id)) {
+            return false;
+        }
         let f = self.force(owner);
         let shelved = f["noUp"].as_array().is_some_and(|a| a.contains(&u["id"]));
         let trains = |unit: &str| {

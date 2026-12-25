@@ -203,7 +203,7 @@ impl Game {
         let best = self
             .objectives
             .iter()
-            .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k) && !busy.contains(&o.id))
+            .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k) && !busy.contains(&o.id) && !self.left_alone(owner, &format!("site {}", o.id)))
             .filter(|o| !o.held_by_squad() && !matches!(o.kind, ObjectiveKind::Refinery | ObjectiveKind::Pad | ObjectiveKind::HeavyGun))
             .filter(|o| o.owner.is_none_or(|q| self.players[q].team != team))
             .min_by(|p, q| far(p).total_cmp(&far(q)))
@@ -236,7 +236,7 @@ impl Game {
         let mut best: Option<(f64, u32, bool)> = None;
         for o in &self.objectives {
             let c = a.claims.get(&o.id).copied().unwrap_or_default();
-            if t < c.wait || taken.contains(&o.id) || a.parties.iter().any(|p| p.site == o.id) || a.on_foot.get(&o.id) == Some(&false) {
+            if t < c.wait || self.left_alone(owner, &format!("site {}", o.id)) || taken.contains(&o.id) || a.parties.iter().any(|p| p.site == o.id) || a.on_foot.get(&o.id) == Some(&false) {
                 continue;
             }
             let p = spot(o);
@@ -354,7 +354,7 @@ impl Game {
             let (x, z) = milli(gather);
             let _ = g.command(owner, Command::Move { ids: group.iter().map(|e| e.id).collect(), x, z });
         };
-        if theirs > 500.0 && theirs > ours * 1.8 || t - p.since > 210.0 {
+        if theirs > 500.0 && theirs > ours * 1.8 || t - p.since > 210.0 || self.left_alone(owner, &format!("site {site}")) {
             give_up(a, 45.0);
             back(self);
             return false;

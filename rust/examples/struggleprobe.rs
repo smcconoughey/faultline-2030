@@ -550,6 +550,9 @@ fn main() {
         let secs = p.out_at.unwrap_or(g.tick) as f64 / 30.0;
         let first = |k: usize| first_site[i][k].as_ref().map_or("never".into(), |(t, what)| format!("{:.2} {what}", m(*t)));
         println!("      first site {} | between the bases {} | held {}", first(0), first(1), holds[i].join(" | "));
+        if let Some(r) = g.refused.get(&i).filter(|r| !r.is_empty()) {
+            println!("      refused in a row: {}", r.iter().map(|(what, r)| format!("{what} {}", r.0)).collect::<Vec<_>>().join(", "));
+        }
         println!("      sites: took {}, lost {} to others, held {:.1} on average, {} at the end", took[i], gone[i], f64::from(held[i]) / secs, flag.iter().filter(|f| **f == Some(i)).count());
         if humans.contains_key(&i) || verbose {
             for r in &raids[i] {
