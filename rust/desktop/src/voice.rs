@@ -831,7 +831,7 @@ fn strike(id: &str) -> Option<&'static str> {
         | "brimstone" | "harm" | "dronestrike" | "barracuda" => "in_missile",
         "mop" | "carpet" | "strike" | "paveway" => "in_bomber",
         "shahedwave" | "swarm" | "kamikazes" | "lancets" => "in_drones",
-        "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" => "in_airborne",
+        "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" | "nightraid" => "in_airborne",
         "barrage" | "mortars" | "firestorm" | "kn25salvo" => "in_guns",
         _ => return None,
     })
@@ -957,7 +957,7 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                 return;
             } else {
                 // What has no warning on screen is called out only if seen.
-                let warned = cat::power(id).is_some_and(|p| p.get("dmg").is_some());
+                let warned = cat::power(id).is_some_and(|p| p.get("dmg").is_some() || p.get("warn").is_some());
                 if !warned && !g.sees_point(team, *x, *z) {
                     return;
                 }

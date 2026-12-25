@@ -316,7 +316,7 @@ fn signature(id: &str) -> Option<Signature> {
         "dronestrike" => s(None, Some((Sfx::Sam, 1.0)), Sfx::BigBoom, 1.2, 2.2),
         "brimstone" => s(Some(Sfx::Jet), Some((Sfx::Atgm, 0.9)), Sfx::Boom, 1.2, 3.0),
         "shahedwave" | "lancets" | "kamikazes" | "swarm" => s(Some(Sfx::DroneWave), None, Sfx::Boom, 0.0, 0.0),
-        "airdrop" | "paradrop" | "vdvdrop" | "an2drop" | "airlift" | "arsenal" => s(Some(Sfx::Jet), None, Sfx::Boom, 0.0, 0.0),
+        "airdrop" | "paradrop" | "vdvdrop" | "an2drop" | "airlift" | "arsenal" | "nightraid" => s(Some(Sfx::Jet), None, Sfx::Boom, 0.0, 0.0),
         _ => None,
     }
 }

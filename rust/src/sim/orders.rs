@@ -130,6 +130,7 @@ impl Command {
             | Command::Capture { ids, .. }
             | Command::Haul { ids, .. }
             | Command::Enter { ids, .. }
+            | Command::UnloadAt { ids, .. }
             | Command::Sweep { ids, .. }
             | Command::Convert { ids, .. }
             | Command::Sabotage { ids, .. }

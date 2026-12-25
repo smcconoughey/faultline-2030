@@ -238,6 +238,11 @@ pub struct BotMemory {
     pub flank: Vec<EntityId>,
     #[serde(default)]
     pub flank_at: Option<(f64, f64)>,
+    /// Helicopters out with men aboard, and the next one's time (`sorties.rs`).
+    #[serde(default)]
+    pub sorties: Vec<super::sorties::Sortie>,
+    #[serde(default)]
+    pub sortie_at: u64,
     /// When the rest follows the armour up, and when a wave that is strung out
     /// may close up again.
     #[serde(default)]
@@ -405,7 +410,7 @@ impl Seen {
             order: e.order.clone(),
             done: e.construction.is_none(),
             queue: e.production.iter().map(|p| p.unit_id.clone()).collect(),
-            inside: e.inside.is_some(),
+            inside: e.inside.is_some() || e.tac.raid,
             base: e.home.map(|h| h.0),
             parked: aircraft::at_home(e),
             armed_full: e.ammo >= e.max_ammo,
@@ -858,6 +863,7 @@ impl Game {
         let result = self.bot_think(owner, level, &mut memory);
         self.bots.insert(owner, memory);
         self.bot_covert(owner);
+        self.bot_commandos(owner);
         result
     }
 
@@ -1696,6 +1702,10 @@ impl Game {
                 }
                 let bw = def["bw"].as_i64().unwrap_or(0) as i32;
                 if bw > 0 && bw_used + bw > bw_cap {
+                    return false;
+                }
+                // No more helicopters than there are men to fill them.
+                if sorties::is_ride(def) && g.enough_rides(owner) {
                     return false;
                 }
                 let based = || jets.iter().chain(autos.iter()).filter(|j| j.base == Some(b.id)).count();
@@ -3716,6 +3726,8 @@ impl Game {
                 at = strike.or(al_at.filter(|_| robots > 5));
             } else if id == "airdrop" || id == "arsenal" {
                 at = al_at.or(target.map(|_| gather));
+            } else if id == "nightraid" {
+                at = self.raid_spot(owner).filter(|_| t > a.first * 0.6);
             } else if id == "blackout" {
                 at = target.filter(|_| pushing);
             } else if id == "ewjam" || id == "ukjam" {
@@ -3758,7 +3770,7 @@ impl Game {
                 )
                 .is_ok();
             if used {
-                if id != "airdrop" {
+                if id != "airdrop" && id != "nightraid" {
                     for e in self.entities.values().filter(|e| {
                         e.id > before
                             && e.owner == owner
