@@ -1662,7 +1662,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // Of a soldier there is too little for that, and of a submarine
                 // the water hides enough.
                 let thin = match mk {
-                    "inf" => 0.45,
+                    "inf" => 0.2,
                     "ship" => 0.25,
                     _ => 1.0,
                 };
