@@ -12,7 +12,7 @@ const stack = (b, rows, x, col, e = 4) => b.loft(rows.map(([y, w, d, z]) => ({ a
 
 /* ---------------- the assault team ----------------
    combat shirt with the sleeves rolled, camouflage trousers over low boots, slim plate carrier, high-cut helmet */
-const mid = (a, b, t) => add(a, sub(b, a), t), COY = ['ranger', 'web'], BAG = ['militia', 'cloth'], KHA = 0xf2ecdf, SAND = 0xeadbbd, DUN = 0xc4b69c, TAN = 0xb4a78c, STRAP = 0x38352a;
+const mid = (a, b, t) => add(a, sub(b, a), t), COY = ['ranger', 'web'], BAG = ['militia', 'cloth'], GLOVE = 0x3b3a31, KHA = 0xf2ecdf, SAND = 0xeadbbd, DUN = 0xc4b69c, TAN = 0xb4a78c, STRAP = 0x38352a;
 /* pieces fn() adds take the shadow of the body they hang on */
 function shaded(b, J, fn, k = .75) {
   const was = new Map([...b.parts].map(([n, l]) => [n, l.length])); fn();
@@ -31,7 +31,7 @@ const SOLE = [[.03, -.095], [.038, -.06], [.033, 0], [.043, .08], [.041, .135], 
 /* the clothed body, in place of body() */
 export function fatigues(b, J, o) {
   const F = J.F, T0 = torso(J, {}), jk = jacketField(J, { loose: .008 }), arm = {}, leg = {}, cuff = n => mid(J[n].elbow, J[n].wrist, .4);
-  for (const n of ['L', 'R']) { const S = J[n], c = cuff(n); const d = unit(sub(c, S.elbow)), fore = cone(S.elbow, add(c, d, .04), .05, .046); arm[n] = blend([cone(S.sh, S.elbow, .07, .05), wrap(fore, (x, y, z) => Math.max(fore(x, y, z), dot(sub([x, y, z], c), d)))], .03); leg[n] = legField(J, n, { loose: .015, cut: .03, leg: .049 }); }
+  for (const n of ['L', 'R']) { const S = J[n], c = cuff(n); const d = unit(sub(c, S.elbow)), fore = cone(S.elbow, add(c, d, .04), .05, .046); arm[n] = blend([cone(S.sh, S.elbow, .07, .05), wrap(fore, (x, y, z) => Math.max(fore(x, y, z), dot(sub([x, y, z], c), d) + .014))], .03); leg[n] = legField(J, n, { loose: .015, cut: .03, leg: .049 }); }
   const all = blend([jk, arm.L, arm.R, leg.L, leg.R], .02), ao = J.ao = (p, n) => { let q = 0; for (const [t, w] of [[.03, .5], [.075, .35], [.15, .22]]) q += w * Math.max(0, t - all(p[0] + n[0] * t, p[1] + n[1] * t, p[2] + n[2] * t)) / t; return Math.max(.32, 1 - q); };
   Object.assign(J, { skin: jk, all, leg, sleeve: arm, trunk: wrap(T0, (x, y, z) => T0(x, y, z) - .008) });
   const e = F.pelvis.clone().invert().elements, py = p => e[1] * p[0] + e[5] * p[1] + e[9] * p[2] + e[13], top = lin(o.top), low = lin(o.legs);
@@ -40,10 +40,11 @@ export function fatigues(b, J, o) {
   b.part('body'); sew(jk, bunched(at(F.pelvis, 0, -.12, 0), at(F.chest, 0, .4, 0), s => .009 - .004 * sstep(.1, .3, s), 17, 3), .045, null, p => (py(p) < .07 ? o.legTile : o.tile), T => !under(T));
   for (const [n, k] of [['L', 5.3], ['R', 11.7]]) {
     const S = J[n], near = (s, c, r) => Math.max(0, 1 - Math.abs(s - c) / r), L = .285, T = Math.hypot(...sub(S.knee, S.hip)), H = Math.hypot(...sub(S.ankle, S.knee)), s = n === 'L' ? 1 : -1;
-    on(b, J, 'arm' + n); const c = cuff(n), d = unit(sub(c, S.elbow)), fa = bunched(S.sh, S.elbow, q => .005 + .009 * near(q, L, .13) + .003 * near(q, .05, .1), 21, k, c); sew(arm[n], fa, .033, top, () => o.tile);
+    on(b, J, 'arm' + n); const c = cuff(n), d = unit(sub(c, S.elbow)), fa = bunched(S.sh, S.elbow, q => .005 + .009 * near(q, L, .13) + .003 * near(q, .05, .1), 21, k, c); sew(arm[n], fa, .033, top, () => o.tile, T => T.every(p => dot(sub(p, c), d) < 0 || Math.hypot(...sub(p, c)) > .12));
     /* rolled cuff, bare forearm */
-    const sk = lin(o.skin).map(v => v * .86), r = [-.026, -.03, -.016, .003, .012, .008]; put(b, tubeMesh(r.map(q => add(c, d, q)), [.044, .054, .059, .058, .052, .038], 11), (p, m) => top.map(v => v * ao(p, m) * (.86 + .2 * noise(p[0] * 60, p[1] * 60, p[2] * 60))), { tile: () => o.tile, rough: .93 });
+    const sk = lin(o.skin).map(v => v * .86), r = [-.031, -.03, -.016, .003, .012, .013]; put(b, tubeMesh(r.map(q => add(c, d, q)), [.044, .054, .059, .058, .052, .038], 11), (p, m) => top.map(v => v * ao(p, m) * (.86 + .2 * noise(p[0] * 60, p[1] * 60, p[2] * 60))), { tile: () => o.tile, rough: .93 });
     const a = add(c, d, -.02), w = S.wrist; put(b, tubeMesh([a, mid(a, w, .3), mid(a, w, .7), w], [.0415, .041, .034, .0285], 10), (p, m) => sk.map(v => v * lerp(.75, 1, m[1] * .5 + .5)), { rough: .6 });
+    const gl = lin(GLOVE), z = unit(sub(w, a)); put(b, tubeMesh([add(w, z, -.034), add(w, z, -.004), add(w, z, .012)], [.0375, .038, .033], 8), (p, m) => gl.map(v => v * lerp(.75, 1, m[1] * .5 + .5)), { rough: .85 });
     on(b, J, 'leg' + n); const ft = bunched(S.hip, S.knee, q => .006 + .011 * near(q, .03, .15) + .013 * near(q, T, .13), 15, k); sew(legField(J, n, { loose: .015, seg: 'thigh' }), ft, .038, low, () => o.legTile);
     on(b, J, 'shin' + n); const fs = bunched(S.knee, S.ankle, q => .006 + .01 * near(q, .05, .1) + .015 * near(q, H - .04, .14), 21, k + 3); sew(legField(J, n, { loose: .015, seg: 'shin', cut: .03, leg: .049 }), fs, .0345, low, () => o.legTile);
     boot(b, J, n, o.boot, s, ao);
@@ -81,18 +82,18 @@ export function carrier(b, J) {
   const F = J.F.chest, P = J.F.pelvis, t = J.trunk, far = (y, s, x = .05) => Math.abs(leave(t, at(F, x, y, 0), dirOf(F, 0, 0, s), .4).t), zf = Math.max(far(.1, 1), far(.26, 1)) - .004, zb = -Math.max(far(.1, -1), far(.27, -1)) + .004;
   shaded(b, J, () => {
     /* cummerbund and shoulder straps first, the plates close over their ends */
-    belt(b, J, t, F, .1, .14, .02, KHA, { n: 18, tile: round(F, 'ranger') }); for (const s of [-1, 1]) { strap(b, J, t, s * .084, s * .088, .05, .012, STRAP, { a0: .5, a1: 2.7 }); strap(b, J, t, s * .086, s * .087, .062, .019, KHA, { a0: 1.15, a1: 2.05, tile: BAG }); }
+    belt(b, J, t, F, .1, .14, .02, KHA, { n: 18, tile: round(F, 'ranger') }); for (const s of [-1, 1]) { strap(b, J, t, s * .084, s * .088, .05, .012, STRAP, { a0: .2, a1: 2.8 }); strap(b, J, t, s * .086, s * .087, .062, .024, SAND, { a0: 1.15, a1: 2.05, tile: BAG }); }
     carry(b, F, () => {
-      plate(b, [[.012, .2, .02, zf], [.026, .266, .046, zf], [.2, .272, .048, zf], [.262, .24, .046, zf], [.322, .165, .038, zf - .004], [.337, .14, .014, zf - .002]], SAND, 2.1);
+      plate(b, [[.012, .2, .02, zf], [.026, .266, .046, zf], [.2, .272, .048, zf], [.262, .24, .046, zf], [.322, .165, .038, zf - .004], [.337, .14, .014, zf - .002]], SAND, 3);
       plate(b, [[.0, .2, -.02, zb], [.014, .27, -.044, zb], [.21, .276, -.046, zb], [.275, .24, -.044, zb], [.342, .17, -.036, zb + .006], [.356, .14, -.014, zb + .004]], SAND, 1.6);
     }, BAG);
     for (const a of [1.5, -1.5]) carry(b, spot(J, t, F, .1, a, .03), () => pillow(b, .15, .155, .034, 0, 0, 0, KHA, { e: 6 }), COY);
     const z = zf + .046; carry(b, F, () => {
-      for (const x of [-.082, 0, .082]) { pillow(b, .077, .115, .04, x, .075, z + .012 - x * x * 2.1, SAND, { e: 6, ry: x * 3 }); box(b, .078, .016, .042, x, .118, z + .012 - x * x * 2.1, DUN, { ry: x * 3 }); }
+      for (const x of [-.082, 0, .082]) { pillow(b, .077, .115, .04, x, .075, z + .012 - x * x * 3, SAND, { e: 6, ry: x * 4 }); box(b, .078, .016, .042, x, .118, z + .012 - x * x * 3, DUN, { ry: x * 4 }); }
       box(b, .1, .07, .02, .036, .235, z + .004, SAND); box(b, .103, .02, .024, .036, .262, z + .004, DUN);
     }, BAG);
     carry(b, F, () => {
-      [[-.082, .012, .05], [0, -.03, 0], [.082, .02, -.05]].forEach(([x, dy, r], i) => { const q = z + .012 - x * x * 2.1; box(b, .058, .06, .023, x, .15 + dy * .3, q, i === 1 ? [0x6b5c40, 0, 0, 0, 0, .7] : MAG, { rz: r, ry: x * 3 }); box(b, .012, .075, .004, x, .12, q + .019, STRAP); box(b, .02, .012, .008, x, .085, q + .02, STRAP); });
+      [[-.082, .012, .05], [0, -.03, 0], [.082, .02, -.05]].forEach(([x, dy, r], i) => { const q = z + .012 - x * x * 3; box(b, .058, .06, .023, x, .15 + dy * .3, q, i === 1 ? [0x6b5c40, 0, 0, 0, 0, .7] : MAG, { rz: r, ry: x * 4 }); box(b, .012, .075, .004, x, .12, q + .0225, STRAP); box(b, .02, .012, .008, x, .085, q + .023, STRAP); });
       for (const x of [.012, .056]) b.cyl(.0065, .055, x, .235, z + .019, x > .03 ? 0x7d8a45 : 0x26282a, { seg: 6 });
     });
     /* tourniquet with its red tab, talk button on the strap */
@@ -150,7 +151,7 @@ export function lid(b, J) {
   on(b, J, 'head');
   shell(b, J, { hex: 0x84795a, edge: th => rimAt(HC, rimY(th), Math.hypot(RA[0] * Math.sin(th), RA[2] * Math.cos(th)) * .97), rad: (d, th, t) => lidR(d) * (1 + .025 * t ** 8), off: () => 0, lip: .92, nl: 24, nr: 7, rough: .72 });
   /* loop fields for patches, the side's band round the back half */
-  for (const s of [-1, 0, 1]) line(arc(5, t => { const a = lerp(s ? -.6 : -.95, s ? .8 : .28, t), q = s ? .87 : 1; return onLid([s * .49, Math.cos(a) * q, -Math.sin(a) * q]); }), s ? .034 : .042, .0018, LOOP, { rough: 1 });
+  for (const s of [-1, 0, 1]) line(arc(5, t => { const a = lerp(s ? -.6 : -.95, s ? .8 : .28, t), q = s ? .87 : 1; return onLid([s * .49, Math.cos(a) * q, -Math.sin(a) * q]); }), s ? .034 : .042, .0036, LOOP, { rough: 1 });
   worn(b, () => line(arc(14, t => { const th = lerp(1.62, TAU - 1.62, t); return overRim(th, lerp(.098, .066, -Math.cos(th)) - rimY(th)); }), .03, .0035, KHA, { mat: [1, 0, 0, 0], rough: .95 }));
   /* rails */
   for (const s of [-1, 1]) { line(arc(6, t => overRim(s * lerp(.8, 2.2, t), .017)), .021, .0075, PL[0], { rough: .6 }); line(arc(4, t => overRim(s * lerp(.95, 1.95, t), .017)), .007, .011, 0x3a3b3d, { rough: .6 }); }
