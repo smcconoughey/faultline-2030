@@ -2647,6 +2647,25 @@ impl CallbackTrait for Frame {
         encoder: &mut wgpu::CommandEncoder,
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
+        crate::prefs::guarded(|| self.render(device, queue, screen, encoder, resources)).unwrap_or_default()
+    }
+
+    fn paint(&self, _info: egui::PaintCallbackInfo, render_pass: &mut wgpu::RenderPass<'static>, resources: &CallbackResources) {
+        if let Some(res) = resources.get::<Resources>() {
+            let _ = crate::prefs::guarded(|| res.post.paint(render_pass));
+        }
+    }
+}
+
+impl Frame {
+    fn render(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        screen: &ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        resources: &mut CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
         let Some(res) = resources.get_mut::<Resources>() else {
             return Vec::new();
         };
@@ -3102,12 +3121,5 @@ impl CallbackTrait for Frame {
         meter::frame(self.sprites.len());
         meter::since(meter::Stage::Prepare, t0);
         Vec::new()
-    }
-
-    fn paint(&self, _info: egui::PaintCallbackInfo, render_pass: &mut wgpu::RenderPass<'static>, resources: &CallbackResources) {
-        let Some(res) = resources.get::<Resources>() else {
-            return;
-        };
-        res.post.paint(render_pass);
     }
 }

@@ -24,7 +24,8 @@ incremental = false
 # Cross-crate LTO doubled the build and made nothing measurably faster.
 lto = false
 codegen-units = 1
-panic = "abort"
+# An error in one frame or thread is caught and reported (prefs::guarded).
+panic = "unwind"
 
 # Our own crates are most of a release build; one unit each leaves cores idle.
 [profile.release.package.faultline-core]
