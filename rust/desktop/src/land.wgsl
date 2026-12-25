@@ -75,9 +75,15 @@ fn wear_at(p: vec2<f32>) -> vec4<f32> {
 // way is, and which way its sides lean.
 struct Rut { deep: f32, lip: f32, busy: f32, lean: vec2<f32> };
 
-// Metres above the ground round it.
+// Where several went it is all one level, churned.
+fn churned(a: f32) -> f32 {
+  return smoothstep(0.3, 0.72, a);
+}
+// Metres above the ground round it. No lip stands across another track, and
+// two prints on top of each other are none.
 fn rut_h(t: vec4<f32>) -> f32 {
-  return 0.05 * t.g - 0.1 * t.r + 0.035 * t.b;
+  let line = 0.05 * t.g * (1.0 - t.r) - 0.1 * t.r + 0.035 * t.b * (1.0 - smoothstep(0.26, 0.42, t.a));
+  return mix(line, -0.05, churned(t.a));
 }
 fn rut_at(p: vec2<f32>, px: f32) -> Rut {
   var o = Rut(0.0, 0.0, 0.0, vec2(0.0));
@@ -87,7 +93,8 @@ fn rut_at(p: vec2<f32>, px: f32) -> Rut {
     return o;
   }
   let t = textureSampleLevel(t_trail, s_clamp, uv, 0, 0.0);
-  if (t.r + t.g < 0.004) {
+  let busy = churned(t.a);
+  if (t.r + t.g + busy < 0.004) {
     return o;
   }
   let e = max(g.ruts.w, px * 0.7);
@@ -95,18 +102,17 @@ fn rut_at(p: vec2<f32>, px: f32) -> Rut {
   let hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
   let hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
   let k = smoothstep(0.0, 0.03, rim);
-  // Where many went it is churned: the single lines sink into it.
-  o.busy = smoothstep(0.35, 0.95, t.a) * k;
-  o.deep = t.r * k * (1.0 - 0.25 * t.b);
-  o.lip = t.g * (1.0 - t.r) * k;
-  o.lean = clamp(vec2(h - hx, h - hz) / e, vec2(-1.4), vec2(1.4)) * k * (1.0 - 0.45 * o.busy);
+  o.busy = busy * k;
+  o.deep = mix(t.r * (1.0 - 0.25 * t.b), 0.55, busy) * k;
+  o.lip = t.g * (1.0 - t.r) * (1.0 - busy) * k;
+  o.lean = clamp(vec2(h - hx, h - hz) / e, vec2(-1.4), vec2(1.4)) * k;
   return o;
 }
 
 // Turf torn open to the soil by a track.
 fn furrow(col: vec3<f32>, r: Rut, loose: f32) -> vec3<f32> {
   let soil = earthy(tone(1)) * mix(lumi(tone(1)), lumi(col), 0.6) * mix(0.8, 0.7, r.busy);
-  return mix(col, soil, (0.62 * r.deep + 0.4 * r.lip) * loose);
+  return mix(col, soil, (0.62 * r.deep + 0.4 * r.lip + 0.25 * r.busy) * loose);
 }
 
 // `hard` 1 on paving.
@@ -159,15 +165,16 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   if (kind < 0.5) {
     o.col = furrow(o.col, rut, loose);
   } else if (kind < 1.5) {
-    // Snow: calibrated luminous powder drifts, blue ice-shadow tracks with tactile rut walls.
+    // Snow: luminous powder drifts, and shallow tracks only a little darker.
+    o.rut_bump *= 0.6;
     let g1 = gust_at(p);
     let veins = drift_veins(p, dx, dy) * (0.35 + 0.65 * g1) * amt * dry * (1.0 - paved * 0.6);
     let drifted = smoothstep(0.15, 0.6, bank * (0.6 + 0.8 * n_hi)) * dry * (1.0 - paved * 0.6);
     o.col = mix(o.col, vec3(0.75, 0.80, 0.87), drifted * 0.72 * (1.0 - pressed));
     o.col = mix(o.col, vec3(0.83, 0.87, 0.93), veins * 0.62 * (1.0 - pressed * 0.7));
     let rutted = pressed * (1.0 - paved * 0.55) * dry * (0.8 + 0.4 * n_hi);
-    o.col = mix(o.col, o.col * vec3(0.52, 0.61, 0.78), rutted * 0.82);
-    o.col = o.col + vec3(0.06, 0.065, 0.075) * lip * dry;
+    o.col = mix(o.col, o.col * vec3(0.74, 0.77, 0.83), rutted * 0.82);
+    o.col = o.col + vec3(0.035, 0.036, 0.04) * lip * dry;
     o.rough = mix(o.rough, 0.4, rutted * 0.62);
   } else if (kind < 2.5) {
     let g1 = gust_at(p);

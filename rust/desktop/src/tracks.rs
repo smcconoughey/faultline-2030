@@ -20,6 +20,8 @@ const LAST: f32 = 300.0;
 const LONG: f32 = 7.0;
 /// Turned by this much, a stretch ends.
 const BEND: f32 = 0.22;
+/// Metres over which a track begins and runs out.
+const ENDS: f32 = 2.4;
 
 /// Where a model touches the ground, metres.
 #[derive(Clone, Copy)]
@@ -50,19 +52,23 @@ struct Stretch {
     b: Stand,
     half: f32,
     wide: f32,
-    /// 0 wheels, 1 tracks, 2 scuffed sideways.
+    /// 0 wheels, 1 tracks, 2 a round patch churned by turning on the spot.
     kind: f32,
+    /// Number of the one before it on the same way.
+    prev: Option<u64>,
 }
 
 struct Live {
     at: Stand,
     /// Number of its latest stretch.
     last: Option<u64>,
-    scuff: f32,
-    /// Where it last was that it has gone well away from, and how far it has
-    /// turned there.
+    /// How far it had gone when this track began.
+    begun: f32,
+    /// Where it last turned on the spot, how far since the last patch there,
+    /// and how many it has left.
     round: (f32, f32),
     spun: f32,
+    churned: u32,
     frame: u32,
 }
 
@@ -93,11 +99,6 @@ pub struct Tracks {
 }
 
 static VER: AtomicU64 = AtomicU64::new(0);
-
-fn ease(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
 
 fn wrap(a: f32) -> f32 {
     (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
@@ -157,19 +158,20 @@ impl Tracks {
         let Some(gear) = *self.gears.entry(mi).or_insert_with(|| Gear::of(models, mi)) else { return };
         let (half, wide, reach) = (gear.half * scale, gear.wide * scale, gear.reach * scale);
         let frame = self.frame;
-        let new = || Live { at: Stand { x, z, turn, run: 0.0, time, k: 0.0 }, last: None, scuff: 0.0, round: (x, z), spun: 0.0, frame };
+        let new = || Live { at: Stand { x, z, turn, run: 0.0, time, k: 0.0 }, last: None, begun: 0.0, round: (x, z), spun: 0.0, churned: 0, frame };
         let v = self.live.entry(id).or_insert_with(new);
         v.frame = frame;
         let from = v.at;
         let (gone, turned) = ((x - from.x).hypot(z - from.z), wrap(turn - from.turn));
         if gone > 8.0 {
             // Flown in or carried here.
+            self.dirty |= run_out(&mut self.ring, self.count, v);
             *v = new();
             return;
         }
         // Its latest stretch ends under the hull, so the steps are not seen.
         let swing = turned.abs() * reach;
-        if v.last.is_none() && from.k == 0.0 && swing >= 0.4 {
+        if from.run == 0.0 && swing >= 0.4 {
             // Just come into sight, the hull still swings round to its way.
             *v = new();
             return;
@@ -177,36 +179,35 @@ impl Tracks {
         if gone < (reach * 0.5).min(1.2) && swing < 0.4 {
             return;
         }
-        if (x - v.round.0).hypot(z - v.round.1) > 1.5 {
-            (v.round, v.spun) = ((x, z), 0.0);
-        }
-        v.spun += turned.abs();
-        if v.spun > 2.4 {
-            // Shuffling on the spot: the ring is there already.
-            (v.at, v.last, v.scuff) = (Stand { x, z, turn, time, k: 1.0, ..from }, None, 0.0);
+        let run = from.run + gone;
+        if swing > gone {
+            // Turning on the spot: the track runs out here, and the ground
+            // under the hull is churned, a few times at most.
+            self.dirty |= run_out(&mut self.ring, self.count, v);
+            (v.at, v.last, v.begun) = (Stand { x, z, turn, run, time, k: 0.0 }, None, run);
+            if (x - v.round.0).hypot(z - v.round.1) > 1.5 {
+                (v.round, v.spun, v.churned) = ((x, z), 0.0, 0);
+            }
+            v.spun += turned.abs();
+            if v.spun > 0.7 && v.churned < 3 {
+                (v.spun, v.churned) = (0.0, v.churned + 1);
+                let at = Stand { k: if gear.belt { 1.0 } else { 0.6 }, ..v.at };
+                self.lay(Stretch { a: at, b: at, half: 0.0, wide: half.hypot(reach) + 0.4, kind: 2.0, prev: None });
+            }
             return;
         }
         let kind = f32::from(u8::from(gear.belt));
-        // Belts and tyres dragged sideways leave their ends' way instead.
-        let scuff = ease(0.5, 1.4, swing / gone.max(0.05)) * if gear.belt { 0.6 } else { 0.35 };
-        let (corner, wider) = (reach.atan2(half), half.hypot(reach));
-        let (was, mut last, mut at) = (v.scuff, v.last, from);
+        let (mut last, mut at, begun) = (v.last, from, v.begun);
         let steps = (turned.abs() / BEND).ceil().max(1.0);
         for i in 1..=steps as u32 {
             let t = i as f32 / steps;
-            let to = Stand { x: from.x + (x - from.x) * t, z: from.z + (z - from.z) * t, turn: from.turn + turned * t, run: from.run + gone * t, time, k: 1.0 };
-            if was > 0.0 || scuff > 0.0 {
-                for way in [-corner, corner] {
-                    let end = |s: Stand, k: f32| Stand { turn: s.turn + way, run: 0.0, k, ..s };
-                    let k = |t: f32| was + (scuff - was) * t;
-                    self.lay(Stretch { a: end(at, k(t - 1.0 / steps)), b: end(to, k(t)), half: wider, wide: wide * 1.3, kind: 2.0 });
-                }
-            }
-            last = Some(self.go_on(last, Stretch { a: at, b: to, half, wide, kind }));
+            let run = from.run + gone * t;
+            let to = Stand { x: from.x + (x - from.x) * t, z: from.z + (z - from.z) * t, turn: from.turn + turned * t, run, time, k: ((run - begun) / ENDS).min(1.0) };
+            last = Some(self.go_on(last, Stretch { a: at, b: to, half, wide, kind, prev: last }));
             at = to;
         }
         if let Some(v) = self.live.get_mut(&id) {
-            (v.at, v.last, v.scuff) = (at, last, scuff);
+            (v.at, v.last) = (at, last);
         }
     }
 
@@ -219,7 +220,7 @@ impl Tracks {
             let long = dx.hypot(dz);
             let off = (dx * (o.b.z - o.a.z) - dz * (o.b.x - o.a.x)).abs() / long.max(0.01);
             let bent = wrap(s.b.turn - o.a.turn).abs().max(wrap(o.b.turn - o.a.turn).abs());
-            if o.a.k == 1.0 && o.b == s.a && long < LONG && off < 0.05 && bent < 0.045 {
+            if o.a.k == 1.0 && s.b.k == 1.0 && o.b == s.a && long < LONG && off < 0.05 && bent < 0.045 {
                 o.b = s.b;
                 self.dirty = true;
                 return n;
@@ -241,13 +242,11 @@ impl Tracks {
 
     /// The stretches in view, with a number that changes whenever they do.
     pub fn frame(&mut self, camera: &crate::view3d::Camera, time: f32) -> (u64, Arc<Vec<Mark>>) {
-        let (frame, ring, count) = (self.frame, &mut self.ring, self.count);
+        let (frame, ring, count, dirty) = (self.frame, &mut self.ring, self.count, &mut self.dirty);
         self.frame += 1;
         self.live.retain(|_, v| {
             // Gone from sight: its track runs out rather than breaks off.
-            if let Some(n) = v.last.filter(|n| v.frame != frame && count - n <= KEEP as u64) {
-                ring[n as usize % KEEP].b.k = 0.0;
-            }
+            *dirty |= v.frame != frame && run_out(ring, count, v);
             v.frame == frame
         });
         let seen = seen(camera);
@@ -258,11 +257,11 @@ impl Tracks {
         (self.dirty, self.seen, self.last) = (false, seen, time);
         let end = |s: &Stand, room: f32| {
             let age = (time - s.time).max(0.0) / LAST;
-            (s.k * (1.0 - ease(0.35, 1.0, age)) * room, (age * 2.5).min(1.0))
+            (if age < 1.0 { s.k * room } else { 0.0 }, age)
         };
         let mut out = Vec::new();
         for (i, s) in self.ring.iter().enumerate() {
-            let r = s.half + s.wide + 0.5;
+            let r = s.half + s.wide + 0.6;
             if s.a.x.max(s.b.x) + r < seen[0] || s.a.z.max(s.b.z) + r < seen[1] || s.a.x.min(s.b.x) - r > seen[2] || s.a.z.min(s.b.z) - r > seen[3] {
                 continue;
             }
@@ -280,6 +279,19 @@ impl Tracks {
         }
         (self.ver, self.out.clone())
     }
+}
+
+/// The track that ends here fades over its last metres. Says if there was one.
+fn run_out(ring: &mut [Stretch], count: u64, v: &Live) -> bool {
+    let (end, mut next) = (v.at.run, v.last);
+    while let Some(n) = next.filter(|n| count - n <= KEEP as u64) {
+        let s = &mut ring[n as usize % KEEP];
+        for at in [&mut s.a, &mut s.b] {
+            at.k = at.k.min((end - at.run) / ENDS);
+        }
+        next = s.prev.filter(|_| end - s.a.run < ENDS);
+    }
+    v.last.is_some()
 }
 
 /// What the camera sees of the ground, x and z from, x and z to.
