@@ -3661,8 +3661,8 @@ impl Game {
         }
         for (id, target) in self.hill_targets(&snapshot, &spot) {
             if let Some(e) = self.entities.get_mut(&id) {
-                e.order = Order::Attack { target };
-                e.resume = Some(Order::Idle);
+                e.order = target.map_or(Order::Idle, |target| Order::Attack { target });
+                e.resume = target.map(|_| Order::Idle);
             }
         }
         self.refresh_power();
@@ -4314,6 +4314,9 @@ impl Game {
                                         let marked = spot.marked(tgt.id, self.players[entity.owner].team);
                                         aim_at = rounds::aim(entity, tgt, guided, marked, tick, r1, r2);
                                         let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at) + hillguns::hang(entity, tick);
+                                        if !guided {
+                                            aim_at = hillguns::ahead(entity, tgt, &snapshot, aim_at, tick, lands);
+                                        }
                                         let my_team = self.players[entity.owner].team;
                                         let link_arty = sdef.is_some_and(|d| {
                                             tactics::has(&d["link"])

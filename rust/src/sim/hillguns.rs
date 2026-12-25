@@ -10,7 +10,9 @@
 //!   lies open to them. Not on their own level, and not under the cliff.
 //! - They correct the fire: what has stood still below for three seconds
 //!   takes more from every shell, and so does whatever stands beside it.
-//!   Anything that keeps driving gets through.
+//!   What keeps driving is let go, unless three or more drive together: at a
+//!   column it aims ahead, and one that turns while the shells are in the air
+//!   gets away.
 //!
 //! On level ground it is outranged by nearly every howitzer that drives.
 //! What each nation's gun does besides is in the catalog: `excal` and `link`
@@ -36,6 +38,8 @@ const BELOW: f64 = 2.0;
 const STANDS: u64 = 3;
 const STANDING: i64 = 1000;
 const FULL: f64 = 5.0;
+/// How close together a column drives, milli-units.
+const COLUMN: i64 = 12_000;
 /// Seconds without a shot before it opens with a salvo again.
 const SILENCE: u64 = 15;
 
@@ -96,6 +100,27 @@ pub(super) fn opening(gun: &Entity, tick: u64) -> Option<(u16, u32)> {
     (silent || gun.tac.salvo > 0).then_some((n, TICKS_PER_SECOND * 4 / 5))
 }
 
+fn drives(t: &Entity, tick: u64) -> bool {
+    t.kind == EntityKind::Unit && t.still_since + 1 >= tick
+}
+
+/// Whether at least two others of its side drive along with `t`.
+fn in_column(t: &Entity, all: &BTreeMap<EntityId, Entity>, tick: u64) -> bool {
+    let along = |o: &&Entity| o.id != t.id && o.owner == t.owner && o.hp > 0 && drives(o, tick) && distance_sq(o.x, o.z, t.x, t.z) <= COLUMN * COLUMN;
+    all.values().filter(along).take(2).count() == 2
+}
+
+/// Where a shell aimed at `at` has to go to meet a column when it lands.
+pub(super) fn ahead(gun: &Entity, t: &Entity, all: &BTreeMap<EntityId, Entity>, at: (i32, i32), tick: u64, lands: u64) -> (i32, i32) {
+    if !is_hill_gun(gun) || !drives(t, tick) || !in_column(t, all, tick) {
+        return at;
+    }
+    // `rounds::aim` has led it by 0.6 s.
+    let way = i64::from(t.spec.speed_milli) * (lands - tick) as i64 / i64::from(TICKS_PER_SECOND) - i64::from(t.spec.speed_milli) * 6 / 10;
+    let on = |v: i32, f: i16| v + (i64::from(f) * way / 1000) as i32;
+    (on(at.0, t.tac.face.0), on(at.1, t.tac.face.1))
+}
+
 /// How much longer this shell stays up, for the whole salvo to land at once.
 pub(super) fn hang(gun: &Entity, tick: u64) -> u64 {
     opening(gun, tick).map_or(0, |(n, gap)| u64::from(n.saturating_sub(gun.tac.salvo + 1)) * u64::from(gap))
@@ -132,14 +157,34 @@ impl Game {
         self.entities.values().filter(|e| e.owner == owner && e.catalog_id.as_deref() == Some(id)).count() as u64
     }
 
-    /// Targets for the hill guns with nothing to do. Enemy guns first, then
-    /// whatever is near; something driving is hard to hit.
-    pub(super) fn hill_targets(&self, snapshot: &BTreeMap<EntityId, Entity>, spot: &tactics::Spot) -> Vec<(EntityId, EntityId)> {
+    /// What each hill gun should fire at now, `None` to cease fire. Troops
+    /// that capture or fight first, because they stand; then howitzers and
+    /// launchers in position, anything else that stands, defenses, buildings,
+    /// and columns last. A gun leaves a target it picked itself for a better one.
+    pub(super) fn hill_targets(&self, snapshot: &BTreeMap<EntityId, Entity>, spot: &tactics::Spot) -> Vec<(EntityId, Option<EntityId>)> {
         let terrain = self.terrain.as_ref();
+        let tick = self.tick;
+        let lately = |t: Option<u64>| t.is_some_and(|f| tick.saturating_sub(f) < STANDS * u64::from(TICKS_PER_SECOND));
+        let rank = |t: &Entity| {
+            if drives(t, tick) {
+                return in_column(t, snapshot, tick).then_some(5);
+            }
+            Some(match t.kind {
+                EntityKind::Unit if lately(t.fired_at) || matches!(t.order, Order::Capture { .. }) => 0,
+                _ if t.spec.min_range_milli > 0 => 1,
+                EntityKind::Unit => 2,
+                _ if t.spec.damage > 0 => 3,
+                _ => 4,
+            })
+        };
         let mut out = Vec::new();
-        for e in snapshot.values().filter(|e| {
-            is_hill_gun(e) && matches!(e.order, Order::Idle) && e.construction.is_none() && e.emp_ticks == 0 && (self.tick + u64::from(e.id)) % 4 == 0
-        }) {
+        for e in snapshot.values().filter(|e| is_hill_gun(e) && e.construction.is_none() && e.emp_ticks == 0 && (tick + u64::from(e.id)) % 4 == 0) {
+            let now = match e.order {
+                Order::Idle => None,
+                // An attack you ordered stands, and a salvo is fired to the end.
+                Order::Attack { target } if e.resume == Some(Order::Idle) && e.tac.salvo == 0 => Some(target),
+                _ => continue,
+            };
             let team = self.players[e.owner].team;
             let mates: Vec<EntityId> = if abilities::unit_def(e).is_some_and(|d| json_truthy(&d["mates"])) {
                 let aim = |o: &Entity| match o.order {
@@ -150,7 +195,7 @@ impl Game {
             } else {
                 Vec::new()
             };
-            let near: Vec<(i64, &Entity)> = snapshot
+            let near: Vec<(i32, i64, &Entity)> = snapshot
                 .values()
                 .filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team && e.spec.can_hit(t))
                 .filter(|t| !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"]))))
@@ -161,26 +206,19 @@ impl Game {
                     if d2 > reach * reach || d2 < too_close(terrain, e, t).pow(2) || !self.sees(team, t) || self.disguised(team, e.x, e.z, t) {
                         return None;
                     }
-                    let mut score = isqrt(d2 as u64) as i64;
-                    if t.spec.min_range_milli > 0 {
-                        score -= 15_000;
-                    } else if t.kind == EntityKind::Building && t.spec.damage <= 0 {
-                        score += 15_000;
-                    } else if t.spec.class != UnitClass::Infantry && t.kind == EntityKind::Unit && t.still_since + 1 >= self.tick {
-                        score += 12_000;
-                    }
-                    if mates.contains(&t.id) {
-                        score -= 25_000;
-                    }
-                    Some((score, t))
+                    let help = if mates.contains(&t.id) { 25_000 } else { 0 };
+                    Some((rank(t)?, isqrt(d2 as u64) as i64 - help, t))
                 })
                 .collect();
             // The thick of a group rather than its edge.
             let blast = i64::from(e.spec.splash_milli).pow(2);
-            let crowd = |t: &Entity| near.iter().filter(|(_, o)| o.id != t.id && distance_sq(o.x, o.z, t.x, t.z) <= blast).count().min(5) as i64;
-            if let Some((_, t)) = near.iter().map(|(score, t)| (score - crowd(t) * 4_000, t.id)).min() {
-                out.push((e.id, t));
+            let crowd = |t: &Entity| near.iter().filter(|(_, _, o)| o.id != t.id && distance_sq(o.x, o.z, t.x, t.z) <= blast).count().min(5) as i64;
+            let best = near.iter().map(|(rank, d, t)| (*rank, d - crowd(t) * 4_000, t.id)).min();
+            let kept = now.and_then(|id| near.iter().find(|n| n.2.id == id)).map(|n| n.0);
+            if kept.is_some_and(|k| best.is_some_and(|b| k <= b.0)) || now.is_none() && best.is_none() {
+                continue;
             }
+            out.push((e.id, best.map(|b| b.2)));
         }
         out
     }
@@ -243,42 +281,76 @@ fn open_line(m: &crate::terrain::TerrainMap, from: (i32, i32), eyes: f64, to: (i
     })
 }
 
-/// How many hill guns a bot wants, and from when on, seconds. Enemies come up
-/// one ramp only now and then: a second gun would stand idle.
+/// How many hill guns a bot wants, and from when on, seconds.
 const BOT_GUNS: usize = 1;
 const BOT_FROM: u64 = 240;
+/// The share of its reach at which a gun should have what it commands.
+const BAND: (f64, f64) = (0.4, 0.9);
+/// Enemies a bot wants to see halted below its own base before it spends the
+/// money: hardly anybody ever stops there. Out on the map it goes by the sites.
+const BOT_FOES: usize = 3;
+/// How near nobody may be when it digs in, milli-units.
+const CLEAR: i64 = 30_000;
 
 fn milli(p: P) -> (i32, i32) {
     ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32)
 }
 
-/// The way up a base's hill guns should command: the ramp whoever comes from
-/// `foe` has to climb, and 30 units of ground before it.
-fn approach(foe: P, gate: &levels::Ramp) -> Vec<P> {
-    let (top, foot) = (gate.top(), gate.foot());
-    let (dx, dz) = (foe.0 - foot.0, foe.1 - foot.1);
-    let n = exact_hypot(dx, dz).max(1.0);
-    let ramp = [0.75, 0.5, 0.25].map(|k| (foot.0 + (top.0 - foot.0) * k, foot.1 + (top.1 - foot.1) * k));
-    let before = [0.0, 10.0, 20.0, 30.0].map(|k| (foot.0 + dx / n * k, foot.1 + dz / n * k));
-    ramp.into_iter().chain(before).collect()
-}
-
 impl Game {
-    /// How much of `ways` a gun at `at` would hit from above, more for what
-    /// its observers see. 0 on level ground.
-    fn hill_worth(&self, spec: &UnitSpec, at: (i32, i32), ways: &[P]) -> i64 {
-        let Some(m) = self.terrain.as_ref() else { return 0 };
-        let up = elevation::ground(m, at.0, at.1);
-        let worth = |p: &P| {
-            let to = milli(*p);
-            let low = elevation::ground(m, to.0, to.1);
-            let d = (distance_sq(at.0, at.1, to.0, to.1) as f64).sqrt();
-            if up - low < 4.0 || d < dead_ground(spec, up - low) || d > f64::from(spec.range_milli) * reach_mult(up - low) {
-                return 0;
+    /// Where troops halt, capture and fight, and how often: sites and pads,
+    /// the feet of the ramps, both ends of every bridge.
+    fn hot_spots(&self) -> Vec<((i32, i32), i64)> {
+        let mut out: Vec<_> = self.objectives.iter().map(|o| ((o.x, o.z), 3)).collect();
+        out.extend(self.ramps().iter().map(|r| (milli(r.foot()), 2)));
+        if let Some(m) = self.terrain.as_ref() {
+            for b in &self.bridges {
+                let deck = || b.cells.iter().map(|&c| m.cell_center((c as usize % m.n) as i32, (c as usize / m.n) as i32));
+                let far = |p: (i32, i32)| deck().max_by_key(|q| (distance_sq(p.0, p.1, q.0, q.1), *q)).unwrap_or(b.at);
+                let one = far(b.at);
+                out.extend([(one, 2), (far(one), 2)]);
             }
-            if open_line(m, at, up + EYES, to, low + 1.0) { 3 } else { 1 }
+        }
+        out
+    }
+
+    /// Enemy ground units this player's side sees now, and whether they stand.
+    fn foes_in_sight(&self, owner: usize) -> Vec<((i32, i32), bool)> {
+        let team = self.players[owner].team;
+        let foe = |e: &&Entity| e.kind == EntityKind::Unit && e.hp > 0 && e.inside.is_none() && !airborne(e) && self.players[e.owner].team != team;
+        let stands = |e: &Entity| self.tick.saturating_sub(e.still_since) >= STANDS * u64::from(TICKS_PER_SECOND);
+        self.entities.values().filter(foe).filter(|e| self.sees(team, e)).map(|e| ((e.x, e.z), stands(e))).collect()
+    }
+
+    /// What a gun at `at` would command from above, in the middle of its
+    /// reach: the hot spots, more for those its observers see, and at home the
+    /// enemies who halt there. `out`: the cliff edges the bot's squads hold
+    /// out on the map. 0 for a place to leave alone.
+    fn hill_worth(&self, spec: &UnitSpec, at: (i32, i32), base: P, out: &[P], hot: &[((i32, i32), i64)], foes: &[((i32, i32), bool)]) -> i64 {
+        let Some(m) = self.terrain.as_ref() else { return 0 };
+        let p = (f64::from(at.0) / 1000.0, f64::from(at.1) / 1000.0);
+        let held = out.iter().any(|&q| (p.0 - q.0).abs().max((p.1 - q.1).abs()) < 20.0 && self.same_level(p, q));
+        if !held && !self.same_level(p, base) || foes.iter().any(|f| distance_sq(at.0, at.1, f.0.0, f.0.1) < CLEAR * CLEAR) {
+            return 0;
+        }
+        let up = elevation::ground(m, at.0, at.1);
+        let base = f64::from(spec.range_milli);
+        let commands = |to: (i32, i32)| {
+            let d = (distance_sq(at.0, at.1, to.0, to.1) as f64).sqrt();
+            let dh = up - elevation::ground(m, to.0, to.1);
+            let k = d / (base * reach_mult(dh));
+            dh >= 4.0 && k >= BAND.0 && k <= BAND.1 && d > dead_ground(spec, dh)
         };
-        ways.iter().map(worth).sum()
+        let below = foes.iter().filter(|f| f.1 && commands(f.0)).count();
+        if !held && below < BOT_FOES {
+            return 0;
+        }
+        let (mut worth, mut sees) = (below.min(8) as i64 * 4, false);
+        for &(to, k) in hot.iter().filter(|h| commands(h.0)) {
+            let open = open_line(m, at, up + EYES, to, elevation::ground(m, to.0, to.1) + 1.0);
+            sees |= open;
+            worth += if open { k * 3 } else { k };
+        }
+        if sees { worth } else { 0 }
     }
 
     /// The hill gun this player would build, if there is room for another.
@@ -297,19 +369,19 @@ impl Game {
         (self.owned_count(owner, &id) < BOT_GUNS as u64).then_some((id, spec))
     }
 
-    /// Whether the bot should turn this Firebase into a howitzer: it stands
-    /// where one commands the way up.
-    pub(super) fn bot_hill_gun_here(&self, owner: usize, fb: &Entity, base: P, foe: P, gate: &levels::Ramp) -> bool {
-        self.same_level((f64::from(fb.x) / 1000.0, f64::from(fb.z) / 1000.0), base)
-            && self.bot_hill_gun(owner).is_some_and(|(_, s)| self.hill_worth(&s, (fb.x, fb.z), &approach(foe, gate)) >= 6)
+    /// Whether the bot should turn this Firebase into a howitzer.
+    pub(super) fn bot_hill_gun_here(&self, owner: usize, a: &BotMemory, fb: &Entity, base: P) -> bool {
+        let worth = |s: &UnitSpec| self.hill_worth(s, (fb.x, fb.z), base, &held_edges(a), &self.hot_spots(), &self.foes_in_sight(owner));
+        self.bot_hill_gun(owner).is_some_and(|(_, s)| worth(&s) > 0)
     }
 
-    /// Puts a hill gun, or the Firebase that becomes one, on the edge of the
-    /// bot's own high ground, over the ramp the enemy has to take.
-    pub(super) fn bot_hill_guns(&mut self, owner: usize, builder: EntityId, base: P, foe: P, gate: &levels::Ramp) {
+    /// Puts a hill gun, or the Firebase that becomes one, behind a cliff edge
+    /// the bot holds over a site, or on its own height over a siege. Nowhere,
+    /// if there is neither.
+    pub(super) fn bot_hill_guns(&mut self, owner: usize, a: &BotMemory, builder: EntityId, base: P, foe: P) {
         // Looked at every 12 seconds, no two bots at once.
         let turn = self.tick / u64::from(TICKS_PER_SECOND) % 12 == owner as u64 % 12;
-        let (true, Some((id, spec))) = (turn, self.bot_hill_gun(owner)) else { return };
+        let (true, Some((id, spec))) = (turn && !self.ramps().is_empty(), self.bot_hill_gun(owner)) else { return };
         let catalog = crate::data::GameCatalog::embedded();
         let Some(gun) = catalog.building(&id) else { return };
         let up = json_truthy(&gun["up"]);
@@ -319,34 +391,38 @@ impl Game {
         if self.players[owner].credits < cost + 600 || !self.requirements_met(owner, site.get("req")) || (up && !self.requirements_met(owner, gun.get("req"))) {
             return;
         }
-        let ways = approach(foe, gate);
-        // A Firebase up there already, or a site begun, will do.
-        let will_do = |e: &Entity| e.construction.is_some() || up && self.hill_worth(&spec, (e.x, e.z), &ways) >= 6;
-        if self.entities.values().any(|e| e.owner == owner && e.catalog_id.as_deref() == Some(site_id.as_str()) && will_do(e)) {
+        let (hot, foes, out) = (self.hot_spots(), self.foes_in_sight(owner), held_edges(a));
+        let siege = foes.iter().filter(|f| f.1).count() >= BOT_FOES;
+        // A site begun will do, and so will a Firebase out there already.
+        let will_do = |e: &Entity| e.construction.is_some() || up && self.hill_worth(&spec, (e.x, e.z), base, &out, &hot, &foes) > 0;
+        if !siege && out.is_empty() || self.entities.values().any(|e| e.owner == owner && e.catalog_id.as_deref() == Some(site_id.as_str()) && will_do(e)) {
             return;
         }
-        let (top, foot) = (gate.top(), milli(gate.foot()));
         let r = site["r"].as_f64().unwrap_or(2.0);
+        let home = milli(base);
+        let grid = |c: P, n: i32| (-n..=n).flat_map(move |k| (-n..=n).map(move |i| (c.0 + f64::from(i) * 6.0, c.1 + f64::from(k) * 6.0)));
         let mut spots: Vec<(i64, i32, i32)> = Vec::new();
-        for (dx, dz) in (-9..=9).flat_map(|dz| (-9..=9).map(move |dx| (f64::from(dx) * 4.0, f64::from(dz) * 4.0))) {
-            let p = (top.0 + dx, top.1 + dz);
+        for p in grid(base, if siege { 14 } else { -1 }).chain(out.iter().flat_map(|q| grid(*q, 3))) {
             let (x, z) = milli(p);
             let (x, z) = (snap_map_coord(x), snap_map_coord(z));
-            if !self.same_level(p, base) || !self.off_ramps(p, r) {
-                continue;
-            }
-            let worth = self.hill_worth(&spec, (x, z), &ways);
-            if worth >= 6 {
-                // What it hits first, then the nearer the ramp the better.
-                spots.push((isqrt(distance_sq(x, z, foot.0, foot.1) as u64) as i64 / 100 - worth * 100, x, z));
+            let worth = if self.off_ramps(p, r) { self.hill_worth(&spec, (x, z), base, &out, &hot, &foes) } else { 0 };
+            if worth > 0 {
+                // What it commands first, then the nearer to home the better.
+                spots.push((isqrt(distance_sq(x, z, home.0, home.1) as u64) as i64 / 100 - worth * 100, x, z));
             }
         }
         spots.sort_unstable();
-        let (dx, dz) = (((foe.0 - top.0) * 1000.0) as i64, ((foe.1 - top.1) * 1000.0) as i64);
+        let (dx, dz) = (((foe.0 - base.0) * 1000.0) as i64, ((foe.1 - base.1) * 1000.0) as i64);
         let rot = footprint::facing_toward(dx, dz);
         let spot = spots.into_iter().find_map(|(_, x, z)| self.placement_facing(site, x, z, rot).map(|f| (x, z, f)));
         if let Some((x, z, rot)) = spot {
             let _ = self.command(owner, Command::Construct { builders: vec![builder], building_id: site_id, x, z, rot });
         }
     }
+}
+
+/// Cliff edges out on the map where the bot has a squad.
+fn held_edges(a: &BotMemory) -> Vec<P> {
+    let list = a.perches.iter().flatten().enumerate();
+    list.filter(|(i, p)| !p.home && a.posts.values().any(|q| q.0 == *i)).map(|(_, p)| p.at).collect()
 }
