@@ -192,6 +192,41 @@ pub fn across_cliff(
     d > range_vs(terrain, shooter, target, base).powi(2) || !clear_shot(Some(t), shooter, target)
 }
 
+/// How far a unit left to itself steps forward for a shot over a cliff's
+/// edge, and how far one that was told to attack does, map units.
+pub const STEP_UP: i32 = 12;
+pub const STEP_UP_ORDERED: i32 = 30;
+
+/// Where to stand for a shot across a cliff: straight on toward the target
+/// over `open` cells, `reach` units at most. `None` if no spot there has it
+/// in range and in the clear.
+pub fn vantage(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    target: &Entity,
+    base: f64,
+    reach: i32,
+    open: impl Fn(i32, i32) -> bool,
+) -> Option<(i32, i32)> {
+    let t = terrain?;
+    let (dx, dz) = (i64::from(target.x - shooter.x), i64::from(target.z - shooter.z));
+    let len = isqrt((dx * dx + dz * dz) as u64) as i64;
+    let mut from = shooter.clone();
+    for step in 1..=i64::from(reach).min(len / 1000 - 1) {
+        let x = shooter.x + (dx * step * 1000 / len) as i32;
+        let z = shooter.z + (dz * step * 1000 / len) as i32;
+        let (cx, cz) = t.world_cell(x, z);
+        if !open(cx, cz) {
+            break;
+        }
+        (from.x, from.z) = (x, z);
+        if step % 2 == 0 && !across_cliff(terrain, &from, target, base * 0.97) {
+            return Some((x, z));
+        }
+    }
+    None
+}
+
 /// Effective weapon range against this target, in milli-units.
 pub fn range_vs(
     terrain: Option<&crate::terrain::TerrainMap>,
