@@ -1476,12 +1476,12 @@ impl Fx {
         let (land, dust) = self.land(p);
         let water = land == Land::Water;
         let a = match land {
-            Land::Water => 0.34,
-            Land::Paved => 0.1,
-            Land::Snow => 0.34,
+            Land::Water => 0.24,
+            Land::Paved => 0.08,
+            Land::Snow => 0.28,
             // Grass holds on to its soil.
-            Land::Soil if !matches!(self.cover, Some((Cover::Sand | Cover::Ash, _))) => 0.3,
-            Land::Soil => 0.34,
+            Land::Soil if !matches!(self.cover, Some((Cover::Sand | Cover::Ash, _))) => 0.26,
+            Land::Soil => 0.28,
         };
         let c = if water { dust } else { mix(dust, [0.95, 0.89, 0.79], 0.45) };
         for _ in 0..self.few(p, dt * 4.0) {
