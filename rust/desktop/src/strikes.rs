@@ -2465,7 +2465,7 @@ pub mod dev {
     }
 
     /// Give `seat` the power, charged, with the buildings it hangs on.
-    fn ready(g: &mut faultline_core::Game, seat: usize, id: &str) {
+    pub fn ready(g: &mut faultline_core::Game, seat: usize, id: &str) {
         let Some(p) = g.players.get_mut(seat) else { return };
         p.credits += 50_000;
         p.rank = 2;
