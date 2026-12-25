@@ -1654,7 +1654,7 @@ impl Fx {
                     // A shell shows all the way over, with a thin thread of
                     // vapour behind it that leads back to the gun.
                     let big = battery::ours(&s.v);
-                    let (w, len) = if big { (0.55, 5.6) } else { (0.26, 3.0) };
+                    let (w, len) = if big { (0.5, 4.0) } else { (0.26, 3.0) };
                     let (q, l) = (at - d * len * 0.5, d * len);
                     self.now.push(Sprite { pos: [q.x, q.y, q.z, w], col: [1.0, 0.62, 0.3, 0.6], axis: [l.x, l.y, l.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
                     let steps = if s.v.kind == D::Arty { ((at - was).length() / 3.0).clamp(1.0, 6.0) as usize } else { 0 };

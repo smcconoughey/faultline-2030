@@ -1,6 +1,6 @@
 //! The heavy battery: how its turret and guns stand, a shell leaving, on
 //! its way and coming down. The rules are the simulation's `battery.rs`.
-use super::{flat, mix, Cue, Fx, Kind, Land, Look, Volley};
+use super::{flat, mix, Fx, Kind, Land, Look, Volley};
 use crate::assets3d::Model;
 use faultline_core::battery::{Gun, SPLASH};
 use faultline_core::{BatteryState, DamageKind};
@@ -149,37 +149,38 @@ impl Fx {
         let d = (way + Vec3::Y * far * arc(far) * PI).normalize_or(Vec3::Z);
         let (p, ahead) = (v.from, flat(d));
         let (land, dust) = self.land(v.feet);
-        self.jet(p, d, 12.5, 5.4, 0.21, 1.35);
-        self.star(p + d * 1.8, 9.5, 0.11, [1.0, 0.7, 0.35]);
-        for k in 0..3 {
-            let k = k as f32;
-            let on = d * (8.0 + k * 5.0) + self.any() * 0.8;
-            self.fire(p + d * (1.8 + k * 2.2), on, 0.42 + k * 0.1, 2.2, 4.6 + k * 0.8, 1.2 - k * 0.1, 0.8, 1.0);
+        self.jet(p, d, 13.0, 6.4, 0.24, 1.35);
+        self.star(p + d * 2.4, 11.0, 0.13, [1.0, 0.7, 0.35]);
+        self.glow(p + d * 4.0, d * 4.0, 0.3, 6.0, 9.0, [1.5, 0.72, 0.24], 0.7);
+        // One ball of burning gas, not a string of them.
+        for (at, on, l, s0, s1) in [(2.4, 6.0, 0.34, 3.2, 6.0), (5.2, 9.0, 0.44, 3.8, 7.8), (8.2, 11.0, 0.36, 2.6, 5.4)] {
+            self.fire(p + d * at, d * on, l, s0, s1, 1.25, 0.3, 1.0);
         }
-        for k in 0..6 {
+        for k in 0..7 {
             let k = k as f32;
-            let on = d * (4.0 + k * 4.4) + self.any() * 0.9 + Vec3::Y * self.rnd(0.0, 0.5);
-            let (l, s) = (self.rnd(3.2, 5.4), self.rnd(5.6, 8.0));
-            self.put(Kind::Smoke, p + d * (1.0 + k * 1.5), on, l, 2.2 + k * 0.35, s, mix([0.44, 0.39, 0.33], [0.62, 0.59, 0.54], k / 6.0), 0.52 - k * 0.04, 0.12, 1.75, 0.5);
+            let on = d * (4.0 + k * 3.6) + self.any() * 1.1 + Vec3::Y * self.rnd(0.0, 0.6);
+            let (l, s) = (self.rnd(3.4, 5.6), self.rnd(6.2, 8.8));
+            self.put(Kind::Smoke, p + d * (1.0 + k * 1.4), on, l, 2.6 + k * 0.35, s, mix([0.60, 0.55, 0.48], [0.76, 0.73, 0.68], k / 7.0), 0.66 - k * 0.04, 0.1, 1.75, 0.35);
         }
         let q = Vec3::new(p.x, v.feet.y, p.z) + ahead * 1.5;
         let a = match land {
-            Land::Paved => 0.6,
-            Land::Water => 0.7,
-            _ => 0.95,
+            Land::Paved => 0.65,
+            Land::Water => 0.8,
+            _ => 1.0,
         };
         self.skirt(q, 2.4, 13.0, 1.3, a * 0.8, dust);
         self.skirt(q, 1.2, 7.5, 0.95, a, dust);
         self.ring_out(q, 4.0, 30.0, 0.3, dust);
         self.ground_glow(q, 9.0, 0.2);
-        let n = self.few(p, 11.0);
+        let pale = mix(dust, [0.8, 0.77, 0.72], 0.35);
+        let n = self.few(p, 13.0);
         for i in 0..n {
             // Most of it goes ahead, some to the sides.
             let turn = ((i as f32 + self.rnd(0.2, 0.8)) / n as f32 - 0.5) * 4.6;
             let o = Mat4::from_rotation_y(turn).transform_vector3(ahead);
             let on = o * self.rnd(6.5, 11.0) * (1.0 - 0.22 * turn.abs()) + Vec3::Y * self.rnd(0.2, 0.8);
             let (l, s) = (self.rnd(1.7, 3.0), self.rnd(4.2, 6.2));
-            self.smoke(q + o * self.rnd(1.8, 3.4) + Vec3::Y * 0.5, on, l, 1.9, s, dust, a * 0.36, 0.0, 1.9);
+            self.smoke(q + o * self.rnd(1.8, 3.4) + Vec3::Y * 0.5, on, l, 2.0, s, pale, a * 0.52, 0.0, 1.9);
         }
     }
 
@@ -190,21 +191,21 @@ impl Fx {
     }
 
     /// One coming down: a howitzer shell's fountain, far bigger, a front over
-    /// the ground and a dark column that stands a while.
+    /// the ground and a column of its earth that stands a while.
     pub(super) fn heavy_hit(&mut self, p: Vec3, land: Land, dust: [f32; 3]) {
         self.bangs.push(p);
-        self.fountain(p, 7.0, 1.0, land, dust);
+        self.fountain(p, 6.2, 1.0, land, dust);
         self.ring_out(p, 5.0, 38.0, 0.4, dust);
         if land == Land::Water {
             return;
         }
+        self.emit(Kind::Earth, p, Vec3::ZERO, 1.75, 22.0, 25.0, mix(dust, [0.2, 0.18, 0.16], 0.4), 0.9, 0.0, 0.0);
         self.skirt(p, 3.0, 18.0, 2.1, 0.7, dust);
-        self.later.push((0.34, Cue::Soot(p + Vec3::Y * 3.0, 6.0)));
         for k in 0..self.few(p, 5.0) {
             let k = k as f32;
-            let on = Vec3::Y * (2.2 + k * 1.3) + self.any() * 0.5;
-            let (l, s) = (self.rnd(4.6, 7.0), self.rnd(5.5, 7.5));
-            self.soot(p + self.out() * 1.4 + Vec3::Y * (1.5 + k * 1.2), on, l, 2.8, s, 0.24, 0.5, 0.5);
+            let on = Vec3::Y * (2.6 + k * 1.5) + self.any() * 0.5;
+            let (l, s) = (self.rnd(2.8, 4.4), self.rnd(4.8, 6.6));
+            self.smoke(p + self.out() * 1.4 + Vec3::Y * (1.5 + k * 1.4), on, l, 2.6, s, mix(dust, [0.24, 0.22, 0.2], 0.6), 0.5, 0.2, 0.7);
         }
     }
 }
