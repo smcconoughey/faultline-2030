@@ -1586,7 +1586,13 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var metal = select(i.mat.z, 0.0, fol || burnt) * (1.0 - max(soil, slab));
   // No light in it before it is finished, or once it falls or has burnt out.
-  let emis = select(i.mat.w, 0.0, fol || site || burnt || (down && i.team.w >= 0.0));
+  // Nor in a site nobody holds (view3d::IDLE): its panes and lamps are dark glass.
+  let idle = i.team.w > 3.9e4 && i.team.w < 4.1e4;
+  let emis = select(i.mat.w, 0.0, fol || site || burnt || idle || (down && i.team.w >= 0.0));
+  if (idle && i.mat.w > 0.14) {
+    albedo = vec3(0.035, 0.042, 0.05);
+    rough = 0.25;
+  }
   if (site) {
     let r = fresh(i, deck, wr);
     albedo = mix(albedo, r.rgb, r.a);

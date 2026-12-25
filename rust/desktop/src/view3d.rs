@@ -47,6 +47,9 @@ pub struct Inst {
     pub dust: [f32; 4],
 }
 
+/// `team[3]` of a site nobody holds: whatever shines in it is out.
+pub const IDLE: f32 = 4e4;
+
 impl Inst {
     pub fn new(m: Mat4) -> Self {
         Self {
