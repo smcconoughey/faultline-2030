@@ -427,7 +427,7 @@ const WITHOUT = {
   m_air: ['m_t90', 'm_hacker', 'm_sniper', 'm_brem', 'm_msta', 'm_phl', 'm_wingloong', 'cyber'],
   a_swarm: ['a_technical', 'a_saboteur', 'a_breacher', 'a_grad', 'a_scud'],
   a_demo: ['a_fpv', 'a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'],
-  a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_scud'],
+  a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_fpv', 'a_scud'],
   b_armour: ['b_sniper', 'b_jackal', 'b_archer', 'b_wildcat', 'b_typhoon', 'b_protector'],
   b_air: ['b_jackal', 'b_challenger', 'b_medic', 'b_sniper', 'b_dragonfire', 'b_archer'],
   b_sf: ['b_warrior', 'b_challenger', 'b_dragonfire', 'b_apache', 'b_typhoon'],
@@ -441,7 +441,7 @@ const WITHOUT = {
 const LACKS = {
   c_air: 'tanks, artillery, strike drones and medics', c_armor: 'jets, drones, snipers and rocket launchers', c_ops: 'tanks except by airdrop, IFVs, howitzers and fighters',
   m_tank: 'all aircraft, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'battle tanks, artillery and hackers',
-  a_swarm: 'Technicals, rocket trucks, Scuds and saboteurs', a_demo: 'drones, medics, saboteurs and snipers', a_ghost: 'tanks, mortars, Scuds and medics',
+  a_swarm: 'Technicals, rocket trucks, Scuds and saboteurs', a_demo: 'drones, medics, saboteurs and snipers', a_ghost: 'tanks, drones, mortars and medics',
   b_armour: 'jets, drones and scout cars', b_air: 'tanks, Jackals, artillery and snipers', b_sf: 'tanks, IFVs, Apaches and jets',
   r_tank: 'jets, attack drones and rocket launchers', r_arty: 'helicopters, stealth jets and heavy armor', r_vdv: 'tanks and artillery',
   k_arty: 'jets, suicide drones and modern tanks', k_storm: 'heavy guns, strike drones and modern tanks', k_missile: 'howitzers, mortars and suicide drones',
@@ -449,6 +449,7 @@ const LACKS = {
 for (const g in WITHOUT) Object.assign(GENERALS[g], { without: WITHOUT[g], lacks: LACKS[g] });
 /* Where the nation's opening hands out something a general goes without. */
 GENERALS.a_demo.opening = { units: [{ id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_rpg' }], plan: OPENING.ashfall.plan.replace('an FPV drone start', 'an RPG team start').replace('cost half, drones 25% less, and infantry', 'cost half and infantry') };
+GENERALS.a_ghost.opening = GENERALS.a_demo.opening;
 GENERALS.b_armour.opening = { units: [{ id: 'b_rifle' }, { id: 'b_nlaw' }, { id: 'b_sapper' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'A Rifle Section, an NLAW team and a Royal Engineer start with you, all Elite.') };
 GENERALS.b_air.opening = GENERALS.b_armour.opening;
 GENERALS.r_arty.opening = { units: [{ id: 'r_orlan' }, { id: 'r_shturm' }, { id: 'r_shturm' }], plan: OPENING.russia.plan.replace('two motor riflemen', 'two assault teams') };
