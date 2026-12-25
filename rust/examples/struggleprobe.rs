@@ -300,6 +300,8 @@ struct Trip {
     ids: Vec<EntityId>,
     value: i64,
     near: (f64, u64),
+    here: i64,
+    cost: i64,
     back: Option<(u64, i64)>,
 }
 
@@ -442,11 +444,15 @@ fn main() {
                 for r in trips.iter_mut().filter(|r| r.back.is_none()) {
                     let b = &g.bots[&r.by];
                     let out: Vec<&Entity> = r.ids.iter().filter(|id| matches!(b.stance.get(id), Some(Stance::Attack | Stance::Raid))).filter_map(|id| g.entities.get(id)).collect();
-                    for e in g.entities.values().filter(|e| e.owner == r.foe && e.kind == EntityKind::Building && cost(e) >= 300 && role(e) != "derrick") {
-                        let d = out.iter().map(|o| gap(at(o), at(e))).fold(f64::MAX, f64::min);
-                        if d < r.near.0 { r.near = (d, g.tick); }
+                    let doors: Vec<P> = g.entities.values().filter(|e| e.owner == r.foe && e.kind == EntityKind::Building && cost(e) >= 300 && role(e) != "derrick").map(at).collect();
+                    let near = |o: &Entity| doors.iter().map(|d| gap(at(o), *d)).fold(f64::MAX, f64::min);
+                    let d = out.iter().map(|o| near(o)).fold(f64::MAX, f64::min);
+                    if d < r.near.0 { r.near = (d, g.tick); }
+                    r.here = r.here.max(out.iter().filter(|o| near(o) < 60.0).map(|o| cost(o)).sum());
+                    if out.is_empty() {
+                        r.back = Some((g.tick, value(&r.ids)));
+                        r.cost += lost[r.foe];
                     }
-                    if out.is_empty() { r.back = Some((g.tick, value(&r.ids))); }
                 }
             }
             for (&q, b) in &g.bots {
@@ -455,7 +461,7 @@ fn main() {
                     let ids: Vec<EntityId> = b.stance.iter().filter(|s| *s.1 == stance).map(|s| *s.0).collect();
                     if let (true, Some(foe), false) = (new, foe, ids.is_empty()) {
                         let value = ids.iter().filter_map(|id| g.entities.get(id)).map(cost).sum();
-                        trips.push(Trip { at: g.tick, by: q, foe, what, ids, value, near: (f64::MAX, 0), back: None });
+                        trips.push(Trip { at: g.tick, by: q, foe, what, ids, value, near: (f64::MAX, 0), here: 0, cost: -lost[foe], back: None });
                     }
                 }
                 let (wave, raid) = errands.insert(q, (b.sent_at, b.raid_until)).unwrap_or_default();
@@ -712,7 +718,7 @@ fn main() {
     }
     for r in trips.iter().filter(|r| humans.contains_key(&r.foe)) {
         let end = r.back.map_or("still out".into(), |(t, v)| format!("back {:.1} with {:.1}k", m(t), v as f64 / 1e3));
-        println!("  trip {:.1} {} {} of {:.1}k ({}) at {}: {:.0} m from a building at {:.1}, {end}", m(r.at), seats[r.by].0.key(), r.what, r.value as f64 / 1e3, r.ids.len(), r.foe, r.near.0, m(r.near.1));
+        println!("  trip {:.1} {} {} of {:.1}k ({}) at {}: {:.0} m from a building at {:.1}, {:.1}k within 60 m at once, cost them {:.1}k, {end}", m(r.at), seats[r.by].0.key(), r.what, r.value as f64 / 1e3, r.ids.len(), r.foe, r.near.0, m(r.near.1), r.here as f64 / 1e3, if r.back.is_some() { r.cost } else { r.cost + lost[r.foe] } as f64 / 1e3);
     }
     if verbose {
         println!("{}", rows.join("\n"));
