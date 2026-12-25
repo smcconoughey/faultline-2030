@@ -1,0 +1,303 @@
+//! What special operations have to say on screen: what a right click would do
+//! with the soldiers selected, why a helicopter takes nobody else, and the
+//! clocks of a night raid and of the charges set.
+use crate::skin::Skin;
+use crate::theme::{self, font, hex, hexa, txt, W};
+use crate::{cat, world, Match, MsgKind, Overlay};
+use eframe::egui::{self, pos2, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Vec2};
+use faultline_core::sim::raid::{Raid, Stage, GROUND, REACH, WAIT};
+use faultline_core::sim::naval;
+use faultline_core::{Entity, EntityId, EntityKind, Game, GameEvent, Order, UnitClass, TICKS_PER_SECOND};
+
+const TPS: u64 = TICKS_PER_SECOND as u64;
+
+/// A charge that is about to go off.
+pub struct Charge {
+    name: String,
+    at: (i32, i32),
+    due: u64,
+    mine: bool,
+}
+
+fn has(e: &Entity, key: &str) -> bool {
+    cat::def_of(e).is_some_and(|d| cat::n(d, key) > 0.0)
+}
+
+fn sets_charges(e: &Entity) -> bool {
+    cat::def_of(e).is_some_and(|d| d["c4"].is_object())
+}
+
+fn secs(ticks: u64) -> u64 {
+    ticks.div_ceil(TPS)
+}
+
+fn near(e: &Entity, at: (i32, i32)) -> bool {
+    f64::from(e.x - at.0).hypot(f64::from(e.z - at.1)) < REACH as f64
+}
+
+/// Why none of `units` can get into `c`; `None` if one can, or if nobody asked.
+pub fn no_room(g: &Game, c: &Entity, units: &[&Entity]) -> Option<String> {
+    let mut men = units.iter().filter(|u| u.id != c.id && u.spec.class != UnitClass::Aircraft && !naval::is_naval(u)).peekable();
+    men.peek()?;
+    if g.seats(c) == 0 || units.iter().any(|u| g.can_enter(u, c)) {
+        return None;
+    }
+    let name = cat::def_of(c).map_or("transport", |d| cat::s(d, "name"));
+    let free = g.seats(c) - g.seats_used(c);
+    if free <= 0 {
+        Some(format!("The {name} is full"))
+    } else if men.any(|u| u.spec.class == UnitClass::Infantry) {
+        None
+    } else if has(c, "carry") && !has(c, "benches") {
+        Some(format!("No room for that in the {name}"))
+    } else {
+        Some(format!("Only soldiers fit in the {name}"))
+    }
+}
+
+/// After the order to get into `c`: how many of the `n` sent stay behind.
+pub fn boarding(m: &mut Match, c: EntityId, n: usize) {
+    let g = m.game();
+    let Some((name, free)) = g.entities.get(&c).map(|c| (cat::def_of(c).map_or("", |d| cat::s(d, "name")).to_owned(), g.seats(c) - g.seats_used(c))) else { return };
+    // Someone already on his way there has a seat too.
+    let sent = g.entities.values().filter(|e| e.owner == m.me && matches!(e.order, Order::Enter { target } if target == c)).count().max(n);
+    if sent as i32 > free {
+        m.msg(&format!("The {name} has {free} free {}: {} stay behind.", if free == 1 { "seat" } else { "seats" }, sent as i32 - free), MsgKind::Info, Some("room"));
+    }
+}
+
+/// What a right click on the thing under the pointer would do, where that is
+/// more than moving or shooting.
+fn hint(m: &Match) -> Option<String> {
+    if m.spectate || m.mode.is_some() || m.overlay != Overlay::None {
+        return None;
+    }
+    let g = m.game();
+    let id = m.world.hover?;
+    let own = world::own_units(m);
+    let units: Vec<&Entity> = own.iter().filter_map(|i| g.entities.get(i)).collect();
+    if let Some(v) = g.civ_vacant(id) {
+        let mut v = v.clone();
+        v.owner = m.me;
+        return units.iter().any(|u| g.can_enter(u, &v)).then(|| format!("Right click: move in  ·  room for {}", g.seats(&v)));
+    }
+    let t = g.entities.get(&id)?;
+    if g.players[t.owner].team != m.team() {
+        let building = t.kind == EntityKind::Building;
+        if building && units.iter().any(|u| has(u, "storm")) && g.entities.values().any(|u| u.inside == Some(id)) {
+            return Some("Right click: storm it and throw them out".into());
+        }
+        if building || t.parked || naval::is_naval(t) {
+            let ready = units.iter().filter(|u| sets_charges(u)).map(|u| u.tac.c4_ready).min()?;
+            return Some(if ready <= g.tick { "Right click: blow it up".into() } else { format!("Next charge in {} s", secs(ready - g.tick)) });
+        }
+        return None;
+    }
+    if t.owner != m.me || t.construction.is_some() {
+        return None;
+    }
+    if units.iter().any(|u| g.can_enter(u, t)) {
+        let (n, used) = (g.seats(t), g.seats_used(t));
+        return Some(format!("Right click: get in  ·  {} of {n} seats free", n - used));
+    }
+    no_room(g, t, &units).filter(|_| t.kind == EntityKind::Unit)
+}
+
+pub fn draw_hint(p: &Painter, m: &Match, screen: Rect) {
+    let Some((text, at)) = hint(m).zip(p.ctx().input(|i| i.pointer.latest_pos())) else { return };
+    let t = txt(&text, font(W::Semi, 12.5), Color32::WHITE);
+    let size = t.size(p.ctx()) + Vec2::new(16.0, 8.0);
+    let mut r = Rect::from_min_size(at + Vec2::new(16.0, 18.0), size);
+    if r.right() > screen.right() - 6.0 {
+        r = r.translate(Vec2::new(-size.x - 28.0, 0.0));
+    }
+    p.rect_filled(r, 4.0, hexa(0x080c11e8));
+    p.rect_stroke(r, 4.0, Stroke::new(1.0, theme::line()), egui::StrokeKind::Inside);
+    t.paint(p, r.center(), Align2::CENTER_CENTER);
+}
+
+/// What the card of a selected unit says beside its weapon and seats.
+pub fn chips(g: &Game, e: &Entity) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Some(c) = cat::def_of(e).map(|d| &d["c4"]).filter(|c| c.is_object()) {
+        let plant = (cat::n(c, "plant") * TPS as f64) as u64;
+        let at_work = e.tac.work > 0 && matches!(e.order, Order::Attack { target } if target == e.tac.work_on);
+        let how = if at_work {
+            format!("Setting it, {} s", secs(plant.saturating_sub(u64::from(e.tac.work))))
+        } else if e.tac.c4_ready > g.tick {
+            format!("Next in {} s", secs(e.tac.c4_ready - g.tick))
+        } else {
+            "Ready".into()
+        };
+        out.push(("Charge".into(), how));
+    }
+    if has(e, "infil") {
+        let own = g.players[e.owner].team;
+        let seen = g.players.iter().any(|p| p.team != own && !g.hidden(p.team, e));
+        out.push(("Enemy".into(), if seen { "Sees them" } else { "Doesn't see them" }.into()));
+    }
+    if e.tac.ashore.is_some() {
+        out.push(("Unloading".into(), "At the nearest shore".into()));
+    }
+    out
+}
+
+/// What a raid is at, and whether somebody is about to be left behind.
+fn stand(g: &Game, r: &Raid) -> Option<(String, bool)> {
+    let since = g.tick.saturating_sub(r.since);
+    let men: Vec<&Entity> = r.team.iter().filter_map(|id| g.entities.get(id)).filter(|e| e.hp > 0).collect();
+    let n = men.len();
+    let there = men.iter().filter(|e| e.inside.is_none() && near(e, r.at)).count();
+    let craft = r.chinook.and_then(|c| g.entities.get(&c));
+    let aboard = craft.map_or(0, |c| men.iter().filter(|e| e.inside == Some(c.id)).count());
+    let taken = if r.prisoner.is_some() { "Prisoner taken  ·  " } else { "" };
+    Some(match r.stage {
+        Stage::Called | Stage::Inbound => ("Helicopters on their way in".into(), false),
+        Stage::Roping => ("The team is going down".into(), false),
+        Stage::Ground | Stage::Return if n == 0 => ("The team is lost".into(), true),
+        Stage::Ground | Stage::Return => {
+            let left = match craft.filter(|_| r.stage == Stage::Return) {
+                Some(c) => (f64::from(c.x - r.at.0).hypot(f64::from(c.z - r.at.1)) / f64::from(c.spec.speed_milli.max(1))).ceil() as u64,
+                None => secs(GROUND.saturating_sub(since)),
+            };
+            if let Some((_, held)) = r.held {
+                let hold = faultline_core::sim::raid::HOLD;
+                (format!("Holding the headquarters: {} of {} s  ·  pick-up in {}", held / TICKS_PER_SECOND, hold / TICKS_PER_SECOND, theme::clock(left as f64)), false)
+            } else {
+                (format!("{taken}Pick-up in {}  ·  {there} of {n} at the spot", theme::clock(left as f64)), left <= 15 && there < n)
+            }
+        }
+        Stage::Boarding => {
+            let left = secs(WAIT.saturating_sub(since));
+            let when = if left > 0 { format!("leaves in {left} s") } else { "leaving now".into() };
+            (format!("{taken}{aboard} of {n} aboard  ·  {when}"), aboard + there < n)
+        }
+        Stage::Out => {
+            let k = craft.map_or(0, |c| g.occupants(c).len());
+            let who = if k == 1 { "one man".to_owned() } else { format!("{k} men") };
+            (format!("Flying home with {who}{}", if r.prisoner.is_some() { " and the prisoner" } else { "" }), false)
+        }
+        Stage::Over => return None,
+    })
+}
+
+/// The clocks under the top bar, from `top` down. Returns where they end.
+pub fn clocks(ui: &mut egui::Ui, p: &Painter, m: &mut Match, screen: Rect, top: f32, skin: Option<&Skin>) -> f32 {
+    if m.spectate {
+        return top;
+    }
+    let g = m.src.game();
+    let tick = g.tick;
+    let mut blown = None;
+    m.hud.charges.retain(|c| {
+        if c.due <= tick && !c.mine {
+            blown = Some((c.name.clone(), c.at));
+        }
+        c.due > tick
+    });
+    let mut lines: Vec<(String, String, bool, Option<(i32, i32)>, Vec<EntityId>)> = Vec::new();
+    for r in g.raids.iter().filter(|r| r.owner == m.me) {
+        if let Some((text, bad)) = stand(g, r) {
+            let men = r.team.iter().copied().filter(|id| g.entities.get(id).is_some_and(|e| e.inside.is_none())).collect();
+            lines.push(("Night Raid".into(), text, bad, Some(r.at), men));
+        }
+    }
+    for c in m.hud.charges.iter().filter(|c| c.mine) {
+        lines.push((format!("Charge on the {}", c.name), format!("goes off in {} s", secs(c.due - tick)), false, Some(c.at), Vec::new()));
+    }
+    if let Some((name, at)) = blown {
+        if m.msg_every(15, &format!("A charge went off at your {name}. Whoever set it is still close by."), MsgKind::Warn, "charge") {
+            m.alert_ping(at.0, at.1, theme::sig(0xff4030));
+        }
+    }
+    let ctx = p.ctx().clone();
+    let mut y = top;
+    for (i, (what, text, bad, at, men)) in lines.into_iter().enumerate() {
+        let tt = txt(&what, font(W::Bold, 14.0), theme::gold());
+        let ht = txt(&text, font(W::Semi, 13.0), if bad { hex(0xffb0a0) } else { theme::tx() });
+        let (s, hs) = (tt.size(&ctx), ht.size(&ctx));
+        let r = Rect::from_min_size(pos2(screen.center().x - (s.x + hs.x + 42.0) / 2.0, y), Vec2::new(s.x + hs.x + 42.0, s.y + 12.0));
+        let resp = ui.interact(r, ui.scope_id().with(("clock", i)), Sense::click());
+        m.hud.panels.push(r);
+        match skin {
+            Some(s) => s.frame(p, "plate", r.expand2(Vec2::new(4.0, 5.0)), Color32::WHITE),
+            None => {
+                p.rect_filled(r, 5.0, hexa(0x0b1016e6));
+                theme::ring(p, r, 5.0, 1.0, if bad { theme::bad() } else { theme::line() });
+            }
+        }
+        if resp.hovered() {
+            theme::ring(p, r, 4.0, 1.5, theme::gold());
+        }
+        tt.paint(p, pos2(r.left() + 15.0, r.center().y), Align2::LEFT_CENTER);
+        ht.paint(p, pos2(r.right() - 15.0, r.center().y), Align2::RIGHT_CENTER);
+        // A click goes there and picks out whoever is on the ground.
+        if let (true, Some((x, z))) = (resp.clicked(), at) {
+            crate::audio::play(crate::audio::Sfx::Click);
+            (m.cam.x, m.cam.z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+            if !men.is_empty() {
+                m.sel = men;
+            }
+        }
+        y = r.bottom() + 14.0;
+    }
+    y
+}
+
+/// The place where your own raid is picked up, drawn on the ground.
+pub fn spots(m: &Match, p: &Painter, at: impl Fn(f32, f32) -> Option<Pos2>) {
+    for (x, z) in pickups(m) {
+        let rim: Vec<Pos2> = (0..64)
+            .filter_map(|i| {
+                let (s, c) = (i as f32 / 64.0 * std::f32::consts::TAU).sin_cos();
+                let r = REACH as f32 / 1000.0;
+                at(x as f32 / 1000.0 + c * r, z as f32 / 1000.0 + s * r)
+            })
+            .collect();
+        if rim.len() < 64 {
+            continue;
+        }
+        for (w, c) in [(5.0, hexa(0x00000080)), (2.4, theme::sig(0x66ff99))] {
+            p.add(egui::Shape::Path(egui::epaint::PathShape::closed_line(rim.clone(), Stroke::new(w, c))));
+        }
+    }
+}
+
+/// Where the Chinook takes your men up again, while there is still one to come.
+pub fn pickups(m: &Match) -> Vec<(i32, i32)> {
+    if m.spectate {
+        return Vec::new();
+    }
+    let on = |r: &&Raid| r.owner == m.me && !matches!(r.stage, Stage::Out | Stage::Over);
+    m.game().raids.iter().filter(on).map(|r| r.at).collect()
+}
+
+pub fn on_event(m: &mut Match, ev: &GameEvent) {
+    let g = m.game();
+    match *ev {
+        GameEvent::ChargeSet { by, target, at, ticks } => {
+            let Some(t) = g.entities.get(&target) else { return };
+            let mine = !m.spectate && g.entities.get(&by).is_some_and(|e| e.owner == m.me);
+            if m.spectate || !(mine || t.owner == m.me) {
+                return;
+            }
+            let name = cat::def_of(t).map_or("target", |d| cat::s(d, "name")).to_owned();
+            m.hud.charges.push(Charge { name, at, due: g.tick + u64::from(ticks), mine });
+        }
+        // Thrown out of a building, not sent out: he is dazed for a while.
+        GameEvent::Exited { id, carrier } => {
+            let Some(u) = g.entities.get(&id).filter(|u| !m.spectate && u.tac.pin_until > g.tick + TPS) else { return };
+            let Some(c) = g.entities.get(&carrier).or_else(|| g.civ_vacant(carrier)).filter(|c| c.kind == EntityKind::Building) else { return };
+            let name = cat::def_of(c).map_or("building", |d| cat::s(d, "name")).to_owned();
+            if u.owner == m.me {
+                let at = (c.x, c.z);
+                if m.msg_every(15, &format!("Enemy commandos are throwing your men out of the {name}."), MsgKind::Warn, "stormed") {
+                    m.alert_ping(at.0, at.1, theme::sig(0xff4030));
+                }
+            } else if g.entities.values().any(|e| e.owner == m.me && e.tac.work_on == carrier) && !g.entities.values().any(|e| e.inside == Some(carrier)) {
+                m.msg(&format!("{name} cleared."), MsgKind::Good, Some("cleared"));
+            }
+        }
+        _ => {}
+    }
+}

@@ -3067,6 +3067,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         .map(|o| o.id);
     let shown = site_at.or(m.world.site.filter(|_| m.sel.is_empty()));
     crate::guns::rings(m, &painter, shown, |x, z| camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z)));
+    crate::ops::spots(m, &painter, |x, z| camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z)));
     if let Some(o) = shown.and_then(|id| g.objectives.iter().find(|o| o.id == id)) {
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         if let Some(at) = camera.project(Vec3::new(x, ground(g, x, z), z + o.radius as f32 / 1000.0 + 1.0)) {
@@ -4025,9 +4026,15 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             let carrier = t.id;
             let fits: Vec<EntityId> = units.iter().filter(|u| u.id != carrier && g.can_enter(u, t)).map(|u| u.id).collect();
             if !fits.is_empty() {
-                let (tx, tz) = (t.x, t.z);
+                let (tx, tz, n) = (t.x, t.z, fits.len());
                 m.submit(Command::Enter { ids: fits, target: carrier });
+                crate::ops::boarding(m, carrier, n);
                 m.ping(tx, tz, theme::hex(0x6fc3ff));
+                return;
+            }
+            if let Some(why) = crate::ops::no_room(g, t, &units) {
+                m.msg(&format!("{why}."), crate::MsgKind::Warn, Some("room"));
+                crate::audio::play(crate::audio::Sfx::Deny);
                 return;
             }
             if t.kind == EntityKind::Building {
