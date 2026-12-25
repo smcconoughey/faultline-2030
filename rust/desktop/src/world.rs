@@ -1668,6 +1668,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let bay = m.world.strikes.bay(e.id);
         let pads = &m.world.strikes.pads;
         let lifts = &m.world.strikes.lifts;
+        // A Little Bird carries men on its benches or guns, never both.
+        let manned = model.part("bench").is_some() && !g.occupants(e).is_empty();
         // Four-legged robots trot: opposite corners together, the shin folding on the way forward.
         let trot = |half: f32| (time * 12.0 + e.id as f32 + half * std::f32::consts::PI).sin_cos();
         // Aircraft are drawn after the outlines, or they would show the men
@@ -1691,6 +1693,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
             "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
+            "guns" => manned.then_some(Mat4::from_scale(Vec3::ZERO)),
+            "bench" => (!manned).then_some(Mat4::from_scale(Vec3::ZERO)),
             "quad" => {
                 let up = faultline_core::quad_up(e, g.tick);
                 let k = up * up * (3.0 - 2.0 * up);
@@ -2167,7 +2171,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let from = out.len();
             push_model(out, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
-                "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
+                "cargo" | "bench" => Some(Mat4::from_scale(Vec3::ZERO)),
                 _ if falls => crate::rotor::turn(n, w.age),
                 _ => None,
             });
