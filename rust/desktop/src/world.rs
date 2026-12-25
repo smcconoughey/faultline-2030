@@ -70,6 +70,8 @@ pub struct WorldCache {
     floats: Vec<(Vec3, String, f32)>,
     /// Soldiers on their way down a helicopter's rope: who, from where and since when.
     ropes: Vec<(EntityId, Vec3, f32)>,
+    /// Charges stuck to something, until they go off.
+    charges: Vec<Charge>,
     /// Box-select start (screen) while the left button is held.
     pub drag: Option<Pos2>,
     /// Middle-drag pan: where it started, the camera then, and whether it
@@ -854,8 +856,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     m.world.fx.stun(Vec3::new(x, stand(id, x, z), z));
                 }
             }
-            faultline_core::GameEvent::ChargeSet { at, .. } if in_sight(at.0, at.1) => {
+            faultline_core::GameEvent::ChargeSet { by, target, at, ticks } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                if let Some(e) = g.entities.get(&by) {
+                    let (ex, ez) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    let hand = Vec3::new(ex, ground(g, ex, ez) + 1.0, ez);
+                    m.world.plant(g, models, target, hand, time + ticks as f32 / 30.0);
+                }
                 m.world.floats.push((Vec3::new(x, ground(g, x, z) + 4.0, z), "C4".to_owned(), time));
             }
             faultline_core::GameEvent::Exited { id, carrier } => {
@@ -966,7 +973,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     None
                 };
                 let (to, scar) = met.unwrap_or((to, None));
-                m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship, scar });
+                let shot = crate::fx::Volley { from, feet: f, to, kind, splash, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship, scar };
+                let arms = m.world.views.get(&by).filter(|_| g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "heli")).map(|v| ([v.guns, v.pods], v.shots));
+                m.world.fx.arms(shot, g.entities.get(&by).and_then(|e| e.catalog_id.as_deref()).unwrap_or(""), arms);
             }
             faultline_core::GameEvent::BatteryFired { site, barrel, from, to, flight, round, .. } => {
                 let dark = !in_sight(from.0, from.1);
@@ -1380,8 +1389,19 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let k = (dt * if flies { 1.2 } else { 2.5 }).min(1.0);
             v.step = (v.step.0 + (to.0 - v.step.0) * k, v.step.1 + (to.1 - v.step.1) * k);
         }
+        let heft = crate::hover::heft(def.map_or(2.0, |d| cat::n(d, "r")) as f32);
         let (x, z) = if flies {
             let (x, z) = v.fl.track(x, z, dx, dz, moved, time, airborne);
+            let (x, z) = if mk == "heli" && airborne {
+                let left = match e.order {
+                    faultline_core::Order::Move { x, z } | faultline_core::Order::AttackMove { x, z } => Some(((x - e.x) as f32).hypot((z - e.z) as f32) / 1000.0),
+                    _ => None,
+                };
+                v.hover.follow(glam::Vec2::new(x, z), v.fl.vel.into(), left, heft, dt).into()
+            } else {
+                v.hover.land();
+                (x, z)
+            };
             (x + v.step.0, z + v.step.1)
         } else if walks {
             v.gait.glide(x, z, time)
@@ -1413,7 +1433,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Rotorcraft and airships yaw at their own rate: into the
             // direction of travel, or onto what they are shooting at while
             // they hover. Airships swing round slowly.
-            let rate = def.map_or(2.0, |d| cat::n(d, "turn")).clamp(0.3, 4.0) as f32 * if mk == "blimp" { 0.5 } else { 0.8 };
+            let rate = def.map_or(2.0, |d| cat::n(d, "turn")).clamp(0.3, 4.0) as f32 * if mk == "blimp" { 0.5 } else if mk == "heli" { 1.1 - 0.5 * heft } else { 0.8 };
             let (vx, vz) = v.fl.vel;
             let speed = (vx * vx + vz * vz).sqrt();
             let want = if speed > 1.5 && moved > 0.0005 || speed > 3.0 {
@@ -1469,6 +1489,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         v.alt += (alt_goal - v.alt) * (dt * climb).min(1.0);
         let (bank, pitch) = v.fl.attitude(mk, winged, airborne, turn(0.0, v.rot - was, 1.0), v.rot, v.alt - alt0, dt, def.map_or(10.0, |d| cat::n(d, "speed")) as f32);
         v.bank += (bank - v.bank) * (dt * 3.5).min(1.0);
+        let pitch = if mk == "heli" && airborne && dt > 0.0 {
+            let (bank, pitch) = v.hover.lean(v.rot, (v.alt - alt0) / dt, def.map_or(10.0, |d| cat::n(d, "speed")) as f32, heft, e.id as f32 * 1.7, time, dt);
+            v.bank = bank;
+            pitch
+        } else {
+            pitch
+        };
         // To or from a landing pad it has a flight path of its own.
         let lift = if airborne { m.world.landing.fly(g, models, e, flying * crate::prefs::unit_scale(), |x, z| ground(g, x, z)) } else { None };
         let (x, z, pitch) = lift.as_ref().map_or((x, z, pitch), |p| {
@@ -1712,10 +1739,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let d = if d.is_array() { [point(&d[0]), point(&d[1])] } else { [Vec3::new(0.95, 0.1, 0.0), Vec3::new(-0.95, 0.1, 0.0)] };
             v.doors = Some(d.map(|p| base.transform_point3(p)));
         }
+        if mk == "heli" {
+            let two = |p: Vec3| [p, Vec3::new(-p.x, p.y, p.z)].map(|p| base.transform_point3(p));
+            v.guns = model.meta["muzzle2"].is_array().then(|| two(point(&model.meta["muzzle"])));
+            v.pods = model.meta["muzzleB"].is_array().then(|| two(point(&model.meta["muzzleB"])));
+        }
         v.roof_gun = model.meta["roof_gun"].is_array().then(|| base.transform_point3(point(&model.meta["roof_gun"])));
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
-                m.world.fx.downwash(Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.75, dt);
+                m.world.fx.downwash(Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.75, v.hover.speed(), dt);
                 if lift.is_some() {
                     m.world.landing.wash(&mut m.world.fx, g, e.id, Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.6);
                 }
@@ -1723,7 +1755,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let back = base.transform_vector3(-Vec3::Z).normalize_or(-Vec3::Z);
             let push = (0.45 + v.fl.accel.max(0.0) * 0.06 + v.bank.abs() * 0.4).min(1.0);
             for q in model.meta["exhaust"].as_array().into_iter().flatten() {
-                m.world.fx.exhaust(base.transform_point3(point(q)), back, push, dt);
+                let q = base.transform_point3(point(q));
+                if mk == "heli" { m.world.fx.turbine(q, back) } else { m.world.fx.exhaust(q, back, push, dt) }
             }
             if mk == "jet" && v.bank.abs() > 0.4 {
                 for k in [-1.0, 1.0] {
@@ -1781,7 +1814,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let from = list.len() - model.parts.len();
             crate::rotor::blur(models, &mut list[from..], spin, false, &mut m.world.fx.now);
         }
-        if e.tac.hover_until > g.tick {
+        // Men climb aboard over the ramp when it comes back for them.
+        let boarding = g.raids.iter().any(|r| r.chinook == Some(e.id) && r.stage == faultline_core::sim::raid::Stage::Boarding);
+        if e.tac.hover_until > g.tick && !boarding {
             for top in v.doors.into_iter().flatten() {
                 let foot = Vec3::new(top.x, ground(g, top.x, top.z), top.z);
                 let Some(mi) = models.get("env:rope") else { continue };
@@ -2185,6 +2220,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 push_model(&mut draws, &models.list[b.model], base, mats.inst(b.owner, b.faction.as_deref(), false), |n| pose.part(n));
             }
         }
+    }
+    m.world.charges.retain(|c| time < c.off && g.entities.contains_key(&c.on));
+    for c in &m.world.charges {
+        let Some((p, n)) = c.lies(&m.world.views) else { continue };
+        // It blinks faster and faster.
+        let left = c.off - time;
+        let lit = (1.6 * left - 8.0 * (-1.2 * left).exp()).rem_euclid(1.0) < 0.4;
+        if lit {
+            let q = p + n * 0.3;
+            m.world.fx.now.push(crate::fx::Sprite { pos: [q.x, q.y, q.z, 0.55], col: [1.3, 0.12, 0.05, 0.0], axis: [0.0, 0.0, 0.0, 1.0], side: [0.0, 0.2, 0.0, 0.0] });
+        }
+        let Some(mi) = models.get("pw:c4") else { continue };
+        let base = Mat4::from_translation(p) * Mat4::from_rotation_y(n.x.atan2(n.z));
+        push_model(&mut draws, &models.list[mi], base, mats.neutral(), |name| (name == "lamp" && !lit).then_some(Mat4::from_scale(Vec3::ZERO)));
     }
     // Rounds, aircraft and canopies of the powers under way.
     for b in &m.world.strikes.bodies {
@@ -4150,6 +4199,27 @@ fn tracer(g: &Game, by: EntityId) -> [f32; 3] {
     if east { [0.42, 1.55, 0.40] } else { [1.75, 0.66, 0.22] }
 }
 
+/// A satchel charge: on a building where it is, on anything else in the
+/// axes of that.
+struct Charge {
+    on: EntityId,
+    at: Vec3,
+    out: Vec3,
+    fixed: bool,
+    off: f32,
+}
+
+impl Charge {
+    fn lies(&self, views: &std::collections::HashMap<EntityId, View>) -> Option<(Vec3, Vec3)> {
+        if self.fixed {
+            return Some((self.at, self.out));
+        }
+        let v = views.get(&self.on)?;
+        let turn = Quat::from_rotation_y(v.rot);
+        Some((Vec3::new(v.drawn[0], v.drawn[1], v.drawn[2]) + turn * self.at, turn * self.out))
+    }
+}
+
 /// Seconds a soldier takes down the rope.
 const SLIDE: f32 = 0.9;
 
@@ -4168,6 +4238,8 @@ pub struct View {
     bank: f32,
     /// Flight state of an aircraft (smoothed velocity, attitude).
     fl: Flight,
+    /// How a helicopter leans and gathers way.
+    hover: crate::hover::Hover,
     /// Last hit: when it lands (seconds of `time`), the shot's ground
     /// direction and how hard (1 = shell or missile, less for bullets).
     hit_at: f32,
@@ -4182,8 +4254,10 @@ pub struct View {
     muzzle: Option<Vec3>,
     /// A machine gun with a mounting of its own (the Viking's, over its cab).
     roof_gun: Option<Vec3>,
-    /// A helicopter's cabin doors, left and right.
+    /// A helicopter's cabin doors, its two guns and its two rocket pods.
     doors: Option<[Vec3; 2]>,
+    guns: Option<[Vec3; 2]>,
+    pods: Option<[Vec3; 2]>,
     /// How someone on foot is moving.
     gait: crate::gait::Gait,
     /// Sideways step out of its neighbours (see spread.rs).
@@ -4219,7 +4293,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, stood: None, shade: Default::default(), unseen: 0.0 }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, stood: None, shade: Default::default(), unseen: 0.0 }
     }
 }
 
@@ -4586,6 +4660,29 @@ impl WorldCache {
             Some((models.get(&site.model)?, town_base(site), view3d::civ_inst(), Some(slot.site)))
         });
         town.or_else(|| self.views.get(&id).and_then(|v| v.stood).map(|s| (s.0, s.1, s.2, None)))
+    }
+    /// Someone standing at `hand` sticks a charge to `on`.
+    fn plant(&mut self, g: &Game, models: &crate::assets3d::Models, on: EntityId, hand: Vec3, off: f32) {
+        let Some(e) = g.entities.get(&on) else { return };
+        if e.kind == EntityKind::Building {
+            let Some((model, base, ..)) = self.stands(g, models, on) else { return };
+            let faces = self.faces.entry(model).or_insert_with(|| crate::fx::Faces::of(models, model));
+            let mid = base.transform_point3(Vec3::ZERO).with_y(hand.y);
+            let back = base.inverse();
+            let (o, d) = (back.transform_point3(hand), back.transform_vector3(mid - hand).normalize_or(Vec3::Z));
+            let Some((t, n)) = faces.meet(o, d) else { return };
+            let n = base.transform_vector3(n).with_y(0.0).normalize_or((hand - mid).normalize_or(Vec3::Z));
+            self.charges.push(Charge { on, at: base.transform_point3(o + d * t) + n * 0.02, out: n, fixed: true, off });
+        } else if let (Some(v), Some(mi)) = (self.views.get(&on), cat::def_of(e).and_then(|_| models.get(&format!("u:{}", e.catalog_id.as_deref()?)))) {
+            // Onto the side of the hull he came to.
+            let turn = Quat::from_rotation_y(-v.rot);
+            let to = turn * Vec3::new(hand.x - v.x, 0.0, hand.z - v.z);
+            let foot = models.list[mi].foot;
+            let (w, l) = (foot[0].max(0.3), if to.z > 0.0 { foot[2] } else { -foot[1] }.max(0.3));
+            let (a, b) = (w / to.x.abs().max(0.01), l / to.z.abs().max(0.01));
+            let out = if a < b { Vec3::X * to.x.signum() } else { Vec3::Z * to.z.signum() };
+            self.charges.push(Charge { on, at: to * a.min(b) * 0.92 + Vec3::Y, out, fixed: false, off });
+        }
     }
     /// Where a shot from `from` meets building `id`, and the mark it leaves.
     fn meets(&mut self, g: &Game, models: &crate::assets3d::Models, id: EntityId, from: Vec3, kind: faultline_core::DamageKind, splash: f32) -> Option<(Vec3, Option<crate::fx::Scar>)> {

@@ -336,7 +336,7 @@ impl Pose {
             "head" => self.head,
             "armL" => self.arm[0],
             "armR" => self.arm[1],
-            "gear" if !self.set => Mat4::from_scale(Vec3::ZERO),
+            "gear" | "finL" | "finR" if !self.set => Mat4::from_scale(Vec3::ZERO),
             "slung" if self.set => Mat4::from_scale(Vec3::ZERO),
             _ => return None,
         })
