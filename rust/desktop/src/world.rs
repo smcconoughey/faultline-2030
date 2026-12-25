@@ -977,6 +977,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     _ if building => cat::n(d, "size") as f32,
                     "tank" | "spg" | "plane" | "ship" => 3.2,
                     _ if cat::n(d, "r") < 1.5 => 1.7,
+                    "heli" => 2.4 + (cat::n(d, "r") as f32 - 2.4).max(0.0) * 0.95,
                     _ => 2.4,
                 });
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -2069,6 +2070,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         for w in m.world.fx.wrecks_mut() {
             let on = g.wrecks.iter().any(|s| near(w, s.x, s.z));
             w.spent |= w.scrap && !on;
+            // The next delivery needs the pad.
+            w.spent |= !on && w.age > 24.0 && g.objectives.iter().any(|o| o.kind == ObjectiveKind::Pad && (o.x as f32 / 1000.0 - w.p.x).hypot(o.z as f32 / 1000.0 - w.p.z) < 11.0);
             w.scrap = on;
         }
         let scrap = models.get("scrap");
@@ -2114,19 +2117,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let falls = w.fall > 0.1;
             let out = if falls { &mut units } else { &mut draws };
             let from = out.len();
-            // The blades of a pad's transport still turn on the way down, and
-            // break off short when it hits.
-            let lifter = !models.list[mi].meta["hook"].is_null();
             push_model(out, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
                 "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
-                "rotor" | "rotor2" if lifter && !falls => Some(Mat4::from_rotation_z(w.skew * 0.25) * Mat4::from_scale(Vec3::new(0.36, 1.0, 0.36))),
-                _ if lifter && falls => crate::rotor::turn(n, w.age),
+                _ if falls => crate::rotor::turn(n, w.age),
                 _ => None,
             });
-            if lifter && falls {
+            if falls {
+                // Its rotors still turn on the way down, slower and slower.
                 let spin = crate::rotor::Spin { k: (1.0 - w.age * 0.12).max(0.6), turned: w.age % std::f32::consts::TAU };
                 crate::rotor::blur(models, &mut out[from..], spin, false, &mut discs);
+            } else {
+                crate::rotor::shatter(models, out, from, w.seed(), w.age, w.sunk, w.afloat().is_none().then_some(|x, z| ground(g, x, z)));
             }
         }
         m.world.fx.now.append(&mut discs);
