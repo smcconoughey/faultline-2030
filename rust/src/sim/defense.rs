@@ -126,12 +126,7 @@ impl Game {
                 Some((self.players[e.owner].team, e.x, e.z, (r * 1000.0) as i64))
             })
             .collect();
-        let relays: Vec<u8> = {
-            let mut t: Vec<u8> = self.players.iter().map(|p| p.team).collect();
-            t.sort_unstable();
-            t.dedup();
-            t.into_iter().filter(|&tm| self.relay_hears(tm)).collect()
-        };
+        let relays = self.relays_hearing();
         if radars.is_empty() && relays.is_empty() {
             return;
         }

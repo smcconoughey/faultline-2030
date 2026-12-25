@@ -90,6 +90,8 @@ pub struct WorldCache {
     /// How each building model goes up, those being taken down, those brought
     /// down, and what lies round the ruins of a town, by site.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
+    /// The walls of those that have been shot at, to find what a shot meets.
+    faces: std::collections::HashMap<usize, crate::fx::Faces>,
     going: Vec<crate::scaffold::Going>,
     falls: Vec<crate::rubble::Fall>,
     strewn: std::collections::HashMap<u16, crate::rubble::Strewn>,
@@ -689,6 +691,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         };
         m.world.strikes.frame(&mut m.world.fx, &view, &events);
     }
+    // Shots at buildings followed to the wall they meet, a few a frame.
+    let mut traced = 0;
     for ev in events {
         match ev {
             faultline_core::GameEvent::Sold { id, catalog_id, at, .. } => {
@@ -712,7 +716,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let (bx, bz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
                     let feet = Vec3::new(bx, ground(g, bx, bz), bz);
                     let from = m.world.views.get(&by).and_then(|v| v.muzzle).unwrap_or(feet + Vec3::Y * 2.2);
-                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind: faultline_core::DamageKind::Autocannon, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0, dark: !in_sight(e.x, e.z), ship: None });
+                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind: faultline_core::DamageKind::Autocannon, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0, dark: !in_sight(e.x, e.z), ship: None, scar: None });
                 }
                 m.world.fx.intercept(burst);
             }
@@ -916,7 +920,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     None if g.entities.get(&target).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "ship") => (Vec3::new(to.x, 0.1, to.z), None),
                     None => (to, None),
                 };
-                m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash: splash_milli as f32 / 1000.0, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship });
+                let splash = splash_milli as f32 / 1000.0;
+                // A building on the very wall or roof the shot meets.
+                let met = if hit == crate::fx::Hit::Masonry && traced < 12 {
+                    traced += 1;
+                    m.world.meets(g, models, target, from, kind, splash)
+                } else {
+                    None
+                };
+                let (to, scar) = met.unwrap_or((to, None));
+                m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship, scar });
             }
             faultline_core::GameEvent::EntityDestroyed { id, owner, building, catalog_id, by, at } => {
                 if !in_sight(at.0, at.1) {
@@ -1465,6 +1478,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             * Mat4::from_scale(Vec3::splat(scale));
         let from = def.and_then(|d| d["f"].as_str());
         let mut inst = mats.inst(e.owner, from, building);
+        if building && e.construction.is_none() {
+            inst.pb[3] += worn(e.hp as f32 / e.spec.hp.max(1) as f32);
+        }
         // Captured: it flies the flag of whoever holds it now.
         let now = g.players.get(e.owner).map_or("", |p| p.faction.key());
         if let (true, Some(n)) = (from.is_some_and(|f| f != now), flag_of(now, ship)) {
@@ -1676,10 +1692,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let top = model.top * scale;
         let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
+        if building {
+            m.world.fx.stands(e.id, hpk);
+        }
         if e.construction.is_none() && mk != "inf" && hpk < 0.5 && (!fogged || g.sees(team, e)) {
             let p = Vec3::new(x, y + top * 0.55, z);
             if building {
-                m.world.fx.hurt(p, hpk, dt);
+                m.world.fx.hurt(e.id, p, hpk, dt);
             } else {
                 m.world.fx.limp(e.id, p, hpk, def.map_or(1.4, |d| cat::n(d, "r")) as f32, airborne, dt);
                 // In flames, as `limp` has it, and lighting the road it drives on.
@@ -1758,12 +1777,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let model_id = if slot.ruined { crate::assets3d::ruin_of(&site.model, &w3) } else { site.model.clone() };
             let Some(mi) = models.get(&model_id) else { continue };
             let model = &models.list[mi];
+            let mut look = view3d::civ_inst();
+            if let Some(e) = g.entities.get(&slot.id).or(slot.vacant.as_deref()).filter(|_| !slot.ruined) {
+                look.pb[3] += worn(e.hp as f32 / e.spec.hp.max(1) as f32);
+            }
             // A ruin stands in the dust of what came down.
             let up = if slot.ruined { m.world.falls.iter().find(|f| f.site == Some(slot.site)).map_or(1.0, |f| f.risen(time)) } else { 1.0 };
             if up > 0.0 {
                 // Ruins come in one size: more of it stands on a wide plot.
                 let wide = if slot.ruined { ((site.w * site.d).sqrt() / 7.5).clamp(1.0, 1.45) } else { 1.0 };
-                push_model(&mut draws, model, town_base(site) * Mat4::from_scale(Vec3::new(wide, 1.0, wide)), view3d::civ_inst(), |_| None);
+                push_model(&mut draws, model, town_base(site) * Mat4::from_scale(Vec3::new(wide, 1.0, wide)), look, |_| None);
             }
             let roof = m.world.veil.roof(models, mi);
             m.world.veil.wall(Vec3::new(site.x, site.y, site.z), -site.rot, (site.w * 0.5, site.d * 0.5), roof);
@@ -1779,8 +1802,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let Some(e) = held.or(slot.vacant.as_deref()) else { continue };
             let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
             let top = model.top;
+            m.world.fx.stands(slot.id, hpk);
             if held.is_some() && hpk < 0.5 && (!fogged || g.sees(team, e)) {
-                m.world.fx.hurt(Vec3::new(site.x, site.y + top * 0.55, site.z), hpk, dt);
+                m.world.fx.hurt(slot.id, Vec3::new(site.x, site.y + top * 0.55, site.z), hpk, dt);
             }
             let mid = Vec3::new(site.x, site.y + top * 0.45, site.z);
             if let Some(at) = camera.project(mid) {
@@ -4144,6 +4168,12 @@ fn slab_of(m: &crate::assets3d::Model) -> f32 {
     if m.slab[0] > 0.0 { q(m.slab[0]) * 2048.0 + q(m.slab[1]) + 0.5 } else { 0.0 }
 }
 
+/// How hurt a building with a share `hp` of its health looks, in fifteenths:
+/// from four fifths of it down (`wounds` in the shader).
+fn worn(hp: f32) -> f32 {
+    ((0.8 - hp) / 0.68 * 15.0).clamp(0.0, 15.0).round()
+}
+
 /// Every part of a model, placed under `base`, with optional per-part
 /// animation rotations about the part's pivot.
 fn push_model(out: &mut Vec<view3d::Draw>, model: &crate::assets3d::Model, base: Mat4, inst: view3d::Inst, anim: impl Fn(&str) -> Option<Mat4>) {
@@ -4178,14 +4208,27 @@ impl WorldCache {
             self.going.push(crate::scaffold::Going { model, base, inst, born });
         }
     }
-    /// Building `id`, one of a town's or a player's, is brought down.
-    fn falls(&mut self, g: &Game, models: &crate::assets3d::Models, id: EntityId, born: f32) -> Option<crate::rubble::Ruin> {
+    /// How building `id` stands, one of a town's (then with its site) or a player's.
+    fn stands(&self, g: &Game, models: &crate::assets3d::Models, id: EntityId) -> Option<(usize, Mat4, view3d::Inst, Option<u16>)> {
         let town = self.map3d.as_ref().and_then(|(_, w)| {
             let slot = g.civ.iter().find(|s| s.id == id)?;
             let site = w.civ.get(slot.site as usize)?;
             Some((models.get(&site.model)?, town_base(site), view3d::civ_inst(), Some(slot.site)))
         });
-        let (model, base, inst, site) = town.or_else(|| self.views.get(&id).and_then(|v| v.stood).map(|s| (s.0, s.1, s.2, None)))?;
+        town.or_else(|| self.views.get(&id).and_then(|v| v.stood).map(|s| (s.0, s.1, s.2, None)))
+    }
+    /// Where a shot from `from` meets building `id`, and the mark it leaves.
+    fn meets(&mut self, g: &Game, models: &crate::assets3d::Models, id: EntityId, from: Vec3, kind: faultline_core::DamageKind, splash: f32) -> Option<(Vec3, Option<crate::fx::Scar>)> {
+        if g.entities.get(&id).is_none_or(|e| e.construction.is_some()) {
+            return None;
+        }
+        let (model, base, ..) = self.stands(g, models, id)?;
+        let faces = self.faces.entry(model).or_insert_with(|| crate::fx::Faces::of(models, model));
+        self.fx.meets(id, faces, &base, from, kind, splash)
+    }
+    /// Building `id`, one of a town's or a player's, is brought down.
+    fn falls(&mut self, g: &Game, models: &crate::assets3d::Models, id: EntityId, born: f32) -> Option<crate::rubble::Ruin> {
+        let (model, base, inst, site) = self.stands(g, models, id)?;
         let plan = self.plans.entry(model).or_insert_with(|| crate::scaffold::Plan::of(models, model));
         let f = crate::rubble::Fall::new(models, model, plan, base, inst, born, site, |x, z| ground(g, x, z));
         let how = f.ruin();
