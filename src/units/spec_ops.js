@@ -12,7 +12,7 @@ const M = A(0x3e454d, .15, .62), D = A(0x292e33, .2, .6), L = A(0x515962, .15, .
 
 /* ---------------- Little Bird: a skin with holes in it, and what lies on that skin ---------------- */
 const FRM = A(0x33393f, .3, .5), PLEX = [0x4d606c, 0, 0, .6, 0, .1], GLOSS = [0x647d8b, 0, 0, .75, 0, .08], TINT = [0x1c303e, 0, 0, .9, 0, .08], LENS = [0xc8c4b0, 0, 0, .3, 0, .15], CLAMP = A(0x8b8f90, .7, .45), WORN = A(0x7c7f80, .75, .42), BURNT = A(0x5b4334, .8, .42), RUBR = A(0x17181a, 0, .9), BALL = [0x151718, 0, 0, .4, 0, .25];
-const STEELD = A(0x4a4d50, .8, .38), OLDD = A(0x3c4232, .1, .65), PAD = A(0x3d3f40, .05, .92), STRAP = A(0x776b50, 0, .95), ROPE = A(0x3f4a30, 0, .95), BRASS = A(0xb59a5a, .8, .4), INK = A(0x15171a, .1, .8), LATCH = A(0x596066, .5, .5), FORM = [0xffffff, 1, 0, 0, .13, .4], BAND = [0xffffff, 1, 0, .1, .03, .55];
+const STEELD = A(0x4a4d50, .8, .38), OLDD = A(0x3c4232, .1, .65), PAD = A(0x3d3f40, .05, .92), STRAP = A(0x776b50, 0, .95), ROPE = A(0x3f4a30, 0, .95), BRASS = A(0xb59a5a, .8, .4), INK = A(0x15171a, .1, .8), LATCH = A(0x596066, .5, .5), FORM = [0xffffff, 1, 0, 0, .13, .4], BAND = [0xbcbcbc, 1, 0, .1, .03, .6];
 /* smooth curve through points of two or three numbers, asked for by its share of the way; less tension keeps closer to the straight line */
 const path = (P, k = .5) => { const c = new THREE.CatmullRomCurve3(P.map(q => new THREE.Vector3(q[0], q[1], q[2] || 0)), false, 'catmullrom', k), n = P[0].length; return t => { const u = Math.min(.99999, Math.max(0, t)) * (P.length - 1), v = c.getPoint(u / (P.length - 1)); return [v.x, v.y, v.z].slice(0, n); }; };
 const keel = path([[.8, 1.62], [.9, 1.8], [1.05, 1.95], [1.2, 2.03], [1.33, 2.05], [1.46, 2.02], [1.6, 1.94]]);
@@ -140,7 +140,7 @@ Object.assign(HELI, {
       row([...Array(6)].map((_, i) => sy(-1.9 - i * .15, 1.92 - i * .012)), .08); for (const z of [-2.62, -4.2]) row([...Array(7)].map((_, i) => K.pt(z, -HP + PI * i / 6)), .05, .008);
     });
     /* the sky mirrored across the panes, falling the same way on both sides */
-    for (const [p, q, w] of [[[.14, 2.2, 1.02], [.45, 1.75, 1.38], .036], [[.2, 2.2, 1.02], [.48, 1.8, 1.3], .012], [[-.3, 2.17, .98], [-.09, 2.0, 1.4], .036], [[-.25, 2.18, 1.0], [-.09, 2.06, 1.3], .012], [[-.53, 1.84, 1.24], [-.36, 1.65, 1.6], .03], [[.27, 1.55, 1.84], [.44, 1.2, 1.66], .026], [[-.45, 1.5, 1.6], [-.28, 1.18, 1.74], .026]])
+    for (const [p, q, w] of [[[.14, 2.2, 1.02], [.45, 1.75, 1.38], .036], [[.2, 2.2, 1.02], [.48, 1.8, 1.3], .012], [[-.3, 2.17, .98], [-.09, 2.0, 1.4], .036], [[-.25, 2.18, 1.0], [-.09, 2.06, 1.3], .012]])
       ribbon(b, [0, .08, .3, .55, .8, .93, 1].map(t => K.ray(add(p, sub(q, p), t))), i => w * [.3, .8, 1, 1, .9, .7, .25][i], 0, GLOSS, { flat: 1, lift: .009 });
     /* nose keel with its camera window and lamp, centre post up to the mast */
     shell(b, (u, t) => { const [y, z] = keel(u); return K.ray([(t - .5) * .31, y, z]); }, 9, 4, M, { d: .012 }); weather(b, 1);
