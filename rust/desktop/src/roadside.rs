@@ -384,6 +384,8 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                     (x + (vnoise(x / 13.0, z / 13.0, 976) - 0.5) * 1.8, z + (vnoise(x / 13.0, z / 13.0, 977) - 0.5) * 1.8)
                 };
                 let (x, z) = at(u, v);
+                // Its rows run on into the next patch where the field bends.
+                let yaw = { let (a, b) = (at(u - 1.5, v), at(u + 1.5, v)); -(b.1 - a.1).atan2(b.0 - a.0) };
                 // Taller here, thinner there, in broad soft patches.
                 let lush = vnoise(x / 6.0, z / 6.0, 972);
                 let tone = 0.8 + 0.3 * vnoise(x / 11.0, z / 11.0, 975) + r * 0.05;

@@ -131,6 +131,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     // stalls, crates, woodpiles, yard trees, lamps & poles never overlap.
     let mut placed: Vec<(f32, f32, f32)> = Vec::with_capacity(1024);
 
+    let snows = biome != "winter" && crate::view3d::snowline(w) > 0.0;
     let put_xform = |out: &mut Vec<Draw>,
                      id: &str,
                      pos: Vec3,
@@ -138,6 +139,15 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                      rot: Quat,
                      tint: [f32; 4],
                      dust: [f32; 4]| {
+        // Above the snow line stand young spruces and bare twigs, no summer green.
+        let (mut id, mut scale) = (id, scale);
+        if snows && matches!(id, "env:fern_cluster" | "env:fence_wood" | "env:bush" | "env:log") && land.snow(w, pos.x, pos.z) > 0.3 {
+            if id != "env:bush" {
+                return;
+            }
+            id = if hash(pos.x, pos.z, 457) < 0.4 { "tree:snowpine" } else { "tree:dead" };
+            scale *= 0.34;
+        }
         let Some(mi) = models.get(crate::flora::shrub(id, pos.x, pos.z)) else { return };
         let model = &models.list[mi];
         let m = Mat4::from_scale_rotation_translation(scale, rot, pos);
@@ -627,7 +637,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         }
         let tree = |x: f32, z: f32| pick_tree(hash(x, z, 611), x, z);
         let hedges = land.country.hedges(w, look, &tree, &mut free);
-        for p in hedges.into_iter().chain(crate::roadside::shore(w, look, rock, &mut free)) {
+        // No hedgerow runs through deep snow.
+        let hedges = hedges.into_iter().filter(|p| !snows || land.snow(w, p.at.x, p.at.z) < 0.3);
+        for p in hedges.chain(crate::roadside::shore(w, look, rock, &mut free)) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
         if look.night > 0.0 && w.sea {
