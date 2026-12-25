@@ -56,8 +56,8 @@ Object.assign(TANK, {
 
 /* the scout quadcopter carried folded out on the tail deck, a part of its own that the game lifts off while the vehicle stands: white pod, four arms, blades hanging, a camera ball under it */
 const quad = (b, x, y, z) => {
-  const W = flat(0xb9b29a, .6, .1); for (const s of [-1, 1]) { rod(b, [x + s * .3, y, z - .22], [x + s * .3, y, z + .22], .03, .03, W); for (const q of [-.16, .16]) rod(b, [x + s * .3, y, z + q], [x + s * .12, y + .3, z + q * .6], .025, .025, W); }
-  bx(b, .34, .2, .44, x, y + .38, z, W, .05); b.sph(.09, x, y + .24, z + .08, 'k', { seg: 10 });
+  const W = flat(0x34373a, .6, .1); for (const s of [-1, 1]) { rod(b, [x + s * .3, y, z - .22], [x + s * .3, y, z + .22], .03, .03, W); for (const q of [-.16, .16]) rod(b, [x + s * .3, y, z + q], [x + s * .12, y + .3, z + q * .6], .025, .025, W); }
+  bx(b, .34, .2, .44, x, y + .38, z, W, .05); b.box(.26, .03, .36, x, y + .49, z, 't', { bevel: 0 }); b.sph(.09, x, y + .24, z + .08, 'k', { seg: 10 });
   for (const s of [-1, 1]) for (const q of [-1, 1]) { const p = [x + s * .58, y + .47, z + q * .5]; rod(b, [x + s * .14, y + .42, z + q * .16], p, .035, .035, W); b.cyl(.05, .12, p[0], p[1] + .03, p[2], 'd', { seg: 8 }); b.box(.05, .015, .74, p[0], p[1] + .1, p[2], 'k', { ry: s * q * .6, bevel: 0 }); }
 };
 Object.assign(IFV, {
