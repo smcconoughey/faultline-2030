@@ -153,7 +153,7 @@ impl Fx {
         let (p, ahead) = (v.from, flat(d));
         let (land, dust) = self.land(v.feet);
         // From as far back as the barrel has run by then.
-        self.jet(p - d * SLIDE, d, 15.0, 8.0, 0.22, 1.35);
+        self.jet(p - d * SLIDE, d, 15.0, 8.0, 0.15, 1.35);
         self.star(p - d * 0.4, 4.6, 0.17, [1.0, 0.72, 0.38]);
         self.star(p + d * 2.8, 13.0, 0.13, [1.0, 0.7, 0.35]);
         self.glow(p + d * 4.0, d * 4.0, 0.3, 6.0, 9.0, [1.5, 0.72, 0.24], 0.7);
