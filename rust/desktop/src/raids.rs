@@ -5,7 +5,7 @@
 use crate::fx::{Fx, Kind};
 use crate::strikes::View;
 use crate::{cat, gait, theme, view3d, Match, MsgKind};
-use eframe::egui::{self, pos2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{Align2, Color32, Painter, Pos2, Shape, Stroke, Vec2};
 use faultline_core::sim::raid::{Beat, Raid, Stage, GROUND, HOLD, WAIT};
 use faultline_core::{DamageKind, Entity, EntityId, GameEvent, TICKS_PER_SECOND};
 use glam::{Mat4, Vec3};
@@ -307,18 +307,7 @@ fn dial(p: &Painter, c: Pos2, k: f32, text: &str, label: &str, col: Color32) {
     theme::paint_shadowed(p, &theme::txt(label, theme::font(theme::W::Bold, 11.0), col).spaced(0.08).upper(), c + Vec2::new(0.0, r + 6.0), Align2::CENTER_TOP);
 }
 
-/// A closed padlock.
-fn lock(p: &Painter, c: Pos2, s: f32, col: Color32) {
-    let bow = (0..=12).map(|i| {
-        let a = PI + i as f32 / 12.0 * PI;
-        c + Vec2::new(a.cos() * s * 0.3, a.sin() * s * 0.34 - s * 0.12)
-    });
-    p.add(Shape::line(bow.collect(), Stroke::new(s * 0.14, col)));
-    p.rect_filled(Rect::from_center_size(c + Vec2::new(0.0, s * 0.2), Vec2::new(s * 0.9, s * 0.62)), s * 0.1, col);
-    p.circle_filled(c + Vec2::new(0.0, s * 0.2), s * 0.1, theme::hexa(0x080c11ff));
-}
-
-/// Clocks and signs of the raids both sides may know of.
+/// Clocks at the pickup point and at a headquarters being held.
 pub fn draw(m: &Match, p: &Painter, cam: &view3d::Camera, ground: impl Fn(f32, f32) -> f32) {
     let g = m.game();
     let team = m.team();
@@ -327,7 +316,6 @@ pub fn draw(m: &Match, p: &Painter, cam: &view3d::Camera, ground: impl Fn(f32, f
         let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
         cam.project(Vec3::new(x, ground(x, z) + up, z)).filter(|q| p.clip_rect().contains(*q))
     };
-    let mut lines: Vec<(Color32, String, String)> = Vec::new();
     for r in &g.raids {
         let ours = m.spectate || g.players.get(r.owner).is_some_and(|q| q.team == team);
         let pad = Vec2::new(0.0, 34.0);
@@ -359,53 +347,5 @@ pub fn draw(m: &Match, p: &Painter, cam: &view3d::Camera, ground: impl Fn(f32, f
                 }
             }
         }
-        if let Some(victim) = r.prisoner {
-            let robbed = !m.spectate && g.players.get(victim).is_some_and(|q| q.team == team);
-            if !(ours || robbed) {
-                continue;
-            }
-            let col = if robbed { THEIRS } else { OURS };
-            // Over the Chinook once one of them is in it, before that over the men.
-            let man = r.team.iter().filter_map(|id| g.entities.get(id)).find(|e| e.hp > 0 && (e.inside.is_none() || e.inside == r.chinook));
-            let holder = man.and_then(|e| e.inside.and_then(|c| g.entities.get(&c)).or(Some(e)));
-            if let Some(e) = holder.filter(|e| ours || g.sees(team, e)) {
-                let up = if faultline_core::airborne(e) { 13.0 } else { 3.6 };
-                if let Some(at) = place(e.x, e.z, up) {
-                    p.circle_filled(at, 13.0, theme::hexa(0x080c11d8));
-                    p.circle_stroke(at, 12.0, Stroke::new(2.0, col));
-                    lock(p, at - Vec2::new(0.0, 1.0), 13.0, col);
-                }
-            }
-            let what = if robbed { "Your commander is taken" } else { "Enemy commander taken" };
-            let more = match (robbed, r.stage) {
-                (true, _) => "Stop the Chinook".to_owned(),
-                (false, Stage::Ground | Stage::Return) => format!("Chinook in {}", theme::clock(left(r.pickup.unwrap_or(g.tick)) as f64)),
-                (false, Stage::Boarding) => "Boarding".to_owned(),
-                _ => "On the way out".to_owned(),
-            };
-            lines.push((col, what.to_owned(), more));
-        }
-    }
-    for (i, q) in g.players.iter().enumerate().filter(|(_, q)| q.captive_until > g.tick) {
-        let robbed = !m.spectate && q.team == team;
-        let name = m.seats.get(i).map_or("", |s| s.name.as_str());
-        let mine = i == m.me && !m.spectate;
-        let what = if mine { "Your commander is a prisoner".to_owned() } else { format!("Commander of {name} captured") };
-        lines.push((if robbed { THEIRS } else { OURS }, what, format!("Powers locked {}", theme::clock(left(q.captive_until) as f64))));
-    }
-    let mut y = p.clip_rect().top() + 100.0;
-    for (col, what, more) in lines {
-        let ctx = p.ctx();
-        let a = theme::txt(&what, theme::font(theme::W::Bold, 14.0), theme::TX).spaced(0.06);
-        let b = theme::txt(&more, theme::font(theme::W::Bold, 14.0), col).spaced(0.06);
-        let (sa, sb) = (a.size(ctx), b.size(ctx));
-        let r = Rect::from_min_size(pos2(p.clip_rect().center().x - (sa.x + sb.x + 74.0) / 2.0, y), Vec2::new(sa.x + sb.x + 74.0, 32.0));
-        p.rect_filled(r, 0.0, theme::hexa(0x0b1016e0));
-        p.rect_filled(Rect::from_min_size(r.min, Vec2::new(3.0, r.height())), 0.0, col);
-        p.rect_stroke(r, 0.0, Stroke::new(1.0, theme::alpha(col, 0.35)), StrokeKind::Inside);
-        lock(p, pos2(r.left() + 22.0, r.center().y), 15.0, col);
-        a.paint(p, pos2(r.left() + 40.0, r.center().y), Align2::LEFT_CENTER);
-        b.paint(p, pos2(r.right() - 14.0, r.center().y), Align2::RIGHT_CENTER);
-        y = r.bottom() + 6.0;
     }
 }
