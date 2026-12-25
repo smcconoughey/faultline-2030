@@ -1153,6 +1153,8 @@ pub enum Command {
         carrier: EntityId,
         one: Option<EntityId>,
     },
+    /// Fly there and let everyone down by rope.
+    UnloadAt { ids: Vec<EntityId>, x: i32, z: i32 },
     /// Where a building's new units gather.
     Rally {
         building: EntityId,
@@ -2362,7 +2364,10 @@ impl Game {
                 upgrade_id,
             } => self.order_research(owner, building, &upgrade_id, true),
             Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
+            // The helicopters of a night raid know when to let their men out.
+            Command::Unload { carrier, .. } if self.raids.iter().any(|r| r.chinook == Some(carrier)) => Err(GameError::InvalidCommand),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
+            Command::UnloadAt { ids, x, z } => self.unload_at(owner, &ids, x, z),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
@@ -2427,6 +2432,7 @@ impl Game {
                     Command::ActivatePower { .. } => unreachable!(),
                     Command::Enter { .. }
                     | Command::Unload { .. }
+                    | Command::UnloadAt { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }

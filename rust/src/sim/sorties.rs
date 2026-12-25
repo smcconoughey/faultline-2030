@@ -1,7 +1,7 @@
 //! How a computer player fights with special operations troops. Its Little
 //! Birds and Black Hawks don't march with the army: they load up at home, fly to
-//! something worth it that no known air defense covers, put the men down, cover
-//! them, and bring them back. SEALs with the army set their charges on what they
+//! a site or a lonely building that no known air defense covers, put the men
+//! down, cover them, and bring them back. A site they took they keep. SEALs with the army set their charges on what they
 //! come past, and the men of a night raid go for the headquarters next to them.
 use super::*;
 
@@ -14,7 +14,7 @@ const LOAD: u64 = 20 * TPS;
 const FIGHT: u64 = 35 * TPS;
 const REST: u64 = 35 * TPS;
 /// They go from the bot's fifth minute on.
-const FROM: u64 = 5 * 60 * TPS;
+const FROM: u64 = 4 * 60 * TPS;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leg {
@@ -29,11 +29,17 @@ pub enum Leg {
 pub struct Sortie {
     pub craft: EntityId,
     pub men: Vec<EntityId>,
-    pub target: EntityId,
+    pub target: Goal,
     /// Where they get off.
     pub drop: (i32, i32),
     pub leg: Leg,
     pub since: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goal {
+    Building(EntityId),
+    Site(u32),
 }
 
 type P = (i32, i32);
@@ -46,12 +52,21 @@ fn near(e: &Entity, p: P, r: i64) -> bool {
     distance_sq(e.x, e.z, p.0, p.1) < r * r
 }
 
+/// A helicopter that men go down from by rope and that fights as well.
+pub(super) fn is_ride(d: &serde_json::Value) -> bool {
+    tactics::has(&d["ropes"]) && d["w"].is_object() && !tactics::has(&d["auto"])
+}
+
 fn is_craft(e: &Entity) -> bool {
-    e.kind == EntityKind::Unit && airborne(e) && abilities::unit_def(e).is_some_and(|d| tactics::has(&d["ropes"]) && !tactics::has(&d["auto"]))
+    e.kind == EntityKind::Unit && airborne(e) && abilities::unit_def(e).is_some_and(is_ride)
+}
+
+fn operates(d: &serde_json::Value) -> bool {
+    tactics::has(&d["storm"]) || d["c4"].is_object()
 }
 
 fn is_operator(e: &Entity) -> bool {
-    abilities::unit_def(e).is_some_and(|d| tactics::has(&d["storm"]) || d["c4"].is_object())
+    abilities::unit_def(e).is_some_and(operates)
 }
 
 /// What wrecking or taking a building is worth to a small team.
@@ -67,6 +82,17 @@ fn prize(d: &serde_json::Value) -> f64 {
 }
 
 impl Game {
+    /// Whether `owner` has as many of these helicopters, ordered ones too, as
+    /// there are men for: one, then one more for every five, four at most.
+    pub(super) fn enough_rides(&self, owner: usize) -> bool {
+        let catalog = crate::data::GameCatalog::embedded();
+        let mine = || self.entities.values().filter(|e| e.owner == owner);
+        let ordered = |f: &dyn Fn(&serde_json::Value) -> bool| mine().flat_map(|b| &b.production).filter(|p| catalog.unit(&p.unit_id).is_some_and(f)).count();
+        let rides = mine().filter(|e| is_craft(e)).count() + ordered(&is_ride);
+        let men = mine().filter(|e| is_operator(e)).count() + ordered(&operates);
+        rides >= (1 + men / 5).min(4)
+    }
+
     pub(super) fn bot_commandos(&mut self, owner: usize) {
         if !self.entities.values().any(|e| e.owner == owner && (is_craft(e) || is_operator(e))) && !self.raiding(owner) {
             return;
@@ -159,7 +185,15 @@ impl Game {
         }
         let worth: f64 = loads.iter().flat_map(|l| &l.2).filter_map(|id| self.entities.get(id)).map(|e| f64::from(e.spec.cost)).sum();
         let from = loads[0].1;
-        let mut best: Option<(f64, EntityId, P)> = None;
+        let mut best: Option<(f64, Goal, P)> = None;
+        for o in self.objectives.iter().filter(|o| o.owner.is_none_or(|p| self.players[p].team != team)) {
+            let Some(drop) = self.beside_spot((o.x, o.z), o.radius + 1000, from) else { continue };
+            let score = 5.0 / (1.0 + raid::span(from, drop) / 120.0);
+            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, flak, from, drop) || self.worth_around(team, (o.x, o.z), 24_000) > worth * 0.8 {
+                continue;
+            }
+            best = Some((score, Goal::Site(o.id), drop));
+        }
         for t in self.entities.values().filter(|t| t.kind == EntityKind::Building && t.hp > 0 && self.players[t.owner].team != team) {
             let v = abilities::unit_def(t).map_or(0.0, prize);
             if v <= 0.0 || self.fog && !self.explored(team, t.x, t.z) {
@@ -170,7 +204,7 @@ impl Game {
             if best.is_some_and(|b| b.0 >= score) || self.covered(owner, flak, from, drop) || self.worth_around(team, (t.x, t.z), 22_000) > worth * 0.8 {
                 continue;
             }
-            best = Some((score, t.id, drop));
+            best = Some((score, Goal::Building(t.id), drop));
         }
         let Some((_, target, drop)) = best else { return Vec::new() };
         loads.into_iter().map(|(craft, _, men)| Sortie { craft, men, target, drop, leg: Leg::Load, since: self.tick }).collect()
@@ -178,10 +212,14 @@ impl Game {
 
     /// A few meters off `t`, on the side they come from.
     fn beside_it(&self, t: &Entity, from: P) -> Option<P> {
-        let (dx, dz) = (i64::from(from.0 - t.x), i64::from(from.1 - t.z));
+        self.beside_spot((t.x, t.z), powers::radius_of(t) + 7000, from)
+    }
+
+    fn beside_spot(&self, at: P, reach: i32, from: P) -> Option<P> {
+        let (dx, dz) = (i64::from(from.0 - at.0), i64::from(from.1 - at.1));
         let len = (isqrt((dx * dx + dz * dz) as u64) as i64).max(1);
-        let reach = i64::from(powers::radius_of(t)) + 7000;
-        let (x, z) = (t.x + (dx * reach / len) as i32, t.z + (dz * reach / len) as i32);
+        let reach = i64::from(reach);
+        let (x, z) = (at.0 + (dx * reach / len) as i32, at.1 + (dz * reach / len) as i32);
         let Some(map) = self.terrain.as_ref() else { return Some((x, z)) };
         let (cx, cz) = map.world_cell(x, z);
         map.nearest_walkable(cx, cz, crate::terrain::Foot::Boots, 6).map(|c| map.cell_center(c.0, c.1))
@@ -192,7 +230,12 @@ impl Game {
         let Some(c) = self.entities.get(&s.craft).filter(|e| e.hp > 0) else { return false };
         let (at, hurt, inside) = ((c.x, c.z), c.hp * 10 < c.spec.hp * 4, self.occupants(c));
         let since = self.tick - s.since;
-        let gone = self.entities.get(&s.target).is_none_or(|t| t.hp <= 0 || self.players[t.owner].team == self.players[owner].team);
+        let team = self.players[owner].team;
+        let gone = match s.target {
+            Goal::Building(id) => self.entities.get(&id).is_none_or(|t| t.hp <= 0 || self.players[t.owner].team == team),
+            Goal::Site(id) => self.objectives.get(id as usize).is_none_or(|o| o.owner.is_some_and(|p| self.players[p].team == team)),
+        };
+        let crew: f64 = s.men.iter().chain([&s.craft]).filter_map(|id| self.entities.get(id)).map(|e| f64::from(e.spec.cost)).sum();
         let mut next = s.leg;
         match s.leg {
             Leg::Load => {
@@ -225,8 +268,15 @@ impl Game {
                     // Cover from above.
                     self.fight_at(owner, s.craft, s.drop);
                 }
-                if hurt || self.covered(owner, flak, at, at) {
+                let hot = hurt || self.covered(owner, flak, at, at);
+                if gone && matches!(s.target, Goal::Site(_)) {
+                    // Theirs now, and they stay to keep it.
+                    s.men.clear();
                     next = Leg::Home;
+                } else if hot {
+                    next = Leg::Home;
+                } else if since > 4 * TPS && self.worth_around(team, s.drop, 26_000) > crew * 1.5 {
+                    next = Leg::Lift;
                 } else if gone && since > 4 * TPS || since > FIGHT || ground.is_empty() && since > 4 * TPS {
                     next = if ground.is_empty() { Leg::Home } else { Leg::Lift };
                 }
@@ -277,7 +327,17 @@ impl Game {
 
     /// SEALs with a charge go for `target`, the others too unless they are busy
     /// shooting back.
-    fn assault(&mut self, owner: usize, men: &[EntityId], target: EntityId) {
+    fn assault(&mut self, owner: usize, men: &[EntityId], target: Goal) {
+        let target = match target {
+            Goal::Building(id) => id,
+            Goal::Site(objective) => {
+                let ids: Vec<EntityId> = men.iter().copied().filter(|id| !matches!(self.entities[id].order, Order::Capture { .. } | Order::Attack { .. })).collect();
+                if !ids.is_empty() {
+                    self.command(owner, Command::Capture { ids, objective }).ok();
+                }
+                return;
+            }
+        };
         if !self.entities.contains_key(&target) {
             return;
         }
@@ -370,7 +430,7 @@ impl Game {
             .map(|b| (abilities::unit_def(b).is_some_and(|d| d["role"] == "hq"), b.id));
         let Some((hq, target)) = goal else { return };
         if !hq {
-            self.assault(owner, &men, target);
+            self.assault(owner, &men, Goal::Building(target));
             return;
         }
         let Some((x, z)) = self.beside_it(&self.entities[&target], r.at) else { return };

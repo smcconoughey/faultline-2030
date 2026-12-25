@@ -1704,6 +1704,10 @@ impl Game {
                 if bw > 0 && bw_used + bw > bw_cap {
                     return false;
                 }
+                // No more helicopters than there are men to fill them.
+                if sorties::is_ride(def) && g.enough_rides(owner) {
+                    return false;
+                }
                 let based = || jets.iter().chain(autos.iter()).filter(|j| j.base == Some(b.id)).count();
                 !has_k("jet") || based() + b.queue.len() < 4
             };
