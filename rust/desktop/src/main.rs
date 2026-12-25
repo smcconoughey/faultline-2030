@@ -59,6 +59,7 @@ mod rotor;
 mod rubble;
 mod scaffold;
 mod shore;
+mod pads;
 mod post;
 mod prefs;
 mod props;
