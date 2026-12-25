@@ -84,6 +84,10 @@ impl HostRun {
 
     fn refresh(&mut self, h: &mut Hosted) -> bool {
         let moved = h.host.game.tick != self.view.tick || h.host.setup_generation != self.generation;
+        // The guests' last clicks arrive after the match has stopped.
+        for (v, p) in self.view.players.iter_mut().zip(&h.host.game.players) {
+            v.inputs = p.inputs;
+        }
         if moved || !h.host.game.events.is_empty() {
             let events = std::mem::take(&mut h.host.game.events);
             let mut view = h.host.game.clone();

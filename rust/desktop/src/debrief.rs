@@ -30,10 +30,10 @@ fn dollars(v: i64) -> String {
 fn caption(p: &egui::Painter, at: Pos2, t: &str) -> Rect {
     txt(t, font(W::Bold, 10.5), theme::ACC).spaced(0.16).upper().paint(p, at, Align2::LEFT_TOP)
 }
-fn card(p: &egui::Painter, r: Rect, title: &str) {
+fn card(p: &egui::Painter, r: Rect, title: &str) -> Rect {
     p.rect_filled(r, 8.0, hexa(0xffffff05));
     theme::ring(p, r, 8.0, 1.0, hexa(0xffffff10));
-    caption(p, r.min + Vec2::new(PAD, 12.0), title);
+    caption(p, r.min + Vec2::new(PAD, 12.0), title)
 }
 /// Wrapped text centred on `at.x`; returns its height.
 fn centered(p: &egui::Painter, text: &str, f: egui::FontId, color: Color32, at: Pos2, width: f32, rows: usize) -> f32 {
@@ -108,6 +108,34 @@ fn seat_detail(m: &Match, i: usize) -> String {
     format!("{who}, {}{sep}{gen}", cat::faction_name(pl.faction))
 }
 
+/// How busy a commander was: actions in all, per minute they were in the
+/// match, in their busiest minute, and per minute every ten seconds.
+struct Pace {
+    total: u32,
+    rate: u32,
+    busiest: i64,
+    curve: Vec<i64>,
+}
+fn pace(m: &Match, i: usize) -> Pace {
+    let g = m.game();
+    let a = m.actions(i);
+    let total = a.last().copied().unwrap_or(0);
+    let ticks = g.players.get(i).and_then(|p| p.out_at).unwrap_or(g.tick);
+    let mins = ticks as f64 / f64::from(faultline_core::TICKS_PER_SECOND) / 60.0;
+    let n = m.stats.get(i).map_or(0, |s| s.hist.len()).min(a.len());
+    // Over the minute before; the first half minute is too short to go by.
+    let curve: Vec<i64> = (0..n)
+        .map(|j| {
+            let before = j.checked_sub(6).map_or(0, |k| a[k]);
+            let secs = ((j as i64 + 1) * 10).clamp(30, 60);
+            i64::from(a[j].saturating_sub(before)) * 60 / secs
+        })
+        .collect();
+    let rate = (f64::from(total) / mins.max(0.5)).round() as u32;
+    let busiest = curve.iter().skip(5).copied().max().unwrap_or(0).max(i64::from(rate));
+    Pace { total, rate, busiest, curve }
+}
+
 /* ---------- the report ---------- */
 
 pub fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, career: &mut career::CareerFile, screen: Rect) -> MatchAct {
@@ -124,8 +152,8 @@ pub fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut
     // Sections of the body and their heights.
     let w = (screen.width() - 40.0).min(1320.0);
     let bw = w - 56.0 - 12.0;
-    let left_w = (bw * 0.4).floor();
-    let rows = if res.is_some() { players.saturating_sub(1) } else { players }.max(1) as f32;
+    let left_w = (bw * 0.44).floor();
+    let rows = players.max(1) as f32;
     let h1 = 116.0;
     let mut h2 = (60.0 + rows * 20.0).max(200.0);
     let medal_w = bw - left_w - GAP - 2.0 * PAD;
@@ -489,18 +517,21 @@ fn headline(ui: &mut egui::Ui, r: Rect, rs: &Res, age: f32) {
     });
 }
 
-/// One row per other commander: what you did to each other and how they
-/// ended. With no result (an observer) every commander and their totals.
+/// One row per commander, you first: what you did to each other, how busy
+/// they were and how they ended. An observer sees everyone's totals.
 fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
     let p = ui.painter().clone();
-    card(&p, r, if res.is_some() { "Opponents" } else { "Commanders" });
+    card(&p, r, "Commanders");
     let g = m.game();
     let my_team = m.team();
-    let list: Vec<usize> = (0..g.players.len()).filter(|&i| res.is_none() || i != m.me).collect();
+    let own = |i: usize| res.is_some() && i == m.me;
+    let mut list: Vec<usize> = (0..g.players.len()).collect();
+    list.sort_by_key(|&i| !own(i));
     let x0 = r.left() + PAD;
-    let xa = r.left() + r.width() * 0.47;
-    let xb = r.left() + r.width() * 0.66;
-    let xc = xb + 16.0;
+    let xa = r.left() + r.width() * 0.44;
+    let xb = r.left() + r.width() * 0.62;
+    let xm = r.left() + r.width() * 0.70;
+    let xc = xm + 12.0;
     let hy = r.top() + 36.0;
     let head = |t: &str, x: f32, al: Align2| {
         txt(t, font(W::Regular, 9.5), theme::DIM).spaced(0.04).upper().paint(&p, pos2(x, hy), al);
@@ -509,6 +540,7 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
     head("Commander", x0, Align2::LEFT_TOP);
     head(ha, xa, Align2::RIGHT_TOP);
     head(hb, xb, Align2::RIGHT_TOP);
+    head("APM", xm, Align2::RIGHT_TOP);
     head("Outcome", xc, Align2::LEFT_TOP);
     let nums = |i: usize| -> (u32, u32) {
         match res {
@@ -518,13 +550,15 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
     };
     let (ma, mb) = list.iter().map(|&i| nums(i)).fold((1, 1), |a, b| (a.0.max(b.0), a.1.max(b.1)));
     // A few commanders get a second line each with their match totals.
-    let roomy = list.len() <= 3;
-    let rh = ((r.bottom() - hy - 24.0) / list.len().max(1) as f32).min(if roomy { 46.0 } else { 26.0 });
+    let rh = (r.bottom() - hy - 24.0) / list.len().max(1) as f32;
+    let roomy = rh >= 40.0;
+    let rh = rh.min(if roomy { 46.0 } else { 26.0 });
     for (k, &i) in list.iter().enumerate() {
         let y = hy + 18.0 + k as f32 * rh;
         let row = Rect::from_min_max(pos2(r.left() + 6.0, y), pos2(r.right() - 6.0, y + rh));
         let (a, b) = nums(i);
         let st = m.stats.get(i).cloned().unwrap_or_default();
+        let pace = pace(m, i);
         let ally = res.is_some() && g.players[i].team == my_team;
         let out = res.and_then(|rs| rs.trk.out.get(&i).copied());
         let (how, hc, full) = match out {
@@ -538,6 +572,7 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
             ),
             Some((t, None)) => (format!("Out {}", theme::clock(t)), theme::DIM, format!("Knocked out at {}.", theme::clock(t))),
             None if g.players[i].defeated => ("Defeated".to_owned(), theme::DIM, "Defeated.".to_owned()),
+            None if own(i) => ("You, standing".to_owned(), theme::TX, "You, still standing at the end.".to_owned()),
             None if ally => ("Ally, standing".to_owned(), theme::TX, "Your ally, still standing at the end.".to_owned()),
             None => ("Standing".to_owned(), theme::TX, "Still standing at the end.".to_owned()),
         };
@@ -556,6 +591,19 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
             t_row(ui, "Buildings razed", &st.razed.to_string());
             t_row(ui, "Units and buildings lost", &st.lost.to_string());
             t_row(ui, "Income", &dollars(st.earned));
+            t_rule(ui);
+            t_row(ui, "Actions per minute", &pace.rate.to_string());
+            t_row(ui, "Busiest minute", &pace.busiest.to_string());
+            t_row(ui, "Actions in all", &theme::thousands(i64::from(pace.total)));
+            let pl = &g.players[i];
+            let what = if m.seats.get(i).is_some_and(|s| s.ai.is_some()) || m.camp.is_some() && i != m.me {
+                "Every order a computer gives counts as an action."
+            } else if pl.inputs == 0 && pl.orders[0] > 0 {
+                "Orders only: this player's version of the game does not count clicks."
+            } else {
+                "Clicks and hotkeys; the camera keys do not count."
+            };
+            t_dim(ui, what);
         });
         if hov {
             p.rect_filled(row, 4.0, hexa(0xffffff0a));
@@ -577,7 +625,12 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
         if nr.right() + 7.0 + short.size(ui.ctx()).x < xa - 66.0 {
             short.paint(&p, pos2(nr.right() + 7.0, cy + 0.5), Align2::LEFT_CENTER);
         }
+        txt(&pace.rate.to_string(), font(W::Semi, 12.5), theme::TX).paint(&p, pos2(xm, cy), Align2::RIGHT_CENTER);
         for (v, mx, x, col) in [(a, ma, xa, theme::ok()), (b, mb, xb, theme::bad())] {
+            if own(i) {
+                txt("–", font(W::Regular, 12.5), theme::DIM).paint(&p, pos2(x, cy), Align2::RIGHT_CENTER);
+                continue;
+            }
             let top = v == mx && v > 0 && list.len() > 1;
             txt(&v.to_string(), font(if top { W::Bold } else { W::Regular }, 12.5), if v == 0 { theme::DIM } else { theme::TX }).paint(&p, pos2(x, cy), Align2::RIGHT_CENTER);
             let bar = Rect::from_min_size(pos2(x - 62.0, cy - 2.0), Vec2::new(30.0, 4.0));
@@ -603,12 +656,29 @@ fn moment_color(k: &str) -> Color32 {
     }
 }
 
-/// Army value over time, one line per commander, with the match's events
-/// as markers along the bottom. Hover reads values and events at that time.
+/// Army value or actions per minute over time, one line per commander, with
+/// the match's events as markers along the bottom. Hover reads values and
+/// events at that time.
 fn timeline(ui: &mut egui::Ui, card_r: Rect, m: &Match, trk: Option<&Tracker>, age: f32) {
     let p = ui.painter().clone();
-    card(&p, card_r, "Battle timeline");
-    txt("army value on the field", font(W::Regular, 10.5), theme::DIM).paint(&p, card_r.min + Vec2::new(PAD + 132.0, 12.5), Align2::LEFT_TOP);
+    let title = card(&p, card_r, "Battle timeline");
+    let id = egui::Id::new("aar timeline");
+    let apm = pinned("apm") || ui.data(|d| d.get_temp(id)).unwrap_or(false);
+    let mut tx = title.right() + 14.0;
+    for (which, name) in [(false, "Army value"), (true, "Actions per minute")] {
+        let on = apm == which;
+        let t = txt(name, font(if on { W::Semi } else { W::Regular }, 11.5), if on { theme::TX } else { theme::DIM });
+        let b = Rect::from_min_size(pos2(tx, card_r.top() + 7.0), Vec2::new(t.size(ui.ctx()).x + 18.0, 21.0));
+        let resp = ui.interact(b, id.with(which), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if on || resp.hovered() {
+            p.rect_filled(b, 4.0, hexa(if on { 0xffffff1c } else { 0xffffff0c }));
+        }
+        t.paint(&p, b.center(), Align2::CENTER_CENTER);
+        if resp.clicked() {
+            ui.data_mut(|d| d.insert_temp(id, which));
+        }
+        tx = b.right() + 4.0;
+    }
     // Legend: the commanders in this match, wrapped; then the plot above it.
     let font_l = font(W::Regular, 11.0);
     let widths: Vec<f32> = m.seats.iter().map(|s| txt(&s.name, font_l.clone(), theme::DIM).size(ui.ctx()).x + 27.0).collect();
@@ -627,9 +697,10 @@ fn timeline(ui: &mut egui::Ui, card_r: Rect, m: &Match, trk: Option<&Tracker>, a
     }
     let r = Rect::from_min_max(card_r.min + Vec2::new(PAD, 34.0), card_r.max - Vec2::new(PAD, 8.0 + lines as f32 * 15.0 + 4.0));
 
-    let hs: Vec<&Vec<i64>> = m.stats.iter().map(|s| &s.hist).collect();
+    let hs: Vec<Vec<i64>> = m.stats.iter().enumerate().map(|(i, s)| if apm { pace(m, i).curve } else { s.hist.clone() }).collect();
+    let unit = |v: i64| if apm { theme::thousands(v) } else { dollars(v) };
     let n = hs.iter().map(|h| h.len()).max().unwrap_or(0).max(2);
-    let top = hs.iter().flat_map(|h| h.iter()).copied().max().unwrap_or(0).max(1000) as f32;
+    let top = hs.iter().flat_map(|h| h.iter()).copied().max().unwrap_or(0).max(if apm { 20 } else { 1000 }) as f32;
     let mx = top * 1.12;
     let pad_b = 16.0;
     let base = r.bottom() - pad_b;
@@ -639,7 +710,7 @@ fn timeline(ui: &mut egui::Ui, card_r: Rect, m: &Match, trk: Option<&Tracker>, a
         let y = y_of(top * i as f32 / 4.0);
         p.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, hexa(0xffffff0d)));
     }
-    txt(&k_dollars(top as i64), font(W::Regular, 10.0), hex(0x7f8b97)).paint(&p, pos2(r.left() + 4.0, y_of(top) + 3.0), Align2::LEFT_TOP);
+    txt(&if apm { unit(top as i64) } else { k_dollars(top as i64) }, font(W::Regular, 10.0), hex(0x7f8b97)).paint(&p, pos2(r.left() + 4.0, y_of(top) + 3.0), Align2::LEFT_TOP);
     let end = m.seconds().max(1.0);
     let step = [60.0, 120.0, 300.0, 600.0, 900.0].into_iter().find(|s| end / s <= 9.0).unwrap_or(1800.0);
     let mut tm = 0.0;
@@ -722,7 +793,7 @@ fn timeline(ui: &mut egui::Ui, card_r: Rect, m: &Match, trk: Option<&Tracker>, a
                 ui.painter().rect_filled(sq, 2.0, crate::world::player_color(m, *i));
                 ui.label(RichText::new(seat_name(m, *i)).font(font(W::Regular, 12.5)).color(theme::lifted(crate::world::player_color(m, *i))));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(dollars(*v)).font(font(W::Semi, 12.5)).color(theme::TX));
+                    ui.label(RichText::new(unit(*v)).font(font(W::Semi, 12.5)).color(theme::TX));
                 });
             });
         }

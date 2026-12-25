@@ -298,7 +298,7 @@ TIES = (112, 160, 208)
 def cables(s, ox, oy):
     p = lambda q: [(x - ox, y - oy) for x, y in q]
     bow = lambda *q: s.bezier(*p(q), n=26)
-    foot = MH - DECK + 60
+    foot = MH + 10  # below the tray when it is down, too
     run = [(-20, 10)]
     for a, b in zip((TIES[0] - 60, *TIES[:-1]), TIES):
         run += [(a + (b - a) * t, 7.0 + 21 * t * (1 - t)) for t in np.linspace(0, 1, 13)[1:]]
