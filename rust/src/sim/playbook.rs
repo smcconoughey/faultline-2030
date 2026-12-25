@@ -64,6 +64,10 @@ impl Playbook {
     pub(super) fn flies(&self) -> bool {
         self.later[PLANE] + self.later[HELI] >= 35
     }
+    /// Guns and rockets first of all.
+    pub(super) fn shells(&self) -> bool {
+        self.later[ARTY] >= 40
+    }
     pub(super) fn signature(&self, def: &Value) -> bool {
         def["gen"] == self.general || def["id"].as_str().is_some_and(|id| self.sig.contains(&id))
     }
@@ -241,11 +245,11 @@ impl Game {
         want.iter_mut().for_each(|w| *w = share(*w, all));
 
         // The works to build next: for the class furthest under its share,
-        // if nothing that trains it has room.
+        // if nothing that trains it has room, and the base has some for it.
         let mut order: Vec<usize> = (0..CLASSES).filter(|&c| c != AA && ideal[c] >= 0.12 && ideal[c] - have[c] > 0.05).collect();
         order.sort_by(|&p, &q| (ideal[q] - have[q]).total_cmp(&(ideal[p] - have[p])).then(p.cmp(&q)));
-        let lack = order.into_iter().find(|&c| !offers.iter().any(|o| o.free && class_of(o.def) == c)).and_then(|c| {
-            let (role, def) = f["trains"].as_object()?.iter().filter(|(role, _)| !matches!(role.as_str(), "hq" | "navalyard")).find_map(|(role, ids)| {
+        let lack = order.into_iter().filter(|&c| !offers.iter().any(|o| o.free && class_of(o.def) == c)).find_map(|c| {
+            let (role, def) = f["trains"].as_object()?.iter().filter(|(role, _)| !matches!(role.as_str(), "hq" | "navalyard") && !a.no_room.contains_key(*role)).find_map(|(role, ids)| {
                 let armed = |d: &&Value| class_of(d) == c && (d["w"].is_object() || d["hive"].is_object()) && self.commands(owner, d);
                 Some((role, ids.as_array()?.iter().filter_map(|id| catalog.unit(id.as_str()?)).find(armed)?))
             })?;

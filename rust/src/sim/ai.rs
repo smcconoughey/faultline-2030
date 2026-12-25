@@ -710,6 +710,8 @@ impl Game {
         // the ones the faction can build.
         let can = |r: &str| f["builds"].as_array().is_some_and(|b| b.iter().any(|v| v == r));
         let split = match (can("heavy"), can("cyber")) {
+            // A gunner wants the EMP shells and the income, not cheaper tanks.
+            (true, true) if level >= 2 && playbook::of(&self.players[owner].general).is_some_and(|b| b.shells()) => "cyber",
             (true, true) if self.bot_random() < 0.5 => "heavy",
             (true, true) => "cyber",
             (false, true) => "cyber",
@@ -1972,6 +1974,9 @@ impl Game {
         // Early attacks break something at the edge of a base and go home.
         let phase = super::threat::phase(level, t);
         let limited = drilled && phase < Phase::Finish;
+        // Well ahead late in the match: go and end it.
+        let ahead = sharp && t > 840.0 && a.rivals.get(&foe).is_some_and(|r| worth > (r.army + r.guns) * 1.5);
+        let waited = if ahead { waited + gap * 0.5 } else { waited };
         let edge = drilled && phase < Phase::Real;
         let mut strike: Vec<&Seen> = defenders.iter().copied().filter(|e| e.hp * 10 > e.max_hp * 6 || e.cost() < 400.0).collect();
         if drilled {
@@ -2026,7 +2031,7 @@ impl Game {
             // The second half comes a while after the first, and there is no
             // third: whoever stands through one gets to mend. Only some way
             // into the endgame does everything go that can.
-            let paced = t < super::threat::late(level) + 240.0;
+            let paced = !ahead && t < super::threat::late(level) + 240.0;
             let out: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
             if paced && out > 0.0 && t - a.sent_at < 80.0 {
                 false
