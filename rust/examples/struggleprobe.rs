@@ -313,6 +313,8 @@ fn main() {
     let mut army = vec![0i64; n];
     let mut peak = vec![(0i64, 0u64); n];
     let mut raids: Vec<Vec<Assault>> = vec![Vec::new(); n];
+    let mut flag: Vec<Option<usize>> = g.objectives.iter().map(|o| o.owner).collect();
+    let (mut took, mut gone, mut held) = (vec![0u32; n], vec![0u32; n], vec![0u32; n]); // sites taken, lost to others, seconds held
     let mut on_whom = vec![0u32; n]; // seconds bots spent with each player as their target
     let mut rows: Vec<String> = Vec::new();
     let t0 = Instant::now();
@@ -355,7 +357,17 @@ fn main() {
                 }
             }
         }
+        for (o, was) in g.objectives.iter().zip(&mut flag) {
+            if o.owner != *was {
+                if let Some(q) = o.owner {
+                    took[q] += 1;
+                    if let Some(p) = *was { gone[p] += 1; }
+                }
+                *was = o.owner;
+            }
+        }
         if g.tick % 60 == 0 {
+            for q in flag.iter().flatten() { held[*q] += 2; }
             army.iter_mut().for_each(|v| *v = 0);
             for e in g.entities.values().filter(|e| e.owner < n && fights(e)) { army[e.owner] += cost(e); }
             for i in 0..n {
@@ -404,6 +416,8 @@ fn main() {
             seats[i].0.key(), seats[i].2, p.general, p.out_at.map_or("-".into(), |t| format!("{:.1}", m(t))), if first_bld[i] > 0 { format!("{:.1}", m(first_bld[i])) } else { "-".into() }, lowest[i],
             lost[i] as f64 / 1e3, peak[i].0 as f64 / 1e3, m(peak[i].1), army[i] as f64 / 1e3, f64::from(bank[i]) / 1e3, f64::from(on_whom[i]) / 60.0
         );
+        let secs = p.out_at.unwrap_or(g.tick) as f64 / 30.0;
+        println!("      sites: took {}, lost {} to others, held {:.1} on average, {} at the end", took[i], gone[i], f64::from(held[i]) / secs, flag.iter().filter(|f| **f == Some(i)).count());
         if humans.contains_key(&i) || verbose {
             for r in &raids[i] {
                 println!("      attack {:.1}-{:.1} min: {:.1}k at the base from {:?}, took {} buildings and {:.1}k of army", m(r.from), m(r.last), r.peak as f64 / 1e3, r.by.iter().map(|(q, v)| format!("{q}:{:.1}k", *v as f64 / 1e3)).collect::<Vec<_>>(), r.lost_blds, r.lost_army as f64 / 1e3);
