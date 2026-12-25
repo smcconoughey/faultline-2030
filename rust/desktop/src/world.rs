@@ -1167,7 +1167,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     {
         let (views, now) = (&m.world.views, (g.tick as f32 + m.acc * faultline_core::TICKS_PER_SECOND as f32) / faultline_core::TICKS_PER_SECOND as f32);
         let scale = crate::prefs::unit_scale();
-        let ramp = |id| views.get(&id).and_then(|v| v.doors).map(|d| (d[0] + d[1]) * 0.5);
+        let ramp = |id| views.get(&id).and_then(|v| Some(((v.doors?[0] + v.doors?[1]) * 0.5, glam::Vec2::new(v.x, v.z))));
         let model = |id| g.entities.get(&id).and_then(|e| e.catalog_id.as_deref()).and_then(|c| models.get(&format!("u:{c}")));
         for r in m.world.strikes.raid.running(now, time, dt, scale, ramp, |x, z| ground(g, x, z), model) {
             let from = g.players.get(r.owner).map(|p| p.faction.key());
