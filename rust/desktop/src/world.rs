@@ -1747,9 +1747,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         v.roof_gun = model.meta["roof_gun"].is_array().then(|| base.transform_point3(point(&model.meta["roof_gun"])));
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
-                // Little of it while men are on the ropes: they have to be seen.
-                let less = if e.tac.hover_until > g.tick { 0.35 } else { 1.0 };
-                m.world.fx.downwash(Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.75, v.hover.speed(), dt * less);
+                // Dust only close to the ground or while it holds still over a drop, and
+                // little of it round men, who have to be seen.
+                let low = if e.tac.hover_until > g.tick { 1.0 } else { (1.5 - 1.9 * alt / fly_alt.max(1.0)).clamp(0.0, 1.0) };
+                if low > 0.0 && lift.is_none() {
+                    let near = |u: &faultline_core::Entity| u.inside.is_none() && u.spec.class == faultline_core::UnitClass::Infantry && (u.x as f32 / 1000.0 - x).hypot(u.z as f32 / 1000.0 - z) < 8.0;
+                    let k = low * if g.entities.values().any(near) { 0.45 } else { 1.0 };
+                    m.world.fx.downwash(Vec3::new(x, under, z), model.radius * scale * 0.75, k, dt);
+                }
                 if lift.is_some() {
                     m.world.landing.wash(&mut m.world.fx, g, e.id, Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.6);
                 }
