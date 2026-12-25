@@ -3228,6 +3228,7 @@ impl Game {
             };
             let team = self.players[e.owner].team;
             let bot = self.bots.contains_key(&e.owner);
+            let cabin = e.inside.filter(|_| e.tac.door > 0).and_then(|c| snapshot.get(&c));
             let mut best: Option<(f64, EntityId)> = None;
             for t in snapshot.values() {
                 if t.hp <= 0
@@ -3243,7 +3244,7 @@ impl Game {
                     continue;
                 }
                 let hittable = e.spec.can_hit(t);
-                if !hittable || !naval::may_hit(e, t) {
+                if !hittable || !naval::may_hit(e, t) || cabin.is_some_and(|c| !garrison::door_bears(e, c, t)) {
                     continue;
                 }
                 let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
@@ -3292,6 +3293,10 @@ impl Game {
                 }
                 if matches!(t.order, Order::Attack { target } if target == e.id) {
                     score *= 0.75;
+                }
+                // Door gunners help with what the helicopter was sent at.
+                if cabin.is_some_and(|c| matches!(c.order, Order::Attack { target } if target == t.id)) {
+                    score *= 0.3;
                 }
                 if t.hp * 100 < t.spec.hp * 35 {
                     score *= 0.85;
@@ -3802,10 +3807,17 @@ impl Game {
                 if !can_fire {
                     entity.order = Order::Idle;
                 }
-                if !matches!(entity.order, Order::Attack { .. }) {
+                let bears = |t: &EntityId| {
+                    entity.tac.door == 0 || snapshot.get(&carrier).zip(snapshot.get(t)).is_none_or(|(c, t)| garrison::door_bears(entity, c, t))
+                };
+                if !matches!(&entity.order, Order::Attack { target } if bears(target)) {
                     entity.order = Order::Idle;
                     continue;
                 }
+            }
+            // People on the ropes: it hangs still.
+            if entity.tac.hover_until > tick {
+                continue;
             }
             if !matches!(entity.order, Order::Attack { .. }) {
                 entity.tac.on_move = false;
