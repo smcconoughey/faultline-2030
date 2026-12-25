@@ -3192,10 +3192,12 @@ impl Game {
                 ),
                 Order::Idle => {
                     let limit = (range + 14_000.0) as i32;
+                    // In ambush it lets them come: driving up would give it away.
+                    let waits = arty || abilities::unit_def(e).is_some_and(|d| tactics::has(&d["ambush"]));
                     (
                         e.x,
                         e.z,
-                        if arty { range } else { range.max(sight * 0.9) },
+                        if waits { range } else { range.max(sight * 0.9) },
                         Some((e.x, e.z, limit)),
                         Order::Move { x: e.x, z: e.z },
                     )
