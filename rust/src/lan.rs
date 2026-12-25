@@ -3842,6 +3842,7 @@ fn command_value(c: &Command) -> Value {
             upgrade_id,
         } => json!({"k":"upgrade","building":building,"upgrade_id":upgrade_id}),
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
+        Command::UnloadAt { ids, x, z } => json!({"k":"unload-at","ids":ids,"x":x,"z":z}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
         Command::RallyPad { pad, x, z } => json!({"k":"rallypad","pad":pad,"x":x,"z":z}),
@@ -4066,6 +4067,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         "pmark" => Command::MarkPower {
             power_id: v["id"].as_str()?.to_owned(),
         },
+        "unload-at" => Command::UnloadAt {
+            ids: ids()??,
+            x: x()?,
+            z: z()?,
+        },
         "unload" => Command::Unload {
             carrier: u32_value(&v["carrier"])?,
             one: if v["one"].is_null() {
@@ -4245,6 +4251,7 @@ mod tests {
                 ids: vec![3, 4],
                 target: 12,
             },
+            Command::UnloadAt { ids: vec![12, 13], x: 5, z: -6 },
             Command::Unload {
                 carrier: 12,
                 one: None,

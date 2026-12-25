@@ -1149,7 +1149,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     let facing = smoothstep(-0.16, 0.2, -dot(slope, away));
     // A floodlit quay levels off instead of lying on the water like daylight.
     city = city / (1.0 + 0.4 * max(city.r, max(city.g, city.b)));
-    col += city * (0.022 + 0.026 * facing) * g.fine.y;
+    col += city * (0.022 + 0.026 * facing) * g.fine.y * lamps_left(p + away * 6.0);
     // The moon is behind the viewer, so no path lies on the water: it only
     // picks the backs of the swell out of the dark.
     let back = dot(slope, normalize(g.sun.xz)) * 2.7 + crest * 0.24 * deep_k + (big.b - 0.5) * 0.8;

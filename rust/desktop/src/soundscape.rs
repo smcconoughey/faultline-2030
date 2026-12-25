@@ -8,20 +8,31 @@
 
 use crate::audio::{self, Loop, Sfx, Steer};
 use crate::{cat, looks, Match};
-use faultline_core::{Entity, EntityKind};
+use faultline_core::{Entity, EntityId, EntityKind, TICKS_PER_SECOND};
 use std::sync::Mutex;
 use std::time::Instant;
 
 const EVERY: f32 = 0.1;
+/// How much further a Chinook carries than other aircraft.
+const FAR: f32 = 1.7;
 
 struct State {
     at: Option<Instant>,
     /// When the foghorn sounds next.
     horn: Option<Instant>,
     rng: u32,
+    /// Where each aircraft was last time, and how it moves (units a second).
+    flown: Vec<(EntityId, [f32; 4])>,
+    /// Charges ticking away: the tick they go off, where, and the next beep.
+    charges: Vec<(u64, f32, f32, Option<Instant>)>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e37_79b9 });
+static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e37_79b9, flown: Vec::new(), charges: Vec::new() });
+
+/// Miniguns firing: the last round of each, and from where.
+static BURSTS: Mutex<Vec<(EntityId, Instant, f32, f32)>> = Mutex::new(Vec::new());
+/// Seconds without a round after which the barrels run out.
+const LULL: f32 = 0.28;
 
 impl State {
     /// 0..1.
@@ -31,6 +42,36 @@ impl State {
         self.rng ^= self.rng << 5;
         self.rng as f32 / u32::MAX as f32
     }
+
+    /// How fast an aircraft comes nearer to (cx, cz), -1 (leaving) to 1.
+    fn nearing(&mut self, id: EntityId, x: f32, z: f32, cx: f32, cz: f32, dt: f32) -> f32 {
+        let i = self.flown.iter().position(|f| f.0 == id).unwrap_or_else(|| {
+            self.flown.push((id, [x, z, 0.0, 0.0]));
+            self.flown.len() - 1
+        });
+        let f = &mut self.flown[i].1;
+        let k = (dt / 0.4).min(1.0);
+        let (vx, vz) = ((x - f[0]) / dt.max(0.01), (z - f[1]) / dt.max(0.01));
+        *f = [x, z, f[2] + (vx.clamp(-40.0, 40.0) - f[2]) * k, f[3] + (vz.clamp(-40.0, 40.0) - f[3]) * k];
+        let (dx, dz) = (cx - x, cz - z);
+        ((f[2] * dx + f[3] * dz) / (dx.hypot(dz) + 8.0) / 20.0).clamp(-1.0, 1.0)
+    }
+}
+
+/// A minigun has just fired from (x, z).
+pub fn burst(by: EntityId, x: f32, z: f32) {
+    let Ok(mut l) = BURSTS.lock() else { return };
+    l.retain(|b| b.0 != by);
+    l.push((by, Instant::now(), x, z));
+}
+
+/// A charge has been set at (x, z), milli-units, and goes off in `ticks`.
+pub fn charge(tick: u64, ticks: u32, x: i32, z: i32) {
+    let end = tick + u64::from(ticks);
+    if let Ok(mut st) = STATE.lock() {
+        st.charges.push((end, x as f32 / 1000.0, z as f32 / 1000.0, None));
+    }
+    expect(tick, Strike { x, z, r: 6_000, from: end.saturating_sub(8), until: end + 15, hit: Sfx::ChargeBlast });
 }
 
 /// Everything of one kind that can be heard, added up.
@@ -80,10 +121,14 @@ fn engine(e: &Entity, d: &serde_json::Value) -> Option<(Loop, f32, f32, f32)> {
         "ifv" => (Loop::Tank, 0.95, 1.2, 0.35),
         "truck" => (Loop::Wheeled, 0.78, 0.96, 0.3),
         "car" => (Loop::Wheeled, 0.95, 1.22, 0.28),
-        "heli" if !e.parked => match crate::landing::beat(id) {
+        "heli" if !e.parked => match (d["mo"]["type"].as_str().unwrap_or(""), crate::landing::beat(id)) {
+            ("littlebird", _) => (Loop::LittleBird, 0.97, 1.03, 0.95),
+            ("md500", _) => (Loop::LittleBird, 0.86, 0.92, 0.95),
+            ("dap", _) => (Loop::BlackHawk, 0.97, 1.02, 0.95),
+            ("chinook2" | "mh47g" | "b_chinook", _) => (Loop::Chinook, 0.98, 1.02, 1.0),
             // The big ones beat slower and lower.
-            Some(k) => (Loop::Heavy, k, k * 1.03, 1.0),
-            None => (Loop::Heli, 0.96, 1.04, 0.9),
+            (_, Some(k)) => (Loop::Heavy, k, k * 1.03, 1.0),
+            _ => (Loop::Heli, 0.96, 1.04, 0.9),
         },
         "drone" if !e.parked && !d["fly"].is_null() => (Loop::Drone, 0.92, 1.06, 0.8),
         "jet" | "plane" if !e.parked => (Loop::Jet, 0.9, 1.0, 0.8),
@@ -102,6 +147,7 @@ pub fn tick(m: &Match) {
     if st.at.is_some_and(|t| now.duration_since(t).as_secs_f32() < EVERY) {
         return;
     }
+    let dt = st.at.map_or(EVERY, |t| now.duration_since(t).as_secs_f32()).min(1.0);
     st.at = Some(now);
     let (cx, cz, zoom) = (m.cam.x, m.cam.z, m.cam.dist);
     let reach = zoom * 2.0 + 50.0;
@@ -121,7 +167,9 @@ pub fn tick(m: &Match) {
     if !m.paused {
         for e in g.entities.values() {
             let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-            if (x - cx).abs() > reach || (z - cz).abs() > reach || e.inside.is_some() || !(m.sees_all() || g.sees(team, e)) {
+            // Two big rotors are heard long before they are seen.
+            let edge = if e.kind == EntityKind::Unit { reach * FAR } else { reach };
+            if (x - cx).abs() > edge || (z - cz).abs() > edge || e.inside.is_some() || !(m.sees_all() || g.sees(team, e)) {
                 continue;
             }
             if e.kind == EntityKind::Building {
@@ -151,10 +199,19 @@ pub fn tick(m: &Match) {
                 continue;
             }
             let Some((kind, rest, run, idle)) = engine(e, d) else { continue };
-            let air = matches!(kind, Loop::Heli | Loop::Heavy | Loop::Jet);
-            let Some((v, pan, far)) = hear(x, z, if air { 1.0 } else { 0.6 }) else { continue };
+            let air = matches!(kind, Loop::Heli | Loop::LittleBird | Loop::BlackHawk | Loop::Chinook | Loop::Heavy | Loop::Jet);
+            // Louder and a little higher on the way in than on the way out.
+            let near = if air { st.nearing(e.id, x, z, cx, cz, dt) } else { 0.0 };
+            let carry = match kind {
+                Loop::Chinook => FAR,
+                Loop::LittleBird => 0.9,
+                _ if air => 1.0,
+                _ => 0.6,
+            };
+            let Some((v, pan, far)) = hear(x, z, carry) else { continue };
+            let v = v * (1.0 + 0.4 * near);
             // A little apart from its neighbours, always the same for one unit.
-            let own = 1.0 + ((e.id * 37 % 11) as f32 - 5.0) * 0.008;
+            let own = (1.0 + ((e.id * 37 % 11) as f32 - 5.0) * 0.008) * (1.0 + 0.06 * near);
             let (v, pitch) = if moving { (v, run) } else { (v * idle, rest) };
             sums[kind as usize].add(v, pan, far, pitch * own);
             if kind == Loop::Tank && moving {
@@ -163,12 +220,35 @@ pub fn tick(m: &Match) {
         }
     }
 
+    if !m.paused {
+        if let Ok(mut l) = BURSTS.lock() {
+            l.retain(|&(_, last, x, z)| {
+                let on = now.duration_since(last).as_secs_f32() < LULL;
+                if on {
+                    if let Some((v, pan, far)) = hear(x, z, 1.0) {
+                        sums[Loop::Minigun as usize].add(v, pan, far, 1.0);
+                    }
+                } else {
+                    audio::play_at(Sfx::MinigunDown, x, z);
+                }
+                on
+            });
+        }
+        beeps(&mut st.charges, g.tick, m.speed as f32, now);
+    }
+    if st.flown.len() > 64 {
+        st.flown.retain(|f| g.entities.contains_key(&f.0));
+    }
+
     let mut want = [Steer::default(); Loop::N];
     for l in Loop::ALL {
         let i = l as usize;
         let level = match l {
             Loop::Heli | Loop::Jet => 0.35 + 0.65 * low,
-            Loop::Heavy => 0.45 + 0.75 * low,
+            // The men in them have to be heard over them.
+            Loop::LittleBird | Loop::BlackHawk => 0.3 + 0.5 * low,
+            Loop::Chinook => 0.36 + 0.5 * low,
+            Loop::Heavy | Loop::Minigun => 0.45 + 0.75 * low,
             _ => low * 1.5,
         };
         want[i] = sums[i].steer(level);
@@ -179,6 +259,24 @@ pub fn tick(m: &Match) {
     if !m.paused && m.map_id == "sanfrancisco" {
         foghorn(m, &mut st, now, reach);
     }
+}
+
+/// A charge beeps slowly at first, then quicker and quicker.
+fn beeps(charges: &mut Vec<(u64, f32, f32, Option<Instant>)>, tick: u64, speed: f32, now: Instant) {
+    charges.retain_mut(|(end, x, z, next)| {
+        // A new match starts counting again.
+        if *end <= tick || *end > tick + 60 * u64::from(TICKS_PER_SECOND) {
+            return false;
+        }
+        let left = (*end - tick) as f32 / TICKS_PER_SECOND as f32 / speed.max(0.25);
+        let mut t = next.unwrap_or(now).max(now);
+        while t.duration_since(now).as_secs_f32() < EVERY {
+            audio::play_at_later(Sfx::ChargeBeep, *x, *z, t.duration_since(now).as_secs_f32());
+            t += std::time::Duration::from_secs_f32((left * 0.2).clamp(0.07, 0.9));
+        }
+        *next = Some(t);
+        true
+    });
 }
 
 /// Wind and wildlife by country and weather, surf by how much of the view is
@@ -316,15 +414,22 @@ fn signature(id: &str) -> Option<Signature> {
         "dronestrike" => s(None, Some((Sfx::Sam, 1.0)), Sfx::BigBoom, 1.2, 2.2),
         "brimstone" => s(Some(Sfx::Jet), Some((Sfx::Atgm, 0.9)), Sfx::Boom, 1.2, 3.0),
         "shahedwave" | "lancets" | "kamikazes" | "swarm" => s(Some(Sfx::DroneWave), None, Sfx::Boom, 0.0, 0.0),
-        "airdrop" | "paradrop" | "vdvdrop" | "an2drop" | "airlift" | "arsenal" | "nightraid" => s(Some(Sfx::Jet), None, Sfx::Boom, 0.0, 0.0),
+        "airdrop" | "paradrop" | "vdvdrop" | "an2drop" | "airlift" | "arsenal" => s(Some(Sfx::Jet), None, Sfx::Boom, 0.0, 0.0),
         _ => None,
     }
+}
+
+/// A night raid's bomb hits (x, z) in `ticks`. Its blast is not heard at once.
+pub fn night_bomb(tick: u64, ticks: u32, x: i32, z: i32) {
+    let at = tick + u64::from(ticks);
+    expect(tick, Strike { x, z, r: 8_000, from: at.saturating_sub(3), until: at + 3, hit: Sfx::NightBomb });
 }
 
 /// A strike in progress: blasts near (x, z) in these ticks are its own.
 struct Strike {
     x: i32,
     z: i32,
+    r: i32,
     from: u64,
     until: u64,
     hit: Sfx,
@@ -351,12 +456,16 @@ pub fn strike(id: &str, tick: u64, x: i32, z: i32, speed: f32) {
         }
     }
     if s.last > 0.0 {
-        let t = |secs: f32| (secs * faultline_core::TICKS_PER_SECOND as f32) as u64;
-        if let Ok(mut l) = STRIKES.lock() {
-            // Ticks start over with every match.
-            l.retain(|o| o.until >= tick && o.from <= tick + 60);
-            l.push(Strike { x, z, from: tick + t((s.first - 0.6).max(0.0)), until: tick + t(s.last + 1.0), hit: s.hit });
-        }
+        let t = |secs: f32| (secs * TICKS_PER_SECOND as f32) as u64;
+        expect(tick, Strike { x, z, r: 45_000, from: tick + t((s.first - 0.6).max(0.0)), until: tick + t(s.last + 1.0), hit: s.hit });
+    }
+}
+
+fn expect(tick: u64, s: Strike) {
+    if let Ok(mut l) = STRIKES.lock() {
+        // Ticks start over with every match.
+        l.retain(|o| o.until >= tick && o.from <= tick + 60 * u64::from(TICKS_PER_SECOND));
+        l.push(s);
     }
 }
 
@@ -364,7 +473,7 @@ pub fn strike(id: &str, tick: u64, x: i32, z: i32, speed: f32) {
 pub fn impact(tick: u64, x: i32, z: i32) -> Option<Sfx> {
     let l = STRIKES.lock().ok()?;
     let d = |s: &&Strike| i64::from(s.x - x).pow(2) + i64::from(s.z - z).pow(2);
-    l.iter().filter(|s| (s.from..=s.until).contains(&tick)).min_by_key(|s| d(s)).filter(|s| d(s) < 45_000i64.pow(2)).map(|s| s.hit)
+    l.iter().filter(|s| (s.from..=s.until).contains(&tick) && d(s) < i64::from(s.r).pow(2)).min_by_key(|s| d(s)).map(|s| s.hit)
 }
 
 /* ---------- credits ---------- */
@@ -384,4 +493,88 @@ pub fn credits() -> Vec<[&'static str; 4]> {
             Some([c[1], c[2], lic, *page])
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{menu, Source};
+    use faultline_core::{Command, Faction};
+    use std::collections::HashMap;
+
+    /// A scene to listen to: runs a match without a picture, at its own pace,
+    /// and writes down what the speakers would play.
+    ///
+    /// `FL_SOUND=scene.txt FL_MIX_OUT=scene.wav FL_SFX_LOG=1 cargo test --release sound_scene -- --ignored --nocapture`
+    ///
+    /// One order a line, seconds first: `0 spawn bird 0 c_littlebird -40 8`,
+    /// `2 move bird 10 0`, `2 attack bird tank`, `3 enter men bird`, `4 out bird`,
+    /// `5 cam 0 0 60`, `6 power 0 nightraid 0 0`, `30 end`.
+    #[test]
+    #[ignore]
+    fn sound_scene() {
+        let script = std::fs::read_to_string(std::env::var("FL_SOUND").expect("FL_SOUND=<script>")).unwrap();
+        let mut orders: Vec<(f32, Vec<&str>)> = script.lines().filter_map(|l| l.split_once(' ')).filter_map(|(t, r)| Some((t.parse().ok()?, r.split_whitespace().collect()))).collect();
+        orders.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut setup = menu::Setup::new("dustdevil");
+        for (i, (sl, f)) in setup.slots.iter_mut().zip([Faction::Coalition, Faction::Russia]).enumerate() {
+            sl.kind = if i == 0 { menu::SlotKind::You } else { menu::SlotKind::Ai(0) };
+            sl.faction = Some(f);
+        }
+        setup.slots[0].general = Some("c_ops".into());
+        setup.fog = false;
+        let mut m = crate::start_match(&setup, false).unwrap();
+        m.seats.iter_mut().for_each(|s| s.ai = None);
+        audio::init(audio::Levels { music: 0.0, ..Default::default() });
+        let mut named: HashMap<String, Vec<EntityId>> = HashMap::new();
+        let start = Instant::now();
+        let mut ticks = 0;
+        loop {
+            let t = start.elapsed().as_secs_f32();
+            while orders.first().is_some_and(|o| o.0 <= t) {
+                let (_, o) = orders.remove(0);
+                let n = |k: usize| o[k].parse::<f32>().unwrap();
+                let at = |k: usize| ((n(k) * 1000.0) as i32, (n(k + 1) * 1000.0) as i32);
+                eprintln!("{t:6.2} {}", o.join(" "));
+                let Source::Local(g) = &mut m.src else { unreachable!() };
+                match o[0] {
+                    "spawn" => {
+                        let seat = n(2) as usize;
+                        g.players[seat].credits += 20_000;
+                        let ((x, z), old) = (at(4), g.entities.keys().copied().max());
+                        g.command(seat, Command::SpawnCatalogUnit { unit_id: o[3].into(), x, z }).unwrap();
+                        named.entry(o[1].into()).or_default().extend(g.entities.keys().filter(|k| Some(**k) > old));
+                    }
+                    "move" => {
+                        let (x, z) = at(2);
+                        g.command(0, Command::Move { ids: named[o[1]].clone(), x, z }).unwrap();
+                    }
+                    "attack" => {
+                        g.command(0, Command::Attack { ids: named[o[1]].clone(), target: named[o[2]][0] }).unwrap();
+                    }
+                    "enter" => {
+                        g.command(0, Command::Enter { ids: named[o[1]].clone(), target: named[o[2]][0] }).unwrap();
+                    }
+                    "out" => {
+                        g.command(0, Command::Unload { carrier: named[o[1]][0], one: None }).unwrap();
+                    }
+                    "power" => {
+                        let (x, z) = at(3);
+                        crate::strikes::dev::ready(g, n(1) as usize, o[2]);
+                        g.command(n(1) as usize, Command::ActivatePower { power_id: o[2].into(), x, z }).unwrap();
+                    }
+                    "cam" => (m.cam.x, m.cam.z, m.cam.dist) = (n(1), n(2), n(3)),
+                    "end" => return,
+                    other => panic!("{other}?"),
+                }
+            }
+            while (ticks as f32) < t * TICKS_PER_SECOND as f32 {
+                m.fast_forward(1);
+                ticks += 1;
+            }
+            audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
+            tick(&m);
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+    }
 }

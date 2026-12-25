@@ -240,7 +240,7 @@ pub fn stat_line(d: &Value) -> String {
         }
     }
     if n(&d["w2"], "hard") > 0.0 {
-        p.push(format!("Heavy missile {}", n(&d["w2"], "dmg")));
+        p.push(format!("{} {}", if s(&d["w2"], "type") == "rocket" { "Rockets" } else { "Heavy missile" }, n(&d["w2"], "dmg")));
     }
     if n(d, "speed") > 0.0 {
         p.push(format!("Speed {}", n(d, "speed")));
@@ -251,7 +251,7 @@ pub fn stat_line(d: &Value) -> String {
     // Transports, rider vehicles, garrisons and tunnels.
     if let Some(seats) = ["carry", "ride", "gar", "net"].iter().map(|k| n(d, k)).find(|v| *v > 0.0) {
         let doors = n(d, "doors");
-        p.push(if doors > 0.0 { format!("Seats {seats}, {doors} fire from the doors") } else { format!("Seats {seats}") });
+        p.push(if doors > 0.0 { format!("Seats {seats}, {doors} shoot in flight") } else { format!("Seats {seats}") });
     }
     let pw = n(d, "power");
     if pw > 0.0 {

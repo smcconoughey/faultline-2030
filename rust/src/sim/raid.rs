@@ -11,19 +11,23 @@ const BIRD: &str = "c_littlebird";
 /// The jets need this long, the helicopters follow a second behind.
 const JETS: f64 = 2.0;
 const HELIS: u64 = 3 * TPS;
+/// The lights are out for so many seconds.
+pub const DARK: u32 = 15;
 /// On the ground until the Chinook is back.
-const GROUND: u64 = 45 * TPS;
+pub const GROUND: u64 = 45 * TPS;
 /// It waits this long for stragglers.
-const WAIT: u64 = 7 * TPS;
+pub const WAIT: u64 = 7 * TPS;
 /// One man every so many ticks up the ladder, from this far round it.
 const CLIMB: u64 = 6;
-const REACH: i64 = 9000;
+pub const REACH: i64 = 9000;
+/// The last one aboard is up the ramp after this.
+const RAMP: u64 = 45;
 /// A headquarters counts as held after this, with raiders this close to its
 /// walls and no more of the enemy's than of them.
-const HOLD: u32 = 8 * TICKS_PER_SECOND;
+pub const HOLD: u32 = 8 * TICKS_PER_SECOND;
 const WALLS: i64 = 7000;
 const PRIZE: i32 = 1500;
-const CAPTIVE: u64 = 90 * TPS;
+pub const CAPTIVE: u64 = 90 * TPS;
 /// How far from the target the Little Birds circle.
 const CIRCLE: f64 = 13_000.0;
 
@@ -42,6 +46,39 @@ pub enum Stage {
     Over,
 }
 
+/// What a raid tells the screen, one by one. Times are in ticks from now.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum Beat {
+    /// The lights go out this far round the target; then they are back.
+    Dark { r: i32, ticks: u32 },
+    Light,
+    /// A jet's bomb is on its way to `target`; it hit.
+    Jet { target: EntityId, ticks: u32 },
+    Struck { target: EntityId },
+    /// The helicopters cross the edge here and reach the target in `ticks`.
+    Helicopters { chinook: EntityId, birds: Vec<EntityId>, to: (i32, i32), ticks: u32 },
+    /// The Chinook hovers and lets its men down.
+    Ropes { chinook: EntityId, men: u32 },
+    /// All down. The Chinook is back in `ticks`.
+    Ground { men: u32, ticks: u32 },
+    /// It is back over the edge, and there in `ticks`.
+    Return { chinook: EntityId, ticks: u32 },
+    /// It waits at the pickup point, at most this long.
+    Boarding { chinook: EntityId, ticks: u32 },
+    Aboard { chinook: EntityId, man: EntityId, count: u32 },
+    /// It leaves with so many; it is home; it was shot down.
+    Leaving { chinook: EntityId, men: u32, prisoner: Option<usize> },
+    Home { men: u32 },
+    Lost { prisoner: Option<usize> },
+    /// Raiders are at an enemy headquarters and have its commander in `ticks`;
+    /// they were driven off; they have him.
+    Holding { victim: usize, ticks: u32 },
+    Broken { victim: usize },
+    Prisoner { victim: usize },
+    /// He is off the map: `victim` has no powers until that tick.
+    Captive { victim: usize, until: u64 },
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Raid {
     pub owner: usize,
@@ -50,16 +87,25 @@ pub struct Raid {
     /// Where the helicopters cross the edge of the map.
     pub edge: (i32, i32),
     pub stage: Stage,
-    /// When this stage began.
+    /// When this stage began, and the raid itself.
     pub since: u64,
+    pub called: u64,
+    /// When the Chinook is due back.
+    pub pickup: Option<u64>,
+    /// Air defense the jets go for: when, and where it was last.
+    pub jets: Vec<(EntityId, u64, (i32, i32))>,
     pub chinook: Option<EntityId>,
     pub birds: Vec<EntityId>,
     /// The men it brought.
     pub team: Vec<EntityId>,
+    /// When the last man got aboard.
+    pub climbed: u64,
     /// The Chinook's health while it is off the map.
     pub hp: i32,
     /// The enemy headquarters they hold, and for how many ticks.
     pub held: Option<(EntityId, u32)>,
+    /// Where the Chinook was last.
+    pub last: (i32, i32),
     /// Whose commander they have.
     pub prisoner: Option<usize>,
 }
@@ -80,6 +126,12 @@ pub(super) fn off_way(p: (i32, i32), a: (i32, i32), b: (i32, i32)) -> f64 {
     let k = ((px * dx + pz * dz) / (dx * dx + dz * dz).max(1.0)).clamp(0.0, 1.0);
     let (ex, ez) = (px - dx * k, pz - dz * k);
     (ex * ex + ez * ez).sqrt() / 1000.0
+}
+
+/// Ticks the Chinook needs between the edge and the target.
+fn flight(r: &Raid) -> u64 {
+    let speed = UnitSpec::from_catalog(CHINOOK).map_or(1, |s| s.speed_milli.max(1) as u64);
+    isqrt(sq(r.at, r.edge) as u64) as u64 * TPS / speed
 }
 
 /// A gun or missile that shoots at aircraft first of all.
@@ -141,8 +193,14 @@ impl Game {
         flak.truncate(3);
         let struck: Vec<EntityId> = flak.iter().map(|f| f.1).collect();
         let edge = self.raid_edge(owner, at, &struck);
-        self.lights_out(team, at.0, at.1, r, 15, true);
+        self.lights_out(team, at.0, at.1, r, DARK, true);
+        self.beat(owner, at, Beat::Dark { r, ticks: DARK * TICKS_PER_SECOND });
+        let mut jets = Vec::new();
         for (i, &target) in struck.iter().enumerate() {
+            let ticks = ((JETS + i as f64 * 0.3) * TPS as f64) as u32;
+            let spot = self.entities.get(&target).map_or(at, |t| (t.x, t.z));
+            jets.push((target, self.tick + u64::from(ticks), spot));
+            self.beat(owner, spot, Beat::Jet { target, ticks });
             self.later(
                 JETS + i as f64 * 0.3,
                 powers::Effect::Homing { target, r: 2500, dmg: 900, kind: DamageKind::Missile, team, mk },
@@ -155,11 +213,16 @@ impl Game {
             edge,
             stage: Stage::Called,
             since: self.tick,
+            called: self.tick,
+            pickup: None,
+            jets,
             chinook: None,
             birds: Vec::new(),
             team: Vec::new(),
+            climbed: 0,
             hp,
             held: None,
+            last: edge,
             prisoner: None,
         });
         Ok(())
@@ -203,11 +266,24 @@ impl Game {
         let tick = self.tick;
         let here = |g: &Game, id: EntityId| g.entities.get(&id).is_some_and(|e| e.hp > 0);
         r.birds.retain(|&b| here(self, b));
+        for jet in &mut r.jets {
+            jet.2 = self.entities.get(&jet.0).map_or(jet.2, |t| (t.x, t.z));
+        }
+        while r.jets.first().is_some_and(|j| tick >= j.1) {
+            let (target, _, at) = r.jets.remove(0);
+            self.beat(r.owner, at, Beat::Struck { target });
+        }
+        if tick == r.called + u64::from(DARK) * TPS {
+            self.beat(r.owner, r.at, Beat::Light);
+        }
+        if let Some(e) = r.chinook.and_then(|c| self.entities.get(&c)) {
+            r.last = (e.x, e.z);
+        }
         self.hold_headquarters(r);
         if r.stage != Stage::Over && r.chinook.is_some_and(|c| !here(self, c)) {
             // Shot down. Whoever is on the ground stays there.
             self.next_stage(r, Stage::Over);
-            r.prisoner = None;
+            self.beat(r.owner, r.last, Beat::Lost { prisoner: r.prisoner.take() });
         }
         let since = tick - r.since;
         match (r.stage, r.chinook) {
@@ -234,17 +310,21 @@ impl Game {
                     self.entities.get_mut(id).expect("just made").tac.raid = true;
                 }
                 self.next_stage(r, Stage::Inbound);
+                self.beat(r.owner, r.edge, Beat::Helicopters { chinook: c, birds: r.birds.clone(), to: r.at, ticks: flight(r) as u32 });
             }
             (Stage::Inbound, Some(c)) => {
                 if self.flown(c, r.at) {
                     self.unload(r.owner, c, None).ok();
                     self.next_stage(r, Stage::Roping);
+                    self.beat(r.owner, r.at, Beat::Ropes { chinook: c, men: r.team.len() as u32 });
                 }
             }
             (Stage::Roping, Some(c)) => {
                 let empty = self.entities.get(&c).is_some_and(|e| self.occupants(e).is_empty());
                 if empty || since > 6 * TPS {
                     self.next_stage(r, Stage::Ground);
+                    r.pickup = Some(tick + GROUND);
+                    self.beat(r.owner, r.at, Beat::Ground { men: r.team.len() as u32, ticks: GROUND as u32 });
                 }
             }
             (Stage::Ground, Some(c)) => {
@@ -255,26 +335,29 @@ impl Game {
                 }
             }
             (Stage::Ground, None) => {
-                let speed = UnitSpec::from_catalog(CHINOOK).map_or(1, |s| i64::from(s.speed_milli.max(1)));
-                let way = isqrt(sq(r.at, r.edge) as u64) as i64 * TPS as i64 / speed;
-                if since as i64 + way >= GROUND as i64 {
+                if since + flight(r) >= GROUND {
                     r.chinook = self.raider(r.owner, CHINOOK, r.edge);
                     if let Some(e) = r.chinook.and_then(|c| self.entities.get_mut(&c)) {
                         e.hp = r.hp.clamp(1, e.spec.hp);
                         e.tac.raid = true;
                     }
                     self.next_stage(r, Stage::Return);
-                    self.events.push(GameEvent::RaidPickup { owner: r.owner, at: r.at });
+                    if let Some(c) = r.chinook {
+                        self.beat(r.owner, r.at, Beat::Return { chinook: c, ticks: flight(r) as u32 });
+                    }
                 }
             }
             (Stage::Return, Some(c)) => {
                 if self.flown(c, r.at) {
                     self.next_stage(r, Stage::Boarding);
+                    self.beat(r.owner, r.at, Beat::Boarding { chinook: c, ticks: 2 * WAIT as u32 });
                 }
             }
             (Stage::Boarding, Some(c)) => {
                 self.entities.get_mut(&c).expect("here").tac.hover_until = tick + 2;
-                if since % CLIMB == 0 {
+                if since > 2 * WAIT {
+                    self.next_stage(r, Stage::Out);
+                } else if since % CLIMB == 0 && since + RAMP <= 2 * WAIT {
                     let man = self
                         .entities
                         .values()
@@ -283,16 +366,15 @@ impl Game {
                         .filter(|m| m.1 < REACH * REACH)
                         .min();
                     let c_now = &self.entities[&c];
-                    if self.seats_used(c_now) >= self.seats(c_now) {
-                        self.next_stage(r, Stage::Out);
-                    } else if let Some((_, _, id)) = man {
+                    let full = self.seats_used(c_now) >= self.seats(c_now);
+                    if let Some((_, _, id)) = man.filter(|_| !full) {
                         self.board(vec![(id, c)]);
-                    } else if since > WAIT || r.team.iter().all(|&m| self.entities.get(&m).is_none_or(|e| e.inside == Some(c))) {
+                        r.climbed = tick;
+                        let count = self.entities.get(&c).map_or(0, |e| self.occupants(e).len() as u32);
+                        self.beat(r.owner, r.at, Beat::Aboard { chinook: c, man: id, count });
+                    } else if tick >= r.climbed + RAMP && (full || since > WAIT || r.team.iter().all(|&m| self.entities.get(&m).is_none_or(|e| e.inside == Some(c)))) {
                         self.next_stage(r, Stage::Out);
                     }
-                }
-                if since > 2 * WAIT {
-                    self.next_stage(r, Stage::Out);
                 }
             }
             (Stage::Out, Some(c)) => {
@@ -302,9 +384,15 @@ impl Game {
                     r.chinook = None;
                 }
             }
-            (Stage::Called | Stage::Ground | Stage::Over, _) => {}
+            (Stage::Called | Stage::Over, _) => {}
             // No helicopter to do it with.
             (_, None) => self.next_stage(r, Stage::Over),
+        }
+        if let (Stage::Out, Some(c), true) = (r.stage, r.chinook, r.since == tick) {
+            let men = self.occupants(&self.entities[&c]);
+            // He only comes along with one of those who took him.
+            r.prisoner = r.prisoner.filter(|_| men.iter().any(|m| r.team.contains(m)));
+            self.beat(r.owner, r.at, Beat::Leaving { chinook: c, men: men.len() as u32, prisoner: r.prisoner });
         }
         let leaving = matches!(r.stage, Stage::Out | Stage::Over);
         for (k, b) in r.birds.clone().into_iter().enumerate() {
@@ -316,7 +404,11 @@ impl Game {
                 self.circle(b, r.at, k * 16 + (tick / 45) as usize);
             }
         }
-        r.stage != Stage::Over || !r.birds.is_empty()
+        r.stage != Stage::Over || !r.birds.is_empty() || tick < r.called + u64::from(DARK) * TPS
+    }
+
+    fn beat(&mut self, owner: usize, at: (i32, i32), beat: Beat) {
+        self.events.push(GameEvent::Raid { owner, at, beat });
     }
 
     fn next_stage(&mut self, r: &mut Raid, stage: Stage) {
@@ -371,17 +463,20 @@ impl Game {
             })
             .map(|b| (b.id, b.owner, (b.x, b.z)));
         let Some((hq, victim, at)) = held else {
-            r.held = None;
+            if let Some(b) = r.held.take().and_then(|h| self.entities.get(&h.0)) {
+                let (victim, at) = (b.owner, (b.x, b.z));
+                self.beat(r.owner, at, Beat::Broken { victim });
+            }
             return;
         };
         let n = r.held.filter(|h| h.0 == hq).map_or(0, |h| h.1) + 1;
         r.held = Some((hq, n));
         if n == 1 {
-            self.events.push(GameEvent::RaidHolding { owner: r.owner, victim, at });
+            self.beat(r.owner, at, Beat::Holding { victim, ticks: HOLD });
         } else if n >= HOLD {
             r.held = None;
             r.prisoner = Some(victim);
-            self.events.push(GameEvent::RaidPrisoner { owner: r.owner, victim, at });
+            self.beat(r.owner, at, Beat::Prisoner { victim });
         }
     }
 
@@ -407,14 +502,14 @@ impl Game {
         }
         self.off_map(chinook);
         if !men.is_empty() {
-            self.events.push(GameEvent::RaidHome { owner, men: men.len() as u32 });
+            self.beat(owner, (x, z), Beat::Home { men: men.len() as u32 });
         }
-        if let Some(victim) = r.prisoner.filter(|_| men.iter().any(|m| r.team.contains(m))) {
+        if let Some(victim) = r.prisoner {
             let until = self.tick + CAPTIVE;
             self.players[victim].captive_until = self.players[victim].captive_until.max(until);
             self.players[owner].credits = self.players[owner].credits.saturating_add(PRIZE);
             self.events.push(GameEvent::Cash { owner, at: (x, z), amount: PRIZE });
-            self.events.push(GameEvent::RaidCaptive { owner, victim });
+            self.beat(owner, (x, z), Beat::Captive { victim, until });
         }
     }
 }

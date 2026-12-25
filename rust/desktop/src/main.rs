@@ -61,6 +61,7 @@ mod sites;
 mod soil;
 mod skin;
 mod observe;
+mod ops;
 mod raids;
 mod replays;
 mod riders;
@@ -193,6 +194,8 @@ pub enum Mode {
     FireAt,
     Guard,
     Sweep,
+    /// Helicopters with ropes: pick where the men go down.
+    RopeDown,
     Mission(String),
     Power(String),
     /// Recruiters: pick a civilian to win over.
@@ -960,6 +963,7 @@ impl Match {
                     | faultline_core::GameEvent::EntityDestroyed { .. }
                     | faultline_core::GameEvent::Exited { .. }
                     | faultline_core::GameEvent::ChargeSet { .. }
+                    | faultline_core::GameEvent::Raid { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
                     | faultline_core::GameEvent::CrateOpened { .. }
