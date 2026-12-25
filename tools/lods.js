@@ -8,6 +8,8 @@ await MeshoptSimplifier.ready;
    normal, colour, team/camo/emissive mask, metalness, atlas uv */
 const WEIGHT = [.15, .15, .15, .3, .3, .3, .3, .15, .15, .1, .6, .6], NA = WEIGHT.length;
 const CARD = 2;   /* leaf cards: every one is kept, dropping them would show */
+/* So is a flag over 1.2 m long: its two faces lie in one plane, and thinning ate it whole. Its size is in the roughness (flags.js). */
+const cloth = v => v[9] === 1 && v[15] < 13 && v.readUInt16LE(18) > 32767 && v.readUInt16LE(20) < (v.readUInt16LE(18) > 49151 ? 16400 : 5250) && (v[17] / 255 - (v[17] < 190 ? .5 : .75)) * 9 > 1.2;
 
 /* how far a model's surface may move at each level, metres: finer on small models */
 export function lodErrors(parts) {
@@ -28,7 +30,7 @@ export function simplify({ verts, scale, idx }, err) {
     at[a + 6] = v[13] / 255; at[a + 7] = v[14] / 255; at[a + 8] = v[16] / 255; at[a + 9] = v[15] / 255;
     at[a + 10] = v.readUInt16LE(18) / 65535; at[a + 11] = v.readUInt16LE(20) / 65535;
   });
-  for (let i = 0; i < idx.length; i += 3) (verts[idx[i]][9] === CARD ? cards : solid).push(idx[i], idx[i + 1], idx[i + 2]);
+  for (let i = 0; i < idx.length; i += 3) (verts[idx[i]][9] === CARD || cloth(verts[idx[i]]) ? cards : solid).push(idx[i], idx[i + 1], idx[i + 2]);
   if (!solid.length) return idx;
   const [r] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(solid), pos, 3, at, NA, WEIGHT, null, 0, err, ['ErrorAbsolute', 'Prune', 'Permissive']);
   return Uint32Array.from([...r, ...cards]);

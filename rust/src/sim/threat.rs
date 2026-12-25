@@ -99,7 +99,7 @@ pub(super) enum Phase {
 
 /// From here on attacks are meant to end the match.
 pub(super) fn late(level: u8) -> f64 {
-    [960.0, 900.0, 870.0, 840.0][usize::from(level.min(3))]
+    [960.0, 780.0, 690.0, 660.0][usize::from(level.min(3))]
 }
 
 pub(super) fn phase(level: u8, t: f64) -> Phase {

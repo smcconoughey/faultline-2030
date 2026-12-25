@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 mod abilities;
 mod aircraft;
+pub use abilities::quad_up;
 pub use aircraft::airborne;
 mod ai;
 mod levels;
@@ -16,6 +17,7 @@ mod vision;
 mod field;
 mod bonus;
 mod doctrine;
+mod playbook;
 mod fieldworks;
 pub use fieldworks::{Dig, DigStage, Trench};
 mod economy;
@@ -40,6 +42,8 @@ mod walls;
 mod scrap;
 mod tow;
 mod weapons;
+mod leash;
+mod shift;
 mod wingmen;
 pub mod covert;
 mod airships;
@@ -1362,6 +1366,10 @@ pub struct Game {
     /// Memory of the computer opponents, by seat.
     #[serde(default)]
     pub bots: BTreeMap<usize, BotMemory>,
+    /// What a bot asked for and was refused, by seat: how often in a row and
+    /// until which second it leaves that alone.
+    #[serde(default)]
+    pub refused: BTreeMap<usize, BTreeMap<String, (u32, f64)>>,
     /// Fog of war per team. Empty for games without a map.
     #[serde(default)]
     pub vision: Vision,
@@ -1850,6 +1858,7 @@ impl Game {
             over: false,
             win_team: None,
             bots: BTreeMap::new(),
+            refused: BTreeMap::new(),
             vision: Vision::default(),
             fog: true,
             pending: Vec::new(),
@@ -2213,7 +2222,14 @@ impl Game {
         }
         // Units a mission script puts down are nobody's orders.
         let counts = !cmd.is_debug();
+        let wish = if self.players[owner].bot.is_some() { cmd.wish() } else { None };
+        if wish.as_ref().is_some_and(|w| self.left_alone(owner, w)) {
+            return Err(GameError::InvalidCommand);
+        }
         let done = self.take_order(owner, cmd);
+        if let Some(w) = wish {
+            self.bot_answer(owner, w, done);
+        }
         if done.is_ok() && counts {
             let p = &mut self.players[owner];
             p.orders[usize::from(p.bot.is_some())] += 1;
@@ -3426,7 +3442,7 @@ impl Game {
     /// Whether `owner` may start another one: the right general, and under
     /// the limit for units an army has only so many of (`one`).
     pub fn may_field(&self, owner: usize, def: &serde_json::Value) -> bool {
-        if !self.commands(owner, def) {
+        if !self.commands(owner, def) || def["id"].as_str().is_some_and(|id| self.left_alone(owner, id)) {
             return false;
         }
         let (Some(max), Some(id)) = (def["one"].as_u64(), def["id"].as_str()) else {
@@ -3619,6 +3635,8 @@ impl Game {
             self.update_fieldworks();
             self.update_autonomy();
             self.update_wingmen();
+            self.update_leash();
+            self.update_shift();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -3661,6 +3679,7 @@ impl Game {
         let mut pd_used: Vec<(EntityId, (i32, i32))> = Vec::new();
         let mut era_events: Vec<EntityId> = Vec::new();
         let mut aps_events: Vec<EntityId> = Vec::new();
+        let guards = self.aps_guards();
         let mut flares: Vec<EntityId> = Vec::new();
         let mut new_zones: Vec<FireZone> = Vec::new();
         let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
@@ -3753,7 +3772,7 @@ impl Game {
                 entity.cooldown = entity.cooldown.max(1);
             }
             // Stunned, EMP'd or hacked: guns and tracks stop mid-fight.
-            if entity.emp_ticks > 0 && !airborne(entity) {
+            if (entity.emp_ticks > 0 || leash::cut(entity)) && !airborne(entity) {
                 entity.cooldown = entity.cooldown.max(1);
                 if entity.kind == EntityKind::Unit {
                     entity.path.clear();
@@ -4146,8 +4165,10 @@ impl Game {
                                     amount = amount * weapons::ramp(entity, target) / 1000;
                                     let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
                                     amount = amount * mods.milli / 1000;
-                                    // Ambush: the first shot from hiding hits twice as hard.
-                                    if abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["ghillie"]))
+                                    // Ambush: the first shot from hiding hits twice as hard, a tank's three times.
+                                    if abilities::in_ambush(entity, tick) {
+                                        amount *= 3;
+                                    } else if abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["ghillie"]))
                                         && tick.saturating_sub(entity.still_since) >= 8 * u64::from(TICKS_PER_SECOND)
                                         && entity.fired_at.is_none_or(|f| tick.saturating_sub(f) >= 8 * u64::from(TICKS_PER_SECOND))
                                     {
@@ -4184,6 +4205,12 @@ impl Game {
                                     if mods.aps && !aps_events.contains(&target) {
                                         aps_events.push(target);
                                         amount = 0;
+                                    } else if mods.guided && amount > 0 {
+                                        let t = &snapshot[&target];
+                                        if let Some(by) = doctrine::guard_for(&guards, t, &aps_events) {
+                                            aps_events.push(by);
+                                            amount = 0;
+                                        }
                                     }
                                     if era {
                                         era_events.push(target);
@@ -4966,6 +4993,7 @@ impl Game {
                 e.era_ready = tick + (secs * f64::from(TICKS_PER_SECOND)) as u64;
             }
         }
+        self.keep_station(&snapshot);
         for e in self.entities.values_mut() {
             if snapshot.get(&e.id).is_some_and(|s| s.x != e.x || s.z != e.z) {
                 e.still_since = tick;

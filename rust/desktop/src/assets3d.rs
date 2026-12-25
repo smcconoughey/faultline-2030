@@ -280,7 +280,11 @@ impl Models {
         }
     }
     pub fn get(&self, id: &str) -> Option<usize> {
-        self.by_id.get(id).copied()
+        self.by_id.get(id).copied().or_else(|| {
+            // A house that isn't packed yet: one of its sisters.
+            let (kind, _) = id.strip_prefix("civ:")?.split_once(|c: char| c.is_ascii_digit())?;
+            (0..4).find_map(|k| self.by_id.get(&format!("civ:{kind}{k}:0")).copied())
+        })
     }
 }
 
@@ -396,6 +400,7 @@ pub fn models() -> &'static Models {
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
         crate::marks::add_models(&mut out);
+        crate::homes::add_models(&mut out);
         crate::boulders::add_models(&mut out);
         crate::city::add_models(&mut out);
         crate::scaffold::add_models(&mut out);

@@ -388,7 +388,7 @@ impl Game {
         let site_id = if up { format!("{}_turret", self.players[owner].faction.key()) } else { id };
         let Some(site) = catalog.building(&site_id) else { return };
         let cost = self.cost_for(owner, site) + if up { self.cost_for(owner, gun) } else { 0 };
-        if self.players[owner].credits < cost + 600 || !self.requirements_met(owner, site.get("req")) || (up && !self.requirements_met(owner, gun.get("req"))) {
+        if self.players[owner].credits < cost + 600 + a.saving || !self.requirements_met(owner, site.get("req")) || (up && !self.requirements_met(owner, gun.get("req"))) {
             return;
         }
         let (hot, foes, out) = (self.hot_spots(), self.foes_in_sight(owner), held_edges(a));
