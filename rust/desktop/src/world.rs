@@ -3121,7 +3121,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.rect_filled(Rect::from_min_size(pos2(x, y + 7.0), Vec2::new(w * k, 3.0)), 0.0, theme::hex(0xffe066));
         }
         if !mk.building && e.owner == me && e.stall {
-            theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, 13.0), theme::sig(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
+            let size = if cat::def_of(e).is_some_and(|d| cat::n(d, "leash") > 0.0) { 13.0 } else { 10.0 };
+            theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, size), theme::sig(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
         }
         let dark = e.emp_ticks > 0 && (s || h || e.owner == me);
         if mk.building && e.construction.is_none() && (dark || (e.owner == me && g.players[me].low_power && cat::def_of(e).is_some_and(|d| cat::n(d, "power") < 0.0))) {
