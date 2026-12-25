@@ -285,11 +285,36 @@ fn stump() -> Mesh {
 
 /* ---------- 2. Roadside Infrastructure ---------- */
 
-fn streetlamp() -> Mesh {
+/// The square of earth a street tree stands in, with a stone edge.
+fn tree_pit() -> Mesh {
+    let mut m = Mesh::default();
+    let (a, y) = (0.62, 0.035);
+    m.quad(Vec3::new(-a, y, a), Vec3::new(a, y, a), Vec3::new(a, y, -a), Vec3::new(-a, y, -a), 0x4a3c2c, 250, 0, 0, KIND_PLAIN);
+    for k in 0..4 {
+        let t = k as f32 * std::f32::consts::FRAC_PI_2;
+        m.cube(Vec3::new(t.sin() * 0.7, 0.03, t.cos() * 0.7), Vec3::new(1.56, 0.12, 0.16), t, 0.0, 0x9a968c, 225, 0, 0, KIND_CONCRETE);
+    }
+    m
+}
+
+/// `lit`: the head is a glass bowl that glows upward too, so that from above a
+/// street at night is a string of lights.
+fn streetlamp(lit: bool) -> Mesh {
     let mut m = Mesh::default();
     m.cyl(0.0, 0.0, -0.05, 0.32, 0.22, 0.17, 6, 0x8a8c8e, 220, 0, KIND_CONCRETE);
     m.cyl(0.0, 0.0, 0.3, 5.4, 0.085, 0.052, 6, 0x565c62, 110, 175, KIND_STEEL);
     m.cube(Vec3::new(0.0, 5.52, 0.65), Vec3::new(0.07, 0.07, 1.38), 0.0, -0.14, 0x565c62, 110, 175, 0, KIND_STEEL);
+    if lit {
+        let rings = [(5.3, 0.1), (5.42, 0.25), (5.6, 0.3), (5.78, 0.22), (5.88, 0.07)];
+        for r in rings.windows(2) {
+            for k in 0..8 {
+                let p = |k: usize, (y, r): (f32, f32)| Vec3::new((k as f32 / 8.0 * TAU).cos() * r, y, 1.32 + (k as f32 / 8.0 * TAU).sin() * r);
+                m.quad(p(k + 1, r[0]), p(k, r[0]), p(k, r[1]), p(k + 1, r[1]), 0xffd9a0, 40, 0, 255, KIND_PLAIN);
+            }
+        }
+        m.cyl(0.0, 1.32, 5.86, 5.98, 0.1, 0.04, 6, 0x464c52, 120, 160, KIND_STEEL);
+        return m;
+    }
     m.cube(Vec3::new(0.0, 5.62, 1.32), Vec3::new(0.28, 0.10, 0.48), 0.0, 0.0, 0x464c52, 120, 160, 0, KIND_STEEL);
     m.cube(Vec3::new(0.0, 5.55, 1.32), Vec3::new(0.22, 0.05, 0.36), 0.0, 0.0, 0xffd898, 40, 0, 220, KIND_PLAIN);
     m
@@ -887,7 +912,9 @@ pub fn add_models(out: &mut Models) {
     woodpile().into_model(out, "env:woodpile");
     fallen_log().into_model(out, "env:log");
     stump().into_model(out, "env:stump");
-    streetlamp().into_model(out, "env:lamp");
+    streetlamp(false).into_model(out, "env:lamp");
+    streetlamp(true).into_model(out, "env:lamp_lit");
+    tree_pit().into_model(out, "env:tree_pit");
     utility_pole().into_model(out, "env:pole");
     guardrail().into_model(out, "env:guardrail");
     jersey_barrier().into_model(out, "env:barrier");
