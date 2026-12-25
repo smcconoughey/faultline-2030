@@ -2076,10 +2076,13 @@ impl Game {
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {
-                    // A refinery is worth a longer walk.
+                    // A refinery is worth a longer walk. Up or down a cliff it
+                    // is one.
                     let far = |o: &Objective| {
-                        dist(f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0, base.0, base.1)
+                        let at = (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0);
+                        dist(at.0, at.1, base.0, base.1)
                             * if o.kind == ObjectiveKind::Refinery { 0.7 } else { 1.0 }
+                            * if self.same_level(at, base) { 1.0 } else { 1.5 }
                     };
                     far(p).total_cmp(&far(q))
                 })
