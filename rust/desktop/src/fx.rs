@@ -738,14 +738,14 @@ impl Fx {
         let walk = |t: f32| Vec3::new((t * 7.3).sin(), 0.0, (t * 5.9).cos()) * 0.55;
         for i in 0..n {
             let wait = i as f32 * gap;
-            let mut v = v;
+            let mut v = Volley { tracer: v.tracer.map(|c| c * 1.35), ..v };
             v.to += walk(self.time + wait) + self.any() * 0.22;
             v.scar = v.scar.take().filter(|_| i == 0);
             if i % 4 == 0 {
                 self.later.push((wait, Cue::Muzzle(v)));
             }
             self.count += 1;
-            self.shots.push(Shot { v, t: -wait, dur, arc: 0.0, weave: 0.0, trail: self.count, seen: true, line: (0.045, gap * 260.0 * 0.8), hits: i % 3 == 0 });
+            self.shots.push(Shot { v, t: -wait, dur, arc: 0.0, weave: 0.0, trail: self.count, seen: true, line: (0.048, gap * 260.0 * 0.85), hits: i % 3 == 0 });
         }
         if !v.dark && self.rnd(0.0, 1.0) < 0.35 {
             self.smoke(v.from + d * 0.3, d * 1.2 + Vec3::Y * 0.3, 0.9, 0.2, 0.8, [0.8, 0.79, 0.77], 0.22, 0.2, 1.5);
@@ -1874,6 +1874,9 @@ impl Fx {
                 _ if s.hidden() => {}
                 D::Bullet | D::Autocannon | D::None | D::Cannon if s.seen && (!done || s.t - dt <= 0.0) => {
                     let (w, len) = s.line;
+                    // There and gone within one slow frame: spread along the way, or
+                    // a stream would be a bundle at its end.
+                    let at = if done && s.line.0 < 0.05 { s.at(s.dur * (s.trail as f32 * 0.618).fract()) } else { at };
                     // The head is the round; the rest is where it just was.
                     let len = len.min((at - s.v.from).length() + 0.6);
                     let c = s.v.tracer.map(|c| c * if s.v.kind == D::Cannon { 1.5 } else { 1.1 });
