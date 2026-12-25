@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
 const EMBEDDED_CATALOG: &str = include_str!("../data/catalog.json");
@@ -28,6 +30,34 @@ const EMBEDDED_AUTONOMOUS: &str = include_str!("../data/autonomous.json");
 #[derive(Clone, Debug)]
 pub struct GameCatalog {
     raw: Value,
+}
+
+type ById = HashMap<&'static str, &'static Value, BuildHasherDefault<Fnv>>;
+
+struct Index {
+    units: ById,
+    buildings: ById,
+}
+
+/// FNV-1a: quick for short ids.
+struct Fnv(u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -519,11 +549,30 @@ impl GameCatalog {
     }
 
     pub fn unit(&self, id: &str) -> Option<&Value> {
-        self.raw["units"].get(id)
+        match self.index() {
+            Some(i) => i.units.get(id).copied(),
+            None => self.raw["units"].get(id),
+        }
     }
 
     pub fn building(&self, id: &str) -> Option<&Value> {
-        self.raw["buildings"].get(id)
+        match self.index() {
+            Some(i) => i.buildings.get(id).copied(),
+            None => self.raw["buildings"].get(id),
+        }
+    }
+
+    /// The definitions of the embedded catalog by id. A step of the
+    /// simulation looks up thousands of them.
+    fn index(&self) -> Option<&'static Index> {
+        static INDEX: OnceLock<Index> = OnceLock::new();
+        let all = Self::embedded();
+        std::ptr::eq(self, all).then(|| {
+            INDEX.get_or_init(|| {
+                let of = |kind: &str| all.raw[kind].as_object().into_iter().flatten().map(|(id, d)| (id.as_str(), d)).collect();
+                Index { units: of("units"), buildings: of("buildings") }
+            })
+        })
     }
 
     pub fn upgrade(&self, id: &str) -> Option<&Value> {
