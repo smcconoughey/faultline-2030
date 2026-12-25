@@ -269,7 +269,7 @@ impl Game {
             let flying = self.entities.get(&l.craft).is_some_and(|e| e.owner == l.owner && e.hp > 0);
             if !flying {
                 // The clock starts over; what it carried is lost.
-                if tick <= l.down && l.turned.is_none() && l.unit.is_none() {
+                if tick <= l.down && l.turned.is_none() && l.unit.is_none() && !self.players[l.owner].defeated {
                     if let Some(p) = self.pads.get_mut(&l.pad).filter(|p| p.owner == Some(l.owner)) {
                         (p.wait, p.span) = (EVERY, EVERY);
                         self.events.push(GameEvent::LiftLost { owner: l.owner, pad: l.pad, unit_id: l.load.clone(), at: l.at });
