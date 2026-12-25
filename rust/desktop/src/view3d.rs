@@ -17,6 +17,7 @@ use wgpu::util::DeviceExt;
 pub const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub const MSAA: u32 = 4;
+const SHAPE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SHADOW: u32 = 4096;
 const SHADOW_FAR: u32 = 2048;
 const REFL_W: u32 = 1280;
@@ -68,7 +69,7 @@ pub struct Draw {
 }
 
 impl Draw {
-    /// How far its silhouette has come up, if something hides it.
+    /// How far the line round it has come up, if something hides it.
     pub fn veil(&self) -> f32 {
         (self.inst.team[3] - 1e4).max(0.0) % 2000.0 / 1000.0
     }
@@ -184,8 +185,8 @@ pub struct Frame {
     /// Where loose ground cover piles up.
     pub drift: (u64, Arc<Vec<u8>>, u32),
     pub draws: Vec<Draw>,
-    /// Ground units: also drawn as a silhouette where a building or scenery
-    /// hides them (see veil.rs).
+    /// Ground units: with a line round those a building or scenery hides
+    /// (see veil.rs).
     pub units: Vec<Draw>,
     pub ghosts: Vec<Draw>,
     pub sprites: Vec<crate::fx::Sprite>,
@@ -384,7 +385,11 @@ pub struct Resources {
     model_pipe: wgpu::RenderPipeline,
     ghost_pipe: wgpu::RenderPipeline,
     ghost_depth: wgpu::RenderPipeline,
-    veil_pipes: [wgpu::RenderPipeline; 2],
+    hid_pipe: wgpu::RenderPipeline,
+    veil_pipe: wgpu::RenderPipeline,
+    /// The shapes of hidden units, for the scene's size, made when first needed.
+    hidden: Option<([u32; 2], wgpu::TextureView, wgpu::BindGroup)>,
+    feed_layout: wgpu::BindGroupLayout,
     shadow_pipe: wgpu::RenderPipeline,
     terrain_shadow_pipe: wgpu::RenderPipeline,
     fx_pipe: wgpu::RenderPipeline,
@@ -873,34 +878,22 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let refl_cull = wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Front), ..Default::default() };
     let refl_terrain_pipe = pipe("refl terrain", &main_pl, "vs_terrain", Some("fs_terrain"), &terr_buf, &opaque, true, wgpu::PrimitiveState::default(), no_ms, false);
     let refl_model_pipe = pipe("refl models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, refl_cull, no_ms, false);
-    // Silhouettes: only where something already drawn (buildings, scenery)
-    // lies in front of the unit. Two blends that do not add up, see fs_cap.
-    let veil = |label: &str, fs: &str, operation: wgpu::BlendOperation, write_mask: wgpu::ColorWrites| {
-        let c = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation };
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&main_pl),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_model"), compilation_options: Default::default(), buffers: &model_bufs },
-            primitive: cull,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: ms,
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(fs),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState { color: c, alpha: c }), write_mask })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    let veil_pipes = [veil("veil cap", "fs_cap", wgpu::BlendOperation::Min, wgpu::ColorWrites::ALL), veil("veil fill", "fs_fill", wgpu::BlendOperation::Max, wgpu::ColorWrites::COLOR)];
+    // Hidden units: their shapes, and the line round them laid on the scene.
+    let shape = [Some(wgpu::ColorTargetState { format: SHAPE, blend: None, write_mask: wgpu::ColorWrites::ALL })];
+    let hid_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("hidden units"),
+        layout: Some(&main_pl),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_hid"), compilation_options: Default::default(), buffers: &model_bufs },
+        primitive: cull,
+        depth_stencil: None,
+        multisample: no_ms,
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_hid"), compilation_options: Default::default(), targets: &shape }),
+        multiview_mask: None,
+        cache: None,
+    });
+    // Alpha is left alone: it says how still the scene is.
+    let over = [Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR })];
+    let veil_pipe = pipe("line round hidden units", &main_pl, "vs_veil", Some("fs_veil"), &[], &over, false, wgpu::PrimitiveState::default(), ms, false);
     let shadow_pipe = pipe("shadow", &shadow_pl, "vs_shadow", Some("fs_shadow"), &model_bufs, &[], true, wgpu::PrimitiveState::default(), wgpu::MultisampleState::default(), true);
     let terrain_shadow_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("terrain shadow"),
@@ -1120,7 +1113,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let refl_depth = refl_depth_tex.create_view(&Default::default());
     let refl_feed = post::feed_group(device, &feed_layout, &refl_view);
 
-    let post = Post::new(device, queue, render_state.target_format, &uniform, &s_clamp, &s_cmp, &shadow_far_view, feed_layout);
+    let post = Post::new(device, queue, render_state.target_format, &uniform, &s_clamp, &s_cmp, &shadow_far_view, feed_layout.clone());
     render_state.renderer.write().callback_resources.insert(Resources {
         terrain_pipe,
         grass_pipe,
@@ -1128,7 +1121,10 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         model_pipe,
         ghost_pipe,
         ghost_depth,
-        veil_pipes,
+        hid_pipe,
+        veil_pipe,
+        hidden: None,
+        feed_layout,
         shadow_pipe,
         terrain_shadow_pipe,
         fx_pipe,
@@ -3032,6 +3028,41 @@ impl Frame {
             }
         }
 
+        // The shapes of units out of sight, some 1080 lines high whatever the
+        // scene's size, so the line round them is as thick on any screen.
+        let veiled = &lists.units.0[cull::VEIL];
+        let squares = if veiled.is_empty() { Vec::new() } else { crate::veil::squares(self.units.iter().filter(|d| d.veil() > 0.0).map(|d| cull::bounds(models, d)).map(|b| (vp_unjit * b.c.extend(1.0), b.r)), self.camera.lens) };
+        if let (Some((b, _)), false) = (&res.instances, squares.is_empty()) {
+            let size = res.post.size();
+            if res.hidden.as_ref().is_none_or(|h| h.0 != size) {
+                let n = ((size[1] as f32 / 1080.0).round() as u32).max(1);
+                let shapes = post::view(device, "hidden units", size.map(|v| v.div_ceil(n)), SHAPE, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+                let group = post::feed_group(device, &res.feed_layout, &shapes);
+                res.hidden = Some((size, shapes, group));
+            }
+            let shapes = &res.hidden.as_ref().expect("just made").1;
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hidden units"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: shapes,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&res.hid_pipe);
+            pass.set_bind_group(0, &map.group, &[]);
+            pass.set_bind_group(1, res.post.no_feed(), &[]);
+            pass.set_vertex_buffer(0, res.model_vb.slice(..));
+            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(1, b.slice(..));
+            draw_runs(&mut pass, veiled, meter::Pass::Xray, false);
+        }
+
         let target = res.post.scene.as_ref().expect("made in begin");
         let fog = map.base.fog;
         let exp = map.base.sun[3].max(0.1);
@@ -3062,9 +3093,8 @@ impl Frame {
         });
         pass.set_bind_group(0, &map.group, &[]);
         pass.set_bind_group(1, res.post.feed(), &[]);
-        let (units, veiled) = (&lists.units.0[cull::MAIN], &lists.units.0[cull::VEIL]);
-        // Buildings and scenery first, then the silhouettes of the units
-        // they hide, then the ground and the units themselves on top.
+        let units = &lists.units.0[cull::MAIN];
+        // Buildings and scenery first, then the ground and the units.
         pass.set_pipeline(&res.model_pipe);
         pass.set_vertex_buffer(0, res.model_vb.slice(..));
         pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -3075,10 +3105,6 @@ impl Frame {
         if let Some((b, _)) = &res.instances {
             pass.set_vertex_buffer(1, b.slice(..));
             draw_runs(&mut pass, &lists.draws.0[cull::MAIN], meter::Pass::Main, false);
-            for pipe in res.veil_pipes.iter().filter(|_| !veiled.is_empty()) {
-                pass.set_pipeline(pipe);
-                draw_runs(&mut pass, veiled, meter::Pass::Xray, false);
-            }
         }
         pass.set_pipeline(&res.terrain_pipe);
         draw_terrain(&mut pass, map, &lists.terrain[cull::MAIN], meter::Pass::Main);
@@ -3104,6 +3130,14 @@ impl Frame {
         pass.set_vertex_buffer(0, map.water.0.slice(..));
         if water_on {
             pass.draw(0..map.water.1, 0..1);
+        }
+        if let (Some((.., shapes)), false) = (&res.hidden, squares.is_empty()) {
+            pass.set_pipeline(&res.veil_pipe);
+            pass.set_bind_group(1, shapes, &[]);
+            for run in squares {
+                pass.draw(0..6, run);
+            }
+            pass.set_bind_group(1, res.post.no_feed(), &[]);
         }
         if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
             pass.set_pipeline(&res.fx_pipe);

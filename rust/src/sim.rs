@@ -38,6 +38,7 @@ mod strongholds;
 mod scrap;
 mod tow;
 mod weapons;
+mod wingmen;
 pub mod covert;
 mod airships;
 pub mod bridges;
@@ -3603,6 +3604,7 @@ impl Game {
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
+            self.update_wingmen();
             self.update_fleets();
             self.watch_pressure();
         }

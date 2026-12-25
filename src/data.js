@@ -396,9 +396,13 @@ for (const [id, f, name, r, load] of [['c_stallion', 'coalition', 'King Stallion
   ['m_halo', 'meridian', 'Mi-26TS', 4.6, 'ZBD-03'], ['k_mi17', 'korea', 'Mi-17', 3.2, 'Kumsong Tractor'], ['a_mi17', 'ashfall', 'Mi-17', 3.2, 'Safir 106']])
   u(id, f, name, 'Transport helicopter', `Brings the ${load} to a Reinforcement Pad on a sling. Shoot it down on the way in and the vehicle is lost.`, { hp: 800, speed: 18, cost: 750, time: 1, fly: true, alt: 11, armor: 'air', r, sight: 20, turn: 2, auto: 1, mk: 'heli', mo: { type: id }, tags: ['air', 'heli'] });
 
+/* Flying or announced for about 2030, a further unit of its own for a general; the signature unit stays what it was. */
+const near = (id, gen, ...o) => { const s = GENERALS[gen].sig; sig(id, gen, ...o); GENERALS[gen].sig = s; };
+near('c_f47', 'c_air', 'airfield', .8, 'F-47', 'Air dominance fighter', 'Leads the air battle: two Furies on Escort take off with it and go for what it goes for, and every Fury within 40 of it shoots 25% farther and hits 25% harder. Alone, another jet\'s flares stop most of its missiles. Cannot attack ground targets. Stealth: shows for 4 s when it fires, or while a detector or radar tracks it. Needs a Comms Relay.', { req: 'relay', lead: { n: 2, r: 40 }, stealth: 1, show: 4, hp: 520, speed: 40, cost: 3400, time: 30, fly: true, fw: true, jet: true, alt: 17, ammo: 4, armor: 'air', r: 2.8, turn: 1.5, sight: 48, mk: 'jet', mo: { type: 'f47' }, tags: ['air', 'jet'], w: W('sam', 230, 42, .35, { aa: true, ag: false, proj: 'missile' }) });
+
 /* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
 const OWN = {
-  c_air: ['c_f35', 'c_cca'], c_armor: ['c_guardian'], c_ops: ['c_gunship', 'c_valor'],
+  c_air: ['c_f47', 'c_f35', 'c_cca'], c_armor: ['c_guardian'], c_ops: ['c_gunship', 'c_valor'],
   m_tank: ['m_armata'], m_arty: ['m_smerch'], m_air: ['m_j20', 'm_hive'],
   a_swarm: ['a_shahed'], a_demo: ['a_vbied', 'a_sapper'], a_ghost: ['a_van'],
   b_armour: ['b_ajax', 'b_mlrs'], b_air: ['b_f35b'], b_sf: ['b_sas'],
