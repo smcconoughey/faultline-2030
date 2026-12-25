@@ -28,6 +28,8 @@ pub mod landpad;
 mod losses;
 mod civ;
 mod commandos;
+pub mod raid;
+pub mod sorties;
 mod defense;
 mod motion;
 pub mod naval;
@@ -1021,6 +1023,9 @@ pub struct Player {
     pub door_at: u64,
     #[serde(default)]
     pub called_at: u64,
+    /// A night raid took the commander: no powers until then.
+    #[serde(default)]
+    pub captive_until: u64,
     #[serde(default)]
     pub calls: u32,
     /// Supply trucks bots have shot lately, the tick of the last one, and
@@ -1450,6 +1455,9 @@ pub struct Game {
     pub pads: BTreeMap<u32, landpad::Pad>,
     #[serde(default)]
     pub lifts: Vec<landpad::Lift>,
+    /// Night raids under way (see `raid.rs`).
+    #[serde(default)]
+    pub raids: Vec<raid::Raid>,
     next_id: EntityId,
 }
 
@@ -1625,6 +1633,15 @@ pub enum GameEvent {
     LiftLost { owner: usize, pad: u32, unit_id: String, at: (i32, i32) },
     /// The pad was lost before it got there: it turned back.
     LiftTurned { owner: usize, pad: u32 },
+    /// Night raid: the Chinook is on its way back to `at`.
+    RaidPickup { owner: usize, at: (i32, i32) },
+    /// Raiders have an enemy headquarters surrounded; then they have its
+    /// commander; then he is off the map, and `victim`'s powers with him.
+    RaidHolding { owner: usize, victim: usize, at: (i32, i32) },
+    RaidPrisoner { owner: usize, victim: usize, at: (i32, i32) },
+    RaidCaptive { owner: usize, victim: usize },
+    /// So many came home.
+    RaidHome { owner: usize, men: u32 },
     /// A unit left the map (supply flights).
     Departed {
         id: EntityId,
@@ -1860,6 +1877,7 @@ impl Game {
                     hunted: 0,
                     door_at: 0,
                     called_at: 0,
+                    captive_until: 0,
                     calls: 0,
                     trucks_shot: (0, 0),
                     trucks_safe: 0,
@@ -1900,6 +1918,7 @@ impl Game {
             fleets: BTreeMap::new(),
             pads: BTreeMap::new(),
             lifts: Vec::new(),
+            raids: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -5057,6 +5076,7 @@ impl Game {
             self.update_cargo();
             self.update_pads();
         }
+        self.update_raids();
         self.update_doctrines();
         self.update_economy();
         self.update_losses();
@@ -5356,6 +5376,7 @@ impl Game {
             mix(&mut h, p.power_use as u64);
             mix(&mut h, u64::from(p.low_power));
             mix_text(&mut h, &p.general);
+            mix(&mut h, p.captive_until);
             mix(&mut h, p.xp as u64);
             mix(&mut h, u64::from(p.rank));
             for s in &p.powers {
@@ -5384,6 +5405,9 @@ impl Game {
         }
         if !self.fleets.is_empty() {
             mix_text(&mut h, &format!("{:?}", self.fleets));
+        }
+        for r in &self.raids {
+            mix_text(&mut h, &format!("{r:?}"));
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);
