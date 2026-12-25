@@ -204,8 +204,9 @@ fn open_line(m: &crate::terrain::TerrainMap, from: (i32, i32), eyes: f64, to: (i
     })
 }
 
-/// How many hill guns a bot wants, and from when on, seconds.
-const BOT_GUNS: usize = 2;
+/// How many hill guns a bot wants, and from when on, seconds. Enemies come up
+/// one ramp only now and then: a second gun would stand idle.
+const BOT_GUNS: usize = 1;
 const BOT_FROM: f64 = 240.0;
 
 fn milli(p: P) -> (i32, i32) {
@@ -262,8 +263,7 @@ impl Game {
     }
 
     /// Puts a hill gun, or the Firebase that becomes one, on the edge of the
-    /// bot's own high ground, over the ramp the enemy has to take. One at a
-    /// time, two in all.
+    /// bot's own high ground, over the ramp the enemy has to take.
     pub(super) fn bot_hill_guns(&mut self, owner: usize, builder: EntityId, base: P, foe: P, gate: &levels::Ramp, t: f64) {
         // Looked at every 12 seconds, no two bots at once.
         let turn = self.tick / u64::from(TICKS_PER_SECOND) % 12 == owner as u64 % 12;
