@@ -33,7 +33,7 @@ fn main() {
                 let h = |x: i32, z: i32| g.terrain_height_at(x, z).unwrap_or(0.0);
                 let ground: Vec<&Entity> = g.entities.values().filter(|e| e.owner < n && e.kind == EntityKind::Unit && e.inside.is_none() && e.spec.class != UnitClass::Aircraft).collect();
                 // Under way for 20 s without getting anywhere.
-                let held: Vec<&&Entity> = ground.iter().filter(|e| matches!(e.order, Order::Move { .. } | Order::AttackMove { .. } | Order::Haul { .. } | Order::Build { .. }) && was.get(&e.id).is_some_and(|w| (w.0 - e.x).abs().max((w.1 - e.z).abs()) < 1500)).collect();
+                let held: Vec<&&Entity> = ground.iter().filter(|e| matches!(e.order, Order::Move { .. } | Order::AttackMove { .. } | Order::Haul { phase: HaulPhase::ToPile | HaulPhase::ToDropoff, .. }) && was.get(&e.id).is_some_and(|w| (w.0 - e.x).abs().max((w.1 - e.z).abs()) < 1500)).collect();
                 let crowd = held.iter().map(|e| held.iter().filter(|o| (o.x - e.x).abs().max((o.z - e.z).abs()) < 9000).count()).max().unwrap_or(0);
                 for e in &ground {
                     for (q, s) in g.starts.iter().enumerate() {
@@ -55,6 +55,10 @@ fn main() {
                 was = ground.iter().map(|e| (e.id, (e.x, e.z))).collect();
             }
         }
+        // Same number, same match: to compare two builds on maps where nothing should change.
+        let same = g.entities.values().fold(0xcbf29ce484222325u64, |k, e| [e.id as u64, e.x as u64, e.z as u64, e.hp as u64].iter().fold(k, |k, v| (k ^ v).wrapping_mul(0x100000001b3)));
+        let wells: Vec<usize> = (0..n).map(|i| g.objectives.iter().filter(|o| o.owner == Some(i)).count()).collect();
+        println!("  sites held {wells:?}, state {same:x}");
         println!("{map} seed {seed}: {:.1} min, winner {:?}, over {}, lost {lost:?}, seen in enemy base {far:?}, {:.2} ms a tick, worst {slow:.0}", g.tick as f64 / 1800.0, g.win_team, g.over, t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
     }
 }
