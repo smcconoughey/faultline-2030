@@ -259,6 +259,16 @@ pub struct BotMemory {
     /// Last time enemies were seen near its buildings.
     #[serde(default = "never")]
     pub danger_at: f64,
+    /// The war for sites (`holdings.rs`): who is out, who stays at one until
+    /// when, what it remembers of each, and whether it lacks men to take them.
+    #[serde(default)]
+    pub parties: Vec<super::holdings::Party>,
+    #[serde(default)]
+    pub sentries: BTreeMap<EntityId, f64>,
+    #[serde(default)]
+    pub claims: BTreeMap<u32, super::holdings::Claim>,
+    #[serde(default)]
+    pub men_short: bool,
 }
 
 fn never() -> f64 {
@@ -1550,6 +1560,9 @@ impl Game {
                     if sharp {
                         score *= super::waves::counters(def, &a.seen_army);
                     }
+                    if a.men_short && has_k("capt") && list_cost < 400.0 {
+                        score *= 4.0;
+                    }
                     // A base on high ground is taken from the air and from afar.
                     if uphill {
                         let (air, far) = if sharp { (1.6, 1.35) } else { (1.25, 1.15) };
@@ -1579,6 +1592,7 @@ impl Game {
                 }
                 if let (Some((bd, _)), Some((td, _))) = (best, top) {
                     if bd["id"] != td["id"]
+                        && !(a.men_short && truthy(&bd["capt"]))
                         && self.cost_for(owner, bd) * 10 < self.cost_for(owner, td) * 6
                         && army.len() >= 6
                         && self.bot_random() < 0.75
@@ -1653,7 +1667,7 @@ impl Game {
                 let mut ids: Vec<EntityId> = army
                     .iter()
                     .filter(|e| {
-                        !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing | Stance::Raid | Stance::Hold))
+                        !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing | Stance::Raid | Stance::Hold | Stance::Ground))
                             && !e.targeting()
                             && (e.idle()
                                 || (matches!(e.order, Order::Move { .. })
@@ -2096,7 +2110,6 @@ impl Game {
             if !hot {
                 self.bot_help(owner, a, &army, base, t);
             }
-            self.bot_pads(owner, a, &army, base, hot, t);
         }
         if self.tick % 90 < 15 {
             let far: Vec<EntityId> = defenders
@@ -2125,73 +2138,11 @@ impl Game {
         // Ships: naval yard, fleet and sorties (naval.rs).
         self.bot_navy(owner, level, a, base, foe_home, t);
 
-        // Heavy batteries: take them, guard them, keep out of their reach.
-        self.bot_battery(owner, level, a, &army, base, gather, t);
+        // Out of the reach of enemy guns.
+        self.bot_battery(owner, a, &army, gather, t);
 
-        // Sites: send capture infantry to the nearest one not yet ours
-        // (three at a time when strategic points count).
-        if t > a.capture_at {
-            a.capture_at = t + 15.0;
-            let capturers: Vec<&Seen> = army.iter().copied().filter(|e| e.flag("capt")).collect();
-            let busy: Vec<u32> = capturers
-                .iter()
-                .filter_map(|e| match e.order {
-                    Order::Capture { objective } => Some(objective),
-                    _ => None,
-                })
-                .collect();
-            let refineries = level >= 2 && self.vp.on;
-            let limit = if self.vp.on { 3 } else { 2 };
-            // Nobody waits on the beach for an island: that is the landing
-            // craft's work (naval.rs).
-            if t > a.walks_at {
-                a.walks_at = t + 240.0;
-                a.on_foot = self.bot_walks((milli(base.0), milli(base.1)));
-            }
-            let best = self
-                .objectives
-                .iter()
-                .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k))
-                .filter(|o| o.kind != ObjectiveKind::Refinery || refineries)
-                .filter(|o| !o.held_by_squad())
-                .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
-                .filter(|o| !busy.contains(&o.id))
-                .min_by(|p, q| {
-                    // The best sites are worth a longer walk. Up or down a
-                    // cliff it is one.
-                    let far = |o: &Objective| {
-                        let at = (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0);
-                        dist(at.0, at.1, base.0, base.1)
-                            * match o.kind {
-                                ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 0.6,
-                                ObjectiveKind::Refinery | ObjectiveKind::Battery | ObjectiveKind::Pad => 0.7,
-                                ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 0.85,
-                                _ => 1.0,
-                            }
-                            * if self.same_level(at, base) { 1.0 } else { 1.5 }
-                    };
-                    far(p).total_cmp(&far(q))
-                })
-                .map(|o| (o.id, f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0));
-            if let Some((objective, ox, oz)) = best {
-                let unit = capturers
-                    .iter()
-                    .filter(|e| a.stance.get(&e.id) != Some(&Stance::Capture) || e.idle())
-                    .min_by(|p, q| dist(p.x, p.z, ox, oz).total_cmp(&dist(q.x, q.z, ox, oz)));
-                if let Some(unit) = unit {
-                    if busy.len() < limit {
-                        a.stance.insert(unit.id, Stance::Capture);
-                        let _ = self.command(
-                            owner,
-                            Command::Capture {
-                                ids: vec![unit.id],
-                                objective,
-                            },
-                        );
-                    }
-                }
-            }
-        }
+        // Sites: parties take them, hold them and win them back.
+        self.bot_sites(owner, level, a, &army, base, gather, hot, t);
         Ok(())
     }
 }
@@ -2684,7 +2635,7 @@ impl Game {
                 .copied()
                 .filter(|e| {
                     e.flag("eng")
-                        && stance(a, e.id) != Some(Stance::Capture)
+                        && !matches!(stance(a, e.id), Some(Stance::Capture | Stance::Ground))
                         && !e.sweeping
                         && !matches!(e.order, Order::Build { .. } | Order::Capture { .. })
                 })
@@ -2790,7 +2741,7 @@ impl Game {
                 .iter()
                 .copied()
                 .filter(|e| {
-                    !matches!(stance(a, e.id), Some(Stance::Attack | Stance::Capture | Stance::Landing | Stance::Raid | Stance::Hold))
+                    !matches!(stance(a, e.id), Some(Stance::Attack | Stance::Capture | Stance::Landing | Stance::Raid | Stance::Hold | Stance::Ground))
                         && e.def["armor"] == "inf"
                         && e.armed()
                         && !matches!(e.order, Order::Enter { .. } | Order::Capture { .. })
