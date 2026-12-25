@@ -848,7 +848,7 @@ fn mirrored(i: TV) -> vec4<f32> {
       r = mix(r, 0.85, creep);
     } else {
       let edge = drift(e1 + 0.05, mix(0.9, 0.35, white) + (1.0 - left) * hw, p, nb.b);
-      let creep = max(edge, 0.8 * tongue(e1, hw * 0.6, p, gx.xz, gy.xz, nb.b)) * (1.0 - town) * 0.85;
+      let creep = max(edge, 0.8 * tongue(e1, hw * 0.6, p, gx.xz, gy.xz, nb.b) * (1.0 - white)) * (1.0 - town) * 0.85;
       c = mix(c, col, creep);
       r = mix(r, rg, creep);
     }

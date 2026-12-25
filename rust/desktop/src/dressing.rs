@@ -143,7 +143,11 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         for k in 0..model.parts.len() {
             let mut inst = Inst::new(m);
             inst.tint = tint;
-            inst.dust = dust;
+            // Without a colour of its own a thing weathers as the houses do;
+            // small stones stay dark, or they would show as specks.
+            if dust != [0.0; 4] || tint[3] < 2.5 || id.starts_with("rock:") {
+                inst.dust = dust;
+            }
             out.push(Draw {
                 part: model.first + k as u32,
                 inst,
