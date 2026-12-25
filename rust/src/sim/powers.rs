@@ -1001,6 +1001,7 @@ impl Game {
                 }
             }
             Effect::Jam { team, x, z, r } => {
+                self.hush_batteries(team, x, z, r, 15);
                 let until = self.tick + 30 * TPS;
                 let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
                 let smart: Vec<bool> = (0..teams.len()).map(|p| self.smart(p)).collect();
@@ -1499,6 +1500,7 @@ impl Game {
                 } else {
                     (10, false)
                 };
+                self.hush_batteries(team, x, z, r, secs);
                 let hit: Vec<(EntityId, usize)> = self
                     .entities
                     .values()
