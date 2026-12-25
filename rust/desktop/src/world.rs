@@ -32,8 +32,9 @@ pub struct WorldCache {
     fow: Vec<f32>,
     fow_out: Arc<Vec<u8>>,
     fow_ver: u64,
-    /// Tracks units press into loose ground.
+    /// Wear and soot on the ground, and the tracks vehicles press into it.
     trail: crate::weather::Trail,
+    tracks: crate::tracks::Tracks,
     /// Birds in the air.
     life: crate::life::Life,
     /// A city that goes on living by night.
@@ -558,6 +559,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let again = std::mem::take(&mut m.world.wound_back);
     if again {
         m.world.trail.clear();
+        m.world.tracks.clear();
         m.world.fx.unburn();
     }
     for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
@@ -1468,7 +1470,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         // What the map comes with is lit already.
         if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot") {
-            let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi)));
+            let half = def.filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)).map(cat::halves);
+            let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
             if let Some(p) = fit.door {
                 m.world.fx.dot(base.transform_point3(p), [1.0, 0.8, 0.52], 0.45);
             }
@@ -1630,26 +1633,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 nav.aircraft(&mut m.world.fx, &base, mk == "drone" && r < 1.2, e.id as u32, time);
             }
         }
+        if !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) && !on_bridge(g, x, z) {
+            m.world.tracks.roll(models, mi, e.id as u32, (x, z, rot), scale, time);
+        }
         if !building && !ship && !flies && moving > 0.08 && (!fogged || g.sees(team, e)) {
-            // Loose ground remembers who crossed it: two ruts under a
-            // vehicle, a footpath under infantry, and the stuff itself
+            // Where many go the ground wears bare, and the stuff itself is
             // thrown up behind.
             let r = def.map_or(1.4, |d| cat::n(d, "r")).max(0.5) as f32;
-            let (fwd, side) = (Vec3::new(rot.sin(), 0.0, rot.cos()), Vec3::new(rot.cos(), 0.0, -rot.sin()));
+            let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
             // Every step of the way since the last frame, however long that was.
             let gone = ((x - from_x).powi(2) + (z - from_z).powi(2)).sqrt().min(6.0);
             let steps = if gone < 6.0 { (gone / 0.35).ceil().max(1.0) as u32 } else { 1 };
             for i in 1..=steps {
                 let t = i as f32 / steps as f32;
                 let (cx, cz) = (from_x + (x - from_x) * t, from_z + (z - from_z) * t);
-                if mk == "inf" {
-                    m.world.trail.press(half, cx, cz, 0.45, 0.55, gone / steps as f32 * 0.5);
-                } else {
-                    for k in [-1.0, 1.0] {
-                        let p = Vec3::new(cx, 0.0, cz) - fwd * r * 0.3 + side * k * r * 0.5;
-                        m.world.trail.press(half, p.x, p.z, r * 0.24, 1.0, gone / steps as f32);
-                    }
-                }
+                let (wide, k) = if mk == "inf" { (0.45, 0.2) } else { (r * 0.7, 1.0) };
+                m.world.trail.press(half, cx, cz, wide, k, gone / steps as f32);
             }
             let paved = map_paved.as_ref().is_some_and(|f| f(x, z));
             if gy < 0.2 && mk == "inf" && m.world.map3d.as_ref().is_some_and(|(_, w)| w.height(x, z) < 0.12) {
@@ -2004,6 +2003,19 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             });
         }
     }
+    if dark {
+        // The bulbs of the bases' masts and gates; what they light is in night.rs.
+        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0) {
+            let (p, k) = if id == "env:mast" { (Vec3::new(0.0, 7.6, 0.4), 1.0) } else if id.starts_with("env:gate") { (Vec3::new(2.5, 2.0, 0.0), 0.7) } else { continue };
+            let mut p = at.transform_point3(p);
+            if !in_sight((p.x * 1000.0) as i32, (p.z * 1000.0) as i32) {
+                continue;
+            }
+            p.y += ground(g, p.x, p.z);
+            m.world.fx.dot(p, [1.0 * k, 0.84 * k, 0.58 * k], 0.7);
+            m.world.fx.dot(p, [0.12 * k, 0.1 * k, 0.065 * k], 3.4);
+        }
+    }
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     // Over a trench a burnt patch would span the slot like a sheet.
     let digs = m.world.digs.clone();
@@ -2033,6 +2045,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.trail.burn(half, p.x, p.z, size * 0.5);
     }
     let trail = m.world.trail.frame(dt);
+    let tracks = m.world.tracks.frame(&camera, time);
     // Cover piles against the buildings this side knows of.
     let drift = match &map_look {
         Some((look, w)) => {
@@ -2053,14 +2066,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     };
     let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
     if dark {
-        // The bulbs of the bases' masts and gates; what they light is in night.rs.
-        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0) {
-            let (p, k) = if id == "env:mast" { (Vec3::new(0.0, 7.6, 0.4), 1.0) } else if id.starts_with("env:gate") { (Vec3::new(2.5, 2.0, 0.0), 0.7) } else { continue };
-            let mut p = at.transform_point3(p);
-            p.y += ground(g, p.x, p.z);
-            m.world.fx.dot(p, [1.0 * k, 0.84 * k, 0.58 * k], 0.7);
-            m.world.fx.dot(p, [0.12 * k, 0.1 * k, 0.065 * k], 3.4);
-        }
         m.world.fx.fires(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), &mut scene);
     }
     let painter = ui.painter_at(rect);
@@ -2073,6 +2078,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 map_id: m.map_id.clone(),
                 fow,
                 trail,
+                tracks,
                 drift,
                 draws,
                 units,
@@ -2742,7 +2748,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let warn = hurts && ours > 0;
                 let t = theme::txt(&format!("{}  ·  {}", line(foes, "enemy"), line(ours, "yours")), theme::font(theme::W::Bold, 12.0), if warn { theme::hex(0xffb0a0) } else { Color32::WHITE });
                 let size = t.size(ui.ctx()) + Vec2::new(16.0, 8.0);
-                let y = (low.y + 8.0 + size.y / 2.0).min(rect.bottom() - theme::sizes(rect.width()).bar - size.y);
+                let below = |r: &&Rect| r.top() > rect.center().y && (r.left()..r.right()).contains(&mid);
+                let floor = m.hud.panels.iter().filter(below).map(|r| r.top()).fold(rect.bottom() - theme::sizes(rect.width()).bar, f32::min);
+                let y = (low.y + 8.0 + size.y / 2.0).min(floor - size.y);
                 let chip = Rect::from_center_size(pos2(mid, y), size);
                 painter.rect_filled(chip, 4.0, theme::hexa(0x05080bd8));
                 painter.rect_stroke(chip, 4.0, Stroke::new(1.0, if warn { theme::bad() } else { theme::alpha(c, 0.7) }), egui::StrokeKind::Inside);

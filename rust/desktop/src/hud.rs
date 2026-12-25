@@ -698,6 +698,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
         b.key = u8::try_from(i).ok().filter(|i| *i < 12).and_then(|i| keys::cap(Action::Cmd(i)));
     }
     keyboard(ui, m, &buttons);
+    if m.overlay == Overlay::None {
+        use egui::PointerButton::{Primary, Secondary};
+        let clicks = ui.input(|i| i.events.iter().filter(|e| matches!(e, egui::Event::PointerButton { button: Primary | Secondary, pressed: true, .. })).count());
+        (0..clicks).for_each(|_| m.acted());
+    }
 
     let p = ui.painter().clone();
     m.hud.panels.clear();
@@ -1235,7 +1240,8 @@ fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     let Some((f, start)) = &mut m.brief else { return };
     let now = Instant::now();
     let age = now.duration_since(*start.get_or_insert(now)).as_secs_f32();
-    if age > HOLD || m.ended.is_some() {
+    // A mission has its own briefing.
+    if age > HOLD || m.ended.is_some() || m.camp.is_some() {
         m.brief = None;
         return;
     }
@@ -1528,6 +1534,16 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
         }
         if crate::observe::key(m, key, mods) {
             continue;
+        }
+        // A key that stands in for a click counts as one; the camera's do not.
+        use Action as A;
+        if !matches!(
+            hit,
+            None | Some(Press::Do(
+                A::PanLeft | A::PanRight | A::PanUp | A::PanDown | A::ZoomIn | A::ZoomOut | A::RotateLeft | A::RotateRight | A::CombatCam | A::LastAlert | A::Fold | A::Perf
+            ))
+        ) {
+            m.acted();
         }
         let act = match hit {
             Some(Press::AddGroup(d)) => {
@@ -2676,10 +2692,11 @@ fn power_tip(m: &Match, i: usize, s: &faultline_core::PowerSlot) -> Tip {
     } else {
         "Faction power"
     };
+    let key = u8::try_from(i).ok().filter(|i| *i < 9).map_or(String::new(), |i| keys::hint(Action::Power(i)));
     let rech = (s.max as f64 / 4.0 / faultline_core::TICKS_PER_SECOND as f64).round();
     Tip {
         title: pdef.map_or(s.id.as_str(), |d| cat::s(d, "name")).into(),
-        cls: format!("{cls} · F{}", i + 1),
+        cls: if key.is_empty() { cls.into() } else { format!("{cls} · {key}") },
         desc: format!("{} Recharge time {rech} s.", pdef.map_or("", |d| cat::s(d, "desc"))),
         req: if m.src.game().power_locked(m.me, s) { lock_text(m, s) } else { String::new() },
         ..Default::default()
@@ -2723,7 +2740,9 @@ fn tray(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, sz: 
     let mut arm = None;
     for (i, slot) in pows.iter().enumerate() {
         let r = s.mount(l, i, pows.len());
-        let hit = Rect::from_min_size(r.min + Vec2::new(4.0, 2.0) * s.k, Vec2::new(98.0, 58.0) * s.k);
+        // The column at the edge of the screen takes clicks right up to it.
+        let to = if r.left() < l.rack.x { r.left() + 102.0 * s.k } else { r.right() };
+        let hit = Rect::from_min_max(r.min + Vec2::new(4.0, 2.0) * s.k, pos2(to, r.top() + 60.0 * s.k));
         m.hud.panels.push(hit);
         let resp = ui.interact(hit, ui.scope_id().with(("pw", i)), Sense::click());
         let (label, st) = power_state(m, slot);
@@ -3142,7 +3161,14 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let name = d.map_or("Unit", |d| cat::s(d, "name")).to_owned();
         let mut cls = d.map_or("", |d| cat::s(d, "cls")).to_owned();
         if o.vet > 0 && o.kind == EntityKind::Unit {
-            cls += &format!(" · {} “{}”", faultline_core::RANKS[usize::from(o.vet.min(3))].0, crate::career::callsign(o.id));
+            // The console has the health figures on this line; what the unit
+            // is stands in the tooltip.
+            if metal.is_some() {
+                cls.clear();
+            } else {
+                cls += " · ";
+            }
+            cls += &format!("{} “{}”", faultline_core::RANKS[usize::from(o.vet.min(3))].0, crate::career::callsign(o.id));
             if o.kills > 0 {
                 cls += &format!(" · {} kill{}", o.kills, if o.kills == 1 { "" } else { "s" });
             }
@@ -3157,15 +3183,21 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     let (hp, mx) = es.iter().fold((0i64, 0i64), |(a, b), e| (a + i64::from(e.hp.max(0)), b + i64::from(e.spec.hp)));
     let k = if mx > 0 { hp as f32 / mx as f32 } else { 0.0 };
     let cls = if one.is_some() { cls } else { format!("{cls} · {:.0}% health", k * 100.0) };
-    let nr = theme::fit_line(txt(&name, font(W::Bold, 17.0), tx).spaced(0.02), data.width(), &ctx).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
+    // A group on the console has both on one line, which leaves its types more room.
+    let beside = (metal.is_some() && one.is_none()).then(|| txt(&cls, font(W::Semi, 11.0), acc));
+    let taken = beside.as_ref().map_or(0.0, |t| t.size(&ctx).x + 8.0);
+    let nr = theme::fit_line(txt(&name, font(W::Bold, 17.0), tx).spaced(0.02), data.width() - taken, &ctx).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
     y = nr.bottom() + 1.0;
+    if let Some(t) = &beside {
+        t.paint(p, pos2(data.right(), nr.bottom() - 2.0), Align2::RIGHT_BOTTOM);
+    }
     // On the console the figures stand beside the class, over a thin bar.
     let mut room = data.width();
     if one.is_some() && metal.is_some() {
         let ht = txt(&format!("{} / {}", theme::thousands(hp), theme::thousands(mx)), font(W::Bold, 11.0), tx);
         room -= ht.paint(p, pos2(data.right(), y), Align2::RIGHT_TOP).width() + 8.0;
     }
-    if !cls.is_empty() {
+    if !cls.is_empty() && beside.is_none() {
         let t = theme::fit_line(txt(&cls, font(W::Semi, 11.0), acc), room, &ctx);
         y = t.paint(p, pos2(data.left(), y), Align2::LEFT_TOP).bottom() + if metal.is_some() { 2.0 } else { 4.0 };
     }
@@ -3195,7 +3227,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         if let Some(h) = g.terrain_height_at(o.x, o.z) {
             if let Some(edge) = crate::world::high_ground(o, h) {
                 let t = edge.chip_text();
-                let tt = txt(&t, font(W::Bold, 10.0), hex(0x1a1204)).spaced(0.08);
+                let tt = theme::fit_line(txt(&t, font(W::Bold, 10.0), hex(0x1a1204)).spaced(0.08), data.width() - 16.0, &ctx);
                 let sz = tt.size(&ctx);
                 // Beside the health bar when it fits, else on a row of its own.
                 let beside = hr.right() + 10.0 + sz.x + 16.0 < data.right();
@@ -3234,9 +3266,11 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                     }
                     let k = u.hp as f32 / u.spec.hp.max(1) as f32;
                     p.rect_filled(Rect::from_min_size(cr.min, Vec2::new(cr.width() * k, 3.0)), 0.0, theme::hp_col(k));
-                    let nb = Rect::from_min_max(pos2(cr.left(), cr.bottom() - 11.0), cr.max);
-                    p.rect_filled(nb, 0.0, hexa(0x000000aa));
-                    txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::tx()).width(step - 6.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
+                    if step > 40.0 {
+                        let nb = Rect::from_min_max(pos2(cr.left(), cr.bottom() - 11.0), cr.max);
+                        p.rect_filled(nb, 0.0, hexa(0x000000aa));
+                        txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::tx()).width(step - 6.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
+                    }
                     theme::outline(p, cr, 5.0, 2.0, if resp.hovered() { acc } else { theme::line() });
                     if resp.clicked() {
                         out = Some(uid);
@@ -3272,7 +3306,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         }
         if let (Some(r), true) = (&o.research, o.owner == m.me) {
             let n = if r.upgrade { cat::upgrade(&r.id).map_or("", |u| cat::s(u, "name")) } else { cat::power(&r.id).map_or("", |u| cat::s(u, "name")) };
-            chips.push(("Researching".into(), format!("{n} {}%", ((1.0 - r.ticks_left as f32 / r.ticks_total.max(1) as f32) * 100.0) as i32)));
+            chips.push(("Researching".into(), format!("{}% {n}", ((1.0 - r.ticks_left as f32 / r.ticks_total.max(1) as f32) * 100.0) as i32)));
         }
         if let Some(c) = &o.construction {
             chips.push(("Construction".into(), format!("{}%", (c.ticks_done as f32 / c.ticks_required.max(1) as f32 * 100.0) as i32)));
@@ -3283,25 +3317,30 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         if o.emp_ticks > 0 {
             chips.push(("Disabled".into(), format!("{}s", o.emp_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
         }
+        // Where each stands, in rows as wide as the card.
+        let mut set: Vec<(theme::Txt, theme::Txt, Rect)> = Vec::new();
+        let mut at = Vec2::ZERO;
+        for (label, val) in &chips {
+            let lt = txt(label, font(W::Semi, 9.5), dim).spaced(0.06).upper();
+            let vt = txt(val, font(if metal.is_some() { W::Semi } else { W::Regular }, 11.0), tx);
+            let w = lt.size(&ctx).x + 5.0 + vt.size(&ctx).x + 16.0;
+            if at.x + w > data.width() && at.x > 0.0 {
+                at = Vec2::new(0.0, at.y + 20.0);
+            }
+            set.push((lt, vt, Rect::from_min_size(at.to_pos2(), Vec2::new(w, 17.0))));
+            at.x += w + 4.0;
+        }
+        let foot = if set.is_empty() { 0.0 } else { at.y + 21.0 };
         if let Some(d) = d.filter(|_| (seats == 0 || o.owner != m.me) && (o.production.is_empty() || o.owner != m.me)) {
             let line = font(W::Regular, 12.0).size * 1.38;
-            let foot = chips.len().div_ceil(3) as f32 * 21.0;
             let rows = ((data.bottom() - y - foot) / line).floor().min(4.0) as usize;
             if rows > 0 {
                 let dt = txt(cat::s(d, "desc"), font(W::Regular, 12.0), dim).width(data.width()).rows(rows);
                 y = dt.paint(p, pos2(data.left(), y), Align2::LEFT_TOP).bottom() + 4.0;
             }
         }
-        let mut cx = data.left();
-        for (label, val) in &chips {
-            let lt = txt(label, font(W::Semi, 9.5), dim).spaced(0.06).upper();
-            let vt = txt(val, font(if metal.is_some() { W::Semi } else { W::Regular }, 11.0), tx);
-            let w = lt.size(&ctx).x + 5.0 + vt.size(&ctx).x + 16.0;
-            if cx + w > data.right() && cx > data.left() {
-                cx = data.left();
-                y += 20.0;
-            }
-            let cr = Rect::from_min_size(pos2(cx, y), Vec2::new(w, 17.0));
+        for (lt, vt, cr) in &set {
+            let cr = cr.translate(Vec2::new(data.left(), y));
             if metal.is_some() {
                 p.rect_filled(cr, 1.0, hex(0x0c0f0c));
                 p.rect_filled(Rect::from_min_size(cr.min, Vec2::new(2.0, cr.height())), 0.0, theme::line());
@@ -3311,11 +3350,8 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             }
             let l = lt.paint(p, pos2(cr.left() + 8.0, cr.center().y), Align2::LEFT_CENTER);
             vt.paint(p, pos2(l.right() + 5.0, cr.center().y), Align2::LEFT_CENTER);
-            cx += w + 4.0;
         }
-        if !chips.is_empty() {
-            y += 21.0;
-        }
+        y += foot;
         // Production queue.
         if o.kind == EntityKind::Building && o.owner == m.me && !o.production.is_empty() {
             let mut qx = data.left();
@@ -3410,7 +3446,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             p.rect_filled(Rect::from_min_size(qr.min, Vec2::new(tw * k, 3.0)), 0.0, theme::hp_col(k));
             let nt = txt(&list.len().to_string(), font(W::Bold, 11.0), theme::tx());
             let ns = nt.size(&ctx);
-            let br = Rect::from_min_size(pos2(qr.right() - 2.0 - ns.x.max(8.0) - 8.0, qr.top() + 5.0), Vec2::new(ns.x.max(8.0) + 8.0, 14.0));
+            let br = Rect::from_min_size(pos2(qr.right() - 2.0 - ns.x.max(8.0) - 8.0, qr.top() + if th < 30.0 { 0.0 } else { 5.0 }), Vec2::new(ns.x.max(8.0) + 8.0, 14.0));
             p.rect_filled(br, 7.0, hexa(0x000000cc));
             nt.paint(p, br.center(), Align2::CENTER_CENTER);
             match metal {

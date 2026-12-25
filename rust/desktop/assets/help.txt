@@ -127,7 +127,7 @@ Each nation is a different answer to the same sentence.
 
 # Multiplayer
 
-**Hosting.** Open Multiplayer, pick Host a game, choose the map and seats, then open the game. The lobby shows an invite: send it to everyone joining, on your network or over the internet.
+**Hosting.** Open Multiplayer, pick Host a game, and you are in the lobby. It shows an invite: send it to everyone joining, on your network or over the internet. Set the map there, and give each start to a player, an AI or nobody. AIs take any faction, general, team and difficulty. Click a start on the map to begin there. Seats still open when you start are left out.
 
 **Joining.** Paste the host's invite and press Join, or click a game found on your network. Press Watch instead to observe: no seat, the whole map revealed.
 
