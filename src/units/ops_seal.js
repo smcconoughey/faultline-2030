@@ -16,11 +16,11 @@ export const STANCE = { yaw: -.2, twist: -.1 }, HOLD = [[-.138, 1.29, .262], .03
 const stack = (b, rows, x, col, e = 4, n = 16) => b.loft(rows.map(([y, w, d, z]) => ({ at: y, pts: Array.from({ length: n }, (_, i) => { const a = -(i + .5) / n * TAU, q = v => Math.sign(v) * Math.abs(v) ** (2 / e); return [x + q(Math.cos(a)) * w / 2, z + d / 2 + q(Math.sin(a)) * d / 2]; }) })), 0, 0, 0, col, { axis: 'y', crease: .75 });
 /* paint and tape in the side's colour, rubbed thin at the edges */
 const worn = (p, mid) => (mid ? .22 : .05) + (mid ? .42 : .24) * sstep(.3, .62, noise(p[0] * 85, p[1] * 85, p[2] * 85));
-function tape(b, pts, w, off) {
+function tape(b, pts, w, off, lit = 1) {
   const P = [], N = [], I = [], m = pts.length;
   pts.forEach((q, i) => { const d = unit(sub(pts[Math.min(i + 1, m - 1)].p, pts[Math.max(i - 1, 0)].p)), s = unit([d[1] * q.n[2] - d[2] * q.n[1], d[2] * q.n[0] - d[0] * q.n[2], d[0] * q.n[1] - d[1] * q.n[0]]); for (const [k, u] of [[-.5, -.004], [-.45, off], [-.16, off], [.18, off], [.45, off], [.5, -.004]]) { P.push(add(add(q.p, s, w * k), q.n, u)); N.push(unit(add(q.n, s, k * 1.2))); } });
   for (let i = 0; i < m - 1; i++) for (let k = 0; k < 5; k++) { const A = i * 6 + k; I.push(A, A + 7, A + 1, A, A + 6, A + 7); }
-  put(b, { P, N, I }, (p, n, i) => { const v = worn(p, i % 6 === 2 || i % 6 === 3); return [v, v, v]; }, { mat: () => T4, rough: .92 });
+  put(b, { P, N, I }, (p, n, i) => { const v = Math.min(1, lit * worn(p, i % 6 === 2 || i % 6 === 3)); return [v, v, v]; }, { mat: () => T4, rough: .92 });
 }
 /* narrow band round a limb */
 function band(b, f, a, c, cap) {
@@ -81,9 +81,9 @@ export function mask(b, J) {
   put(b, { P, N, I }, (p, v, i) => C[i], { rough: .32 });
   for (const s of [-1, 1]) { const G = [], GN = [], T = [], m = 6; for (let i = 0; i <= m; i++) { const x = lerp(.008, .076, i / m), top = .037 * (1 - Math.max(0, (x - .03) / .052) ** 3), h = .026 * Math.sin(lerp(.55, 2.75, i / m)); for (const y of [top, top - h]) { G.push(at(M, s * x, y, .006 - bow(x, 3))); GN.push(dirOf(M, ...unit([s * x * 4, y * 5, 1]))); } if (i < m) T.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2); } put(b, { P: G, N: GN, I: T }, () => lin(0x6f8f9e), { rough: .05, mat: () => [0, 0, .85, 0] }); }
   carry(b, M, () => { pillow(b, .034, .05, .05, 0, -.026, -.006, RUB, { e: 2.6 }); box(b, .011, .042, .012, 0, .016, .006, BK); for (const s of [-1, 1]) box(b, .012, .02, .03, s * .086, .006, -.034, BK); });
-  const o = [0, .0, -.01], f = skullOf({}), q = []; for (let i = 0; i <= 15; i++) { const th = lerp(1.12, TAU - 1.12, i / 15), y = lerp(.5, .06, sstep(-.9, .4, Math.cos(th))), d = unit([Math.sin(th), y, Math.cos(th)]); q.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0075)), n: dirOf(F, ...d) }); } tape(b, q, .026, .0035);
+  const o = [0, .0, -.01], f = skullOf({}), q = []; for (let i = 0; i <= 15; i++) { const th = lerp(1.12, TAU - 1.12, i / 15), y = lerp(.5, .06, sstep(-.9, .4, Math.cos(th))), d = unit([Math.sin(th), y, Math.cos(th)]); q.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0075)), n: dirOf(F, ...d) }); } tape(b, q, .026, .0035, 2);
   /* second strap over the crown, down to the first: the one the player's camera sees */
-  const t = []; for (let i = 0; i <= 7; i++) { const d = [0, Math.sin(lerp(.4, 2.62, i / 7)), Math.cos(lerp(.4, 2.62, i / 7))]; t.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0085)), n: dirOf(F, ...d) }); } tape(b, t, .03, .004); on(b, J, 'body');
+  const t = []; for (let i = 0; i <= 7; i++) { const d = [0, Math.sin(lerp(.4, 2.62, i / 7)), Math.cos(lerp(.4, 2.62, i / 7))]; t.push({ p: at(F, ...add(leave(f, o, d, .2).p, d, .0085)), n: dirOf(F, ...d) }); } tape(b, t, .03, .004, 2); on(b, J, 'body');
 }
 
 /* ---------------- breathing set and harness ---------------- */
