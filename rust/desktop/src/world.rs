@@ -1687,6 +1687,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
             "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
+            "quad" => {
+                let up = faultline_core::quad_up(e, g.tick);
+                let k = up * up * (3.0 - 2.0 * up);
+                let bob = Vec3::new((time * 0.7 + e.id as f32).sin() * 0.5, 7.5 + (time * 1.1).sin() * 0.25, 2.5);
+                (k > 0.0).then(|| Mat4::from_translation(bob * k))
+            }
             _ => crate::rotor::turn(name, spin.turned),
         });
         if spin.k > 0.0 {
