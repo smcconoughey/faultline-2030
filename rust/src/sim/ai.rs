@@ -1037,12 +1037,21 @@ impl Game {
             .collect();
         a.save = 0;
         a.save_core = false;
+        let enemy_air = self.entities.values().any(|e| {
+            enemies.contains(&e.owner)
+                && e.catalog_id
+                    .as_deref()
+                    .and_then(|id| catalog.unit(id))
+                    .is_some_and(|u| json_truthy(&u["fly"]) && u["w"].is_object())
+        });
         let uses_power = json_truthy(&f["usesPower"]);
         if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
             let p = &self.players[owner];
             let spare = p.power - p.power_use;
             a.no_room.retain(|_, until| *until > t);
-            let shut: Vec<String> = a.no_room.keys().cloned().collect();
+            let mut shut: Vec<String> = a.no_room.keys().cloned().collect();
+            // Nor a works where this general has nothing to train.
+            shut.extend(f["trains"].as_object().into_iter().flatten().map(|(r, _)| r).filter(|r| !self.bot_trains(owner, r)).cloned());
             let fits = |r: &str| !shut.iter().any(|s| s == r);
             let mut want: Option<String> = None;
             if has("hq") == 0 {
@@ -1076,6 +1085,10 @@ impl Game {
             let guns = if sharp { (1 + (t / if level > 2 { 150.0 } else { 190.0 }) as usize + usize::from(t - a.danger_at < 90.0) + if credits > FLUSH { 3 } else { 0 }).min(11) } else { 0 };
             if want.is_none() && has("factory") > 0 && has("turret") < guns && fits("turret") && t > 150.0 && !sites.iter().any(|s| s.role == "turret") {
                 want = Some("turret".into());
+            }
+            // Whoever has nothing on wheels against aircraft digs it in.
+            if want.is_none() && enemy_air && !robots && can_build_role(f, "aa") && has("factory") > 0 && has("aa") < 3.min(1 + (t / 240.0) as usize) && fits("aa") && !sites.iter().any(|s| s.role == "aa") && !self.bot_flak(owner) {
+                want = Some("aa".into());
             }
             // Robots at the limit of their bandwidth: more of that before more of
             // anything else, and the power for it first.
@@ -1442,13 +1455,6 @@ impl Game {
         let enemy_drones = enemies.iter().any(|&q| {
             self.players[q].faction.has_trait("drones") || self.has_completed_role(q, "wolfbay")
         });
-        let enemy_air = self.entities.values().any(|e| {
-            enemies.contains(&e.owner)
-                && e.catalog_id
-                    .as_deref()
-                    .and_then(|id| catalog.unit(id))
-                    .is_some_and(|u| json_truthy(&u["fly"]) && u["w"].is_object())
-        });
         // Factions of cheap masses (no grid, or a standing cost cut) keep a bigger floor.
         let masses = self.players[owner].faction.has_trait("rubble")
             || self.players[owner].faction.has_trait("mass")
@@ -1500,7 +1506,8 @@ impl Game {
                     let Some(def) = catalog.unit(id) else {
                         continue;
                     };
-                    let Some(weight) = f["armyW"][id].as_f64().filter(|w| *w > 0.0) else {
+                    // Armed newcomers without a weight of their own count as one.
+                    let Some(weight) = f["armyW"][id].as_f64().or_else(|| def["w"].is_object().then_some(1.0)).filter(|w| *w > 0.0) else {
                         continue;
                     };
                     // Each nation's opening leans the mix its own way.
@@ -2185,6 +2192,21 @@ impl Game {
         // Sites: parties take them, hold them and win them back.
         self.bot_sites(owner, level, a, &army, base, gather, hot, t);
         Ok(())
+    }
+}
+
+impl Game {
+    /// Whether there is any point in a building of this role for the general
+    /// in command: one that trains units has to have some he may field.
+    fn bot_trains(&self, owner: usize, role: &str) -> bool {
+        let list = self.force(owner)["trains"][role].as_array();
+        list.is_none_or(|l| l.is_empty() || l.iter().filter_map(Value::as_str).filter_map(|id| crate::data::GameCatalog::embedded().unit(id)).any(|d| self.commands(owner, d)))
+    }
+
+    /// Whether his roster has a unit made against aircraft.
+    fn bot_flak(&self, owner: usize) -> bool {
+        let trains = self.force(owner)["trains"].as_object();
+        trains.into_iter().flat_map(|t| t.values()).filter_map(Value::as_array).flatten().filter_map(Value::as_str).filter_map(|id| crate::data::GameCatalog::embedded().unit(id)).any(|d| tagged(d, "aa") && self.commands(owner, d))
     }
 }
 
