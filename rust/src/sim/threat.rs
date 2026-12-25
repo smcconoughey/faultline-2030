@@ -70,7 +70,7 @@ pub(super) fn strength(e: &Seen) -> f64 {
 const DUELS: f64 = 600.0;
 
 /// Ahead of the average by this much more than a fifth: a leader.
-const LED: f64 = 0.15;
+const LED: f64 = 0.35;
 
 /// Until then nobody gets a second side in the base on top of the first.
 const ALONE: f64 = 480.0;
@@ -258,25 +258,21 @@ impl Game {
             // Against the average of the others, us included.
             let rest = (power.values().sum::<f64>() - power[&q] + own) / power.len() as f64;
             let lead = power[&q] / rest.max(1000.0);
-            let ahead = (lead - 1.2).clamp(0.0, 1.2);
+            let ahead = if t < DUELS { 0.0 } else { (lead - 1.2).clamp(0.0, 1.2) };
             let mut score = -0.5 * (away / near - 1.0).min(3.0);
-            score += keen * (ahead * 2.2 + (r.grudge / 4000.0).min(1.0) * 0.8);
-            // The beaten one is left alone while there are bigger fish, and put
-            // out of the game later on.
+            score += keen * (ahead * 1.6 + (r.grudge / 4000.0).min(1.0) * 0.8);
+            // The beaten ones go first when it is about finishing.
             if t > late(level) {
                 score += keen * (1.0 - lead).clamp(0.0, 0.7) * 1.2;
-            } else if lead < 0.6 {
-                score -= keen * 0.6;
             }
             if r.spared(level, strike / 0.75, t) {
                 score -= 1.2;
             }
             // Nobody gets to build in peace for long, and nobody has to take
             // much more than his share, short of the leader.
-            score += (self.quiet(q, t) / QUIET).clamp(0.0, 2.0) * 0.6;
-            if ahead < LED {
-                score -= (f64::from(self.players[q].hunted) / hunted.max(30.0) - 1.0).clamp(-0.6, 1.0) * 1.5;
-            }
+            score += (self.quiet(q, t) / QUIET).clamp(0.0, 3.0) * 0.7;
+            let share = (f64::from(self.players[q].hunted) / hunted.max(30.0) - 1.0).clamp(-0.6, 1.0);
+            score -= share * if ahead > LED { 0.5 } else { 1.8 };
             // Nobody storms a fortress alone, and an open door invites.
             let odds = strike / (r.army * 0.7 + r.guns * DUG_IN).max(1.0);
             score += keen * ((odds - 1.3).clamp(0.0, 0.8) * 0.5 - (0.9 - odds).clamp(0.0, 0.9));

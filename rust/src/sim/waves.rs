@@ -444,8 +444,11 @@ impl Game {
             let (x, z) = ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32);
             let _ = g.command(owner, if fight { Command::AttackMove { ids, x, z } } else { Command::Move { ids, x, z } });
         };
+        // A truck or two is enough.
+        let score = a.raid_foe.and_then(|q| self.players[q].hurt_by.get(&owner)).copied().unwrap_or(0) - a.raid_score;
+        let enough = t < super::threat::late(level) && score > 1100;
         for e in &out {
-            if e.hp * 100 < e.max_hp * 45 || t > a.raid_until {
+            if e.hp * 100 < e.max_hp * 45 || t > a.raid_until || enough {
                 a.stance.insert(e.id, Stance::Fall);
                 go(self, vec![e.id], base, false);
                 continue;
@@ -520,6 +523,7 @@ impl Game {
         a.raid_until = t + way + if t > super::threat::late(level) { 60.0 } else { 35.0 };
         a.raid_at = Some(p);
         a.raid_foe = Some(foe);
+        a.raid_score = self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0);
         let fast: Vec<EntityId> = fast.iter().map(|e| e.id).collect();
         for id in &fast {
             a.stance.insert(*id, Stance::Raid);

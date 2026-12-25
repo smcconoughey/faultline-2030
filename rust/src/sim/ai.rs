@@ -241,6 +241,11 @@ pub struct BotMemory {
     /// When the wave set out, and how many buildings it has broken.
     #[serde(default)]
     pub sent_at: f64,
+    /// What we had destroyed of theirs when the wave or the raid set out.
+    #[serde(default)]
+    pub sent_score: i64,
+    #[serde(default)]
+    pub raid_score: i64,
     #[serde(default)]
     pub raid_foe: Option<usize>,
     /// Where they came from last.
@@ -1892,6 +1897,7 @@ impl Game {
                 attackers.push(e);
             }
             a.launch_value = attackers.iter().map(|e| e.cost()).sum();
+            a.sent_score = self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0);
             if let Some(r) = a.rivals.get_mut(&foe) {
                 r.hit_at = t;
             }
@@ -1913,7 +1919,8 @@ impl Game {
                 let bad = [9.0, 1.7, 1.45, 1.4][usize::from(level.min(3))] * if late { 1.4 } else { 1.0 };
                 beaten |= theirs > ours * bad && value < a.launch_value * 0.8 || theirs > ours * bad * 1.7;
                 // Done what it came for.
-                beaten |= limited && a.broke >= if edge { 1 + u32::from(sharp) } else { 5 };
+                let score = (self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0) - a.sent_score) as f64;
+                beaten |= limited && (a.broke >= if edge { 1 + u32::from(sharp) } else { 5 } || score > (a.launch_value * if edge { 0.7 } else { 2.0 }).max(1500.0));
             }
             let back: Vec<EntityId> = attackers
                 .iter()
@@ -2082,6 +2089,9 @@ impl Game {
             // A few at whoever has had it quiet, else at its own opponent.
             let idle = enemies.iter().copied().filter(|&q| homes.contains_key(&q) && self.quiet(q, t) > super::threat::QUIET && !self.bots.values().any(|b| b.raid_foe == Some(q) && b.raid_until > t));
             let q = idle.max_by(|&p, &q| self.quiet(p, t).total_cmp(&self.quiet(q, t))).filter(|_| enemies.len() > 1).unwrap_or(foe);
+            if a.raid_next > 0.0 && self.quiet(q, t) < 40.0 {
+                a.raid_next = a.raid_next.max(t + 5.0);
+            }
             self.bot_raid(owner, level, a, &army, q, base, t);
             if !hot {
                 self.bot_help(owner, a, &army, base, t);
@@ -3142,6 +3152,10 @@ impl Game {
             let mut at: Option<(f64, f64)> = None;
             let id = s.id.as_str();
             // Bombs, landings and the scan come when the wave goes up the ramp.
+            // Nobody loses a whole army to one bomb in the opening.
+            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < Phase::Real {
+                continue;
+            }
             if a.crest.is_some() && a.stage.is_some() && alert.is_none() && (id == "recon" || DAMAGE_POWERS.contains(&id) || LANDINGS.contains(&id)) {
                 continue;
             }
@@ -3254,6 +3268,7 @@ impl Game {
                         .filter(|e| self.players[e.owner].team != team && e.inside.is_none())
                         .filter(|e| {
                             dist(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, bx, bz) < r
+                                && if e.kind == EntityKind::Building { self.explored(team, e.x, e.z) } else { self.sees(team, e) }
                         })
                         .map(|e| {
                             let d = abilities::unit_def(e);
