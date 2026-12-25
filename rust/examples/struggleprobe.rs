@@ -356,6 +356,11 @@ fn main() {
     let mut raids: Vec<Vec<Assault>> = vec![Vec::new(); n];
     let mut flag: Vec<Option<usize>> = g.objectives.iter().map(|o| o.owner).collect();
     let (mut took, mut gone, mut held) = (vec![0u32; n], vec![0u32; n], vec![0u32; n]); // sites taken, lost to others, seconds held
+    // A site is one between the bases unless it is much nearer to its taker than to any enemy.
+    let site_gap = |o: &Objective, i: usize| f64::from(o.x - g.starts[i].0).hypot(f64::from(o.z - g.starts[i].1));
+    let between: Vec<Vec<bool>> = (0..n).map(|i| g.objectives.iter().map(|o| (0..n).any(|q| teams[q] != teams[i] && site_gap(o, q) < site_gap(o, i) * 2.0)).collect()).collect();
+    let mut first_site: Vec<[Option<(u64, String)>; 2]> = vec![[None, None]; n];
+    let mut holds: Vec<Vec<String>> = vec![Vec::new(); n];
     let mut on_whom = vec![0u32; n]; // seconds bots spent with each player as their target
     // [seconds under pressure, last tick of it, longest quiet stretch, site-seconds, by whom]
     let mut press = vec![(0u64, 7200u64, 0u64, 0u64); n];
@@ -434,9 +439,11 @@ fn main() {
                 }
             }
         }
-        for (o, was) in g.objectives.iter().zip(&mut flag) {
+        for (k, (o, was)) in g.objectives.iter().zip(&mut flag).enumerate() {
             if o.owner != *was {
                 if let Some(q) = o.owner {
+                    first_site[q][0].get_or_insert((g.tick, format!("{:?}", o.kind)));
+                    if between[q][k] { first_site[q][1].get_or_insert((g.tick, format!("{:?}", o.kind))); }
                     took[q] += 1;
                     if let Some(p) = *was { gone[p] += 1; }
                 }
@@ -461,6 +468,14 @@ fn main() {
                     first_hit[e.owner] = first_hit[e.owner].or(Some(g.tick));
                     println!("  {:.2} seat {}: {} hit, {} of {} left", g.tick as f64 / 1800.0, e.owner, e.catalog_id.as_deref().unwrap_or("?"), e.hp, e.spec.hp);
                 }
+            }
+        }
+        if [5, 8, 12].contains(&(g.tick / 1800)) && g.tick % 1800 == 0 {
+            // Sites held, those of them between the bases, and armed units standing at each of these.
+            for i in 0..n {
+                let own: Vec<(usize, &Objective)> = g.objectives.iter().enumerate().filter(|(_, o)| o.owner == Some(i)).collect();
+                let mid: Vec<String> = own.iter().filter(|(k, _)| between[i][*k]).map(|(_, o)| g.entities.values().filter(|e| e.owner == i && fights(e) && f64::from(e.x - o.x).hypot(f64::from(e.z - o.z)) < 25_000.0).count().to_string()).collect();
+                holds[i].push(format!("{}:{}/{} [{}]", g.tick / 1800, own.len(), mid.len(), mid.join(" ")));
             }
         }
         if g.tick % 60 == 0 {
@@ -533,6 +548,8 @@ fn main() {
             press[i].0 as f64 / 60.0, m(press[i].2), press[i].3 as f64 * 30.0 / p.out_at.unwrap_or(g.tick) as f64
         );
         let secs = p.out_at.unwrap_or(g.tick) as f64 / 30.0;
+        let first = |k: usize| first_site[i][k].as_ref().map_or("never".into(), |(t, what)| format!("{:.2} {what}", m(*t)));
+        println!("      first site {} | between the bases {} | held {}", first(0), first(1), holds[i].join(" | "));
         println!("      sites: took {}, lost {} to others, held {:.1} on average, {} at the end", took[i], gone[i], f64::from(held[i]) / secs, flag.iter().filter(|f| **f == Some(i)).count());
         if humans.contains_key(&i) || verbose {
             for r in &raids[i] {
