@@ -766,18 +766,22 @@ export function buildMap(def, opts = {}) {
   /* `rows` in a map: its towns stand along their streets. Blocks of three or four houses face the road, smaller ones
      behind them, and after every block a lane that tanks fit through. Laid out once and turned, the same for every side. */
   const corners = [], rowTown = ([tx, tz, tr, count, kind], isSector) => {
-    const own = mkRng(def.seed * 97 + Math.round(tx * 7 + tz * 13)), span = TAU / def.sym, big = tr > 30, tall = { tower: 0, silo: 0, station: 0 };
+    const own = mkRng(def.seed * 97 + Math.round(tx * 7 + tz * 13)), own2 = mkRng(def.seed * 61 + Math.round(tx * 5 + tz * 11)), looks = Array.from({ length: def.sym }, (_, k) => k % 4), span = TAU / def.sym, big = tr > 30, tall = { tower: 0, silo: 0, station: 0 };
     const mine = (x, z) => hyp(x - tx, z - tz) <= tr && (isSector || ((Math.atan2(z, x) + TAU / 4 + span / 2 + TAU * 2) % TAU) < span);
     const max = isSector ? count : Math.round(count / def.sym); let n = 0, last = 0;
     const put = (x, z, rot, type) => {
       const [w, d] = CIV[type], at = [];
       if (!mine(x, z)) return false;
-      for (let k = 0; k < def.sym; k++) { const a = k * span, [px, pz] = rot2(x, z, a); if (!clearOf(px, pz, Math.min(w, d) / 2 + 1) || fieldAt(fRoad, px, pz) < Math.min(w, d) / 2 + 1 || getH(px, pz) < 1.2 || !markRect(px, pz, w + .6, d + .6, rot + a, 0, true)) continue; at.push([px, pz, rot + a]); }
+      for (let k = 0; k < def.sym; k++) { const a = k * span, [px, pz] = rot2(x, z, a); if (!clearOf(px, pz, Math.min(w, d) / 2 + 1) || fieldAt(fRoad, px, pz) < Math.min(w, d) / 2 + 1 || getH(px, pz) < 1.2 || !markRect(px, pz, w + .6, d + .6, rot + a, 0, true)) continue; at.push([px, pz, rot + a, k]); }
       /* the odd site in the way takes a house from one side, not from all */
       if (at.length < def.sym * .6) return false;
       last = (last + 1 + Math.floor(own() * 3)) % 4;
-      const seed = Math.floor(own() * 2400) * 4 + last;
-      for (const [px, pz, r] of at) { markRect(px, pz, w, d, r, 4); M.civ.push({ x: px, z: pz, rot: r, type, w, d, seed, y: getH(px, pz) }); }
+      const seed = Math.floor(own() * 2400);
+      /* the same kind of house for every side, but another design of it, and square ones turned another way */
+      for (const [px, pz, r, k] of at) {
+        const v = own2.int(0, 3); looks[k] = (looks[k] + 1 + v % 3) % 4; markRect(px, pz, w, d, r, 4);
+        M.civ.push({ x: px, z: pz, rot: r + (w === d ? [0, 1, 0, -1][v] * TAU / 4 : 0), type, w, d, seed: ((seed + k * 977) % 2400) * 4 + looks[k], y: getH(px, pz) });
+      }
       n++; return true;
     };
     const pick = list => { for (;;) { const t = list[Math.floor(own() * list.length)]; if (t in tall && tall[t]++ >= (big ? 2 : 1)) continue; return t; } };
@@ -898,8 +902,8 @@ export function buildMap(def, opts = {}) {
     if ((rk > .05 && rk < .6) || rng() < .04) { if (!blk[c] && (!clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3)) continue; M.rocks.push({ x, z, y: getH(x, z), s: rng.range(.5, 1.9) * (rk > .05 ? 1.2 : .7), rot: rng() * TAU, seed: rng() }); }
   }
 
-  /* and what has come down from the cliffs of a map with levels, a few heaps at the foot of each */
-  if (def.table || X.massifs.length) {
+  /* and what has come down from the cliffs of a map with levels, a few heaps at the foot of each (`swept`: none) */
+  if ((def.table || X.massifs.length) && !def.swept) {
     const own = mkRng(def.seed * 31 + 7), sec = (def.sector.mesas || []).length;
     for (let j = 0; j < sec; j++) {
       const f = X.mesas[j], pts = [];
