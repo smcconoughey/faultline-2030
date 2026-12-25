@@ -3590,6 +3590,7 @@ impl Game {
             return;
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
+        SEARCH_LEFT.set(SEARCH_BUDGET);
         // Last player to hit each entity this tick, for kill experience.
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
@@ -5739,7 +5740,11 @@ fn move_unit(
         let (cx, cz) = terrain.world_cell(*wx, *wz);
         !walkable_with_buildings(terrain, snapshot, need, cx, cz, infantry)
     });
-    if entity.path_target != Some(goal_cell) || next_blocked {
+    let spent = SEARCH_LEFT.get() <= 0;
+    if spent && (next_blocked || entity.path.is_empty()) {
+        return;
+    }
+    if (entity.path_target != Some(goal_cell) && !spent) || next_blocked {
         entity.path = find_path(
             terrain,
             snapshot,
@@ -5952,7 +5957,14 @@ thread_local! {
     #[allow(clippy::type_complexity)]
     static LAST_GRID: std::cell::RefCell<Option<((usize, i32), Vec<footprint::Footprint>, std::rc::Rc<BuildingGrid>)>> = const { std::cell::RefCell::new(None) };
     static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::default());
+    /// What this tick may still spend on looking for ways. Set anew at the
+    /// start of every step, so it is the same on every machine.
+    static SEARCH_LEFT: std::cell::Cell<i64> = const { std::cell::Cell::new(SEARCH_BUDGET) };
 }
+
+/// Cells looked at for ways in one tick. A big army sent off at once finds
+/// its ways over a few ticks instead of holding up one of them.
+const SEARCH_BUDGET: i64 = 25_000;
 
 fn find_path(
     terrain: &crate::terrain::TerrainMap,
@@ -6153,6 +6165,7 @@ fn search_path(
                 open.push(Reverse((next_cost + h, ni, next_cost)));
             }
         }
+        SEARCH_LEFT.set(SEARCH_LEFT.get() - expanded as i64 - 300);
         let mut cursor = if found { gi } else { best };
         let mut cells = vec![cursor];
         while cursor != si {
