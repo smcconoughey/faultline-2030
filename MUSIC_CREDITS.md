@@ -8,6 +8,7 @@ All music in the game is original to it. Nothing quotes an anthem, a folk tune o
 
 | Library | Author | Licence | Source | Commit used |
 |---|---|---|---|---|
+| VSCO 2 Community Edition (menu, victory and defeat only) | Versilian Studios LLC (Sam Gossner and contributors) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE | `440300901dfe` |
 | Versilian Community Sample Library | Versilian Studios LLC (Sam Gossner and contributors) | CC0 1.0 | https://github.com/sgossner/VCSL | `c1ea7bcc3c73` |
 | Electric Guitar FSBS (direct) | FreePats project | CC0 1.0 | https://github.com/freepats/electric-guitar-FSBS-direct | `4c1d54601836` |
 | Black And Blue Basses | Karoryfer Samples (D. Smolken) | CC0 1.0 | https://github.com/sfzinstruments/karoryfer.black-and-blue-basses | `6e7d674cdb41` |
@@ -26,7 +27,7 @@ From the Versilian Community Sample Library: a rope-tension snare, an anvil and 
 | `russia-*` | Russia | Industrial metal at half time, 92, in B with a flat second: machines that shout like men and an anvil on the third beat in front, the tune struck as a riff by the guitars and a saw bass, great boots, tank engine and tracks |
 | `nkorea-*` | North Korea | Industrial metal at 116 in C on the tritone: two dozen drums on one stroke and horns of tin in front, hardly any guitar, one pulse of even eighths, siren |
 
-The menu theme and the two stingers are played by the same band, in D at 108: the menu unfolds from a sequenced pulse over sixty bars, victory is the band's last cadence, defeat the machine losing power.
+The menu theme and the two stingers are for now the recordings of the earlier score, with a new master: their drums also come from VSCO 2 CE. They are played by the same band, in D at 108: the menu unfolds from a sequenced pulse over sixty bars, victory is the band's last cadence, defeat the machine losing power.
 
 A faction's three pieces have the same bars, key and tempo, so that one can take over from another in the middle of a phrase. The bars are whole numbers of samples at 44.1 kHz; the mixer knows them (`grid` in `rust/desktop/src/audio.rs`).
 
