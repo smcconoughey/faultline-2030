@@ -235,8 +235,8 @@ pub fn roads(id: &str) -> Vec<Road> {
     out
 }
 
-/// Wheel tracks that meet end to end are one track, and a short jog in one is
-/// driven straight, or either shows as a kink in the ruts.
+/// Wheel tracks that meet end to end are one track, streets too if they go
+/// straight on, and a short jog in a track is driven straight; or the seam shows.
 fn through(mut lines: Vec<(Vec<[f32; 2]>, f32)>) -> Vec<(Vec<[f32; 2]>, f32)> {
     let far = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
     let dirt = |w: f32| w < 5.6;
@@ -248,13 +248,16 @@ fn through(mut lines: Vec<(Vec<[f32; 2]>, f32)>) -> Vec<(Vec<[f32; 2]>, f32)> {
     while i < lines.len() {
         let mut met = None;
         for front in [false, true] {
+            // The end and the point before it.
+            let tip = |l: &[[f32; 2]], front: bool| if front { (l[0], l[1]) } else { (l[l.len() - 1], l[l.len() - 2]) };
             let (l, w) = &lines[i];
-            let p = if front { l[0] } else { l[l.len() - 1] };
+            let (p, q) = tip(l, front);
             let ends = |l: &[[f32; 2]]| [l[0], l[l.len() - 1]].into_iter().filter(|e| far(*e, p) < 2.0).count();
             let here: Vec<usize> = (0..lines.len()).filter(|&j| j != i && ends(&lines[j].0) > 0).collect();
             if let [j] = here[..] {
                 let (o, v) = &lines[j];
-                if ends(o) + ends(l) == 2 && dirt(*w) && dirt(*v) {
+                let on = turn(q, p, tip(o, far(o[0], p) < 2.0).1);
+                if ends(o) + ends(l) == 2 && (dirt(*w) && dirt(*v) || w == v && on.abs() < 0.6) {
                     met = met.or(Some((front, j, p)));
                 }
             }
@@ -741,7 +744,7 @@ impl Works {
 }
 
 /// What a house stands on.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Foot {
     Slab,
     Curb,
@@ -984,7 +987,10 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let (dx, dz) = (x - cx, z - cz);
             let (u, v) = ((dx * c - dz * s).abs() - hw, (dx * s + dz * c).abs() - hd);
             (u.max(0.0).hypot(v.max(0.0)) + u.max(v).min(0.0), foot)
-        }).fold((99.0f32, Foot::Curb), |a, b| if b.0 < a.0 { b } else { a })
+        }).fold((99.0f32, Foot::Curb, 99.0f32), |a, b| {
+            let lived = if b.1 == Foot::Earth { a.2 } else { a.2.min(b.0) };
+            if b.0 < a.0 { (b.0, b.1, lived) } else { (a.0, a.1, lived) }
+        })
     };
     let slope = |x: f32, z: f32| ((w.height(x + 1.0, z) - w.height(x - 1.0, z)) / 2.0).hypot((w.height(x, z + 1.0) - w.height(x, z - 1.0)) / 2.0);
     let wash = |x: f32, z: f32| {
@@ -1025,7 +1031,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let n1 = no.fbm(x / 7.0, z / 7.0, 21);
                 // Towns: a footing round each house and pavement by the street,
                 // trodden yards between, not one worn slab over all of it.
-                let (wall, stands) = by_wall(x, z);
+                let (wall, stands, lived) = by_wall(x, z);
                 let pad = if wall > 9.0 { pad * sstep(-1.5, 2.5, slab(x, z)) } else { pad };
                 let town = sstep(0.25, 0.5, pad);
                 let kept = match stands {
@@ -1033,9 +1039,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     Foot::Curb => sstep(2.6, 0.7, wall) * if desert { 0.5 } else { 0.85 },
                     Foot::Earth => 0.0,
                 };
+                // Pavement goes with houses; a big city has it along its parks too.
+                let lived = if look.night > 0.0 { 1.0 } else { sstep(24.0, 18.0, lived) };
                 let yard = sstep(9.0, 2.5, wall + (n0 - 0.5) * 5.0) * town * (1.0 - kept);
                 let (slag, _) = cinder(x, z);
-                let pave = (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85));
+                let pave = (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85 * lived));
                 let open = (1.0 - sstep(0.3, 0.55, road)) * (1.0 - pave);
                 let (wx, wz) = (x + (no.at(x / 4.3, z / 4.3, 26) - 0.5) * 5.0, z + (no.at(x / 4.3, z / 4.3, 27) - 0.5) * 5.0);
                 let h = w.height(x, z);
@@ -1344,7 +1352,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             })
             .collect()
     });
-    texels.extend(field.iter().zip(&bed).flat_map(|(r, b)| {
+    texels.extend(field.iter().zip(&bed).enumerate().flat_map(|(i, (r, b))| {
         if b[3] > 0.0 {
             return b.map(half_float);
         }
@@ -1356,6 +1364,14 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         // A track runs on over the last of a road that ends on it.
         if r.rut[0] > -0.6 && r.gone > 0.75 {
             return [r.rut[1], -1.0, r.rut[0], -0.9].map(half_float);
+        }
+        // In the country its ruts run out on the gravel beside the asphalt, and both are drawn.
+        if r.rut[0] > -0.6 && r.gone <= 0.0 && r.kind >= 0.0 && r.hard > -2.4 && r.hard < -0.05 {
+            let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
+            if pad_soft.at(x, z) < 0.2 {
+                let k = 0.9 * sstep(-0.2, -1.1, r.hard) * sstep(-0.6, 0.3, r.rut[0]);
+                return [r.rut[1], -0.002, r.e, -k.max(0.02)].map(half_float);
+            }
         }
         // It crosses the shoulder on its own two ruts, up to the asphalt.
         if r.rut[0] > -0.6 && r.gone <= 0.0 && r.hard > -4.0 && r.hard < -0.2 {
