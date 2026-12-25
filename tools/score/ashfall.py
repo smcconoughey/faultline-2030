@@ -7,6 +7,7 @@ import numpy as np
 
 import band
 import engine as E
+import front
 import players as P
 import rig
 import scrap
@@ -33,6 +34,9 @@ WIDE = "A4:9~ C5:3/ | A4:3/ G4:3 F4:6~/ | G4:3 Bb4:6~/ C5:3/ | A4:9~\\ r:3 | A4:
 def ashfall():
     s = Song(F.bars, "Ashfall Front")
     s.form = F.ride(s, fours=-1, drums=(-9, -6), half=1, engine=(-9, -8), climb=(-6, -1), hook3=0.5)
+    # Inside a container: tin that rings along.
+    s.space = dict(secs=0.42, lo=350, hi=2600, much=-7, pre=6, ring=((520, 8), (870, 6), (1350, 6)))
+    s.shape = ((50, 2), (90, 1.5), (200, 1), (400, 2), (1000, 1.5), (3000, -1.5), (9000, -4))
     n = s.n
     parts = dict(limp=LIMP, hook=HOOK, fours=FOURS, drums=[REST] * 4, hook2=HOOK, half=HALF, engine=[REST] * 4, climb=CLIMB, hook3=(HOOK, 2), tail=TAIL)
     riff = rig.riffs(F, "B1", 12, **parts)
@@ -43,6 +47,12 @@ def ashfall():
     wide = scrap.tune(WIDE, F.at["half"])
     line = sorted(tune + wide)
     under = [(a, d, m - 5, k) for a, d, m, k in line if a // 4 in F("hook2 half hook3")]
+
+    # What stands in front: a big drum under the hands, and the line plucked on
+    # paired strings instead of bowed out of a guitar.
+    answer = [(h.at, max(h.dur, 1 / 3), h.root + 24, "") for h in riff if not h.mute and h.at // 4 in F("limp fours tail")]
+    plucked = sorted(line + answer)
+    drone = lambda at: 50 if at // 4 not in F("hook3") else 52
 
     # ---- calm: the engine in the yard, and the riff through a bad speaker
     t = s.track("calm", "engine", -22.5, rm=0.08, stage=0.05, pan=-0.12, width=1.4, fx="hp:40 lp:3200:1", sat=6)
@@ -58,6 +68,11 @@ def ashfall():
     t = s.track("calm", "column in the ash", -25.5, stage=0.3, hall=0.15, fx="hp:55", sat=6)
     beat(t, "boots yard", "x..x..x..x..", span(1, F.bars), 0.8)
     t.ride = F.ride(s, limp=-1, hook=-3, drums=2, engine=2, hook3=-4)
+    t = s.track("calm", "hands far off", -25.5, stage=0.2, hall=0.08, fx="hp:60 lp:2600:1")
+    beat(t, "palm", "X.....X.....|X.....X.X...", F("limp hook fours hook2 half hook3 tail"), 0.7)
+    beat(t, "slap", "...x......x.", F("limp hook fours hook2 hook3 tail"), 0.6)
+    t = s.track("calm", "pairs far off", -23.5, stage=0.2, hall=0.12, pan=0.12, fx="hp:220 lp:2000:1 peak:900:3:1")
+    band.players_(t, lambda tk: front.course(tk, plucked, 0.6), [(0, 74, "clean", 5, 0.0)], kind="seven", dyn=0.9, loose=3.5, drive=1.1)
     t = s.track("calm", "yard", -26.5, stage=0.2, rm=0.08, fx="hp:90 lp:6500:1 peak:2500:-4:0.7")
     beat(t, "barrel far", "......x.....|......x...-.", span(1, F.bars), 0.8, -0.35)
     beat(t, "links", "..o..-..o..-", F("limp hook fours hook2 hook3 tail"), 0.6, 0.4)
@@ -116,7 +131,16 @@ def ashfall():
     band.bassist(t, low, 52, 0.70, drive=1.4)
     # The kick is on every note of the riff: too deep a dip would hide the bass.
     s.bus("tension", "low", drive=0, press=0.2, duck=3.0)
-    t = s.track("tension", "chugs", -22, rm=0.03, fx="hp:70")
+    t = s.track("tension", "hands", -20, stage=0.06, rm=0.05, fx="hp:60 peak:420:2:0.8", bus="drums")
+    beat(t, "palm", "X.....X.....|X.....X.X...", limp, 0.85, -0.08)
+    beat(t, "slap", "...X......X.", limp, 0.8, 0.1)
+    beat(t, "fingers", "-.o.-o.o-.o.", F("limp hook hook2 half hook3 tail"), 0.8, 0.25)
+    beat(t, "palm", "X...X...X...", six + F("fours"), 0.85, -0.08)
+    beat(t, "slap", "..X...X...X.", F("fours drums engine climb"), 0.85, 0.1)
+    beat(t, "palm", "X.....X.x.x.", F("drums engine climb half"), 0.9, -0.08)
+    t = s.track("tension", "pairs of strings", -21.5, stage=0.1, rm=0.06, fx="hp:240 peak:950:4:1 lp:4200:2")
+    band.players_(t, lambda tk: front.course(tk, plucked, 0.7), [(-0.15, 73, "clean", 4, 0.0)], kind="seven", dyn=0.9, loose=3.5, drive=1.6)
+    t = s.track("tension", "chugs", -24, rm=0.03, fx="hp:70")
     hold = [band.Hit(h.at, min(h.dur, 0.62), h.root, h.mute or h.dur < 0.6, h.marks) for h in whole]
     rig.wall(t, hold, ((-1, "knife", 2.0), (1, "knife", -2.0)), 0.85, first=0, length=0.85, loose=4.5)
     t = s.track("tension", "dragged string", -22, rm=0.05, fx="hp:85")
@@ -147,13 +171,28 @@ def ashfall():
 
     # ---- battle: all of them at once
     lean = band.give_way(s, [("...X.....X..", body), ("......X.....", F("half"))], 2.0)
-    t = s.track("battle", "wall", -18.5, rm=0.03, fx="hp:62")
+    t = s.track("battle", "hands", -17, stage=0.05, rm=0.05, fx="hp:60 peak:420:2:0.8 shelf:3500:3", bus="drums")
+    beat(t, "palm", "X.....X.....|X.....X.X...", limp, 1.0, -0.08)
+    beat(t, "slap", "...X......X.|...X.x....X.", limp, 1.0, 0.1)
+    beat(t, "fingers", "-.o.oo.oo.oo|-.o.-o.-.o.x", limp, 0.9, 0.25)
+    beat(t, "palm", "X...X...X...", six + F("fours"), 1.0, -0.08)
+    beat(t, "slap", "..X...X...X.", six + F("fours"), 0.95, 0.1)
+    beat(t, "fingers", "-o.o-o.o-o.o", six + F("fours"), 0.85, 0.25)
+    beat(t, "palm", "X..x..X.x.x.", F("drums engine climb"), 1.0, -0.08)
+    beat(t, "slap", "..xX.x.X.X.X", F("drums engine climb"), 1.0, 0.12)
+    beat(t, "fingers", "oo.ooo.o.o.o", F("drums engine climb"), 0.9, 0.3)
+    beat(t, "palm", "X.....x..x..", F("half"), 1.0, -0.08)
+    beat(t, "slap", "......X....x", F("half"), 1.0, 0.1)
+    beat(t, "fingers", "-.oo.o.oo.oo", F("half"), 0.9, 0.25)
+    t = s.track("battle", "pairs of strings", -17.2, stage=0.08, rm=0.06, width=0.9, fx="hp:240 peak:950:5:1 peak:2700:3:1 lp:5200:2")
+    band.players_(t, lambda tk: front.course(tk, plucked, 0.95, drone=drone), [(-0.3, 71, "wall", 4, 0.0), (0.35, 72, "knife", 7, 5.0)], kind="seven", dyn=0.9, loose=3.5, drive=0.7)
+    t = s.track("battle", "wall", -21, rm=0.03, fx="hp:62 peak:380:3:1 lp:4200:1")
     rig.wall(t, whole, ((-1, "wall", 4.0), (1, "wall", -3.0)), 0.95, 1.2, first=2, loose=4.5)
     t.ride = lean
-    t = s.track("battle", "dragged string", -18.8, rm=0.04, fx="hp:75 peak:900:2:0.8")
+    t = s.track("battle", "dragged string", -20.5, rm=0.04, fx="hp:75 peak:900:2:0.8")
     band.players_(t, lambda tk: scrap.drag(tk, single, 0.95, 2.4), [(-1, 61, "wall", 3, 4.0), (1, 62, "wall", 4, -3.0), (-0.7, 63, "knife", 6, -5.0), (0.7, 64, "knife", 7, 5.0)], kind="seven", loose=5, drive=1.6)
     t.ride = lean
-    t = s.track("battle", "second pair", -22, rm=0.04, fx="hp:90")
+    t = s.track("battle", "second pair", -25, rm=0.04, fx="hp:90")
 
     def noise(p):
         for q in (0, 1 / 3):
@@ -166,7 +205,7 @@ def ashfall():
         for k in ("fours", "half", "tail"):
             tk.scrape(F.at[k] * 4 - (2 if tk.push > 0 else 1.6), 1.5, 0.7, k != "half")
     band.players_(t, scrape, [(-0.8, 35, "knife", 6, 3.0), (0.8, 36, "knife", 7, -3.0)])
-    t = s.track("battle", "bottleneck", -19.2, stage=0.14, rm=0.1, width=0.8, fx="hp:200 lp:4000:2 peak:1500:1:0.8")
+    t = s.track("battle", "bottleneck", -25, stage=0.14, rm=0.1, width=0.8, fx="hp:200 lp:4000:2 peak:1500:1:0.8")
     band.players_(t, lambda tk: scrap.bottleneck(tk, line, 0.9), [(-0.4, 65, "lead", 8, 0.0), (0.35, 66, "knife", 9, 7.0)], kind="seven", dyn=0.12, loose=5, drive=1.4)
     t = s.track("battle", "bottleneck below", -23.5, stage=0.1, pan=0.05, fx="hp:130 lp:3400:2")
     band.players_(t, lambda tk: scrap.bottleneck(tk, under, 0.9), [(-0.65, 67, "lead", 5, 3.0), (0.65, 68, "lead", 6, -3.0)], kind="seven", dyn=0.12, loose=5)

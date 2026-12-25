@@ -155,12 +155,12 @@ def thirds(x):
     return np.array([10 * np.log10(at(k * 2 ** (1 / 6)) - at(k * 2 ** (-1 / 6)) + 1e-12) for k in SHAPE])
 
 
-def finish(x, lufs, much=0.6, dense=1.0, shape=None, form=None, top=0.89, most=5.0):
-    """Mastering: the balance goes `much` of the way to SHAPE (`shape` adds
-    to that), the bottom is held level and mono, then glue, a parallel
+def finish(x, lufs, much=0.6, dense=1.0, shape=(), form=None, top=0.89, most=5.0):
+    """Mastering: the balance goes `much` of the way to SHAPE (each of
+    `shape` adds to that), the bottom is held level and mono, then glue, a parallel
     squeeze, soft clipping and a limiter. `dense` is how hard it is pushed,
     `form` the gain that lets the breaks fall away behind all that."""
-    want = np.array(list(SHAPE.values())) + (np.interp(np.log(list(SHAPE)), np.log([p[0] for p in shape]), [p[1] for p in shape]) if shape else 0)
+    want = np.array(list(SHAPE.values())) + sum(np.interp(np.log(list(SHAPE)), np.log([p[0] for p in q]), [p[1] for p in q]) for q in shape if q)
     have = thirds(x)
     mid = slice(4, 16)
     d = (want - want[mid].mean()) - (have - have[mid].mean())
@@ -243,6 +243,20 @@ def riffs(form, low, per=16, **cells):
 
 def up(hits, by):
     return [band.Hit(h.at, h.dur, h.root + by, h.mute, h.marks) for h in hits]
+
+
+def drill(notes, cell, by=0):
+    """A tune made into a riff: the note that sounds is struck again in the
+    rhythm of `cell`, sixteenths of a bar, `by` semitones from where it is
+    written. 'X' rings to the next stroke, 'x' is chugged."""
+    out = []
+    for at, d, m, _ in notes:
+        k = round(d * 4)
+        c = [cell[(round(at * 4) + i) % len(cell)] for i in range(k)]
+        c[0] = "X"
+        on = [i for i in range(k) if c[i] != "."] + [k]
+        out += [band.Hit(at + i / 4, (j - i) / 4, m + by, c[i] == "x", "!" if c[i] == "X" else "") for i, j in zip(on, on[1:])]
+    return out
 
 
 def third(notes, scale=(0, 2, 3, 5, 7, 8, 10), home=2, steps=2):

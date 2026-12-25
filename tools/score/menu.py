@@ -7,6 +7,7 @@ import numpy as np
 
 import band
 import engine as E
+import front
 import players as P
 import rig
 from engine import BEAT, SR, Song
@@ -60,9 +61,9 @@ def menu():
     t = s.track(m, "column", -25, stage=0.25, hall=0.1, fx="hp:50")
     beat(t, "boots far", "x...x...x...x...", span(1, 60), 0.85)
     t.ride = s.curve([(0, -3), (3, 0), (8, 0), (16, -2), (24, 2), (26, 2), (26.1, -5), (38, -4), (42, 2), (44, 2), (44.1, -5), (52, -3), (56, 0)])
-    t = s.track(m, "column beside", -24, stage=0.12, fx="hp:55 shelf:1800:3")
-    beat(t, "boots left", "X.......X.......", span(25, 52), 0.95, -0.2)
-    beat(t, "boots right", "....X.......X...", span(25, 52), 0.95, 0.2)
+    t = s.track(m, "column beside", -19.5, fx="hp:58 peak:2500:3:0.7", sat=4)
+    beat(t, "platoon left", "X.......X.......", span(25, 52), 0.95, -0.15)
+    beat(t, "platoon right", "....X.......X...", span(25, 52), 0.95, 0.15)
     beat(t, "clapping", "....x.......x...", span(43, 44), 0.8)
     t.ride = s.curve([(0, 0), (24, 2), (26, 2), (26.1, -3), (38, -3), (42, 1.5), (44, 2.5), (44.1, -3), (52, -3)])
     t = s.track(m, "steel and air", -27.5, hall=0.35, stage=0.25, width=1.2, fx="hp:120 lp:6500:1 peak:2200:-3:0.7")
@@ -252,9 +253,9 @@ def victory():
     for b, k, v in ((0, "forge", 0.8), (4, "forge", 0.8), (8, "forge", 1.0), (9.5, "forge", 0.8), (10.25, "forge", 0.8), (12, "forge", 1.0), (12, "rail", 1.0), (16, "rail", 0.5)):
         P.drum(k).play(t, b, v)
     t = part("column", -23, stage=0.15, fx="hp:50 shelf:1800:3")
-    beat(t, "boots left", "X.......X.......", span(1, 3), 1.0, -0.3)
-    beat(t, "boots right", "....X.......X...", span(1, 3), 1.0, 0.3)
-    P.drum("boots left").play(t, 12, 1.0)
+    beat(t, "platoon left", "X.......X.......", span(1, 3), 1.0, -0.3)
+    beat(t, "platoon right", "....X.......X...", span(1, 3), 1.0, 0.3)
+    P.drum("platoon left").play(t, 12, 1.0)
     t = part("china", -24, stage=0.15, fx="hp:400 peak:2200:-4:0.6")
     for b, v in ((0, 0.8), (8, 1.0), (12, 1.0)):
         P.drum("china").play(t, b, v, 0.3 if b else -0.3)
@@ -315,7 +316,7 @@ def defeat():
     lay(t, band.hydraulic(2.6, 5, True), 11.2, 0.35)
     t = part("column", -24.5, stage=0.25, fx="hp:50 lp:6000:1")
     for i, q in enumerate((0, 1, 2, 3, 4.05, 5.25, 6.6, 8.3, 10.5)):
-        P.drum("boots left" if i % 2 == 0 else "boots right").play(t, q, 0.95 - 0.05 * i, 0.2 * (-1) ** i)
+        P.drum("platoon left" if i % 2 == 0 else "platoon right").play(t, q, 0.95 - 0.05 * i, 0.2 * (-1) ** i)
     t = part("tune", -26, hall=0.3, stage=0.2, pan=0.08, fx="hp:180 lp:1900:2 peak:700:2:0.8")
     band.players_(t, lambda tk: band.sing(tk, band.melody("A3:1 G3:1 F3:1 D3:4~", 3), 0.6), [(0, 104, "clean", 5, 0.0)], kind="seven", drive=1.6, dyn=0.2, noise=-60)
     band.echo(t, 0.75, 0.35, 3, 1500)

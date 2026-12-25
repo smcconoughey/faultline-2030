@@ -462,7 +462,7 @@ fn heat(mix: &[f32; Track::N]) -> usize {
 /// have all been heard they follow each other in any order.
 fn grid(name: &str) -> (f64, &'static [i64]) {
     match name.split('-').next() {
-        Some("us") => (98_000.0, &[0, 8, 28, 36, 52]),
+        Some("us") => (98_000.0, &[0, 4, 12, 32, 40, 56]),
         Some("china") => (88_200.0, &[0, 8, 28, 36, 52]),
         Some("nkorea") => (91_200.0, &[0, 8, 28, 36, 52]),
         Some("ashfall") => (110_400.0, &[0, 8, 28, 36, 52]),

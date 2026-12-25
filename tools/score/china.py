@@ -6,6 +6,7 @@ import numpy as np
 
 import band
 import engine as E
+import front
 import players as P
 import rig
 from engine import Song
@@ -38,6 +39,7 @@ P.DRUMS.update({
     "cn kick dry": lambda: P.Made(*band.kicks(50, 0.075, 3.6, 2.4, 230, real=0.4, long=0.20)),
     "cn snare": lambda: P.Made(*band.snares(1.12, 215, 1.1, 0.16, 0.10, 2.4, rattle=0.9, seed=21)),
     "cn snare gated": lambda: P.Made(*band.snares(1.0, 196, 1.0, 0.8, 0.17, 2.7, rattle=0.8, seed=22)),
+    "plate": lambda: P.Stack(("brake drum", 1.0, 1.4), ("clank", 0.6, 1.9), ("pipe", 0.6, 2.0)),
     "cn snare machine": lambda: P.Made(*band.machine_snare()),
     # Seventy pairs of boots, all of them exact.
     "cn step left": lambda: P.Made(*[band.boots(70, 0.0045, 1.0, 0, i + 40, 0.35) for i in range(4)], lead=0.06),
@@ -69,6 +71,9 @@ def stream(cells):
 def china():
     s = Song(F.bars, "China")
     s.form = F.ride(s, square=-1, stamp=(-9, -7), half=1, count=-8, climb=(-6, -1), hook3=0.5)
+    # A steel box with a gate on it.
+    s.space = dict(secs=0.20, lo=600, hi=9000, much=-9, pre=2, shut=0.10, ring=((1900, 5), (3300, 4)))
+    s.shape = ((60, 0), (250, -2.5), (800, 0), (2500, 2), (6000, 3), (12000, 2))
     n = s.n
     parts = dict(riff=A * 4, hook=HOOK, square=SQUARE, stamp=["D!~ = = = = = = = . . . . . . . ."] + [REST] * 3, hook2=HOOK[:6] + OUT, half=HALF, count=[REST] * 4, climb=CLIMB, hook3=(HOOK, 2), tail=TAIL)
     riff = rig.riffs(F, "B1", **parts)
@@ -160,7 +165,10 @@ def china():
     s.bus("tension", "low", drive=0, press=0.2, duck=5.0)
     t = s.track("tension", "chugs", -21.5, fx="hp:75")
     hold = [band.Hit(h.at, min(h.dur, 0.5), h.root, h.mute or h.dur < 0.6, h.marks) for h in riff]
-    rig.wall(t, hold, ((-1, "knife", 0.5), (1, "knife", -0.5)), 0.85, first=0, length=0.7, loose=0.9)
+    rig.wall(t, hold, ((-1, "knife", 0.5), (1, "knife", -0.5)), 0.85, first=0, length=0.7, loose=0.9, high=2.0)
+    # The guitars only sound while the sequencer lets them.
+    gate = front.chop(s)
+    t.ride = gate
     t = s.track("tension", "metal in the holes", -24.5, stage=0.1, rm=0.08, fx="hp:180 peak:2400:-3:0.7")
     beat(t, "pipe", "...x..x...x..x..|.x..x...x..x....", sevens, 0.8, -0.35, choke=0.12)
     beat(t, "clank", "...x......x.....|.x......x.......", sevens, 0.75, 0.35, 1.3, choke=0.12)
@@ -182,19 +190,35 @@ def china():
 
     # ---- battle: the wall in fifths, a pair in fourths, the tune on top
     lean = band.give_way(s, [("....X.......X...", full), ("........X.......", F("half"))], 2.0)
-    t = s.track("battle", "wall", -17.8, fx="hp:68")
-    rig.wall(t, riff, ((-1, "wall", 0.6), (1, "wall", -0.6)), 0.95, 1.1, first=2, length=0.72, loose=0.9)
+    # What stands in front: the sequencer, one step left and one step right,
+    # and plates struck across the beat.
+    t = s.track("battle", "sequencer", -17.5, fx="hp:230 peak:2300:3:0.8 shelf:7000:2")
+    steps = [h for h in count if h.at // 4 not in F("stamp")] + band.tab(" | ".join(["d! d d d^, d d d^, d! d d d^, d d d^, d! d"] * 4), F.at["stamp"], "B1")
+    sweep = F.ride(s, riff=(0, 3), hook=(0, 3), square=(0, 6), stamp=(-3, 4), hook2=(1, 5), half=(-3, 3), count=(-2, 6), climb=(1, 9), hook3=(4, 7), tail=2)
+    for side, up_, q in ((0, 12, 0), (1, 24, 1)):
+        mine = [band.Hit(h.at, 0.25, h.root, h.mute, h.marks) for h in sorted(steps, key=lambda h: h.at) if int(round(h.at * 4)) % 2 == q]
+        y = band.acid(n, mine, 2.6 * sweep, 3.2, 0.06, 3.0, 2.6, 0.5 if q else 0.0, 0.8, up=up_)
+        y = y / (np.sqrt((y ** 2).mean()) + 1e-9) * 0.1
+        t.buf[:, side] += y
+        t.buf[:, 1 - side] += 0.25 * y
+    t = s.track("battle", "plates", -18.8, rm=0.03, fx="hp:300 peak:2600:2:0.8")
+    beat(t, "plate", "....X.x....xX...|..x.X..x..x.X..x", full, 0.95, 0.2, choke=0.13)
+    beat(t, "plate", "x..x..x.X..x..x.", F("half"), 0.9, 0.2, choke=0.13)
+    beat(t, "plate", "X......X......X.|.....X......X...", F("stamp count"), 1.0, -0.2, choke=0.2, gaps={F.last("stamp")[0]: 2})
+    t = s.track("battle", "wall", -19.8, fx="hp:90 peak:1900:3:0.9")
+    rig.wall(t, riff, ((-1, "wall", 0.6), (1, "wall", -0.6)), 0.95, 1.1, first=2, length=0.72, loose=0.9, low=-2.0, high=2.0)
+    lean = lean * gate
     t.ride = lean
-    t = s.track("battle", "fourths", -20.5, fx="hp:120")
+    t = s.track("battle", "fourths", -23, fx="hp:140")
     band.players_(t, lambda tk: tk.play(riff, 0.9, 3.0, 0.64, (0, 5)), [(-0.8, 133, "knife", 16, -0.8), (0.8, 134, "knife", 17, 0.8)], kind="seven", loose=0.9, chord=(0, 5, 12, 17))
     t.ride = lean
-    t = s.track("battle", "hook", -20, stage=0.1, rm=0.06, width=0.8, fx="hp:200 lp:4200:2 peak:2000:-2:0.8")
+    t = s.track("battle", "hook", -19, stage=0.1, rm=0.06, width=0.8, fx="hp:200 lp:4200:2 peak:2000:-2:0.8")
     for i, (at, d, m, _) in enumerate(tune):
         t.add(band.sync(m, d * 0.96, seed=i, bend=-0.5) * 0.3, at)
     t = s.track("battle", "hook a fourth below", -23, stage=0.1, rm=0.06, width=1.2, fx="hp:180 lp:3600:2")
     for i, (at, d, m, _) in enumerate(fourth):
         t.add(band.sync(m, d * 0.96, seed=i + 90, bend=-0.5) * 0.3, at)
-    t = s.track("battle", "hook guitar", -21.5, stage=0.08, rm=0.05, fx="hp:130 lp:3600:2")
+    t = s.track("battle", "hook guitar", -25, stage=0.08, rm=0.05, fx="hp:130 lp:3600:2")
     band.players_(t, lambda tk: band.sing(tk, [(a, d, m - 12, k) for a, d, m, k in tune], 0.88, (0, 12)), [(-0.35, 141, "lead", 18, 0.0), (0.35, 142, "lead", 19, 2.0)], kind="seven", dyn=0.15, loose=1.0)
     t = s.track("battle", "big kick", -20.5, fx="hp:30 peak:60:3:1 peak:3200:4:0.8", bus="drums")
     beat(t, "kick big", "X......X......X.|X....X..X.......", [b for b in sevens if b not in ends + F("hook3")], 0.95)
@@ -205,7 +229,7 @@ def china():
     beat(t, "kick big", "X...X...X...X...", F("climb", -1), 0.9)
     beat(t, "kick big", "X..X..X.X.X.....", F.last("hook2"), 1.0)
     beat(t, "kick big", "X..X..X.........", F.last("tail"), 1.0)
-    t = s.track("battle", "gated snare", -18, rm=0.05, fx="hp:110 peak:1300:2:0.7", bus="drums")
+    t = s.track("battle", "gated snare", -20.5, rm=0.02, fx="hp:110 peak:1300:2:0.7", bus="drums")
     for name, v in (("cn snare gated", 1.0), ("cn snare machine", 0.8)):
         beat(t, name, "....X.......X...", full, v)
         beat(t, name, "........X.......", F("half"), v)

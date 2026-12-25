@@ -387,6 +387,13 @@ class Song:
         self.sums, self.rig, self.hits = {}, {}, {}
         # The gain by which the breaks fall away, behind the mastering.
         self.form = None
+        # The room the drums stand in, as for space(), and what the mastering
+        # adds to its balance: [(Hz, dB)].
+        self.space, self.shape = None, None
+        # Bars in which only the parts in `keep` go on, see gap().
+        self.hole, self.keep = None, ()
+        # No hall for anybody, and the bar the file begins with.
+        self.small, self.start = False, 0
 
     def track(self, layer, name, level, **k):
         """Start a part. Only this one and the one before it stay open for
@@ -403,12 +410,26 @@ class Song:
         """Change what a bus does: any of the settings in RIG."""
         self.rig.setdefault((layer, name), {}).update(k)
 
+    def gap(self, bars, keep):
+        """In these bars everything but the parts in `keep` stops dead, in the
+        layers above the calm one."""
+        g = np.ones(self.n, np.float32)
+        for b in bars:
+            g[b * BAR:(b + 1) * BAR] = 0
+        k = int(0.008 * SR)
+        g = np.convolve(np.concatenate([g[-k:], g, g[:k]]), np.ones(k) / k, "same")[k:-k]
+        self.hole, self.keep = g.astype(np.float32), keep
+
     def close(self, t):
         x, send = t.out()
         t.buf = None
         if send is None:
             print("   silent:", t.name)
             return
+        if self.hole is not None and t.layer != "calm" and t.name not in self.keep:
+            x = x * self.hole[:, None]
+        if self.small:
+            send = {"room": min(0.15, sum(send.values()))}
         if t.layer not in self.dry:
             self.dry[t.layer], self.wet[t.layer] = np.zeros((self.n, 2), np.float32), {}
         if t.bus:
@@ -441,6 +462,8 @@ class Song:
             if name != layer and not (layer in order and name in order and order.index(name) > order.index(layer)):
                 continue
             for at, v in hits:
+                if self.hole is not None and self.hole[int((at + 0.1) * BEAT) % self.n] < 0.5:
+                    continue
                 j = (int(at * BEAT) - a + np.arange(len(shape))) % self.n
                 g[j] = np.maximum(g[j], shape * v * (1 if name == layer else others))
         return (10 ** (-depth * np.minimum(g, 1) / 20)).astype(np.float32)
@@ -460,10 +483,30 @@ class Song:
             y *= np.float32(db(was - loud(y)))
             if c["duck"]:
                 y *= self.dips(layer, c["duck"])[:, None]
+            if k[1] == "drums" and self.space:
+                y = y + space(y, **self.space)
             x += y
         for k, w in self.wet.pop(layer).items():
             x += eq(reverb(eq(w, "hp:170 lp:9000"), k), "hp:110")
         return x
+
+
+def space(x, secs, lo, hi, much, pre=8.0, shut=0.0, ring=(), seed=1):
+    """A room round the ring `x`, `much` dB beside it: `secs` to die away
+    between `lo` and `hi` Hz, `pre` ms off; `shut` is when a gate closes on
+    it, `ring` the notes it has of its own, (Hz, dB)."""
+    n = int((shut or 1.1 * secs) * SR)
+    t = np.arange(n) / SR
+    ir = np.random.default_rng(hash_(("space", seed))).standard_normal((n, 2))
+    ir = sosfilt(butter(2, [lo, hi], "bandpass", fs=SR, output="sos"), ir, axis=0)
+    ir *= (np.exp(-6.9 * t / secs) * np.minimum(t / 0.004, 1) * np.clip((n / SR - t) / 0.02, 0, 1))[:, None]
+    for f, g in ring:
+        ir = eq(ir.astype(np.float32), f"peak:{f}:{g}:6")
+    h = np.zeros((len(x), 2), np.float32)
+    k = int(pre / 1000 * SR)
+    h[k:k + n] = ir
+    y = irfft(rfft(eq(x, "hp:110"), axis=0) * rfft(h, axis=0), len(x), axis=0).astype(np.float32)
+    return y * np.float32(db(loud(x) + much - loud(y)))
 
 
 # ---------- synthesisers: each returns stereo audio for one note ----------

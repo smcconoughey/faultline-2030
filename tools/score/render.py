@@ -55,7 +55,8 @@ def states(name, s, much={"calm": 0.35, "tension": 0.7, "battle": 1.0}):
     parts = [s.raw(k) for k in STATES]
     for state, (gains, lufs, dense, shape) in STATES.items():
         x = sum(p * np.float32(g) for p, g in zip(parts, gains) if g)
-        write(f"{name}-{state}", rig.finish(x, lufs, dense=dense, shape=shape, form=s.form ** np.float32(much[state])), f"Faultline: {s.title}, {state}", QUALITY[state])
+        x = rig.finish(x, lufs, dense=dense, shape=(shape, s.shape), form=s.form ** np.float32(much[state]))
+        write(f"{name}-{state}", np.roll(x, -s.start * E.BAR, axis=0), f"Faultline: {s.title}, {state}", QUALITY[state])
 
 
 def main():

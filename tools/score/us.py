@@ -6,17 +6,20 @@ climbs a fifth and walks back down.
    9-16  the tune over it               45-48  bass, hats and steel alone
   17-24  verse: sequencer and chugs     49-52  the climb
   25-28  boots and steel, a hole        53-60  the tune a third higher
-  29-36  the tune in two voices         61-64  the riff, stops, round again"""
+  29-36  the tune in two voices         61-64  the riff, stops
+                                       65-68  the column alone: the file begins here"""
 import numpy as np
 
 import band
 import engine as E
+import front
 import players as P
 import rig
 from engine import Song
 from players import beat, span
+from rig import lay
 
-BARS = 64
+BARS = 68
 A = ["D! = = d . d D! = . d d . F! = G! =", "D! = = d . d C! = . c c . Ab! = G! =", "D! = = d . d D! = . d d . F! = G! =", "Bb_! = = bb_ . bb_ C! = . c c . Eb! = F! ="]
 TURN = "Bb_! = = bb_ . bb_ C! = . c Eb! . F! . G! ."
 H = ["D! = = d . d d . D! = . d d . d d", "D! = = d . d d . C! = . c c . c c", "Bb_! = = bb_ . bb_ bb_ . Bb_! = . bb_ bb_ . bb_ bb_", "C! = = c . c c . C! = . c E! = C! =",
@@ -34,46 +37,38 @@ TUNE = "D4:1 A4:1.5/ G4:.5 F4:1 | G4:1.5 F4:.5 D4:1 C4:1 | D4:1 Bb4:1.5/ A4:.5 F
 LAST = "D4:1 A4:1.5/ G4:.5 F4:1 | G4:1.5 F4:.5 D4:1 C4:1 | D4:1 Bb4:1.5/ A4:.5 F4:1 | G4:2 C5:1.5 Bb4:.5 | A4:1 D5:1.5/ C5:.5 A4:1 | C5:1.5 A4:.5 F4:1 A4:1 | Bb4:1 A4:.5 Bb4:.5 C5:1 E5:1 | D5:3~ r:1"
 
 
-def third(notes, scale=(0, 2, 3, 5, 7, 8, 10), home=2):
-    """The second voice, two steps of the scale over the tune."""
-    out = []
-    for at, d, m, marks in notes:
-        o = min(range(7), key=lambda i: abs(scale[i] - (m - home) % 12))
-        out.append((at, d, m - scale[o] + scale[(o + 2) % 7] + 12 * ((o + 2) // 7), marks))
-    return out
-
-
-def up(hits, by):
-    return [band.Hit(h.at, h.dur, h.root + by, h.mute, h.marks) for h in hits]
+P.DRUMS.update({
+    "us rim": lambda: P.Made(*band.snares(1.04, 205, 1.7, 0.12, 0.08, 2.4, rattle=0.35, tone=0.35, ring=0.075, seed=61)),
+})
 
 
 def score(low):
-    """The riffs of all sixty-four bars."""
-    t = lambda cells, bar, by=0: up(band.tab(" | ".join(cells), bar, low), by)
+    """The riffs of the first sixty-four bars."""
+    t = lambda cells, bar, by=0: rig.up(band.tab(" | ".join(cells), bar, low), by)
     return (t(A + A[:3] + [TURN], 0) + t(H, 8) + t(V, 16) + t(BREAK, 24) + t(H[:7] + ["D~! = = = = = = = D! . D! . . . . ."], 28) + t(HALF, 36) + t(CLIMB, 44) + t(H, 52, 3) + t(TAIL, 60))
 
 
 def us():
     s = Song(BARS, "United States")
-    s.form = s.curve([(0, 0), (15.9, 0), (16, -2), (23.9, -1.5), (24, -8.5), (26, -8.5), (27.7, -5), (28, 0), (36, 0), (36.1, 1), (43.9, 1), (44, -7), (48, -6.5), (51.9, -1), (52, 0.5), (60, 0.5), (60.1, 0)])
+    # A dead room, nearly none at all, and the tightest guitars of the six.
+    s.space = dict(secs=0.16, lo=300, hi=7000, much=-13, pre=3, shut=0.09)
+    s.shape = ((60, 1), (150, 0), (400, -1.5), (3000, 1), (9000, 0))
+    s.form = s.curve([(0, 0), (15.9, 0), (16, -2), (23.9, -1.5), (24, -8.5), (26, -8.5), (27.7, -5), (28, 0), (36, 0), (36.1, 1), (43.9, 1), (44, -7), (48, -6.5), (51.9, -1), (52, 0.5), (60, 0.5), (60.1, 0), (63.9, 0), (64, -2), (65.9, -1.5), (66, -4), (67.9, -3)])
+    s.start = 64
+    s.gap([4, 5, 20, 21], ("column", "boots", "snare", "rimshot", "bass guitar"))
     riff = score("C2")
     tune = band.melody(TUNE, 8) + band.melody(TUNE, 28) + band.melody(LAST, 52, 3)
-    two = third(band.melody(TUNE, 28)) + third(band.melody(LAST, 52), (0, 2, 3, 5, 7, 8, 10), 2)
+    two = rig.third(band.melody(TUNE, 28)) + rig.third(band.melody(LAST, 52), (0, 2, 3, 5, 7, 8, 10), 2)
     two = [(a, d, m + (3 if a >= 208 else 0), k) for a, d, m, k in two]
     n = s.n
 
-    def lay(t, x, at, g=1.0):
-        """`x` ends up with its loudest 50 ms at `g`."""
-        p = np.sqrt(np.convolve((x ** 2).mean(1), np.ones(2205) / 2205, "same").max())
-        t.add((x / p * 0.1 * g).astype(np.float32), at)
-
-    calm(s, riff, tune, lay)
-    tension(s, riff, lay)
-    battle(s, riff, tune, two, lay)
+    calm(s, riff, tune)
+    tension(s, riff)
+    battle(s, riff, tune, two)
     return s
 
 
-def calm(s, riff, tune, lay):
+def calm(s, riff, tune):
     """The machine idling: the riff's rhythm a long way down, the tune
     through a wall, a column far off."""
     n = s.n
@@ -94,8 +89,8 @@ def calm(s, riff, tune, lay):
     t = s.track("calm", "heart", -24, rm=0.05, fx="hp:32 lp:2500:1")
     beat(t, "kick", "X.......x.......", span(1, 24) + span(29, 48) + span(53, 63), 0.6)
     beat(t, "tom 22", "........x.......", span(37, 44), 0.5)
-    t = s.track("calm", "column far off", -25.5, stage=0.25, hall=0.15, fx="hp:50")
-    beat(t, "boots far", "x...x...x...x...", span(1, 64), 0.85)
+    t = s.track("calm", "column far off", -23.5, stage=0.25, hall=0.15, fx="hp:50")
+    beat(t, "boots far", "x...x...x...x...", span(1, 68), 0.85)
     t.ride = s.curve([(0, -3), (8, -1), (16, 0), (24, 4), (28, 0), (36, -2), (44, 3), (52, 0), (60, -1)])
     t = s.track("calm", "shop floor", -29, stage=0.15, rm=0.1, fx="hp:120 lp:8000:1 peak:2400:-3:0.7")
     beat(t, "hat machine", "o.-.o.-.o.-.o.--", span(1, 24) + span(29, 36) + span(45, 64), 0.7, 0.4)
@@ -130,7 +125,7 @@ def calm(s, riff, tune, lay):
         lay(t, band.hydraulic(d, k, k % 2), b * 4 + 2, 0.5)
 
 
-def tension(s, riff, lay):
+def tension(s, riff):
     """The rhythm section: kit, bass, column, sequencer, one pair of
     guitars held under the palm."""
     n = s.n
@@ -160,17 +155,19 @@ def tension(s, riff, lay):
     beat(t, "dry snare", "x.x.x.x.x.x.x.x.", [50], 0.85)
     beat(t, "dry snare", "xxxxxxxxX.X.X...", [51], 0.95)
     beat(t, "dry snare", "............xxXX", [63], 0.85)
+    beat(t, "dry snare", "....X.......X...|....X.....x.xxXX", [66, 67], 0.95)
     t = s.track("tension", "hats", -28.5, pan=0.28, fx="hp:3000 shelf:9000:-2", rm=0.05)
     beat(t, "hat tight", "x.o.x.o.x.o.x.o.", groove + [7], 0.8)
     beat(t, "hat loose", "x...x...x...x...", hook + span(37, 44), 0.75, choke=0.3)
     beat(t, "hat machine", "xoxoxoxoxoxoxoxo", span(17, 23) + span(45, 52), 0.8, gaps={51: 3})
-    t = s.track("tension", "column", -23.5, stage=0.10, fx="hp:50 peak:110:3:0.8 shelf:1800:3")
-    beat(t, "boots left", "x.......x.......", span(1, 64), 0.95, -0.15)
-    beat(t, "boots right", "....x.......x...", span(1, 64), 0.95, 0.15)
+    t = s.track("tension", "column", -20.5, stage=0.05, fx="hp:50 peak:110:3:0.8 shelf:1800:3")
+    beat(t, "platoon left", "x.......x.......", span(1, 68), 0.95, -0.15)
+    beat(t, "platoon right", "....x.......x...", span(1, 68), 0.95, 0.15)
     t.ride = s.curve([(0, 0), (8, -2), (16, -1), (23.9, 0), (24, 6), (27.7, 6), (28, -3), (36, -1), (44, 5), (48, 4), (52, -4), (60, 0), (63, 3)])
     t = s.track("tension", "bass guitar", -18.5, fx="hp:30:3 peak:90:3:0.9", bus="low")
     deep = score("C1") + band.tab("D! = = d . d D! = . d d . F! = G! = | D! = = d . d C! = . c c . Ab! = G! =", 44, "C1") * 1 + band.tab(
         "D! = = d . d D! = . d d . F! = G! = | D! = = d . d C! = . c c . Ab! = G! =", 46, "C1") + band.tab("D! = = . . . d d . . D! = . . C! = | D! = = . . . . . D! = = = . . . .", 25, "C1")
+    deep += band.tab("D! = = d . d D! = . d d . F! = G! = | D! = = d . d D! . D! . . . . . . .", 66, "C1")
     band.bassist(t, sorted(deep, key=lambda h: h.at), 11, 0.68)
     s.bus("tension", "low", drive=0, press=0.2, duck=5.0)
     t = s.track("tension", "chugs", -21.5, rm=0.04, fx="hp:80")
@@ -196,25 +193,33 @@ def tension(s, riff, lay):
     beat(t, "tom 18", "........o.x.x.xx", [15], 0.9)
     beat(t, "tom 22", "........x...x...", [25, 26], 0.8)
     t = s.track("tension", "air", -28, stage=0.15, fx="hp:300 peak:2200:-3:0.7")
-    for b, d in ((8, 2), (24, 2), (28, 4), (36, 2), (52, 8), (64, 2)):
+    for b, d in ((8, 2), (24, 2), (28, 4), (36, 2), (52, 8), (68, 2)):
         t.add(E.riser(d, 300, 6000, b), b * 4 - d - (1 if b in (28, 52) else 0))
     for b, d, k in ((24, 0.9, 11), (26, 0.7, 12), (44, 1.0, 13), (46, 0.8, 14)):
         lay(t, band.hydraulic(d, k), b * 4 + 2, 0.7)
 
 
-def battle(s, riff, tune, two, lay):
+def battle(s, riff, tune, two):
     """The wall: four guitars, the tune, the big kit."""
     n = s.n
     groove, hook = span(1, 7) + span(61, 63), span(9, 15) + span(29, 35) + span(53, 59)
     body = groove + hook + span(17, 23)
     lean = band.give_way(s, [("....X.......X...", body), ("........X.......", span(37, 43)), ("X.......X.......", span(25, 27))], 2.5)
     size = s.curve([(0, 0), (8, -0.5), (16, -1), (24, 0), (28, 0), (36, 1), (44, 0), (52, 0.5), (60, 1)])
-    t = s.track("battle", "wall", -17.5, rm=0.03, fx="hp:72")
-    rig.wall(t, riff, ((-1, "wall", 1.0), (1, "wall", -1.0)), 0.95, 1.1, first=2,
+    # What stands in front: the column, close by.
+    t = s.track("battle", "boots", -16, fx="hp:58 peak:2500:3:0.7", sat=4)
+    beat(t, "platoon left", "X.......X.......", span(1, 68), 1.0, -0.12)
+    beat(t, "platoon right", "....X.......X...", span(1, 68), 1.0, 0.12)
+    t.ride = s.curve([(0, 1), (7.9, 1), (8, 0), (24, 0), (24.1, 1), (27.9, 1), (28, -0.5), (36, 0), (52, -1), (60, 1)])
+    under = band.give_way(s, [("X...X...X...X...", span(1, 68))], 3.0, 0.10)
+    t = s.track("battle", "wall", -18.5, fx="hp:78 peak:430:-3:0.8 peak:2800:2.5:0.9")
+    rig.wall(t, riff, ((-1, "wall", 1.0), (1, "wall", -1.0)), 0.95, 1.1, first=2, length=0.7, loose=1.4,
              more=lambda p: [p.tremolo(r, b * 4, d, 0.8, 4, False) for b, r, d in ((37, 50, 1.5), (41, 50, 1.5))])
+    front.aside(t, under)
     t.ride = lean * size
-    t = s.track("battle", "second pair", -21, rm=0.04, fx="hp:95")
+    t = s.track("battle", "second pair", -24, fx="hp:95")
     rig.wall(t, riff, ((-0.7, "knife", -2.0), (0.7, "knife", 2.0)), 0.9, 1.2, high=1.5, first=4)
+    front.aside(t, under)
     t.ride = lean * size
     t = s.track("battle", "noises", -25, rm=0.05, fx="hp:150")
 
@@ -241,12 +246,12 @@ def battle(s, riff, tune, two, lay):
     beat(t, "kick big", "X...X...X...X...", span(49, 51), 0.9)
     beat(t, "kick big", "X..X..X.X.X.....", [23], 1.0)
     beat(t, "kick big", "X..X..X.........", [63], 1.0)
-    t = s.track("battle", "gated snare", -17.5, rm=0.08, stage=0.03, fx="hp:100 peak:190:2:1", bus="drums")
-    beat(t, "rim snare", "....X.......X...", body, 1.0)
-    beat(t, "rim snare", "........X.......", span(37, 43), 1.05)
-    beat(t, "rim snare", "............xxXX", [7, 15, 23, 43, 59], 0.95)
-    beat(t, "rim snare", "............xX..", [35], 1.0)
-    beat(t, "rim snare", "xxxxxxxxX.X.X...", [51], 0.9)
+    t = s.track("battle", "rimshot", -17, fx="hp:120 peak:1700:3:0.8", bus="drums")
+    beat(t, "us rim", "....X.......X...", body + [66, 67], 1.0)
+    beat(t, "us rim", "........X.......", span(37, 43), 1.05)
+    beat(t, "us rim", "............xxXX", [7, 15, 23, 43, 59], 0.95)
+    beat(t, "us rim", "............xX..", [35], 1.0)
+    beat(t, "us rim", "xxxxxxxxX.X.X...", [51], 0.9)
     t = s.track("battle", "toms", -21, rm=0.08, fx="hp:40", bus="drums")
     beat(t, "tom 18", "........X.xx....", [7, 59], 0.95, -0.35)
     beat(t, "tom 22", "............X.xX", [7, 59], 1.0, 0.3)

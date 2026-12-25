@@ -3,6 +3,7 @@ three, three and two; a rope drum beside the kit, two lead guitars in thirds,
 and a tune that goes in threes and two as well, at half the speed."""
 import band
 import engine as E
+import front
 import players as P
 import rig
 from engine import Song
@@ -34,6 +35,8 @@ P.DRUMS.update({
     "uk kick": lambda: P.Stack(("uk kick dry", 1.0, 1.0), heavy=0.7),
     "uk kick dry": lambda: P.Made(*band.kicks(49, 0.08, 3.0, 2.2, 230, real=0.6, long=0.20)),
     "uk snare": lambda: P.Made(*band.snares(1.06, 205, 1.25, 0.08, 0.09, 1.9, rattle=0.45, seed=31)),
+    # Tight gut, much wire: made for rolls.
+    "side drum": lambda: P.Made(*band.snares(1.30, 235, 1.2, 0.08, 0.06, 1.7, rattle=1.4, tone=0.25, ring=0.13, seed=33)),
     "uk snare big": lambda: P.Made(*band.snares(0.95, 188, 1.2, 0.26, 0.13, 2.3, rattle=0.55, seed=32)),
     "engine": lambda: P.Made(*[band.knock(68 + 3 * i, i) for i in range(4)]),
 })
@@ -42,6 +45,9 @@ P.DRUMS.update({
 def uk():
     s = Song(F.bars, "United Kingdom")
     s.form = F.ride(s, verse=-1.5, tune=0, **{"break": (-9, -7)}, duel=-2.5, tune2=0, drop=1, bridge=-8, climb=(-6, -1), tune3=0.5)
+    # A small wooden room; the middle of the sound, not its ends.
+    s.space = dict(secs=0.30, lo=250, hi=4200, much=-8, pre=5, ring=((410, 6), (980, 4)))
+    s.shape = ((50, 1), (120, 0.5), (700, 2), (1600, 2.5), (3500, 1), (9000, -1))
     n = s.n
     parts = dict(riff=RIFF * 2, verse=VERSE, tune=T, **{"break": ["G!~ = = = = = = = . . . . . . . .", REST, REST, ". . . . . . . . . . . . G! . . ."]}, duel=[REST] * 8, tune2=T, drop=DROP,
                  bridge=[REST] * 4, climb=CLIMB, tune3=(T, 2), tail=TAIL)
@@ -61,7 +67,7 @@ def uk():
     slow = [band.Hit(h.at, max(h.dur, 0.45), h.root, False, "") for h in low if h.at * 4 % 16 in (0, 3, 6, 8, 11, 14) and h.at * 4 % 1 == 0]
     band.bassist(t, slow, 14, 0.8, v=0.6)
     s.bus("calm", "low", drive=0, press=0.2, duck=0)
-    t = s.track("calm", "rope drum far off", -30, stage=0.25, hall=0.12, pan=0.2, fx="hp:110 lp:4500:1")
+    t = s.track("calm", "rope drum far off", -27, stage=0.25, hall=0.12, pan=0.2, fx="hp:110 lp:4500:1")
     beat(t, "field drum", f"{h1}{h1}|{h1}{h2}", F("riff verse duel tail"), 0.45)
     beat(t, "field drum", "X.....X.....X...X.....X.....X...", F("tune tune2 tune3 bridge break"), 0.45)
     t = s.track("calm", "column far off", -28, stage=0.25, hall=0.12, fx="hp:50")
@@ -123,9 +129,12 @@ def uk():
     t = s.track("tension", "bass guitar", -18.5, fx="hp:32:3 peak:98:3:0.9 peak:900:2:0.8", bus="low")
     band.bassist(t, low, 212, 0.66, mute=1.2, length=0.9, drive=1.1)
     s.bus("tension", "low", drive=0, press=0.2, duck=4.5)
-    t = s.track("tension", "chugs", -21.5, fx="hp:85")
-    hold = [band.Hit(h.at, min(h.dur, 0.5), h.root, h.mute or h.dur < 0.6, h.marks) for h in riff]
-    rig.wall(t, hold, ((-0.95, "knife", 1.0), (0.95, "knife", -1.0)), 0.85, first=0, length=0.8)
+    # The bass gallops, the guitars strike and let ring.
+    ringing = front.through(riff)
+    t = s.track("tension", "bass in front", -21.5, fx="hp:110 peak:850:3:0.8 peak:2200:4:0.8 lp:6000:1")
+    band.bassist(t, low, 213, 0.25, 0.85, mute=0.9, length=0.94, drive=1.5, split=170)
+    t = s.track("tension", "open guitars", -24, fx="hp:130 peak:700:3:0.8")
+    rig.wall(t, ringing, ((-0.95, "knife", 1.0), (0.95, "knife", -1.0)), 0.75, 0.6, low=-4.0, first=0)
     t = s.track("tension", "duel", -22, rm=0.03, fx="hp:120")
     for d in (-1, 1):
         band.players_(t, lambda tk: tk.play(side[d], 0.85, 2.0, 0.8, chug=(0,)), [(0.9 * d, 251 + d, "knife", 20 + d, d)], kind="seven", chord=(0,))
@@ -143,11 +152,21 @@ def uk():
     # ---- battle: four guitars, two leads in thirds
     body = [b for b in full if b not in F.last("verse tail")]
     lean = band.give_way(s, [("....X.......X...", body), ("........X.......", F("drop"))], 2.0)
-    t = s.track("battle", "wall", -18, fx="hp:78 peak:950:1.5:0.8")
-    rig.wall(t, riff, ((-1, "knife", 1.0), (1, "knife", -1.0)), 0.95, 1.2, first=2, length=0.82)
+    # What stands in front: a bass guitar through an amplifier that is far
+    # too small for it, and a side drum that rolls into every bar.
+    t = s.track("battle", "bass in front", -16.8, fx="hp:95 peak:820:4:0.8 peak:2300:5:0.8 lp:6500:1")
+    band.bassist(t, low, 214, 0.2, 0.95, mute=0.8, length=0.95, drive=2.0, split=180)
+    t = s.track("battle", "side drum", -18.8, rm=0.03, pan=0.12, fx="hp:180 peak:2600:2:0.8")
+    r1, r2 = "X...x.-.X.-.x...X...x.-.x-x-x-x-", "X...x.-.X.-.x...--------ooooxxxx"
+    beat(t, "side drum", f"{r1}|{r2}", full, 0.85)
+    beat(t, "side drum", f"X.-.x.-.X.-.x.-.{r2[16:]}|----oooo----ooooooooxxxx--ooxxXX", F("break", -1) + F("bridge"), 0.95)
+    beat(t, "side drum", "----ooooxxxx----ooooxxxxooooxxxx", F("climb", -1), 0.9)
+    beat(t, "side drum", "X...............--------ooooxxxx", F("drop"), 0.8)
+    t = s.track("battle", "wall", -20, fx="hp:120 peak:1000:-2.5:0.7")
+    rig.wall(t, ringing, ((-1, "knife", 1.0), (1, "knife", -1.0)), 0.9, 0.7, low=-4.0, first=2)
     t.ride = lean
-    t = s.track("battle", "second pair", -21, fx="hp:85")
-    rig.wall(t, riff, ((-0.75, "wall", -1.5), (0.75, "wall", 1.5)), 0.9, first=4, length=0.82)
+    t = s.track("battle", "second pair", -24, fx="hp:130")
+    rig.wall(t, ringing, ((-0.75, "wall", -1.5), (0.75, "wall", 1.5)), 0.85, 0.7, low=-3.0, first=4)
     t.ride = lean
     t = s.track("battle", "duel", -18.5, rm=0.03, fx="hp:110")
     for d in (-1, 1):

@@ -6,6 +6,7 @@ import numpy as np
 
 import band
 import engine as E
+import front
 import iron
 import players as P
 import rig
@@ -22,8 +23,8 @@ STAIR = "F F B F | F F B F | G G Db G | G G Db G | A A Eb A | A A Eb A | Bb Bb E
 CLIMB = "G G Db G | A A Eb A | Bb Bb E Bb"
 END = "E E Bb E | F E Bb E | E E Bb E"
 STOP = "E! . E! . Bb! . . . B! . Bb! . . . . ."
-HALF = ["E!~ = = = = = = = = = = = . . . .", "Bb!~ = = = = = = = = = = = . . . .", "F!~ = = = = = = = = = = = . . . .", "E! = = = = = = = Bb! = = = B! = = =",
-        "E!~ = = = = = = = = = = = . . . .", "Bb!~ = = = = = = = = = = = . . . .", "G!~ = = = = = = = F! = = = = = = =", "E! = = = = = = = . . . . . . . ."]
+HALF = ["E! = = . e . e . E! = = = . . . .", "Bb! = = . bb . bb . Bb! = = = . . . .", "F! = = . f . f . F! = = = . . . .", "E! = = . e . e . Bb! = = = B! = = =",
+        "E! = = . e . e . E! = = = . . . .", "Bb! = = . bb . bb . Bb! = = = . . . .", "G! = = . g . g . F! = = = . . . .", "E! = = = E! = = = . . . . . . . ."]
 A1 = "B4:1 B4:1 Bb4:2 | G4:1 G4:1 F4:2 | E4:1 F4:1 G4:1 Bb4:1 | B4:4"
 A2 = "D5:1 D5:1 B4:2 | Bb4:1 G4:1 F4:2 | G4:1 F4:1 E4:1 F4:1 | E4:4"
 
@@ -31,6 +32,10 @@ A2 = "D5:1 D5:1 B4:2 | Bb4:1 G4:1 F4:2 | G4:1 F4:1 E4:1 F4:1 | E4:4"
 def nkorea():
     s = Song(F.bars, "North Korea")
     s.form = F.ride(s, stair=(-1.5, 0), hands=(-9, -7), half=1, bare=-8, climb=(-6, -1), hook3=0.5)
+    # A square of concrete: the walls answer late.
+    s.space = dict(secs=0.45, lo=250, hi=3500, much=-11, pre=36)
+    s.shape = ((50, 4), (90, 1), (150, 0), (450, 1.5), (1200, 2), (3000, 1), (9000, -1.5))
+    s.small = True
     n = s.n
 
     def notes(low, bass=False):
@@ -50,8 +55,8 @@ def nkorea():
     tune = band.melody(A1 + " | " + A2, F.at["hook"], C) + band.melody(A1 + " | " + A2, F.at["hook2"], C) + band.melody(A1 + " | " + A2, F.at["hook3"], C + 3)
     climb = band.melody("C5:4 | B4:4 | D5:4 | Db5:4 | E5:4 | Eb5:4 | F5:4 | F#5:2 r:2", F.at["stair"], C)
     wide = band.melody("E5:4 | Bb4:4 | F5:4 | E5:2 Bb4:1 B4:1 | E5:4 | Bb4:4 | G5:2 F5:2 | E5:3 r:1", F.at["half"], C - 12)
-    under = [(a, d, m - 6, k) for a, d, m, k in tune if a // 4 in F("hook2 hook3")]
-    line = sorted(tune + climb + wide)
+    # Nothing is held: the long notes are struck again on every eighth.
+    line = rig.drill(sorted(tune + climb + wide), "X.x.X.x.X.x.X.x.")
     beats = [b for b in F("unison hook stair hook2 climb hook3 tail") if b not in F.last("stair hook2 tail")]
 
     # ---- calm: an empty square and a machine that does not stop
@@ -62,6 +67,8 @@ def nkorea():
     t = s.track("calm", "drill far off", -23.5, stage=0.3, hall=0.15, fx="hp:50")
     beat(t, "drill far", "x...x...x...x...", span(1, F.bars), 0.85)
     t.ride = F.ride(s, hands=4, bare=4, half=-2)
+    t = s.track("calm", "row of drums far off", -25.5, stage=0.3, hall=0.1, fx="hp:50 lp:1500:1")
+    beat(t, "corps low", "X.......X.......", span(1, F.bars), 0.6)
     t = s.track("calm", "hands far off", -27, stage=0.35, hall=0.2, fx="hp:300 lp:3000:1")
     beat(t, "massed hands", "x...x...x...x...", span(1, F.bars), 0.6)
     band.echo(t, 0.5, 0.35, 2, 1800)
@@ -90,6 +97,12 @@ def nkorea():
     t = s.track("calm", "square", -31, width=1.3, hall=0.1, fx="hp:40 lp:4500:1")
     t.buf += E.bed(n, 100, 2400, 21, 4.4) * 0.6 + rig.hum(n, 36, 0.12)
 
+    # What stands in front: two dozen drums on one stroke, and horns of tin
+    # that blast the riff and then the hook.
+    blasts = [(h.at, min(h.dur, 0.45), h.root + 12, 1.0 if "!" in h.marks else 0.8) for h in riff if not h.mute and h.at // 4 in F("unison stair tail climb half")]
+    blasts += [(h.at, 0.45, h.root, 1.0) for h in rig.drill(tune, "X...X...X...X...", -12)]
+    blasts += [(F.at[k] * 4 + q, 0.4, 48, 1.0) for k in ("hands", "bare") for q in (0, 8)]
+
     # ---- tension: the pulse gets a body
     t = s.track("tension", "kick", -20.5, fx="hp:32 peak:58:2:1 peak:3800:6:0.8", bus="drums")
     beat(t, "pile", "X...X...X...X...", beats + F("hands", -1) + F("bare"), 0.95)
@@ -117,16 +130,23 @@ def nkorea():
     t = s.track("tension", "bass guitar", -18.5, fx="hp:28:3 peak:75:2:0.9", bus="low")
     band.bassist(t, deep, 11, 0.70, mute=1.4, length=0.8)
     s.bus("tension", "low", drive=0, press=0.25, duck=6.0)
-    t = s.track("tension", "unison synth", -21.5, stage=0.04, fx="hp:60 lp:5000:1")
+    t = s.track("tension", "unison synth", -19.8, stage=0.04, fx="hp:60 lp:5000:1")
     even = [band.Hit(h.at, min(h.dur, 0.5), h.root, h.mute, "!" if not h.mute else "") for h in riff if h.at // 4 not in F("half")]
     y = band.acid(n, even, F.ride(s, unison=(0, 2), stair=(1, 8), hook2=2, climb=(1, 9), hook3=5, tail=2), 2.6, 0.06, 1.6, 2.8, 0.5, 0.55)
     y2 = band.acid(n, even, 1.6 * F.ride(s, stair=(0, 5), climb=(0, 6), hook3=3), 2.0, 0.05, 1.2, 2.4, 0.0, 0.5, up=12)
     t.buf += np.stack([y + 0.4 * y2, y + 0.4 * np.roll(y2, 330)], 1)
-    t = s.track("tension", "chugs", -21, rm=0.04, fx="hp:68")
+    t = s.track("tension", "horns", -21, stage=0.08, fx="hp:70 lp:3600:1")
+    for at, d, m, v in blasts:
+        t.add(front.horn(m, d, 0.6 * v, (0, 12), 1.8), at)
+    t = s.track("tension", "row of drums", -21.5, stage=0.06, fx="hp:48 peak:320:-2:0.8", bus="drums")
+    beat(t, "corps low", "X...X...X...X...", beats + F("hands bare"), 0.85, gaps={F.last("hands")[0]: 2})
+    beat(t, "corps side", "X.xxX.xxX.xxX.xx", F("stair hands bare", -1), 0.75)
+    t = s.track("tension", "chugs", -28, rm=0.04, fx="hp:68")
     hold = [band.Hit(h.at, min(h.dur, 0.5), h.root, h.mute or h.dur < 0.6, h.marks) for h in riff]
     rig.wall(t, hold, ((-1, "knife", 0.0), (1, "knife", 0.0)), 0.85, first=0, length=0.7, loose=0.7)
     t = s.track("tension", "alarm", -26, stage=0.1, rm=0.05, fx="hp:200 lp:2600:1")
-    t.buf += band.lead_synth(n, [(at, d, m - 12, k) for at, d, m, k in climb], 800, square=0.5, glide=0.012)
+    y = band.acid(n, rig.drill(climb, "X.x.X.x.X.x.X.x.", -12), 800, 1.6, 0.08, 1.0, 1.6, 0.5, 0.6)
+    t.buf += np.stack([y, y], 1)
     t = s.track("tension", "stamps", -24.5, stage=0.15, rm=0.12, fx="hp:120 peak:2400:-3:0.7")
     beat(t, "stamp", "x.......x.......", beats, 0.85, 0.25)
     beat(t, "pipe", "..o...o...o...o.", F("hook hook2 hook3"), 0.6, -0.4, 1.06, choke=0.1)
@@ -135,27 +155,32 @@ def nkorea():
     beat(t, "tom 22", "x.x.x.x.x.x.x.x.", F("stair climb", -1), 0.8)
     beat(t, "tom 22", "x.x.x.x.x.x.xxxx", F.last("unison hook hands"), 0.9)
     beat(t, "tom 22", "X...x...X...x...", F("half"), 0.95)
-    t = s.track("tension", "air", -28, stage=0.15, fx="hp:300 peak:2200:-3:0.7")
-    for k, d in (("hook", 2), ("stair", 2), ("hook2", 4), ("half", 1.5), ("hook3", 8), ("unison", 2)):
-        t.add(E.riser(d, 300, 6000, F.at[k]), F.at[k] * 4 - d - (1 if k in ("hook2", "half", "hook3") else 0))
 
     # ---- battle: everything on the same stroke
-    t = s.track("battle", "wall", -17.5, rm=0.03, fx="hp:60")
+    t = s.track("battle", "horns", -17.8, fx="hp:55 lp:6500:1 peak:1200:2:0.8", sat=8)
+    for at, d, m, v in blasts:
+        t.add(front.horn(m, d, v, (0, 12, -12), 7.0, scoop=0.5), at)
+        t.add(np.roll(front.horn(m + 6 if at // 4 not in F("hook hook2 hook3") else m, d, 0.5 * v, (0, 12), 3.0, 1), 500, axis=0), at)
+    t = s.track("battle", "row of drums", -17.2, fx="hp:46 peak:320:-2:0.8", bus="drums")
+    beat(t, "corps low", "X...X...X...X...", beats + F("bare") + F("hands", -1), 1.0)
+    beat(t, "corps low", "X...X...X.......", F.last("hands"), 1.0)
+    beat(t, "corps low", "X.X.X...X.X.....", F.last("stair hook2 tail"), 1.0)
+    beat(t, "corps low", "X...x...X.x.x.x.", F("half"), 1.0)
+    beat(t, "corps side", "X.xxX.xxX.xxX.xx", beats + F("bare") + F("hands", -1), 0.9)
+    beat(t, "corps side", "XxxxXxxxXxxxXxxx", F.last("unison hook half"), 0.9)
+    t = s.track("battle", "wall", -24, fx="hp:80")
     rig.wall(t, riff, ((-1, "wall", 0.0), (1, "wall", 0.0)), 0.95, 1.1, first=2, length=0.75, loose=0.7)
-    t = s.track("battle", "tritones", -21, rm=0.04, fx="hp:110")
-    band.players_(t, lambda tk: tk.play(riff, 0.86, 2.8, 0.66, chug=(0, 6)), [(-0.8, 33, "knife", 6, 0.0), (0.8, 34, "knife", 7, 0.0)], kind="seven", chord=(0, 6, 12), loose=0.8)
-    t = s.track("battle", "hook", -20, stage=0.12, rm=0.08, width=0.8, fx="hp:180 lp:4000:2 peak:1500:1:0.8")
-    band.players_(t, lambda tk: band.sing(tk, line, 0.88, hold_=0.9), [(-0.35, 41, "lead", 8, 0.0), (0.35, 42, "lead", 9, 0.0)], kind="seven", dyn=0.15, loose=1.0)
-    t = s.track("battle", "hook a tritone below", -24, stage=0.12, rm=0.08, fx="hp:180 lp:3600:2")
-    band.players_(t, lambda tk: band.sing(tk, under, 0.85, hold_=0.9), [(-0.6, 43, "lead", 10, 0.0), (0.6, 44, "lead", 11, 0.0)], kind="seven", dyn=0.15, loose=1.0)
-    t = s.track("battle", "hook synth", -21.5, stage=0.1, fx="hp:120 lp:3800:2")
-    t.buf += band.lead_synth(n, line, 1500, square=0.5, glide=0.008)
+    t = s.track("battle", "hook", -25, stage=0.12, rm=0.08, width=0.8, fx="hp:180 lp:4000:2 peak:1500:1:0.8")
+    band.players_(t, lambda tk: band.sing(tk, [(h.at, h.dur, h.root, "") for h in line], 0.88, hold_=0.75), [(-0.35, 41, "lead", 8, 0.0), (0.35, 42, "lead", 9, 0.0)], kind="seven", dyn=0.15, loose=1.0)
+    t = s.track("battle", "hook synth", -23, stage=0.1, fx="hp:120 lp:3800:2")
+    y = band.acid(n, line, 1500, 2.2, 0.07, 1.2, 2.0, 0.5, 0.6)
+    t.buf += np.stack([y, y], 1)
     t = s.track("battle", "big kick", -20.5, fx="hp:30 peak:55:3:1 peak:3200:5:0.8", bus="drums")
     beat(t, "pile big", "X...X...X...X...", [b for b in beats if b not in F("hook3")] + F("hands", -1) + F("bare"), 1.0)
     beat(t, "pile big", "X.x.X.x.X.x.X.x.", F("hook3"), 0.95)
     beat(t, "pile big", "X.......X.......", F("half"), 1.0)
     beat(t, "pile big", "X.X.X...X.X.....", F.last("stair hook2 tail"), 1.0)
-    t = s.track("battle", "snare", -18.5, rm=0.05, fx="hp:120 peak:190:2:1", bus="drums")
+    t = s.track("battle", "snare", -21.5, rm=0.03, fx="hp:120 peak:190:2:1", bus="drums")
     beat(t, "tin snare", "X...X...X...X...", [b for b in beats if b not in F("climb")], 0.95)
     beat(t, "tin snare", "..--..--..--..--", F("stair hook2", -1), 0.9)
     beat(t, "tin snare", "..oo..oo..oo..oo", F("hook3"), 0.85)
@@ -181,7 +206,7 @@ def nkorea():
     for h in riff:
         if not h.mute and h.at % 1 == 0 and h.at // 4 in F("unison tail"):
             t.add(band.stab(h.root + 12, 0.24, (0, 6, 12), 2100, 3, 0.12) * 0.5, h.at)
-    t = s.track("battle", "siren", -22.5, vast=0.15, stage=0.2, fx="hp:200 lp:2800:2")
+    t = s.track("battle", "siren", -27, vast=0.15, stage=0.2, fx="hp:200 lp:2800:2")
     for k in ("hands", "bare", "unison"):
         lay(t, band.siren(16 if k != "unison" else 12, 130.8, 370, 1.0), F.at[k] * 4, 1.0)
     t = s.track("battle", "drops", -21.5, fx="hp:26 lp:130", bus="drums")
