@@ -308,21 +308,23 @@ impl HighGround {
 /// Height of the usual plain on the maps (as `elevation::sight_mult` counts it).
 const PLAIN: f64 = 3.0;
 
-/// The high-ground edge of a ground unit standing at height `h`, if any.
-pub fn high_ground(e: &faultline_core::Entity, h: f64) -> Option<HighGround> {
+/// The high-ground edge of a ground unit standing at height `h`, if any, on a
+/// map whose plain is lifted by `table`.
+pub fn high_ground(e: &faultline_core::Entity, h: f64, table: f64) -> Option<HighGround> {
     use faultline_core::sim::elevation as el;
     if e.kind != EntityKind::Unit || faultline_core::airborne(e) || e.inside.is_some() {
         return None;
     }
-    let dh = h.max(0.0) - PLAIN;
+    let dh = h.max(0.0) - PLAIN - table;
     if dh < 1.0 {
         return None;
     }
     let direct = e.spec.damage > 0 && el::direct_fire(e.spec.damage_kind) && e.spec.min_range_milli == 0;
+    let reach = if e.spec.damage > 0 { el::reach_mult(&e.spec, f64::from(e.spec.range_milli), dh) } else { 1.0 };
     Some(HighGround {
         dmg: if direct { (el::damage_milli(e.spec.damage_kind, dh) - 1000) / 10 } else { 0 },
-        range: if direct { ((el::range_mult(dh) - 1.0) * 100.0).round() as i64 } else { 0 },
-        sight: ((el::sight_mult(h) - 1.0) * 100.0).round() as i64,
+        range: ((reach - 1.0) * 100.0).round() as i64,
+        sight: ((el::sight_over(h, table) - 1.0) * 100.0).round() as i64,
     })
 }
 
@@ -2374,19 +2376,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 continue;
             }
             use faultline_core::sim::elevation as el;
-            let direct = el::direct_fire(e.spec.damage_kind) && e.spec.min_range_milli == 0;
             let h0 = g.terrain_height_at(e.x, e.z).unwrap_or(0.0).max(0.0);
             let (ux, uz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
             let base = e.spec.range_milli as f32 / 1000.0;
             let mut rim = Vec::with_capacity(N);
             for i in 0..N {
                 let (s, c) = turn(i).sin_cos();
-                let k = if direct {
-                    let dh = h0 - g.terrain_height_at(milli(ux + c * base), milli(uz + s * base)).unwrap_or(0.0).max(0.0);
-                    el::range_mult(dh) as f32
-                } else {
-                    1.0
-                };
+                let dh = h0 - g.terrain_height_at(milli(ux + c * base), milli(uz + s * base)).unwrap_or(0.0).max(0.0);
+                let k = el::reach_mult(&e.spec, f64::from(e.spec.range_milli), dh) as f32;
                 let r = base * k;
                 let (x, z) = (ux + c * r, uz + s * r);
                 let Some(p) = camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z)) else { break };
@@ -2859,7 +2856,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, full);
             theme::hp_notches(&painter, Rect::from_min_size(pos2(x, y), Vec2::new(w, 4.0)));
             // On high ground: a gold chip at the left of the bar.
-            if !mk.building && g.terrain_height_at(e.x, e.z).and_then(|h| high_ground(e, h)).is_some() {
+            if !mk.building && g.terrain_height_at(e.x, e.z).and_then(|h| high_ground(e, h, g.table_level())).is_some() {
                 let chip = Rect::from_center_size(pos2(x - 9.0, y + 2.0), Vec2::new(13.0, 11.0));
                 painter.rect_filled(chip, 3.0, theme::GOLD);
                 painter.text(chip.center(), Align2::CENTER_CENTER, "▲", egui::FontId::proportional(9.0), theme::hex(0x1a1204));

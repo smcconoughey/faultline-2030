@@ -3225,7 +3225,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     // in direct-fire fights with anything below it.
     if let Some(o) = one.filter(|o| o.kind == faultline_core::EntityKind::Unit && !faultline_core::airborne(o) && o.inside.is_none()) {
         if let Some(h) = g.terrain_height_at(o.x, o.z) {
-            if let Some(edge) = crate::world::high_ground(o, h) {
+            if let Some(edge) = crate::world::high_ground(o, h, g.table_level()) {
                 let t = edge.chip_text();
                 let tt = theme::fit_line(txt(&t, font(W::Bold, 10.0), hex(0x1a1204)).spaced(0.08), data.width() - 16.0, &ctx);
                 let sz = tt.size(&ctx);
