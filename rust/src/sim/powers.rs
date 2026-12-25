@@ -473,7 +473,10 @@ impl Game {
             * self.opening_mod(owner, "cost", def)
             * self.scale(owner, def)
             * heavy;
-        ((c / 10.0).round() * 10.0) as i32
+        // The last headquarters a player may hold costs more.
+        let last = |id| def["max"].as_u64().is_some_and(|max| self.owned_count(owner, id) + 1 >= max);
+        let extra = def["extra"].as_f64().filter(|_| def["id"].as_str().is_some_and(last)).unwrap_or(0.0);
+        (((c + extra) / 10.0).round() * 10.0) as i32
     }
 
     /// Build time in seconds for a player (JS `timeOf`).
@@ -969,7 +972,7 @@ impl Game {
                 at,
                 attack_move,
             } => {
-                let ids = self.reinforce(owner, &units, at);
+                let ids = self.reinforce(owner, &units, at, (x, z));
                 if attack_move && !ids.is_empty() {
                     let _ = self.command(owner, Command::AttackMove { ids, x, z });
                 }
@@ -1151,23 +1154,16 @@ impl Game {
         self.events.push(GameEvent::BuildingTurned { id, from, to });
     }
 
-    /// Bring catalog units near the headquarters (or around `at`), like
-    /// the JS `reinforce`.
+    /// Bring catalog units in around `at`, else at the headquarters nearest
+    /// to where they are wanted, like the JS `reinforce`.
     fn reinforce(
         &mut self,
         owner: usize,
         units: &[String],
         at: Option<(i32, i32)>,
+        to: (i32, i32),
     ) -> Vec<EntityId> {
-        let hq = self
-            .entities
-            .values()
-            .find(|e| {
-                e.owner == owner
-                    && e.kind == EntityKind::Building
-                    && abilities::unit_def(e).is_some_and(|d| d["role"] == "hq")
-            })
-            .map(|e| (e.x, e.z, radius_of(e)));
+        let hq = self.nearest_hq(owner, to.0, to.1).map(|e| (e.x, e.z, radius_of(e)));
         let Some((cx, cz, ring)) = at.map(|(x, z)| (x, z, -1500)).or(hq) else {
             return Vec::new();
         };
@@ -1238,15 +1234,7 @@ impl Game {
         let edge = self.half_extent_milli - 8000;
         let (x, z) = (x.clamp(-edge, edge), z.clamp(-edge, edge));
         let team = self.players[owner].team;
-        let hq = self
-            .entities
-            .values()
-            .find(|e| {
-                e.owner == owner
-                    && e.kind == EntityKind::Building
-                    && abilities::unit_def(e).is_some_and(|d| d["role"] == "hq")
-            })
-            .map_or((x - 1000, z), |e| (e.x, e.z));
+        let hq = self.nearest_hq(owner, x, z).map_or((x - 1000, z), |e| (e.x, e.z));
         let (ca, sa) = {
             let (dx, dz) = (f64::from(x - hq.0), f64::from(z - hq.1));
             let len = (dx * dx + dz * dz).sqrt();

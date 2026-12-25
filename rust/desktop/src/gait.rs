@@ -649,6 +649,67 @@ impl Gait {
     }
 }
 
+/* ---------- aboard ---------- */
+
+/// Someone sitting on an edge, legs over it and nothing under the feet.
+pub struct Seated {
+    pub id: u32,
+    /// Shoulders round to the target, the weapon down to it, and how far it
+    /// is raised, 0..1.
+    pub twist: f32,
+    pub dip: f32,
+    pub raise: f32,
+    pub fired: f32,
+    /// The legs trail by this much, to the left.
+    pub wind: f32,
+}
+
+/// The pose, the hips at the origin.
+pub fn sit(r: &Rig, d: &Seated, time: f32) -> Pose {
+    let seed = (d.id % 977) as f32 * 0.713;
+    let breath = (time * 1.7 + seed).sin();
+    let look = (drift(time * 0.8, seed) * 1.5).clamp(-1.0, 1.0) * (1.0 - d.raise);
+    let mut s = Stance::rest(r);
+    s.hip = Vec3::ZERO;
+    s.body = Quat::from_rotation_y(d.twist * 0.45) * Quat::from_rotation_x(0.08 + 0.1 * d.raise + breath * 0.01 - r.lean);
+    s.head = ypr(look * 0.6 + d.twist, 0.12 * (1.0 - d.raise) + d.dip * 0.8, 0.0);
+    let armed = !matches!(r.hold, Hold::Tool | Hold::Pair);
+    let up = if armed { d.raise } else { 0.0 };
+    // The weapon lies across the lap until it is needed.
+    let low = ypr(0.3, 0.55 + breath * 0.012, 0.0);
+    let kick = (1.0 - d.fired / 0.16).max(0.0).powi(2) * up;
+    s.arms = low.slerp(ypr(d.twist, d.dip - if r.hold == Hold::Gun { 0.15 } else { 0.0 } - 0.03 * kick, 0.0), up);
+    s.lift = Vec3::new(0.0, 0.07 * up, 0.0) + Quat::from_rotation_y(d.twist) * Vec3::NEG_Z * 0.028 * kick;
+    s.arm = [ypr(0.0, -0.35, 0.0), ypr(0.0, -0.35, 0.0)];
+    for (k, x) in [(0, 1.0f32), (1, -1.0)] {
+        let sway = (time * 2.3 + seed + x).sin() * 0.02 + d.wind;
+        s.foot[k] = Foot {
+            at: Vec3::new(0.13 * x + sway, -0.46 + 0.03 * x, 0.37 + 0.04 * x),
+            plant: 0.0,
+            turn: Quat::from_rotation_y(0.15 * x) * Quat::from_rotation_x(0.3),
+            knee: Vec3::new(0.18 * x, 1.0, 0.5),
+        };
+    }
+    Pose::solve(r, &s, false)
+}
+
+/// Going down a rope: it runs past the chest, held between hands and boots.
+pub fn slide(r: &Rig, id: u32, time: f32) -> Pose {
+    let seed = (id % 977) as f32 * 0.713;
+    let swing = (time * 3.1 + seed).sin() * 0.05;
+    let mut s = Stance::rest(r);
+    s.hip = Vec3::new(0.0, 0.92, -0.2);
+    s.body = Quat::from_rotation_x(-0.06 - r.lean) * Quat::from_rotation_y(swing);
+    s.head = ypr(swing, 0.35, 0.0);
+    s.arms = ypr(0.12, -1.15, 0.0);
+    s.lift = Vec3::new(0.0, 0.05, 0.02);
+    s.arm = [ypr(0.0, -2.3, -0.15), ypr(0.0, -2.1, 0.15)];
+    for (k, x) in [(0, 1.0f32), (1, -1.0)] {
+        s.foot[k] = Foot { at: Vec3::new(0.05 * x, 0.24 + 0.05 * x, 0.02 + 0.06 * x), plant: 0.0, turn: Quat::from_rotation_y(0.4 * x) * Quat::from_rotation_x(0.35), knee: Vec3::new(0.35 * x, 0.2, 1.0) };
+    }
+    Pose::solve(r, &s, false)
+}
+
 /* ---------- falling ---------- */
 
 /// How long the dead lie before they sink away, how long that takes, and

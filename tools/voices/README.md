@@ -14,7 +14,7 @@ Everything said in a match: the commander's news, and what the units say. The wo
 | North Korea (`korea`) | a man, horn loudspeakers over a yard | drilled and formal, reports and commands | "Column, follow." |
 | `neutral` | a woman, no radio | plain; only for spectators | |
 
-The units of a nation share four to six speakers. Infantry are heard in the open, vehicles over a radio, pilots through a helmet microphone, ships over a bridge intercom.
+The units of a nation share four to six speakers. Three units of the special operations general have a class and a voice to themselves (`class` in `voice.rs`): Delta Force (`delta`), calm and almost bored, the Navy SEALs (`seal`), hushed and close to the microphone, and the Little Bird (`littlebird`), quick and dry through a helmet radio. Infantry are heard in the open, vehicles over a radio, pilots through a helmet microphone, ships over a bridge intercom.
 
 ## When a line is spoken
 
@@ -25,7 +25,7 @@ There are two kinds of speaker, and they do not wait for each other. The **comma
 | Commander | Spoken when | Every | Wordings |
 | --- | --- | --- | --- |
 | `start`, `victory`, `defeat` | the match begins and ends | once | 4 each |
-| `base_attack` | a new attack on your base, unseen | 20 s | 5 |
+| `base_attack` | a new attack on your base, unseen | 20 s | 5, United States 7 |
 | `ally_attack` | a new attack on an ally's base, unseen | 30 s | 3 |
 | `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_guns`, `in_hyper` | an enemy strike is on its way | 20 s +, each | 3 each |
 | `super_enemy`, `built_super`, `super_ready` | an enemy has built a superweapon; yours is built; yours is charged | 5 s | 3 each |
@@ -43,9 +43,10 @@ There are two kinds of speaker, and they do not wait for each other. The **comma
 | Units | Spoken when | By whom | Every | Wordings |
 | --- | --- | --- | --- | --- |
 | `select` | units are picked that were not picked in the last 40 s | whoever answers | 4 s after the last answer | 8, `tank` and `inf` 16 |
-| `move`, `attack`, `work` | an order: `attack` also for firing at a spot and sabotage, `work` for building, repairing and clearing, `move` for all others | whoever answers | 4 s after the last answer; the first order to a selection at once, and the first `attack` or `work` after a `move` | 8 each, `work` 12; those heard most, all of `tank` and `inf` and `move` of `veh`, 16, and `move` of `tank` 24 |
+| `move`, `attack`, `work` | an order: `attack` also for firing at a spot and sabotage, `work` for building, repairing and clearing, `move` for all others | whoever answers | 4 s after the last answer, from one `move` to the next 15 s; the first order to a selection at once, and the first `attack` or `work` after a `move`; no `move` within 3 s of an answer to `select`. Capturing has the words of `move`, but not its 3 and 15 s | 8 to 36, the more the oftener a nation hears them |
 | `lost` | a unit dies (not a drone) | a unit within 25 m, of the same class if there is one | 30 s + | 4, `inf` 5 |
 | `fire` | a unit loses a third of its health in four seconds | itself | 40 s + | 4 |
+| `charge` | a charge is set, and they walk away from it | the SEAL who set it | 8 s + | 8 |
 | `taken` | you take an oil well or another site | a unit that took it | 20 s + | 4 |
 | `built`, or `built_power`, `built_depot`, `built_barracks`, `built_factory`, `built_airfield`, `built_tech`, `built_guard` | a building is finished or upgraded; `built_guard` is any defensive building | the nearest builder at it | 20 s + for all of them | 6, by kind 4 each |
 | `rank` | a unit reaches the second rank or higher | itself | 60 s + | 4 |
@@ -57,12 +58,13 @@ The times for units count for each class by itself. Every class has every key, e
 - `work` and `built`: only `eng`. Ashfall has no `built_power` and `built_airfield`, because it cannot build either.
 - `attack`: not `eng`, whose builders are unarmed, but in the United States and the United Kingdom, where some are.
 - `taken`: only classes with somebody on foot: `inf` and `sniper`, `eng` where it walks (not China and Russia), `arty` in Ashfall and North Korea, `drone` in the United States.
+- `delta`, `seal` and `littlebird` have no `taken`, `rank` and `low`: they keep silent then. `charge`: only `seal`.
 
 ## How the game chooses
 
 - **Wording:** each situation is a shuffled pack of cards. Every wording is heard once before any comes again, the last one never twice in a row, and the packs carry on from match to match. The same words, whoever says them, are not heard twice within a minute if there are others.
 - **The commander** says one thing at a time. The lines wait in a queue, the most urgent first, and one that has waited too long is dropped. Strikes, `base_attack` and `super_enemy` cut in on whatever the commander is saying.
-- **Who answers:** the unit nearest to the middle of the view, of the classes that make up a fair part of the group by cost. An order cuts "yes?" short. The first order to a selection is always answered; quick clicks one after another get one answer.
+- **Who answers:** the unit nearest to the middle of the view, of the classes that make up a fair part of the group by cost. An order cuts "yes?" short. Units that have just answered to being picked move off without another word; after that the first order is always answered. Quick clicks one after another get one answer.
 - **Reports** (everything a unit says that is not an answer) are given into silence only, one in six seconds at most, and within three seconds or not at all. If two come together the one higher up in the table is given. In a fierce fight, when the battle music is on, only `lost` and `fire` are left.
 - **Earshot:** a unit is heard from where it stands: panned, quieter and duller with distance, fainter the higher the camera, and it is followed while it speaks. If it is too far off to be made out the line is not said at all, by anyone; the message on screen has to do. That is a little beyond the edge of the screen, and at the farthest zoom just at its sides.
 - **Loudness:** the commander is in front, and effects, music and units go down under that voice. Units lower nothing but the music, and that by a tenth. At most two units speak at once.
@@ -83,7 +85,7 @@ How loud a unit is, in dB below the commander and below a rifle shot at the same
 
 A player hears these lines thousands of times.
 
-1. **A unit says one to three words, four only now and then**: never more, and 2.6 on average at most. **The commander says two to four, five at the very most**; `start`, `victory` and `defeat` six. Commander 3 to 5 wordings for each key; units 8 to 24 for `select`, `move` and `attack`, the more the oftener they are heard, 4 to 6 for the others.
+1. **A unit says one to three words, four only now and then**: never more, and 2.6 on average at most. **The commander says two to four, five at the very most**; `start`, `victory` and `defeat` six. Commander 3 to 7 wordings for each key; units 8 to 36 for `select`, `move` and `attack`, the more the oftener they are heard, 4 to 6 for the others.
 2. Say it aloud a hundred times in a row. If it annoys, cut it. Plain survives, clever does not. At most one dry line in ten, none in `base_attack`.
 3. The commander's first words are the news: what and where. "Base under attack." "Oil well lost." It must be clear whose: "Enemy missiles.", "Our swarm is away."
 4. No names of the player's own force, no callsigns, no persons. Nobody should ask "who is that?". Say "oil well", not "derrick".

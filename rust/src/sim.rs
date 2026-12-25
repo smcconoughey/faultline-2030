@@ -34,6 +34,7 @@ mod defense;
 mod motion;
 pub mod naval;
 mod logistics;
+mod hq;
 pub mod elevation;
 pub mod hillguns;
 mod tactics;
@@ -1317,6 +1318,8 @@ pub enum PlaceBlock {
     Clearable,
     /// The team has never seen that ground.
     Unexplored,
+    /// Another headquarters of the player's is too near.
+    Headquarters,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2733,12 +2736,7 @@ impl Game {
                 return Err(GameError::InvalidBuilding);
             }
         }
-        let has_hq = self.entities.values().any(|e| {
-            e.owner == owner
-                && e.kind == EntityKind::Building
-                && e.catalog_id.as_deref() == Some(building_id)
-        });
-        if !(buildable || field_work || (role == "hq" && !has_hq)) {
+        if !(buildable || field_work || role == "hq") {
             return Err(GameError::InvalidBuilding);
         }
         if let Some(up) = def.get("needUp") {
@@ -2798,6 +2796,9 @@ impl Game {
         };
         // Like canPlace(def, x, z, team) in sim.js: only on explored ground.
         if !self.explored(self.players[owner].team, x, z) {
+            return Err(GameError::InvalidCommand);
+        }
+        if self.hq_too_near(owner, def, x, z) {
             return Err(GameError::InvalidCommand);
         }
         // Ashfall rubble: half price, twice as fast.
@@ -3605,11 +3606,14 @@ impl Game {
             .map(|e| e.id)
     }
 
-    /// Why a building cannot go down at (x, z) facing `rot` for `team`, or
+    /// Why `owner` cannot put a building down at (x, z) facing `rot`, or
     /// `None` where it can: the same checks a build order makes, named.
-    pub fn placement_blocker(&self, team: u8, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<PlaceBlock> {
+    pub fn placement_blocker(&self, owner: usize, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<PlaceBlock> {
+        if self.hq_too_near(owner, def, x, z) {
+            return Some(PlaceBlock::Headquarters);
+        }
         if self.placement_facing(def, x, z, rot).is_some() {
-            return (!self.explored(team, x, z)).then_some(PlaceBlock::Unexplored);
+            return (!self.explored(self.players[owner].team, x, z)).then_some(PlaceBlock::Unexplored);
         }
         let facing = rot % footprint::FACINGS;
         let foot = footprint::Footprint::at(def, x, z, facing);
@@ -3737,18 +3741,10 @@ impl Game {
         let mut paint_events: Vec<(EntityId, u8, u64)> = Vec::new();
         let mut pin_events: Vec<EntityId> = Vec::new();
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
-        let hqs: Vec<Option<(i32, i32)>> = (0..self.players.len())
-            .map(|i| {
-                snapshot
-                    .values()
-                    .find(|b| {
-                        b.owner == i
-                            && b.kind == EntityKind::Building
-                            && abilities::unit_def(b).is_some_and(|d| d["role"] == "hq")
-                    })
-                    .map(|b| (b.x, b.z))
-            })
-            .collect();
+        let mut hqs: Vec<Vec<(i32, i32)>> = vec![Vec::new(); self.players.len()];
+        for b in snapshot.values().filter(|b| hq::is_hq(b)) {
+            hqs[b.owner].push((b.x, b.z));
+        }
         let haul: Vec<(i64, i64)> = (0..self.players.len()).map(|p| self.haul_mults(p)).collect();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
@@ -3854,7 +3850,7 @@ impl Game {
                 &self.vision,
                 self.fog,
                 tick,
-                hqs[entity.owner],
+                &hqs[entity.owner],
             ) {
                 continue;
             }

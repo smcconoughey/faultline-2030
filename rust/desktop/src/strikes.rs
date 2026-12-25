@@ -666,7 +666,7 @@ impl Strikes {
         let team = p.team;
         let at = Vec2::new(x, z);
         let r = cat::power(id).map_or(10.0, |d| cat::n(d, "r")) as f32;
-        let hq = v.g.entities.values().find(|e| e.owner == owner && e.kind == EntityKind::Building && cat::role_of(e) == "hq");
+        let hq = v.g.nearest_hq(owner, (x * 1000.0) as i32, (z * 1000.0) as i32);
         let from = hq.map_or(at - Vec2::X, |e| Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0));
         let dir = (at - from).normalize_or(Vec2::X);
         let t0 = v.now + lone.map_or(0.0, |l| l.1 - 4.4);
