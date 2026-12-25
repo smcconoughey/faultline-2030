@@ -57,6 +57,9 @@ pub(super) fn strength(e: &Seen) -> f64 {
     e.cost() * f64::from(e.hp) / f64::from(e.max_hp.max(1))
 }
 
+/// Until then nobody gets a second side in the base on top of the first.
+const ALONE: f64 = 480.0;
+
 /// Defences count for more than they cost: they stand in cover, with repairs at
 /// hand and the rest of the base behind them.
 const DUG_IN: f64 = 1.6;
@@ -101,6 +104,8 @@ impl Game {
                 n.3[1] += u32::from(self.sees(team, e));
             }
         }
+        let points = self.bot_points();
+        let ground = |q: usize| points.get(&q).copied().unwrap_or(0) as f64 + 5.0;
         for (q, (seen, guns, big, [known, open])) in now {
             let taken = self.players[owner].hurt_by.get(&q).copied().unwrap_or(0);
             let r = a.rivals.entry(q).or_insert(Rival { army: own, was: own, taken, killed: self.players[q].hurt_by.get(&owner).copied().unwrap_or(0), ..Rival::default() });
@@ -108,8 +113,9 @@ impl Game {
             r.army -= (killed - r.killed) as f64 * 0.7;
             r.killed = killed;
             // With their base in sight it is what we see there. Otherwise they
-            // are taken to build as we do.
-            let (guess, soon) = if open >= 3 && open * 3 >= known { (seen * 1.15, 12.0) } else { (own * 0.9, 200.0) };
+            // are taken to build as we do, or more with more ground.
+            let more = (ground(q) / ground(owner)).clamp(0.9, 1.7);
+            let (guess, soon) = if open >= 3 && open * 3 >= known { (seen * 1.15, 12.0) } else { (own * 0.9 * more, 150.0) };
             r.army = (r.army + (guess - r.army) * dt / soon).max(seen);
             r.was += (r.army - r.was) * dt / 120.0;
             r.guns = guns;
@@ -138,12 +144,12 @@ impl Game {
             return homes.keys().next().copied();
         }
         let team = self.players[owner].team;
-        // (their side is ours, whom they are after)
-        let others: Vec<(bool, usize)> = self
+        // (their side is ours, whom they are after, whether they are there)
+        let others: Vec<(bool, usize, bool)> = self
             .bots
             .iter()
             .filter(|&(&q, _)| q != owner && !self.players[q].defeated)
-            .filter_map(|(&q, b)| Some((self.players[q].team == team, b.foe?)))
+            .filter_map(|(&q, b)| Some((self.players[q].team == team, b.foe?, b.target.is_some())))
             .collect();
         let mut far: BTreeMap<usize, f64> = BTreeMap::new();
         for (&q, &p) in homes {
@@ -171,21 +177,25 @@ impl Game {
             score += keen * (ahead * 2.2 + (r.grudge / 4000.0).min(1.0) * 0.8);
             // The beaten one is left alone while there are bigger fish, and put
             // out of the game later on.
-            if lead < 0.6 {
-                score += keen * if t < late(level) { -0.6 } else { 0.5 };
+            if t > late(level) {
+                score += keen * (1.0 - lead).clamp(0.0, 0.7) * 1.2;
+            } else if lead < 0.6 {
+                score -= keen * 0.6;
             }
             // Nobody gets to build in peace for long.
             score += keen * ((t - r.hit_at) / 360.0).min(1.0) * 0.8;
-            // Nobody storms a fortress alone.
+            // Nobody storms a fortress alone, and an open door invites.
             let odds = strike / (r.army * 0.7 + r.guns * DUG_IN).max(1.0);
-            score -= keen * (0.9 - odds).clamp(0.0, 0.9);
-            for &(ally, foe) in &others {
+            score += keen * ((odds - 1.3).clamp(0.0, 0.8) * 0.5 - (0.9 - odds).clamp(0.0, 0.9));
+            for &(ally, foe, there) in &others {
                 if foe == q {
                     score += match (ally, level >= 2) {
                         (true, true) => 0.9,
                         (true, false) => -0.4,
                         // Everybody may join in against the leader.
-                        (false, _) => -1.3 + ahead.min(0.6) * 2.0 * keen,
+                        (false, _) if ahead > 0.15 => 0.4 * keen,
+                        (false, _) if there && t < ALONE => -3.0,
+                        (false, _) => -1.3,
                     };
                 }
             }
@@ -200,6 +210,12 @@ impl Game {
         best.map(|b| b.1)
     }
 
+    /// Whether another side's attack is on its way to `foe` early in a match.
+    pub(super) fn bot_queue(&self, owner: usize, foe: usize, t: f64) -> bool {
+        let team = self.players[owner].team;
+        t < ALONE && self.bots.iter().any(|(&q, b)| self.players[q].team != team && !self.players[q].defeated && b.foe == Some(foe) && b.target.is_some())
+    }
+
     /// What it takes to win at `target` against `foe`, as far as known.
     pub(super) fn bot_need(&self, team: u8, a: &BotMemory, foe: usize, target: P) -> f64 {
         let r = a.rivals.get(&foe).copied().unwrap_or_default();
@@ -210,9 +226,10 @@ impl Game {
             .filter(|e| gap(at(e), target) < 34.0 && self.explored(team, e.x, e.z))
             .map(force)
             .sum();
-        // Part of their army is somewhere else, and more so if they are at war.
-        let busy = self.bots.values().filter(|b| b.foe == Some(foe)).count() as f64;
-        r.army * (0.8 - 0.1 * busy).max(0.4) + guns * DUG_IN
+        // Part of their army is somewhere else, and more so if they are at war,
+        // most of all with an attack on right now.
+        let busy: f64 = self.bots.values().filter(|b| b.foe == Some(foe)).map(|b| if b.target.is_some() { 0.2 } else { 0.1 }).sum();
+        r.army * (0.8 - busy).max(0.35) + guns * DUG_IN
     }
 
     /// What fights near these units, ours (the side's) and theirs, as far as it

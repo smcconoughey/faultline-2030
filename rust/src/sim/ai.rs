@@ -1340,9 +1340,23 @@ impl Game {
                 }
             }
         }
+        // Trucks get out of the way of an attack and wait behind the base.
+        let look = !smart || self.tick % 30 < 15;
+        let danger = if smart && look { self.bot_danger(owner, base) } else { None };
+        let mut shut = false;
+        if let Some(d) = danger.as_ref().filter(|d| sharp && d.force > 900.0) {
+            let near = |x: f64, z: f64, r: f64| dist(x, z, d.at.0, d.at.1) < r;
+            let len = dist(base.0, base.1, d.at.0, d.at.1).max(1.0);
+            let safe = (base.0 + (base.0 - d.at.0) / len * 16.0, base.1 + (base.1 - d.at.1) / len * 16.0);
+            shut = haulers.iter().any(|h| h.idle()) && self.piles.iter().filter(|p| p.amount > 0).map(|p| (f64::from(p.x) / 1000.0, f64::from(p.z) / 1000.0)).min_by(|p, q| dist(p.0, p.1, base.0, base.1).total_cmp(&dist(q.0, q.1, base.0, base.1))).is_some_and(|p| near(p.0, p.1, 42.0));
+            let ids: Vec<EntityId> = haulers.iter().filter(|h| !h.idle() && !matches!(h.order, Order::Move { .. }) && near(h.x, h.z, 34.0)).map(|h| h.id).collect();
+            if !ids.is_empty() {
+                let _ = self.command(owner, Command::Move { ids, x: milli(safe.0), z: milli(safe.1) });
+            }
+        }
         let idle_haulers: Vec<EntityId> =
             haulers.iter().filter(|h| h.idle()).map(|h| h.id).collect();
-        if piles_left && !idle_haulers.is_empty() {
+        if piles_left && look && !shut && !idle_haulers.is_empty() {
             let _ = self.command(
                 owner,
                 Command::Haul {
@@ -1589,7 +1603,6 @@ impl Game {
         // Defence: what comes near is met with as much as it takes. Whoever
         // shells the base from out of sight draws half the home army, and parked
         // jets take off at the shooter.
-        let danger = if smart && self.tick % 30 < 15 { self.bot_danger(owner, base) } else { None };
         if let Some(d) = &danger {
             self.bot_guard(owner, a, &army, d, base);
             a.danger_at = t;
@@ -1718,7 +1731,8 @@ impl Game {
         } else {
             a.wave as usize
         };
-        let gap = d.gap * if strained { 0.6 } else { 1.0 };
+        // Whoever has a full army and the money for the next one does not rest.
+        let gap = d.gap * if strained || smart && full && credits > 9000 { 0.5 } else { 1.0 };
         // How long it has been able to go again.
         let waited = t - a.first.max(a.last_wave + gap);
         let beaten = |a: &BotMemory, q: usize| a.rivals.get(&q).is_some_and(|r| r.army < 1800.0);
@@ -1758,7 +1772,9 @@ impl Game {
                 !keep
             });
         }
-        let go = if !smart {
+        let go = if smart && enemies.len() > 1 && self.bot_queue(owner, foe, t) {
+            false
+        } else if !smart {
             t > a.first && (defenders.len() >= wave_size && ready && t - a.last_wave > gap || beaten(a, foe) && defenders.len() >= 5)
         } else if self.tick % 60 >= 15 {
             false
@@ -1784,6 +1800,14 @@ impl Game {
         } else {
             false
         };
+        if go && late && sharp && strike.len() >= 12 {
+            // The quick ones go for the supply lines at the same time.
+            let quick: Vec<EntityId> = strike.iter().filter(|e| super::waves::raider(e)).take(5).map(|e| e.id).collect();
+            if quick.len() >= 2 {
+                strike.retain(|e| !quick.contains(&e.id));
+                a.raid_next = t;
+            }
+        }
         if go && !strike.is_empty() {
             a.last_wave = t;
             a.sent_at = t;

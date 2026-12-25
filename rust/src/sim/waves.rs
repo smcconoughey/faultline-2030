@@ -32,6 +32,11 @@ fn gap(a: (f64, f64), b: (f64, f64)) -> f64 {
     exact_hypot(a.0 - b.0, a.1 - b.1)
 }
 
+/// Quick and cheap enough to go for supply trucks.
+pub(super) fn raider(e: &Seen) -> bool {
+    !e.flag("fly") && !e.flag("auton") && e.def["speed"].as_f64().is_some_and(|s| s >= 12.0) && e.cost() <= 700.0 && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7
+}
+
 /// How well a unit's weapons suit the enemy army seen so far (1 = average).
 pub(super) fn counters(def: &serde_json::Value, seen: &[f64; 4]) -> f64 {
     let total: f64 = seen.iter().sum();
@@ -259,6 +264,24 @@ impl Game {
             .map(|e| e.def["speed"].as_f64().unwrap_or(6.0))
             .fold(20.0, f64::min)
             .max(4.0);
+        // Later on a big wave comes from two sides on open ground as well.
+        if crest.is_none() && ground.len() >= 12 && self.players[owner].bot.is_some_and(|l| l >= 2 && t > super::threat::late(l)) {
+            let turn = if self.bot_random() < 0.5 { 1.2_f64 } else { -1.2 };
+            // cos and sin of 1.2, the turn's sign on the sine.
+            let (c, s, (dx, dz)) = (0.362_36, 0.932_04_f64.copysign(turn), (x - to.0, z - to.1));
+            let spot = self.clear_spot(((to.0 + dx * c - dz * s) * 1000.0) as i32, ((to.1 + dx * s + dz * c) * 1000.0) as i32, false);
+            let spot = (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0);
+            let way = self.bot_way(from, spot);
+            let long: f64 = way.windows(2).map(|w| gap(w[0], w[1])).sum();
+            if gap(way[way.len() - 1], spot) < 8.0 && long < walk * 1.7 {
+                let mut quick = ground.clone();
+                let speed = |e: &Seen| e.def["speed"].as_f64().unwrap_or(6.0);
+                quick.sort_by(|p, q| speed(q).total_cmp(&speed(p)).then(p.id.cmp(&q.id)));
+                a.flank = quick.iter().take(ground.len() * 2 / 5).map(|e| e.id).collect();
+                a.flank_at = Some(spot);
+                walk = walk.max(long * 0.8);
+            }
+        }
         a.stage = Some((x, z, t + walk / slowest + STAGE_WAIT));
         let (aside, ids): (Vec<EntityId>, Vec<EntityId>) = attackers.iter().filter(|e| !e.targeting()).map(|e| e.id).partition(|id| a.flank.contains(id));
         for (ids, spot) in [(ids, (x, z)), (aside, a.flank_at.unwrap_or((x, z)))] {
@@ -445,18 +468,9 @@ impl Game {
         }
         let fast: Vec<EntityId> = army
             .iter()
-            .filter(|e| {
-                !a.stance.contains_key(&e.id)
-                    && !e.flag("fly")
-                    && !e.flag("auton")
-                    && e.def["speed"].as_f64().is_some_and(|s| s >= 12.0)
-                    && e.cost() <= 700.0
-                    && e.def["w"]["ag"] != false
-                    && e.hp * 10 > e.max_hp * 7
-                    && !e.targeting()
-            })
+            .filter(|e| !a.stance.contains_key(&e.id) && raider(e) && !e.targeting())
             .map(|e| e.id)
-            .take(if level >= 2 { 4 } else { 3 })
+            .take(if t > super::threat::late(level) { 6 } else if level >= 2 { 4 } else { 3 })
             .collect();
         if fast.len() < 2 {
             return;
