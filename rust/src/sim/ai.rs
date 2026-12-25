@@ -202,6 +202,12 @@ pub struct BotMemory {
     /// before then when it lies ahead.
     #[serde(default)]
     pub save_since: f64,
+    /// What it trained of late, by class, and the works it needs for more of
+    /// what its general wants, since when (`playbook.rs`).
+    #[serde(default)]
+    pub bought: [f64; 9],
+    #[serde(default)]
+    pub lack: Option<(String, f64)>,
     /// Enemy army seen lately, by value: infantry, light, heavy, aircraft.
     #[serde(default)]
     pub seen_army: [f64; 4],
@@ -331,10 +337,10 @@ pub(super) struct Seen {
     pub(super) hp: i32,
     pub(super) max_hp: i32,
     pub(super) def: &'static Value,
-    role: &'static str,
+    pub(super) role: &'static str,
     pub(super) order: Order,
-    done: bool,
-    queue: Vec<String>,
+    pub(super) done: bool,
+    pub(super) queue: Vec<String>,
     /// Inside a vehicle, building or tunnel.
     inside: bool,
     /// Aircraft: the airfield it flies from, parked, and fully rearmed.
@@ -406,7 +412,7 @@ impl Seen {
 
 /// JS truthiness for catalog fields, which may be flags, numbers, arrays or
 /// objects (`json_truthy` only knows flags and numbers).
-fn truthy(v: &Value) -> bool {
+pub(super) fn truthy(v: &Value) -> bool {
     !(v.is_null()
         || v.as_bool() == Some(false)
         || v.as_f64() == Some(0.0)
@@ -414,7 +420,7 @@ fn truthy(v: &Value) -> bool {
 }
 
 /// Whether a catalog definition carries `tag` in its tags.
-fn tagged(def: &Value, tag: &str) -> bool {
+pub(super) fn tagged(def: &Value, tag: &str) -> bool {
     def["tags"]
         .as_array()
         .is_some_and(|tags| tags.iter().any(|t| t == tag))
@@ -1094,13 +1100,13 @@ impl Game {
             if want.is_none() && enemy_air && !robots && can_build_role(f, "aa") && has("factory") > 0 && has("aa") < 3.min(1 + (t / 240.0) as usize) && fits("aa") && !sites.iter().any(|s| s.role == "aa") && !self.bot_flak(owner) {
                 want = Some("aa".into());
             }
-            // An air general is at home in the air: more stands once all are taken.
-            if want.is_none() && sharp && t > 420.0 && bulk >= 10 && (1..=1 + usize::from(t > 780.0)).contains(&has("airfield")) && fits("airfield") && self.free_pad(owner, None).is_none() && !sites.iter().any(|s| s.role == "airfield") {
-                let general = &self.players[owner].general;
-                let flies = f["trains"]["airfield"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|id| catalog.unit(id)).any(|d| truthy(&d["jet"]) && general_edge(general, d) > 1.1);
-                if flies {
-                    want = Some("airfield".into());
-                }
+            // More of the works his general's army comes from, once those there
+            // are busy: stands for an air general, gun works for a gunner.
+            if want.is_none() && sharp && t > 150.0 && has("factory") > 0 && bulk >= 6 {
+                want = a.lack.as_ref().filter(|(role, since)| {
+                    let most = match role.as_str() { "airfield" => 3, "factory" => 4, "barracks" => 3, _ => 1 };
+                    t - since > 15.0 && has(role) < most.min(1 + (t / 240.0) as usize) && fits(role) && !sites.iter().any(|s| s.role == role)
+                }).map(|l| l.0.clone());
             }
             // Robots at the limit of their bandwidth: more of that before more of
             // anything else, and the power for it first.
@@ -1516,32 +1522,85 @@ impl Game {
             let per_building = if flush { 3 } else if d.prod > 1.0 { 2 } else { 1 };
             let general = self.players[owner].general.clone();
             let own = |def: &Value| !general.is_empty() && def["gen"] == general.as_str();
-            let forte = |def: &Value| own(def) || general_edge(&general, def) > 1.1;
             // Not without a stand to put it on.
             let stands = |g: &Game, b: EntityId, def: &Value| !truthy(&def["jet"]) || g.free_pad(owner, Some(b)).is_some_and(|(at, _)| at == b);
-            // The barracks always finds something cheap, so money for that is
-            // put aside, for a minute or so at a time and up to half the army.
-            let mut wish: Option<(f64, i32)> = None;
-            if sharp && !flush && !hot && army.len() >= 8 && t > a.save_since && army.iter().chain(&jets).filter(|e| forte(e.def)).map(|e| e.cost()).sum::<f64>() < worth * 0.5 {
-                for b in buildings.iter().filter(|b| b.done && b.queue.len() < per_building && b.role != "hq") {
+            let weigh = |g: &Game, def: &Value| {
+                let id = def["id"].as_str().unwrap_or("");
+                // Armed newcomers without a weight of their own count as one.
+                let weight = f["armyW"][id].as_f64().or_else(|| def["w"].is_object().then_some(1.0)).filter(|w| *w > 0.0)?;
+                // Each nation's opening leans the mix its own way.
+                let weight = weight * g.opening_army_w(owner, id);
+                // And each general leans on the machines nobody else has.
+                let weight = if own(def) { weight * 2.5 } else { weight };
+                // and on the kinds of unit he does better than others.
+                let better = general_edge(&general, def);
+                Some(weight * (better * better).clamp(1.0, 2.2))
+            };
+            // Whether it wants another of these from that building at all.
+            let open = |g: &Game, b: &Seen, def: &Value| {
+                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) {
+                    return false;
+                }
+                let n = count(def["id"].as_str().unwrap_or(""));
+                let has_k = |k: &str| truthy(&def[k]);
+                // Three specialists earn at home; later ones go out.
+                if (has_k("sup") || has_k("income"))
+                    && n >= if has_k("income") {
+                        3 + if has_k("subv") && t > 420.0 { 2 } else { 0 }
+                    } else {
+                        1 + usize::from(t > 480.0)
+                    }
+                {
+                    return false;
+                }
+                // Medics and snipers support an army; they are not one.
+                if ((has_k("heal") && !def["w"].is_object()) || has_k("ghillie"))
+                    && n >= 1 + army.len() / if has_k("ghillie") { 10 } else { 8 }
+                {
+                    return false;
+                }
+                // Three engineers or spotters do: a short roster must not
+                // fill its queue with them.
+                if (sharp || g.lean(owner)) && (has_k("eng") || has_k("paint") && !def["w"].is_object()) && n >= 3 {
+                    return false;
+                }
+                // Robot tanks need crewed ones to lead them, tank escorts
+                // something to escort.
+                let crewed = || all_units.iter().filter(|u| tagged(u.def, "tank") && !u.def["leash"].is_number()).count();
+                if def["leash"].is_number() && (n + 1) * 2 > crewed() || def["escort"].as_u64().is_some_and(|k| (n + 1) * k as usize > crewed()) {
+                    return false;
+                }
+                if has_k("hpm") && (!enemy_drones || t < 300.0) {
+                    return false;
+                }
+                if def["w"]["proj"] == "tunnel" && n >= 3 {
+                    return false;
+                }
+                // Two spy balloons are enough to keep an enemy base offline.
+                if def["spy"].is_object() && n >= 2 {
+                    return false;
+                }
+                let bw = def["bw"].as_i64().unwrap_or(0) as i32;
+                if bw > 0 && bw_used + bw > bw_cap {
+                    return false;
+                }
+                let based = || jets.iter().chain(autos.iter()).filter(|j| j.base == Some(b.id)).count();
+                !has_k("jet") || based() + b.queue.len() < 4
+            };
+            // A sharp bot spends its army's money the way its general would.
+            let plan = playbook::of(&general).filter(|_| sharp).map(|book| {
+                let mut offers = Vec::new();
+                for b in buildings.iter().filter(|b| b.done && b.role != "hq") {
                     for def in f["trains"][b.role].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|id| catalog.unit(id)) {
-                        let weight = f["armyW"][def["id"].as_str().unwrap_or("")].as_f64().unwrap_or(1.0) * if own(def) { 2.5 } else { 1.0 } * general_edge(&general, def).max(1.0);
-                        if weight <= 0.0 || !def["w"].is_object() || !forte(def) || !self.may_field(owner, def) || !self.requirements_met(owner, def.get("req")) || !stands(self, b.id, def) {
-                            continue;
-                        }
-                        let k = weight / (count(def["id"].as_str().unwrap_or("")) as f64 + 1.0);
-                        if wish.is_none_or(|w| k > w.0) {
-                            wish = Some((k, self.cost_for(owner, def)));
+                        if let Some(weight) = weigh(self, def).filter(|_| open(self, b, def)) {
+                            let liking = weight / (count(def["id"].as_str().unwrap_or("")) as f64 + 1.0);
+                            offers.push(playbook::Offer { def, liking, cost: self.cost_for(owner, def), free: b.queue.len() < per_building });
                         }
                     }
                 }
-            }
-            let wish = wish.map_or(0, |w| w.1);
-            if wish == 0 {
-                a.save_since = a.save_since.max(t);
-            } else if t - a.save_since > 75.0 {
-                a.save_since = t + 45.0;
-            }
+                let save = !flush && !hot && bulk + jets.len() >= 6;
+                (book, self.bot_plan(owner, a, book, &all_units, &buildings, &offers, enemy_air, save, t))
+            });
             for b in &buildings {
                 if !b.done || b.queue.len() >= per_building || b.role == "hq" {
                     continue;
@@ -1549,84 +1608,22 @@ impl Game {
                 let Some(list) = f["trains"][b.role].as_array() else {
                     continue;
                 };
-                let mut best: Option<(&Value, f64)> = None;
+                let mut best: Option<(&Value, f64, i32)> = None;
                 let mut top: Option<(&Value, f64)> = None;
                 for id in list.iter().filter_map(Value::as_str) {
                     let Some(def) = catalog.unit(id) else {
                         continue;
                     };
-                    // Armed newcomers without a weight of their own count as one.
-                    let Some(weight) = f["armyW"][id].as_f64().or_else(|| def["w"].is_object().then_some(1.0)).filter(|w| *w > 0.0) else {
+                    let Some(weight) = weigh(self, def).filter(|_| open(self, b, def)) else {
                         continue;
                     };
-                    // Each nation's opening leans the mix its own way.
-                    let weight = weight * self.opening_army_w(owner, id);
-                    // And each general leans on the machines nobody else has.
-                    let weight = if own(def) { weight * 2.5 } else { weight };
-                    // and on the kinds of unit he does better than others.
-                    let better = general_edge(&general, def);
-                    let weight = weight * (better * better).clamp(1.0, 2.2);
-                    if !self.may_field(owner, def) || !self.requirements_met(owner, def.get("req")) || sharp && !stands(self, b.id, def) {
-                        continue;
-                    }
                     let n = count(id);
                     let has_k = |k: &str| truthy(&def[k]);
-                    // Three specialists earn at home; later ones go out.
-                    if (has_k("sup") || has_k("income"))
-                        && n >= if has_k("income") {
-                            3 + if has_k("subv") && t > 420.0 { 2 } else { 0 }
-                        } else {
-                            1 + usize::from(t > 480.0)
-                        }
-                    {
-                        continue;
-                    }
-                    // Medics and snipers support an army; they are not one.
-                    if ((has_k("heal") && !def["w"].is_object()) || has_k("ghillie"))
-                        && n >= 1 + army.len() / if has_k("ghillie") { 10 } else { 8 }
-                    {
-                        continue;
-                    }
-                    // Three engineers or spotters do: a short roster must not
-                    // fill its queue with them.
-                    if (sharp || self.lean(owner)) && (has_k("eng") || has_k("paint") && !def["w"].is_object()) && n >= 3 {
-                        continue;
-                    }
-                    // Robot tanks need crewed ones to lead them, tank escorts
-                    // something to escort.
-                    let crewed = || all_units.iter().filter(|u| tagged(u.def, "tank") && !u.def["leash"].is_number()).count();
-                    if def["leash"].is_number() && (n + 1) * 2 > crewed() || def["escort"].as_u64().is_some_and(|k| (n + 1) * k as usize > crewed()) {
-                        continue;
-                    }
-                    if has_k("hpm") && (!enemy_drones || t < 300.0) {
-                        continue;
-                    }
-                    if def["w"]["proj"] == "tunnel" && n >= 3 {
-                        continue;
-                    }
-                    // Two spy balloons are enough to keep an enemy base offline.
-                    if def["spy"].is_object() && n >= 2 {
-                        continue;
-                    }
-                    let bw = def["bw"].as_i64().unwrap_or(0) as i32;
-                    if bw > 0 && bw_used + bw > bw_cap {
-                        continue;
-                    }
-                    if has_k("jet") {
-                        let based = jets
-                            .iter()
-                            .chain(autos.iter())
-                            .filter(|j| j.base == Some(b.id))
-                            .count();
-                        if based + b.queue.len() >= 4 {
-                            continue;
-                        }
-                    }
                     let cost = self.cost_for(owner, def);
                     let aa = tagged(def, "aa");
                     let mut score = weight
                         * if has_k("hpm") { 3.0 } else { 1.0 }
-                        * if aa && enemy_air { 2.2 } else { 1.0 }
+                        * if aa && enemy_air && plan.is_none() { 2.2 } else { 1.0 }
                         / (n as f64 + 1.0)
                         * (0.7 + self.bot_random() * 0.6);
                     let list_cost = def["cost"].as_f64().unwrap_or(0.0);
@@ -1634,7 +1631,7 @@ impl Game {
                         1.0 + (t / 240.0).min(2.5)
                     } else {
                         1.0
-                    } * if list_cost < 400.0 && !has_k("capt") {
+                    } * if list_cost < 400.0 && !has_k("capt") && plan.is_none() {
                         (1.0 - t / 800.0).max(0.3)
                     } else {
                         1.0
@@ -1659,23 +1656,33 @@ impl Game {
                             1.0
                         };
                     }
-                    if list_cost < 250.0 && !has_k("capt") && n >= 4 {
-                        continue;
-                    }
-                    if def["armor"] == "inf" && list_cost < 350.0 && n >= 6 + (t / 100.0) as usize {
+                    let mut leave = reserve;
+                    if let Some((book, plan)) = &plan {
+                        // One kind is never more than a quarter of the army,
+                        // unless the general is known for it.
+                        let all = n + buildings.iter().flat_map(|b| &b.queue).filter(|q| *q == id).count() + 1;
+                        if all > 2 && all as f64 * list_cost > plan.worth.max(8_000.0) * 0.25 && !book.signature(def) {
+                            continue;
+                        }
+                        let class = playbook::class_of(def);
+                        score *= plan.pull(class);
+                        if !(a.men_short && has_k("capt") && list_cost < 400.0) {
+                            leave += plan.leave(class);
+                        }
+                    } else if list_cost < 250.0 && !has_k("capt") && n >= 4 || def["armor"] == "inf" && list_cost < 350.0 && n >= 6 + (t / 100.0) as usize {
                         continue;
                     }
                     if top.is_none_or(|(_, s)| score > s) {
                         top = Some((def, score));
                     }
-                    if credits < cost + reserve + if forte(def) { 0 } else { wish } {
+                    if credits < cost + leave {
                         score *= 0.01;
                     }
-                    if best.is_none_or(|(_, s)| score > s) {
-                        best = Some((def, score));
+                    if best.is_none_or(|(_, s, _)| score > s) {
+                        best = Some((def, score, leave));
                     }
                 }
-                if let (Some((bd, _)), Some((td, _))) = (best, top) {
+                if let (Some((bd, ..)), Some((td, _))) = (best, top) {
                     if bd["id"] != td["id"]
                         && !(a.men_short && truthy(&bd["capt"]))
                         && self.cost_for(owner, bd) * 10 < self.cost_for(owner, td) * 6
@@ -1685,15 +1692,18 @@ impl Game {
                         best = None;
                     }
                 }
-                if let Some((def, _)) = best {
-                    if credits >= self.cost_for(owner, def) + reserve + if forte(def) { 0 } else { wish } {
-                        let _ = self.command(
+                if let Some((def, _, leave)) = best {
+                    if credits >= self.cost_for(owner, def) + leave {
+                        let done = self.command(
                             owner,
                             Command::Train {
                                 building: b.id,
                                 unit_id: def["id"].as_str().unwrap_or_default().to_owned(),
                             },
                         );
+                        if done.is_ok() {
+                            a.bought[playbook::class_of(def)] += def["cost"].as_f64().unwrap_or(0.0);
+                        }
                     }
                 }
                 // New units gather at the rally point, re-picked now and then.

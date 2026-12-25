@@ -15,6 +15,8 @@ struct Kind {
     /// List price of what it destroyed: units, buildings.
     kills: i64,
     razed: i64,
+    /// Built after minute six.
+    later: u32,
 }
 
 fn def(e: &Entity) -> Option<&'static serde_json::Value> {
@@ -116,7 +118,9 @@ fn main() {
                     if def(e).is_some_and(|d| !g.commands(e.owner, d)) {
                         poor[e.owner].insert(id.clone());
                     }
-                    kinds[e.owner].entry(id.clone()).or_default().built += 1;
+                    let k = kinds[e.owner].entry(id.clone()).or_default();
+                    k.built += 1;
+                    k.later += u32::from(g.tick > 6 * 1800);
                     seen.insert(e.id, (e.owner, id));
                 }
             }
@@ -183,7 +187,7 @@ fn main() {
             if let Some(t) = g.win_team.filter(|_| g.over) {
                 share = if t == seats[i].3 { 1.0 } else { 0.0 };
             }
-            let k: serde_json::Map<String, serde_json::Value> = kinds[i].iter().map(|(id, k)| (id.clone(), serde_json::json!([k.built, k.lost, k.kills, k.razed]))).collect();
+            let k: serde_json::Map<String, serde_json::Value> = kinds[i].iter().map(|(id, k)| (id.clone(), serde_json::json!([k.built, k.lost, k.kills, k.razed, k.later]))).collect();
             println!(
                 "{}",
                 serde_json::json!({

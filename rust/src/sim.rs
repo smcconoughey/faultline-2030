@@ -16,6 +16,7 @@ mod vision;
 mod field;
 mod bonus;
 mod doctrine;
+mod playbook;
 mod fieldworks;
 pub use fieldworks::{Dig, DigStage, Trench};
 mod economy;
