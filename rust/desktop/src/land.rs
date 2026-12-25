@@ -198,20 +198,18 @@ pub fn roads(id: &str) -> Vec<Road> {
         };
         s["roads"].as_array().map(|a| a.iter().filter_map(of).collect()).unwrap_or_default()
     };
-    let mut out = Vec::new();
-    let mut add = |pts: Vec<[f32; 2]>, w: f32| {
-        let kind = if w < 5.6 { -1.0 } else if w < 6.6 { 0.5 } else if w < 10.0 { 1.0 } else { 2.0 };
-        out.push(Road { pts: eased(&pts), half: w / 2.0, kind });
-    };
+    let mut lines = Vec::new();
     for k in 0..sym {
         let (s, c) = (k as f32 / sym as f32 * std::f32::consts::TAU).sin_cos();
         for (pts, w) in list(&m["sector"]) {
-            add(pts.iter().map(|p| [p[0] * c - p[1] * s, p[0] * s + p[1] * c]).collect(), w);
+            lines.push((pts.iter().map(|p| [p[0] * c - p[1] * s, p[0] * s + p[1] * c]).collect::<Vec<_>>(), w));
         }
     }
-    for (pts, w) in list(&m["center"]) {
-        add(pts, w);
-    }
+    lines.extend(list(&m["center"]));
+    let mut out: Vec<Road> = through(lines).into_iter().map(|(pts, w)| {
+        let kind = if w < 5.6 { -1.0 } else if w < 6.6 { 0.5 } else if w < 10.0 { 1.0 } else { 2.0 };
+        Road { pts: eased(&pts), half: w / 2.0, kind }
+    }).collect();
     out.extend(approaches(&m, &out));
     out.extend(farm_tracks(&m, &out));
     // A road that reaches the border goes on beyond it.
@@ -235,6 +233,61 @@ pub fn roads(id: &str) -> Vec<Road> {
         out.push(Road { pts, half: 2.6, kind: 0.45 });
     }
     out
+}
+
+/// Wheel tracks that meet end to end are one track, and a short jog in one is
+/// driven straight, or either shows as a kink in the ruts.
+fn through(mut lines: Vec<(Vec<[f32; 2]>, f32)>) -> Vec<(Vec<[f32; 2]>, f32)> {
+    let far = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
+    let dirt = |w: f32| w < 5.6;
+    let turn = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| {
+        let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+        (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1])
+    };
+    let mut i = 0;
+    while i < lines.len() {
+        let mut met = None;
+        for front in [false, true] {
+            let (l, w) = &lines[i];
+            let p = if front { l[0] } else { l[l.len() - 1] };
+            let ends = |l: &[[f32; 2]]| [l[0], l[l.len() - 1]].into_iter().filter(|e| far(*e, p) < 2.0).count();
+            let here: Vec<usize> = (0..lines.len()).filter(|&j| j != i && ends(&lines[j].0) > 0).collect();
+            if let [j] = here[..] {
+                let (o, v) = &lines[j];
+                if ends(o) + ends(l) == 2 && dirt(*w) && dirt(*v) {
+                    met = met.or(Some((front, j, p)));
+                }
+            }
+        }
+        let Some((front, j, p)) = met else {
+            i += 1;
+            continue;
+        };
+        let (mut on, w) = lines[j].clone();
+        if far(on[0], p) >= 2.0 {
+            on.reverse();
+        }
+        let line = &mut lines[i];
+        if front {
+            line.0.reverse();
+        }
+        line.0.extend(&on[1..]);
+        line.1 = line.1.max(w);
+        lines.remove(j);
+        i -= usize::from(j < i);
+    }
+    for (l, _) in lines.iter_mut().filter(|l| dirt(l.1)) {
+        let mut k = 1;
+        while k + 2 < l.len() {
+            let (s, e) = (turn(l[k - 1], l[k], l[k + 1]), turn(l[k], l[k + 1], l[k + 2]));
+            if far(l[k], l[k + 1]) < 10.0 && s * e < 0.0 && s.abs().min(e.abs()) > 0.35 {
+                l[k] = [0, 1].map(|c| (l[k][c] + l[k + 1][c]) * 0.5);
+                l.remove(k + 1);
+            }
+            k += 1;
+        }
+    }
+    lines
 }
 
 /// The same with loose street ends tidied up: one that stops a few metres short

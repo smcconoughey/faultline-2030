@@ -218,8 +218,8 @@ impl Plan {
         let first = self.bases[k].sites[0];
         if s.owner >= OIL {
             // A short drive to a paved road, or a dirt one to a track.
-            // None where a street runs right up to the slab.
-            let there = self.roads.iter().filter(|r| r.kind > 0.0 && r.kind < 1.5).flat_map(|r| [r.pts.first(), r.pts.last()]).flatten().any(|p| first.inside(p[0], p[1], 0.0) > -2.0);
+            // None where a road or a track runs right up to the slab.
+            let there = self.roads.iter().filter(|r| r.kind < 1.5).any(|r| [r.pts.first(), r.pts.last()].into_iter().flatten().any(|p| first.inside(p[0], p[1], 0.0) > -2.0) || r.kind < 0.0 && r.edge(first.x, first.z) > 0.0);
             let paved = if there { Some(Vec::new()) } else { self.route(k, &first, w, blockers, Some((0.0, 30.0))) };
             // Nobody pours a road to a pump out in the sand or the snow.
             let id = w.info["id"].as_str().unwrap_or("");
@@ -954,15 +954,15 @@ impl Base {
                 let whole = if dirt { e } else { e.max(street) };
                 let y = &mut yards[iz * size + ix];
                 // Streets run on from one yard into the next; out of a yard of
-                // earth they narrow and turn to ruts.
-                let tar = paved.as_ref().map_or(street, |p| p[(iz - r.z0) * wide + ix - r.x0][0] - 4.5 * ease(-1.0, -13.0, e));
+                // earth they wear away and leave the ruts.
+                let tar = paved.as_ref().map_or(street, |p| p[(iz - r.z0) * wide + ix - r.x0][0] - 1.2 * ease(0.0, -7.0, e) - 7.0 * ease(-5.5, -7.2, e));
                 if !self.dirt && (whole > -FADE - 3.0 || paved.is_some()) && tar > unhalf(y[0]) {
                     y[0] = half_float(tar);
                 }
                 if whole > -FADE - 3.0 {
                     if whole > unhalf(y[2]) {
                         // The last metres of a street wear away: up to 0.4 more says how far.
-                        let gone = if dirt || e > street { 0.0 } else { self.ends.iter().map(|p| ease(9.0, 0.5, (x - p[0]).hypot(z - p[1]))).fold(0.0, f32::max) };
+                        let gone = if let Some(p) = &paved { ease(1.0, -6.0, e) * ease(-4.0, -0.5, p[(iz - r.z0) * wide + ix - r.x0][0]) } else if dirt || e > street { 0.0 } else { self.ends.iter().map(|p| ease(9.0, 0.5, (x - p[0]).hypot(z - p[1]))).fold(0.0, f32::max) };
                         (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid + 0.4 * gone));
                     }
                 }
