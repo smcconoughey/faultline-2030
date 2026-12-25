@@ -28,7 +28,7 @@ pub const RELOAD: u16 = 22 * TICKS_PER_SECOND as u16;
 pub const GAP: u16 = 36;
 /// A new crew needs this long before its first salvo.
 pub const SETTLE: u16 = 10 * TICKS_PER_SECOND as u16;
-pub const DAMAGE: i32 = 320;
+pub const DAMAGE: i32 = 620;
 /// Blast radius, milli-units.
 pub const SPLASH: i32 = 8_000;
 pub const TURN_DEGREES: u32 = 14;
@@ -96,11 +96,11 @@ impl Gun {
         Self { face, aim: None, target: None, ready: 0, salvo: 0, fired_at: None, hush_until: 0, crew: None, order: None }
     }
 
-    /// Lay off. What is left of a salvo is lost with it.
+    /// Lay off. A salvo cut short only has the empty barrels to load.
     fn cease(&mut self) {
         if self.salvo > 0 {
+            self.ready = RELOAD / u16::from(BARRELS) * u16::from(self.salvo);
             self.salvo = 0;
-            self.ready = RELOAD;
         }
         self.aim = None;
         self.target = None;
@@ -322,13 +322,14 @@ impl Game {
                 gun.aim = None;
             }
         }
-        // Follow it. If it falls or slips away mid-salvo the rest of the
-        // shells still go where it was.
-        if let Some(t) = gun.target.and_then(|id| self.entities.get(&id)).filter(|t| self.battery_sees(o, team, t)) {
-            gun.aim = Some((t.x, t.z));
-        } else if gun.salvo == 0 && gun.target.is_some() {
-            gun.target = None;
-            gun.aim = None;
+        // Follow it, laying ahead of one that moves. A salvo is laid once:
+        // all its shells go to the same spot, so whoever drives on leaves
+        // the later ones behind.
+        if gun.salvo == 0 && gun.target.is_some() {
+            gun.aim = gun.target.and_then(|id| self.entities.get(&id)).filter(|t| self.battery_sees(o, team, t)).map(|t| self.battery_lead(o, t));
+            if gun.aim.is_none() {
+                gun.target = None;
+            }
         }
         let Some(aim) = gun.aim else { return };
         let laid = gun.turn(aim.0 - o.x, aim.1 - o.z);
@@ -337,21 +338,26 @@ impl Game {
         }
     }
 
+    /// Where to lay for a target: ahead of it while it moves, by about as
+    /// far as it gets in the time of flight.
+    fn battery_lead(&self, o: &Objective, t: &Entity) -> (i32, i32) {
+        if t.kind != EntityKind::Unit || t.still_since + 1 < self.tick {
+            return (t.x, t.z);
+        }
+        let far = powers::hypot(i64::from(t.x - o.x), i64::from(t.z - o.z));
+        let lead = i64::from(t.spec.speed_milli) * far / (SHELL_SPEED * 1000);
+        (t.x + (i64::from(t.tac.face.0) * lead / 1000) as i32, t.z + (i64::from(t.tac.face.1) * lead / 1000) as i32)
+    }
+
     /// One shell from the next barrel.
     fn fire_battery(&mut self, site: usize, gun: &mut Gun, owner: usize, team: u8, aim: (i32, i32)) {
         let (x, z) = (self.objectives[site].x, self.objectives[site].z);
         let far = powers::hypot(i64::from(aim.0 - x), i64::from(aim.1 - z));
-        let secs = far as f64 / (SHELL_SPEED * 1000) as f64;
-        let (r1, r2, r3) = (self.rng.next_u32(), self.rng.next_u32(), self.rng.next_u32());
+        let (r1, r2) = (self.rng.next_u32(), self.rng.next_u32());
         // A metre and a half, and 2% of the way.
         let mut spread = 1500.0 + far as f64 * 0.02;
-        let (mut tx, mut tz) = (f64::from(aim.0), f64::from(aim.1));
         if let Some(t) = gun.target.and_then(|id| self.entities.get(&id)) {
             if t.kind == EntityKind::Unit && t.still_since + 1 >= self.tick {
-                // Fired ahead of a moving target, never quite right.
-                let lead = f64::from(t.spec.speed_milli) * secs * (0.55 + f64::from(r3 % 1000) / 2000.0);
-                tx += f64::from(t.tac.face.0) * lead / 1000.0;
-                tz += f64::from(t.tac.face.1) * lead / 1000.0;
                 spread += 3000.0;
             }
             if t.tac.gps_until > self.tick {
@@ -361,7 +367,7 @@ impl Game {
         let (dx, dz) = DIRS[(r1 % 32) as usize];
         let off = (f64::from(r2 % 1_000_000) / 1_000_000.0).sqrt() * spread;
         let edge = f64::from(self.half_extent_milli);
-        let to = ((tx + dx * off).clamp(-edge, edge) as i32, (tz + dz * off).clamp(-edge, edge) as i32);
+        let to = ((f64::from(aim.0) + dx * off).clamp(-edge, edge) as i32, (f64::from(aim.1) + dz * off).clamp(-edge, edge) as i32);
         if self.battery_spares(team, to.0, to.1) {
             // Friends in the way: look for something else.
             gun.cease();
@@ -465,10 +471,12 @@ impl Game {
         }
     }
 
-    /// The crew's own eyes: (team, x, z, sight) of every held battery.
-    pub(super) fn battery_sight(&self) -> Vec<(u8, i32, i32, f64)> {
+    /// The crew's own eyes: (team, x, z, sight, height it sees up to) of
+    /// every held battery.
+    pub(super) fn battery_sight(&self) -> Vec<(u8, i32, i32, f64, f32)> {
         let sight = || crate::data::GameCatalog::embedded().building("battery").and_then(|d| d["sight"].as_f64()).unwrap_or(0.0) * 1000.0;
-        self.objectives.iter().filter(|o| o.gun.is_some()).filter_map(|o| Some((self.players[o.owner?].team, o.x, o.z, sight()))).collect()
+        let cap = |o: &Objective| (self.terrain.as_ref().map_or(0.0, |t| elevation::ground(t, o.x, o.z)) + vision::BLIND_UP) as f32;
+        self.objectives.iter().filter(|o| o.gun.is_some()).filter_map(|o| Some((self.players[o.owner?].team, o.x, o.z, sight(), cap(o)))).collect()
     }
 
     /// A bot and the batteries: a few riflemen go and take one, more if it

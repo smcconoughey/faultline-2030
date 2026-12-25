@@ -1,6 +1,7 @@
 //! What heavy batteries do in bot matches: who takes them, what they fire at
 //! and what it costs, and whether the same seed ends the same way.
-//! `cargo run --release --example batteryprobe -- <map> <level> <seeds> [minutes]`
+//! `cargo run --release --example batteryprobe -- <map> <level> <seeds> [minutes]`,
+//! or `-- salvo` for what one salvo does to a group, standing and moving.
 use faultline_core::*;
 use std::collections::BTreeMap;
 
@@ -99,8 +100,78 @@ fn play(map: &str, level: u8, seed: u32, mins: u64, talk: bool) -> (u64, u64) {
     (trail, g.fingerprint())
 }
 
+/// One salvo, then the whole way through the circle, against a group in a
+/// column on open ground, `off` metres from the guns at the nearest.
+fn salvo(name: &str, unit: &str, n: i32, gap: i32, off: i32, moving: bool) {
+    const RUNS: u32 = 16;
+    let (mut shells, mut dead, mut hurt, mut lost, mut through, mut salvos) = (0, 0, 0, 0i64, 0, 0);
+    let mut full = 0i64;
+    for seed in 1..=RUNS {
+        let cfg = Config { seed, half_extent_milli: 1, players: (0..8).map(|i| PlayerConfig { faction: Faction::PLAYABLE[i % 6], team: i as u8 % 2, starting_credits: 5000 }).collect() };
+        let mut g = Game::new_on_map_at(cfg, "frozenisles", &(0..8).map(Some).collect::<Vec<_>>()).unwrap();
+        g.terrain = None;
+        g.set_fog(false);
+        g.entities.clear();
+        let o = g.objectives.iter_mut().find(|o| o.gun.is_some()).unwrap();
+        o.owner = Some(0);
+        let (site, x, z) = (o.id, o.x, o.z);
+        o.gun.as_mut().unwrap().face = (0, 1000);
+        // Loaded and settled first, then the group turns up.
+        for _ in 0..330 { g.step(); }
+        g.drain_events();
+        let from = if moving { -150_000 } else { n * gap * 500 };
+        for i in 0..n {
+            g.command(1, Command::SpawnCatalogUnit { unit_id: unit.into(), x: x + from - i * gap * 1000, z: z + off * 1000 }).unwrap();
+        }
+        let ids: Vec<EntityId> = g.entities.keys().copied().collect();
+        full += ids.iter().map(|id| i64::from(g.entities[id].hp)).sum::<i64>();
+        if moving {
+            g.command(1, Command::Move { ids: ids.clone(), x: x + 190_000, z: z + off * 1000 }).unwrap();
+        }
+        let (mut fired, mut down, mut counted) = (0, 0, false);
+        for _ in 0..if moving { 60 * 30 } else { 20 * 30 } {
+            g.step();
+            for e in g.drain_events() {
+                match e {
+                    GameEvent::BatteryFired { site: s, barrel, .. } if s == site => { fired += 1; salvos += u32::from(barrel == 0); }
+                    GameEvent::RoundLanded { .. } => down += 1,
+                    _ => {}
+                }
+            }
+            if down == 3 && !counted {
+                counted = true;
+                shells += fired;
+                for id in &ids {
+                    let hp = g.entities.get(id).map_or(0, |e| e.hp.max(0));
+                    let max = GameCatalog::embedded().unit(unit).unwrap()["hp"].as_i64().unwrap();
+                    dead += u32::from(hp <= 0);
+                    hurt += u32::from(hp > 0 && i64::from(hp) * 2 < max);
+                    lost += max - i64::from(hp);
+                }
+                if !moving { break; }
+            }
+            if moving && ids.iter().filter_map(|id| g.entities.get(id)).all(|e| e.x > x + 100_000) { break; }
+        }
+        through += ids.iter().filter(|id| g.entities.get(id).is_some_and(|e| e.hp > 0)).count();
+    }
+    let per = |v: u32| f64::from(v) / f64::from(RUNS);
+    println!("{name:<22} {} at {off} m: one salvo ({:.1} shells) wrecks {:.1} of {n}, {:.1} more under half, {:.0}% of all health{}", if moving { "moving  " } else { "standing" }, per(shells), per(dead), per(hurt), lost as f64 * 100.0 / full as f64, if moving { format!("; all the way through: {:.1} salvos, {:.1} of {n} arrive", per(salvos), through as f64 / f64::from(RUNS)) } else { String::new() });
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a[0] == "salvo" {
+        for moving in [false, true] {
+            for off in [45, 80] {
+                salvo("6 Abrams", "c_abrams", 6, 6, off, moving);
+                salvo("6 T-72", "r_t72", 6, 6, off, moving);
+                salvo("6 Bradley", "c_bradley", 6, 6, off, moving);
+                salvo("6 Humvee", "c_humvee", 6, 6, off, moving);
+                salvo("8 Rangers", "c_ranger", 8, 2, off, moving);
+            }
+        }
+        return;
+    }
     let (map, level, seeds) = (&a[0], a[1].parse::<u8>().unwrap(), a[2].parse::<u32>().unwrap());
     let mins: u64 = a.get(3).and_then(|m| m.parse().ok()).unwrap_or(15);
     for seed in 1..=seeds {
