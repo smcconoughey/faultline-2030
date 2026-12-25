@@ -528,6 +528,17 @@ B.port = { id: 'port', role: 'derrick', mdl: 'port', f: null, name: 'Port Termin
 B.landmark = { id: 'landmark', role: 'derrick', mdl: 'landmark', f: null, name: 'Landmark', cls: 'Capturable', desc: 'Send rifle infantry to raise your flag. Pays nothing, but counts 4 strategic points.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3.5, hp: 3000, cost: 0, time: 0, power: 0, sight: 34, neutral: true, pay: 0, capT: 6 };
 B.depot = { id: 'depot', role: 'derrick', mdl: 'depot', f: null, name: 'Tech Campus', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $25 every 2 seconds and counts 1 strategic point.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3.5, hp: 1800, cost: 0, time: 0, power: 0, sight: 20, neutral: true, pay: 25, capT: 5 };
 
+/* the high plateau of Falkenjoch: each does something for its holder (rust/src/sim/strongholds.rs) */
+const hold = (id, name, desc, size, r, hp, pay, capT, sight) => (B[id] = { id, role: 'derrick', mdl: id, f: null, name, cls: 'Capturable', desc: 'Send rifle infantry to capture it. ' + desc, kind: 'bld', armor: 'bld', tags: ['bld'], size, r, hp, cost: 0, time: 0, power: 0, sight, neutral: true, pay, capT });
+hold('airhead', 'Mountain Airfield', 'Every 90 seconds a transport drops a squad here for its holder: infantry, and an armored vehicle on every third flight.', 8, 7, 6000, 0, 10, 30);
+hold('battery', 'Fortress Gun', 'A heavy gun in an armored cupola that shells everything hostile within 70. It cannot hit anything closer than 16. Knock it out and it stays silent until someone captures it again.', 5, 4.5, 6000, 0, 8, 30);
+B.fortgun = { ...B.battery, id: 'fortgun', mdl: 'fortgun', name: 'Fortress Gun', cls: 'Heavy gun', desc: 'Shells everything hostile within 70, but nothing closer than 16. The battery it stands on can be captured.', size: 3, r: 3, sight: 46, pay: 0, w: { type: 'arty', dmg: 190, range: 70, reload: 6, splash: 6, minRange: 16, proj: 'arc' } };
+hold('radar', 'Summit Radar', 'Its holder sees everything within 110 and spots hidden units within 60.', 5, 4.5, 3000, 0, 6, 110);
+hold('hospital', 'Alpine Hospital', 'Heals its holder\'s infantry within 45 by 2% a second and vehicles by 1%.', 5, 4.5, 3000, 0, 6, 24);
+hold('armsworks', 'Tank Works', 'Rolls out a battle tank for its holder every two and a half minutes, free of charge.', 6, 6, 6000, 0, 10, 24);
+hold('bunker', 'Command Bunker', 'The powers of its holder\'s general recharge half again as fast.', 5, 4.5, 6000, 0, 8, 24);
+hold('bank', 'Gold Reserve', 'Pays $150 every 2 seconds, more than any other site.', 5, 4.5, 5000, 150, 10, 24);
+
 /* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.
    tall ones (two storeys or more) give their garrison extra sight and range */
 const civ = (type, name, gar, hp, tall) => (B['civ_' + type] = { id: 'civ_' + type, role: 'civ', civ: 1, f: null, name, cls: tall ? 'Tall building · garrison' : 'Civilian building · garrison', desc: `Holds ${gar} infantry teams. They fire out and cannot be hit until it falls.` + (tall ? ' High floors give extra sight and range.' : ''), kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3, hp, cost: 0, time: 0, power: 0, sight: 0, gar, tall: tall ? 1 : 0 });
@@ -537,6 +548,8 @@ Object.assign(civ('fort', 'Strongpoint', 4, 3600, 1), { mdl: 'fort', cls: 'Stron
 
 civ('flats', 'Flats', 5, 1500, 1); civ('terrace', 'Painted Ladies', 6, 1400, 1); civ('high1', 'Office Tower', 8, 3000, 1); civ('high2', 'Office Tower', 8, 3000, 1); civ('high3', 'Office Block', 8, 2600, 1);
 civ('pyramid', 'Pyramid Tower', 8, 4200, 1); civ('ferry', 'Ferry Building', 8, 3200, 1); civ('cityhall', 'City Hall', 10, 4200, 1); civ('coit', 'Hilltop Tower', 3, 2200, 1); civ('cellhouse', 'Alcatraz Cellhouse', 10, 4200, 1); civ('palace', 'Palace of Fine Arts', 5, 2400);
+/* the towns and villages of Falkenjoch */
+civ('church', 'Village Church', 5, 2600, 1); civ('chalet', 'Chalet', 4, 1200, 1); civ('timber', 'Half-timbered House', 4, 1300, 1); civ('gable', 'Merchant House', 5, 1500, 1); civ('barn', 'Barn', 5, 1100); civ('rathaus', 'Town Hall', 8, 3400, 1); civ('keep', 'Castle', 10, 6000, 1);
 
 export const POW = {
   recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds. Enemy buildings in it are marked for 30 seconds: datalinked fire hits them harder.', cd: 80, init: 20, r: 44 },

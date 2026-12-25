@@ -16,7 +16,7 @@ X.starts.forEach((s, i) => {
   let bad = 0, n = 0; for (let a = -46; a <= 46; a += 2) for (let b = -46; b <= 46; b += 2) if (Math.hypot(a, b) <= 46) { n++; if (!ok(cell(s[0] + a, s[1] + b))) bad++; }
   console.log(`start ${i} (${s.slice(0, 2).map(Math.round)}) height ${h(...s)} ${near(...s) ? 'connected' : 'CUT OFF'} blocked ground within 46 m: ${(100 * bad / n).toFixed(0)} %`);
 });
-for (const k of ['piles', 'derricks', 'refineries', 'forts', 'plateaus', 'basins']) {
+for (const k of ['piles', 'derricks', 'refineries', 'forts', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'plateaus', 'basins']) {
   const cut = X[k].filter(p => !near(p[0], p[1], k === 'plateaus' ? 6 : 10));
   console.log(`${k}: ${X[k].length}${cut.length ? `, CUT OFF at ${cut.map(p => `${p[0].toFixed(0)},${p[1].toFixed(0)}`).join(' ')}` : ''}`);
 }
@@ -36,9 +36,9 @@ for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
   put(x, y, c.map(q => Math.max(0, Math.min(255, q * s))));
 }
 const dot = (p, r, c) => { const x = Math.round((p[0] + HALF) / 2 * Z), y = Math.round((p[1] + HALF) / 2 * Z), R = Math.round(r / 2 * Z); for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) if (a * a + b * b <= R * R) put(x + a, y + b, c); };
-X.piles.forEach(p => dot(p, 4, [255, 230, 60])); X.derricks.forEach(p => dot(p, 4, [20, 20, 20])); X.refineries.forEach(p => dot(p, 6, [255, 130, 0])); X.forts.forEach(p => dot(p, 3, [180, 90, 255])); X.starts.forEach(p => dot(p, 6, [255, 255, 255]));
+X.piles.forEach(p => dot(p, 4, [255, 230, 60])); X.derricks.forEach(p => dot(p, 4, [20, 20, 20])); X.refineries.forEach(p => dot(p, 6, [255, 130, 0])); X.forts.forEach(p => dot(p, 3, [180, 90, 255])); ['airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks'].forEach(k => X[k].forEach(p => dot(p, 6, [90, 230, 255]))); X.starts.forEach(p => dot(p, 6, [255, 255, 255]));
 const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), o = Buffer.alloc(8); o.writeUInt32BE(d.length); o.writeUInt32BE(crc32(b), 4); return Buffer.concat([o.subarray(0, 4), b, o.subarray(4)]); };
 const ih = Buffer.alloc(13); ih.writeUInt32BE(W, 0); ih.writeUInt32BE(W, 4); ih[8] = 8; ih[9] = 2;
 const out = process.argv[3] || `${id}.png`;
 writeFileSync(out, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', deflateSync(px)), chunk('IEND', Buffer.alloc(0))]));
-console.log(`${out}: white bases, yellow supplies, black derricks, orange refineries, violet forts, red cliffs, dark red cut off; heights ${lo.toFixed(1)} to ${hi.toFixed(1)}`);
+console.log(`${out}: white bases, yellow supplies, black derricks, orange refineries, violet forts, cyan special sites, red cliffs, dark red cut off; heights ${lo.toFixed(1)} to ${hi.toFixed(1)}`);

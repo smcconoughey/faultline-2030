@@ -63,6 +63,20 @@ pub struct MapLayout {
     pub ports: Vec<MapPoint>,
     pub landmarks: Vec<MapPoint>,
     pub depots: Vec<MapPoint>,
+    #[serde(default)]
+    pub airheads: Vec<MapPoint>,
+    #[serde(default)]
+    pub batteries: Vec<MapPoint>,
+    #[serde(default)]
+    pub radars: Vec<MapPoint>,
+    #[serde(default)]
+    pub hospitals: Vec<MapPoint>,
+    #[serde(default)]
+    pub armsworks: Vec<MapPoint>,
+    #[serde(default)]
+    pub bunkers: Vec<MapPoint>,
+    #[serde(default)]
+    pub banks: Vec<MapPoint>,
 }
 
 impl MapLayout {
@@ -89,6 +103,13 @@ impl MapLayout {
             ports: Vec::new(),
             landmarks: Vec::new(),
             depots: Vec::new(),
+            airheads: Vec::new(),
+            batteries: Vec::new(),
+            radars: Vec::new(),
+            hospitals: Vec::new(),
+            armsworks: Vec::new(),
+            bunkers: Vec::new(),
+            banks: Vec::new(),
         };
         layout.starts = expand_points(sector, center, "starts", symmetry, false);
         layout.supply_piles = expand_points(sector, center, "piles", symmetry, true);
@@ -98,6 +119,13 @@ impl MapLayout {
         layout.ports = expand_points(sector, center, "ports", symmetry, true);
         layout.landmarks = expand_points(sector, center, "landmarks", symmetry, true);
         layout.depots = expand_points(sector, center, "depots", symmetry, true);
+        layout.airheads = expand_points(sector, center, "airheads", symmetry, true);
+        layout.batteries = expand_points(sector, center, "batteries", symmetry, true);
+        layout.radars = expand_points(sector, center, "radars", symmetry, true);
+        layout.hospitals = expand_points(sector, center, "hospitals", symmetry, true);
+        layout.armsworks = expand_points(sector, center, "armsworks", symmetry, true);
+        layout.bunkers = expand_points(sector, center, "bunkers", symmetry, true);
+        layout.banks = expand_points(sector, center, "banks", symmetry, true);
         (layout.starts.len() == layout.players).then_some(layout)
     }
 }

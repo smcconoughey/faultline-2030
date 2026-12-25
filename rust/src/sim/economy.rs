@@ -26,6 +26,8 @@ const LOGI_COST: i32 = 800;
 const VP_DERRICK: i64 = 1;
 const VP_FORT: i64 = 2;
 const VP_REFINERY: i64 = 3;
+/// Radar, hospital, command bunker.
+const VP_POST: i64 = 2;
 const VP_PORT: i64 = 2;
 const VP_LANDMARK: i64 = 4;
 const VP_START: u64 = 720;
@@ -256,7 +258,9 @@ impl Game {
                 ObjectiveKind::Refinery => VP_REFINERY,
                 ObjectiveKind::Port => VP_PORT,
                 ObjectiveKind::Landmark => VP_LANDMARK,
-                ObjectiveKind::Derrick | ObjectiveKind::Depot => VP_DERRICK,
+                ObjectiveKind::Derrick | ObjectiveKind::Depot | ObjectiveKind::Battery => VP_DERRICK,
+                ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => VP_POST,
+                ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => VP_REFINERY,
             };
             total += w;
             if contested.contains(&o.id) {

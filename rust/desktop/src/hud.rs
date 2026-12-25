@@ -7,7 +7,7 @@ use crate::skin::{self, Lay, Skin};
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, cat, sites, world, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent, ObjectiveKind};
+use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -454,9 +454,24 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             if mine(owner) {
                 let site = m.src.game().objectives.get(id as usize).map_or("derrick", |o| o.kind.id());
                 let name = cat::cat().building(site).map_or("Site", |d| cat::s(d, "name")).to_owned();
-                m.msg(&format!("{name} captured."), MsgKind::Good, None);
+                let does = m.src.game().objectives.get(id as usize).map_or("", |o| sites::does(o.kind));
+                let does = if does.is_empty() { String::new() } else { format!(" {does}.") };
+                m.msg(&format!("{name} captured.{does}"), MsgKind::Good, None);
             }
             m.captures.push(owner);
+        }
+        GameEvent::Airlanding { owner, at } => {
+            if mine(owner) {
+                m.msg("Reinforcements landing at your mountain airfield.", MsgKind::Good, None);
+                m.alert_ping(at.0, at.1, theme::sig(0x66ff99));
+            }
+        }
+        GameEvent::RolledOut { owner, unit_id, at } => {
+            if mine(owner) {
+                let name = cat::cat().unit(&unit_id).map_or("Tank", |d| cat::s(d, "name")).to_owned();
+                m.msg(&format!("{name} rolled out of your tank works."), MsgKind::Good, None);
+                m.alert_ping(at.0, at.1, theme::sig(0x66ff99));
+            }
         }
         GameEvent::PowerActivated { owner, id, x, z } => {
             let p = cat::power(&id);
@@ -3593,8 +3608,8 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         sites::mark(p, o.kind, c, size, col);
         if let Some(d) = ptr.map(|q| q.distance(c)).filter(|d| *d < near) {
             near = d;
-            let desc = if o.kind == ObjectiveKind::Port { "Repairs its holder's ships close by." } else { "" };
-            tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc: desc.into(), ..Default::default() }));
+            let desc = sites::does(o.kind);
+            tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc: if desc.is_empty() { String::new() } else { format!("{desc}.") }, ..Default::default() }));
         }
     }
     let pulse = (ui.input(|i| i.time) as f32 * 1000.0 / 160.0).sin() * 1.5;

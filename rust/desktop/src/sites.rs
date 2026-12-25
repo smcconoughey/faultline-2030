@@ -7,7 +7,20 @@ use faultline_core::{Objective, ObjectiveKind};
 use std::f32::consts::{PI, TAU};
 
 /// Best paid first.
-pub const KINDS: [ObjectiveKind; 5] = [ObjectiveKind::Refinery, ObjectiveKind::Port, ObjectiveKind::Derrick, ObjectiveKind::Depot, ObjectiveKind::Landmark];
+pub const KINDS: [ObjectiveKind; 12] = [
+    ObjectiveKind::Bank,
+    ObjectiveKind::Refinery,
+    ObjectiveKind::Port,
+    ObjectiveKind::Derrick,
+    ObjectiveKind::Depot,
+    ObjectiveKind::Landmark,
+    ObjectiveKind::Airhead,
+    ObjectiveKind::Armsworks,
+    ObjectiveKind::Battery,
+    ObjectiveKind::Radar,
+    ObjectiveKind::Hospital,
+    ObjectiveKind::Bunker,
+];
 
 pub fn name(k: ObjectiveKind) -> &'static str {
     cat::cat().building(k.id()).map_or("Site", |d| cat::s(d, "name"))
@@ -19,6 +32,26 @@ pub fn names(k: ObjectiveKind) -> &'static str {
         ObjectiveKind::Port => "port terminals",
         ObjectiveKind::Landmark => "landmarks",
         ObjectiveKind::Depot => "tech campuses",
+        ObjectiveKind::Airhead => "mountain airfields",
+        ObjectiveKind::Battery => "fortress guns",
+        ObjectiveKind::Radar => "summit radars",
+        ObjectiveKind::Hospital => "alpine hospitals",
+        ObjectiveKind::Armsworks => "tank works",
+        ObjectiveKind::Bunker => "command bunkers",
+        ObjectiveKind::Bank => "gold reserves",
+    }
+}
+/// What it does besides paying, in a few words; empty for the plain ones.
+pub fn does(k: ObjectiveKind) -> &'static str {
+    match k {
+        ObjectiveKind::Port => "Repairs its holder's ships close by",
+        ObjectiveKind::Airhead => "Flies in a free squad every 90 seconds",
+        ObjectiveKind::Battery => "Shells everything hostile within 70",
+        ObjectiveKind::Radar => "Long sight, and spots hidden units",
+        ObjectiveKind::Hospital => "Heals its holder's troops around it",
+        ObjectiveKind::Armsworks => "A free battle tank every 2:30",
+        ObjectiveKind::Bunker => "General's powers recharge faster",
+        _ => "",
     }
 }
 /// Dollars a minute; a site pays every two seconds.
@@ -29,9 +62,9 @@ pub fn pay(k: ObjectiveKind) -> i64 {
 /// Strategic points while held, as `update_vp` counts them.
 pub fn points(k: ObjectiveKind) -> i64 {
     match k {
-        ObjectiveKind::Derrick | ObjectiveKind::Depot => 1,
-        ObjectiveKind::Port => 2,
-        ObjectiveKind::Refinery => 3,
+        ObjectiveKind::Derrick | ObjectiveKind::Depot | ObjectiveKind::Battery => 1,
+        ObjectiveKind::Port | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 2,
+        ObjectiveKind::Refinery | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 3,
         ObjectiveKind::Landmark => 4,
     }
 }
@@ -74,13 +107,15 @@ pub fn holder(m: &Match, o: &Objective) -> (String, Color32) {
 pub fn mark_size(k: ObjectiveKind) -> f32 {
     match k {
         ObjectiveKind::Refinery => 6.5,
-        ObjectiveKind::Port | ObjectiveKind::Landmark => 6.0,
+        ObjectiveKind::Port | ObjectiveKind::Landmark | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 6.0,
+        ObjectiveKind::Battery | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 5.4,
         ObjectiveKind::Derrick => 4.6,
         ObjectiveKind::Depot => 4.0,
     }
 }
 
-/// Drop for oil, anchor for a port, star for a landmark, chip for a campus.
+/// Drop for oil, anchor for a port, star for a landmark, chip for a campus,
+/// canopy for an airfield, cross for a hospital and so on.
 pub fn mark(p: &Painter, k: ObjectiveKind, c: Pos2, r: f32, col: Color32) {
     let dark = hexa(0x05080bf0);
     match k {
@@ -136,6 +171,70 @@ pub fn mark(p: &Painter, k: ObjectiveKind, c: Pos2, r: f32, col: Color32) {
             }
             p.rect_filled(Rect::from_center_size(c, Vec2::splat(r * 1.36)), 0.0, col);
             p.rect_filled(Rect::from_center_size(c, Vec2::splat(r * 0.5)), 0.0, dark);
+        }
+        ObjectiveKind::Hospital => {
+            for (g, col) in [(1.6, dark), (0.0, col)] {
+                for s in [Vec2::new(2.0, 0.72), Vec2::new(0.72, 2.0)] {
+                    p.rect_filled(Rect::from_center_size(c, s * r + Vec2::splat(g * 2.0)), 0.0, col);
+                }
+            }
+        }
+        // A canopy and its load.
+        ObjectiveKind::Airhead => {
+            let dome = |r: f32, dy: f32| -> Vec<Pos2> { (0..=12).map(|i| PI + PI * i as f32 / 12.0).map(|a| c + Vec2::new(a.cos() * r, a.sin() * r + dy)).collect() };
+            for (w, g, col) in [((r * 0.2).max(1.0) + 2.6, 1.6, dark), ((r * 0.2).max(1.0), 0.0, col)] {
+                for x in [-0.85, 0.0, 0.85] {
+                    p.line_segment([c + Vec2::new(x * r, 0.0), c + Vec2::new(0.0, r * 0.8)], Stroke::new(w, col));
+                }
+                p.add(Shape::convex_polygon(dome(r + g, g), col, Stroke::NONE));
+                p.rect_filled(Rect::from_center_size(c + Vec2::new(0.0, r * 0.82), Vec2::splat(r * 0.5 + g * 2.0)), 0.0, col);
+            }
+        }
+        // A gun on its ring.
+        ObjectiveKind::Battery => {
+            for (g, col) in [(1.6, dark), (0.0, col)] {
+                p.circle_filled(c + Vec2::new(-r * 0.25, r * 0.25), r * 0.62 + g, col);
+                p.line_segment([c, c + Vec2::new(r * 0.95, -r * 0.95)], Stroke::new(r * 0.42 + g * 2.0, col));
+            }
+            p.circle_filled(c + Vec2::new(-r * 0.25, r * 0.25), r * 0.24, dark);
+        }
+        // Waves from a mast.
+        ObjectiveKind::Radar => {
+            let foot = c + Vec2::new(0.0, r * 0.85);
+            let w = (r * 0.26).max(1.2);
+            for (w, col) in [(w + 2.8, dark), (w, col)] {
+                for k in [0.85, 1.6] {
+                    let arc = (0..=8).map(|i| -PI * 0.5 + PI * 0.27 * (i as f32 / 4.0 - 1.0)).map(|a| foot + Vec2::new(a.cos(), a.sin()) * r * k).collect();
+                    p.add(Shape::line(arc, Stroke::new(w, col)));
+                }
+                p.circle_filled(foot, w * 0.95, col);
+            }
+        }
+        // A tank from the side.
+        ObjectiveKind::Armsworks => {
+            for (g, col) in [(1.6, dark), (0.0, col)] {
+                let bar = |x0: f32, y0: f32, x1: f32, y1: f32| {
+                    p.rect_filled(Rect::from_min_max(c + Vec2::new(x0, y0) * r, c + Vec2::new(x1, y1) * r).expand(g), 1.0, col);
+                };
+                bar(-1.0, 0.0, 1.0, 0.7);
+                bar(-0.55, -0.6, 0.35, 0.05);
+                bar(0.3, -0.45, 1.15, -0.2);
+            }
+        }
+        ObjectiveKind::Bunker => {
+            let shield = |r: f32| [(-0.85, -0.9), (0.85, -0.9), (0.85, 0.15), (0.0, 1.0), (-0.85, 0.15)].map(|(x, y)| c + Vec2::new(x, y) * r).to_vec();
+            p.add(Shape::convex_polygon(shield(r + 1.9), dark, Stroke::NONE));
+            p.add(Shape::convex_polygon(shield(r), col, Stroke::NONE));
+            p.rect_filled(Rect::from_center_size(c - Vec2::new(0.0, r * 0.25), Vec2::new(r * 1.1, r * 0.3)), 0.0, dark);
+        }
+        // Stacked bars.
+        ObjectiveKind::Bank => {
+            for (g, col) in [(1.6, dark), (0.0, col)] {
+                for (x, y) in [(-0.52, 0.42), (0.52, 0.42), (0.0, -0.42)] {
+                    let q = [(-0.32, -0.32), (0.32, -0.32), (0.47, 0.32), (-0.47, 0.32)].map(|(a, b): (f32, f32)| c + Vec2::new((x + a) * r + g * a.signum(), (y + b) * r + g * b.signum()));
+                    p.add(Shape::convex_polygon(q.to_vec(), col, Stroke::NONE));
+                }
+            }
         }
     }
 }

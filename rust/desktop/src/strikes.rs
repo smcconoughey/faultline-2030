@@ -466,6 +466,15 @@ impl Strikes {
             match e {
                 GameEvent::PowerActivated { owner, id, x, z } => self.call(fx, v, *owner, id, *x as f32 / 1000.0, *z as f32 / 1000.0, None),
                 GameEvent::Dropping { owner, unit_id, at, secs } => self.call(fx, v, *owner, "vdvdrop", at.0 as f32 / 1000.0, at.1 as f32 / 1000.0, Some((unit_id, *secs as f32))),
+                GameEvent::Airlanding { owner, at } => {
+                    use faultline_core::Faction as F;
+                    let plane = match v.g.players.get(*owner).map(|p| p.faction) {
+                        Some(F::Uk) => "paradrop",
+                        Some(F::Russia | F::Meridian | F::Korea | F::Ashfall) => "vdvdrop",
+                        _ => "airdrop",
+                    };
+                    self.call(fx, v, *owner, plane, at.0 as f32 / 1000.0, at.1 as f32 / 1000.0, None);
+                }
                 GameEvent::Fired { by, from, to, .. } => self.row(v, *by, *from, *to),
                 _ => {}
             }
@@ -2325,7 +2334,8 @@ pub mod dev {
 
     /// FL_POWER=<id>@<x>,<z>[@<seat>[@<after secs>]][;...]: call those powers a
     /// few frames in (`drop:<unit>` shows that vehicle being parachuted in,
-    /// `spawn:<unit>` puts one there, `launch` a Starship going up seven
+    /// `spawn:<unit>` puts one there, `take` gives the seat the site there with
+    /// its next delivery due, `launch` a Starship going up seven
     /// seconds later).
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
@@ -2360,6 +2370,13 @@ pub mod dev {
                 let seat = f.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0usize);
                 if let (Some(unit), &[x, z]) = (id.strip_prefix("drop:"), &at[..]) {
                     m.world.fx_events.push(faultline_core::GameEvent::Dropping { owner: seat, unit_id: unit.into(), at: (x, z), secs: 6 });
+                    continue;
+                }
+                if let (Source::Local(g), &[x, z], "take") = (&mut m.src, &at[..], id) {
+                    if let Some(o) = g.objectives.iter_mut().min_by_key(|o| (o.x - x).unsigned_abs() + (o.z - z).unsigned_abs()) {
+                        // Whatever it delivers comes at once.
+                        (o.owner, o.timer) = (Some(seat), o.timer.max(u32::MAX / 2));
+                    }
                     continue;
                 }
                 if let (Source::Local(g), &[x, z], Some(unit)) = (&mut m.src, &at[..], id.strip_prefix("spawn:")) {

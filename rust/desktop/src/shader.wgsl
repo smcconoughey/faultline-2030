@@ -1471,16 +1471,19 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
   // On the ground itself what lies there is in `bed` already.
-  if (building && slab < 0.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
-    let kind = g.cover.x;
-    let amt = g.cover.y;
+  // Above a green map's snow line (cover.z) roofs are white too.
+  let high = step(0.01, g.cover.z) * step(g.cover.z, i.w.y);
+  if (building && slab < 0.5 && g.cover.x + high > 0.5 && i.mat.w < 0.01) {
+    let kind = select(g.cover.x, 1.0, high > 0.5);
+    let amt = select(g.cover.y, 0.55, high > 0.5);
     let flat_up = smoothstep(0.32, 0.82, wn.y);
     var lying = 0.5;
     if (flat_up > 0.0) {
       lying = fb3(i.w.xyz * 0.55 + 3.0);
     }
     if (kind < 1.5) {
-      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt), 0.0, 1.0) * (0.55 + 0.4 * amt);
+      // On a green map yards and flat roofs are cleared.
+      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt), 0.0, 1.0) * (0.55 + 0.4 * amt) * (1.0 - high * smoothstep(0.93, 0.985, wn.y));
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
       albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * i.mat.x));
       rough = mix(rough, 0.78, k);
