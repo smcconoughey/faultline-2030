@@ -217,7 +217,9 @@ impl Game {
             }
             best = Some((score, Goal::Site(o.id), drop));
         }
-        for t in self.entities.values().filter(|t| t.kind == EntityKind::Building && t.hp > 0 && self.players[t.owner].team != team) {
+        // Rifles do nothing to a building, that takes someone with a charge.
+        let charges = loads.iter().flat_map(|l| &l.2).filter_map(|id| self.entities.get(id)).any(|e| abilities::unit_def(e).is_some_and(|d| d["c4"].is_object()));
+        for t in self.entities.values().filter(|t| charges && t.kind == EntityKind::Building && t.hp > 0 && self.players[t.owner].team != team) {
             let v = abilities::unit_def(t).map_or(0.0, prize);
             if v <= 0.0 || self.fog && !self.explored(team, t.x, t.z) {
                 continue;
@@ -432,7 +434,7 @@ impl Game {
     }
 
     /// The men of a night raid: to the headquarters if there is one close by,
-    /// and back to the pickup in time.
+    /// or else to the site, and back to the pickup in time.
     fn lead_raid(&mut self, owner: usize) {
         let Some(r) = self.raids.iter().find(|r| r.owner == owner).cloned() else { return };
         let team = self.players[owner].team;
@@ -457,11 +459,19 @@ impl Game {
             .filter(|b| b.kind == EntityKind::Building && b.hp > 0 && self.players[b.owner].team != team && near(b, r.at, 34_000))
             .max_by_key(|b| (abilities::unit_def(b).is_some_and(|d| d["role"] == "hq"), std::cmp::Reverse(distance_sq(b.x, b.z, r.at.0, r.at.1))))
             .map(|b| (abilities::unit_def(b).is_some_and(|d| d["role"] == "hq"), b.id));
-        let Some((hq, target)) = goal else { return };
-        if !hq {
-            self.assault(owner, &men, Goal::Building(target));
+        let Some((_, target)) = goal.filter(|g| g.0) else {
+            let site = self
+                .objectives
+                .iter()
+                .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
+                .map(|o| (distance_sq(o.x, o.z, r.at.0, r.at.1), o.id))
+                .filter(|o| o.0 < 34_000 * 34_000)
+                .min();
+            if let Some((_, id)) = site {
+                self.assault(owner, &men, Goal::Site(id));
+            }
             return;
-        }
+        };
         let Some((x, z)) = self.beside_it(&self.entities[&target], r.at) else { return };
         let ids: Vec<EntityId> = men.into_iter().filter(|id| !footprint::beside(&self.entities[&target], self.entities[id].x, self.entities[id].z, 5000) && matches!(self.entities[id].order, Order::Idle)).collect();
         if !ids.is_empty() {
@@ -470,7 +480,7 @@ impl Game {
     }
 
     /// Where a bot sends its night raid (map units): beside an enemy
-    /// headquarters it can get at, or else into whatever is worth the most.
+    /// headquarters it can get at, or else to a site the enemy holds.
     pub(super) fn raid_spot(&self, owner: usize) -> Option<(f64, f64)> {
         if self.raiding(owner) {
             return None;
@@ -480,13 +490,12 @@ impl Game {
         let flak = self.known_flak(team);
         let low = self.low_flight()[owner] as f64 / 1000.0;
         let mut best: Option<(f64, P)> = None;
-        for t in self.entities.values().filter(|t| t.kind == EntityKind::Building && t.hp > 0 && self.players[t.owner].team != team) {
-            let Some(d) = abilities::unit_def(t) else { continue };
-            let v = if d["role"] == "hq" { 9.0 } else { prize(d) };
-            if v < 4.0 || self.fog && !self.explored(team, t.x, t.z) {
-                continue;
-            }
-            let Some(drop) = self.beside_it(t, home) else { continue };
+        let bases = self.entities.values().filter(|t| t.kind == EntityKind::Building && t.hp > 0 && self.players[t.owner].team != team);
+        let bases = bases.filter(|t| abilities::unit_def(t).is_some_and(|d| d["role"] == "hq") && (!self.fog || self.explored(team, t.x, t.z)));
+        let sites = self.objectives.iter().filter(|o| o.owner.is_some_and(|p| self.players[p].team != team));
+        let spots = bases.map(|t| (9.0, self.beside_it(t, home))).chain(sites.map(|o| (6.0, self.beside_spot((o.x, o.z), o.radius / 2, home))));
+        for (v, drop) in spots {
+            let Some(drop) = drop else { continue };
             // The jets take three of them, the nearest; another one still up
             // over the drop is one too many.
             let mut over: Vec<f64> = flak.iter().map(|f| (raid::span(f.0, drop), f.1)).filter(|f| f.0 < f.1 * low + 4.0).map(|f| f.0).collect();
