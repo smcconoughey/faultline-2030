@@ -179,7 +179,9 @@ pub fn blur(m: &Models, draws: &mut [Draw], spin: Spin, open: bool, out: &mut Ve
             d.part = r.hub;
         }
         let five = |c: [u8; 3]| c.iter().fold(0u32, |s, v| s << 5 | u32::from(v >> 3));
-        let code = u32::from(r.wide) << 20 | (if r.painted { five(r.tip) + 1 } else { 0 }) << 4 | r.blades;
+        // The main rotor of a manned helicopter.
+        let main = r.axis == Vec3::Y && r.radius > 1.8 && r.blades > 0;
+        let code = u32::from(main) << 21 | u32::from(r.wide) << 20 | (if r.painted { five(r.tip) + 1 } else { 0 }) << 4 | r.blades;
         let c = r.col.map(|v| f32::from(v) / 255.0);
         let seed = (i as f32 * 0.37).fract() * 0.99 + f32::from(u8::from(open));
         out.push(Sprite { pos: [p.x, p.y, p.z, radius], col: [c[0], c[1], c[2], k], axis: [n.x, n.y, n.z, 21.0], side: [(spin.turned * FANS) % TAU, code as f32, r.chord * r.way, seed] });
