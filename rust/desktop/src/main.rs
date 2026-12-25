@@ -44,6 +44,7 @@ mod gait;
 mod hillring;
 mod homes;
 mod hosting;
+mod hover;
 mod hud;
 mod hudshots;
 mod icons;

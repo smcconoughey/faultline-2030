@@ -2414,7 +2414,8 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   let code = u32(i.fxm.y + 0.5);
   let n = f32(code & 15u);
   let paint = (code >> 4u) & 0xffffu;
-  let wide = code > 0xfffffu;
+  let wide = (code >> 20u & 1u) > 0u;
+  let heli = code >> 21u > 0u && !wide;
   let chord = abs(i.fxm.z);
   // Seen flatter, the same blades cover more.
   let through = 1.0 / max(i.book.y, 0.22);
@@ -2453,6 +2454,13 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
     let own = srgb_dec(i.col.rgb);
     alb = mix(mix(vec3(0.16, 0.165, 0.17), own * 0.7, blade), mix(alb, vec3(lumi(alb)), 0.4), edge);
   }
+  if (heli) {
+    // Blades smeared dark over pale ground, and the line their tips run along.
+    let edge = smoothstep(0.93 - soft, 0.965, r);
+    let show = max(0.05 + 0.3 * blade * smoothstep(1.15, 0.5, r), 0.17 * edge);
+    a = max(a, show * smoothstep(0.05, 0.16, r) * rim * i.cells.w * mix(1.0, 0.6, night));
+    alb = mix(alb, vec3(0.12, 0.125, 0.13), 0.75 * blade * (1.0 - edge));
+  }
   if (a < 0.003) {
     discard;
   }
@@ -2461,7 +2469,7 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   let sky = mix(g.env_hor.rgb, g.env_top.rgb, 0.5);
   // Moving blades mirror the sky more than they show their paint.
   if (!wide) {
-    alb = alb * 0.4 + 0.3;
+    alb = alb * 0.4 + select(0.3, 0.3 - 0.22 * blade, heli);
   }
   let along = dot(i.uv / max(length(i.uv), 1e-3), i.book.zw);
   let glint = pow(max(1.0 - along * along, 0.0), 28.0) * smoothstep(0.08, 0.4, r);
