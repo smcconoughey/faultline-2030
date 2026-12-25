@@ -70,7 +70,8 @@ fn worth(kind: ObjectiveKind) -> f64 {
 
 /// Whether the unit is on its way to `p` already.
 fn bound(e: &Seen, p: P) -> bool {
-    matches!(e.order, Order::AttackMove { x, z } | Order::Move { x, z } if gap((f64::from(x) / 1000.0, f64::from(z) / 1000.0), p) < 6.0)
+    // Orders to a site end at its walls.
+    matches!(e.order, Order::AttackMove { x, z } | Order::Move { x, z } if gap((f64::from(x) / 1000.0, f64::from(z) / 1000.0), p) < 11.0)
 }
 
 /// Goes along with the soldiers: on wheels or tracks, and not a gun that has to
@@ -361,7 +362,7 @@ impl Game {
         if mine {
             if danger > 0.0 {
                 // Theirs again if nobody stays.
-                let ids: Vec<EntityId> = group.iter().filter(|e| !e.targeting() && !bound(e, to) && gap((e.x, e.z), to) > 9.0).map(|e| e.id).collect();
+                let ids: Vec<EntityId> = group.iter().filter(|e| !e.targeting() && !bound(e, to) && gap((e.x, e.z), to) > 11.0).map(|e| e.id).collect();
                 if !ids.is_empty() {
                     let (x, z) = milli(to);
                     let _ = self.command(owner, Command::AttackMove { ids, x, z });

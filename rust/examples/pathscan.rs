@@ -2,7 +2,8 @@
 //! somewhere and do not, stand in a building, stand on blocked ground or sit
 //! on top of each other.
 //! `cargo run --release --example pathscan [map] [minutes] [seed] [f0,f1,..]`
-//! (`FL_MAX_STUCK=<percent>` makes it fail above that share of stuck time)
+//! (`FL_MAX_STUCK=<percent>` makes it fail above that share of stuck time,
+//! `FL_NO_WALLS=1` lets everybody drive through the sites, to compare)
 use faultline_core::sim::footprint::{half_of, Footprint};
 use faultline_core::*;
 use std::collections::BTreeMap;
@@ -34,6 +35,11 @@ fn main() {
     let cat = GameCatalog::embedded();
     let players = fs.iter().enumerate().map(|(i, f)| PlayerConfig { faction: *f, team: i as u8, starting_credits: 5000 }).collect();
     let mut g = Game::new_on_map(Config { seed, half_extent_milli: 1, players }, map).unwrap();
+    let walls = g.terrain.as_ref().map_or(Vec::new(), |t| t.walls.clone());
+    if let Some(t) = g.terrain.as_mut().filter(|_| std::env::var("FL_NO_WALLS").is_ok()) {
+        t.walls.clear();
+    }
+    let (mut site_secs, mut busy) = (0u64, std::time::Duration::ZERO);
     // id -> (x, z, seconds without moving 1 m while on a movement order)
     let mut still: BTreeMap<EntityId, (i32, i32, u32)> = BTreeMap::new();
     let (mut unit_secs, mut stuck_secs, mut roof_secs, mut rock_secs, mut pile_secs) = (0u64, 0u64, 0u64, 0u64, 0u64);
@@ -43,7 +49,9 @@ fn main() {
         for i in 0..fs.len() {
             g.ai_step(i, 2).ok();
         }
+        let t = std::time::Instant::now();
         g.step();
+        busy += t.elapsed();
         if g.tick % 30 != 0 {
             continue;
         }
@@ -70,6 +78,10 @@ fn main() {
             if roofs.iter().any(|f| f.contains(e.x, e.z, -300)) {
                 roof_secs += 1;
                 *by_kind.entry(format!("roof {id}")).or_default() += 1;
+            }
+            if walls.iter().any(|f| f.contains(e.x, e.z, -300)) {
+                site_secs += 1;
+                *by_kind.entry(format!("in a site {id}")).or_default() += 1;
             }
             if let Some(t) = &t {
                 let (cx, cz) = t.world_cell(e.x, e.z);
@@ -124,12 +136,15 @@ fn main() {
     }
     let pct = |n: u64| n as f64 * 100.0 / unit_secs.max(1) as f64;
     println!(
-        "{map} seed {seed} {:.1} min: unit-seconds {unit_secs}, stuck {:.2}%, under a roof {:.2}%, on blocked ground {:.2}%, stacked pairs {:.2}%",
+        "{map} seed {seed} {:.1} min: unit-seconds {unit_secs}, stuck {:.2}%, under a roof {:.2}%, on blocked ground {:.2}%, stacked pairs {:.2}%, in a site {:.2}%, {:.2} ms a step, sites held {}",
         g.tick as f64 / 1800.0,
         pct(stuck_secs),
         pct(roof_secs),
         pct(rock_secs),
-        pct(pile_secs)
+        pct(pile_secs),
+        pct(site_secs),
+        busy.as_secs_f64() * 1000.0 / g.tick.max(1) as f64,
+        g.objectives.iter().filter(|o| o.owner.is_some()).count()
     );
     let mut k: Vec<_> = by_kind.into_iter().collect();
     k.sort_by_key(|(_, n)| std::cmp::Reverse(*n));

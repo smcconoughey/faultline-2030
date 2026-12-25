@@ -39,7 +39,7 @@ pub fn facing_toward(dx: i64, dz: i64) -> u8 {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Footprint {
     pub x: i32,
     pub z: i32,
@@ -228,15 +228,17 @@ fn grounded(e: &Entity) -> bool {
 }
 
 impl Game {
-    /// Every tick: no ground unit stands under a building. A unit whose body
-    /// pokes into a footprint steps out through the nearest side that has
-    /// open ground, and a move order that ends inside one ends at its edge
-    /// instead, so nobody parks under a roof.
+    /// Every tick: no ground unit stands under a building or in the walls of
+    /// a site. A unit whose body pokes into a footprint steps out through the
+    /// nearest side that has open ground, and a move order that ends inside
+    /// one ends at its edge instead, so nobody parks under a roof.
     pub(super) fn keep_off_buildings(&mut self) {
         let Some(t) = self.terrain.clone() else {
             return;
         };
-        let feet: Vec<Footprint> = self.entities.values().filter_map(of).collect();
+        let mut feet: Vec<Footprint> = self.entities.values().filter_map(of).collect();
+        let built = feet.len();
+        feet.extend(&t.walls);
         if feet.is_empty() {
             return;
         }
@@ -274,15 +276,18 @@ impl Game {
                 _ => None,
             };
             let mut slide = None;
-            if let Some(&i) = near(e.x, e.z).iter().find(|&&i| feet[i].contains(e.x, e.z, r)) {
-                to = feet[i]
-                    .exits(e.x, e.z, r)
-                    .into_iter()
-                    .find(|&(x, z)| open(x, z, inf, r, i));
+            // The walls of a site overlap: the way out of one may lead into
+            // the next.
+            let way = near(e.x, e.z)
+                .iter()
+                .filter(|&&i| feet[i].contains(e.x, e.z, r))
+                .find_map(|&i| Some((i, feet[i].exits(e.x, e.z, r).into_iter().find(|&(x, z)| open(x, z, inf, r, i))?)));
+            if let Some((i, out)) = way {
+                to = Some(out);
                 // Driving at the wall: slide along it toward the corner on
                 // the way, so being pushed straight back is not a standstill.
                 let aim = e.path.get(e.path_index).copied().or(goal);
-                if let (Some(out), Some(aim)) = (to, aim) {
+                if let Some(aim) = aim {
                     let pace = i64::from(e.spec.speed_milli) / i64::from(super::TICKS_PER_SECOND);
                     slide = feet[i]
                         .slide((e.x, e.z), out, aim, r, pace)
@@ -293,10 +298,14 @@ impl Game {
             let mut regoal = None;
             if let Some((gx, gz)) = goal {
                 if let Some(&i) = near(gx, gz).iter().find(|&&i| feet[i].contains(gx, gz, r)) {
-                    regoal = feet[i]
-                        .exits(gx, gz, r + 200)
-                        .into_iter()
-                        .find(|&(x, z)| open(x, z, inf, r, i));
+                    let mut sides = feet[i].exits(gx, gz, r + 200);
+                    if i >= built {
+                        // Sent to a site: up to it, not round to its far side.
+                        sides = near(gx, gz).iter().filter(|&&i| i >= built).flat_map(|&i| feet[i].exits(gx, gz, r + 200)).collect();
+                        let far = |a: (i32, i32), b: (i32, i32)| super::isqrt(super::distance_sq(a.0, a.1, b.0, b.1) as u64);
+                        sides.sort_by_key(|&s| far(s, (gx, gz)) * 3 + far(s, (e.x, e.z)));
+                    }
+                    regoal = sides.into_iter().find(|&(x, z)| open(x, z, inf, r, usize::MAX));
                 }
             }
             if to.is_some() || regoal.is_some() {

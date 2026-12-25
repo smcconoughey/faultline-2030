@@ -35,6 +35,7 @@ pub mod orders;
 mod rounds;
 pub mod battery;
 mod strongholds;
+mod walls;
 mod scrap;
 mod tow;
 mod weapons;
@@ -1957,6 +1958,7 @@ impl Game {
                 game.objectives[i].guns = Some(gun);
             }
         }
+        game.raise_walls(map_id);
         game.grade_civ_sites();
         game.init_bridges();
         game.vision = Vision::new(
@@ -5841,9 +5843,9 @@ fn walkable_with_buildings(
     terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, need)
 }
 
-/// Cells whose centre lies inside a building footprint, so path searches do
-/// not rescan every building for every cell they visit. Kept until a building
-/// comes, goes or moves.
+/// Cells whose centre lies inside a building footprint or the walls of a
+/// site, so path searches do not rescan every building for every cell they
+/// visit. Kept until a building comes, goes or moves.
 pub(crate) struct BuildingGrid {
     /// Which grid this is: another number, another set of buildings.
     serial: u64,
@@ -5875,7 +5877,8 @@ impl BuildingGrid {
         entities: &BTreeMap<EntityId, Entity>,
     ) -> std::rc::Rc<Self> {
         let size = terrain.map_or((0, 0), |t| (t.n, t.half_extent_milli));
-        let prints: Vec<_> = entities.values().filter_map(footprint::of).collect();
+        let walls = terrain.map_or(&[][..], |t| &t.walls);
+        let prints: Vec<_> = entities.values().filter_map(footprint::of).chain(walls.iter().copied()).collect();
         LAST_GRID.with(|last| {
             let mut last = last.borrow_mut();
             if let Some((of, stood, grid)) = last.as_ref() {
