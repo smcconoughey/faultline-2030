@@ -402,6 +402,7 @@ near('c_f47', 'c_air', 'airfield', .8, 'F-47', 'Air dominance fighter', 'Leads t
 near('c_m1e3', 'c_armor', 'factory', 2.4, 'M1E3', 'Ambush tank', 'The next Abrams: hybrid drive, uncrewed turret, crew of three in the hull. Goes silent when it halts: unseen after 2 s, until it fires (then it shows for 5 s) or an enemy on the ground comes within 14. Faster and longer ranged than the Abrams, with less armor.', { ambush: 14, show: 5, hp: 760, speed: 10.5, cost: 1350, time: 16, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'm1e3' }, tags: ['veh', 'tank'], w: W('cannon', 115, 24, 2, { proj: 'shell' }) });
 near('r_robot', 'r_tank', 'factory', 1.6, 'Robot Tank', 'Crewless breacher', 'A T-72 hull with nobody inside: dozer blade, boxed armor and a short 125 mm gun that wrecks buildings and infantry up close. Steered by radio: without one of your crewed tanks within 40, or while jammed, it stops and holds its fire.', { leash: 40, front: 1, era: 12, hp: 860, speed: 8, cost: 850, time: 11, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'robotank' }, tags: ['veh', 'tank'], w: W('cannon', 120, 15, 3.2, { proj: 'shell', splash: 2.5, vsInf: 2, bldBonus: 2.2 }) });
 near('m_escort', 'm_tank', 'factory', 1.2, 'Escort Track', 'Tank escort', 'Type 100 support vehicle. Shoots down a missile or drone every 8 s, whether aimed at itself or at one of your vehicles within 12. Its 30 mm gun deals with infantry and drones. When it stands still a quadcopter goes up, and it sees 46 far. Finds hidden units.', { aps: 8, guard: 12, quad: 46, det: 18, escort: 5, hp: 780, speed: 9, cost: 1200, time: 15, armor: 'heavy', r: 1.9, mk: 'ifv', mo: { type: 'zcz100' }, tags: ['veh', 'ifv'], w: W('autocannon', 26, 21, .3, { aa: true, proj: 'tracer', vsInf: 1.2 }) });
+near('k_k155', 'k_arty', 'factory', 2.2, '155 mm Howitzer', 'Shoot-and-move howitzer', 'The new tracked 155 mm gun with extended-range shells. After every shot it rolls to a new position by itself while it reloads, so the reply lands where it stood. Faster than the Koksan and quicker to reload, with less reach.', { link: 1, shift: 9, hp: 400, speed: 9.5, cost: 1350, time: 16, r: 1.9, mk: 'spg', mo: { type: 'juche155' }, tags: ['veh', 'arty'], w: W('arty', 150, 54, 5.5, { splash: 5, minRange: 13, proj: 'arc' }) });
 
 /* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
 const OWN = {
@@ -410,7 +411,7 @@ const OWN = {
   a_swarm: ['a_shahed'], a_demo: ['a_vbied', 'a_sapper'], a_ghost: ['a_van'],
   b_armour: ['b_ajax', 'b_mlrs'], b_air: ['b_f35b'], b_sf: ['b_sas'],
   r_tank: ['r_robot', 'r_t14'], r_arty: ['r_tos', 'r_geran'], r_vdv: ['r_spetsnaz', 'r_atlant'],
-  k_arty: ['k_kn25'], k_storm: ['k_storm', 'k_an2'], k_missile: ['k_hwasong'],
+  k_arty: ['k_k155', 'k_kn25'], k_storm: ['k_storm', 'k_an2'], k_missile: ['k_hwasong'],
 };
 for (const g in OWN) { GENERALS[g].only = [GENERALS[g].sig, ...OWN[g]]; for (const id of OWN[g]) if (U[id]) U[id].gen = g; }
 

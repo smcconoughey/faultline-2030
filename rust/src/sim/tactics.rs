@@ -106,6 +106,12 @@ pub struct Tactics {
     /// A lead easing off for its wingmen, percent of its speed (0: flat out).
     #[serde(default)]
     pub pace: u8,
+    /// Rolling to this place after a shot, then back on that target: see
+    /// `shift.rs`.
+    #[serde(default)]
+    pub shift: Option<(EntityId, i32, i32)>,
+    #[serde(default)]
+    pub shifts: u8,
     /// Jammer van concealment.
     #[serde(default)]
     pub cloak_until: u64,

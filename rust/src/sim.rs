@@ -42,6 +42,7 @@ mod scrap;
 mod tow;
 mod weapons;
 mod leash;
+mod shift;
 mod wingmen;
 pub mod covert;
 mod airships;
@@ -3622,6 +3623,7 @@ impl Game {
             self.update_autonomy();
             self.update_wingmen();
             self.update_leash();
+            self.update_shift();
             self.update_fleets();
             self.watch_pressure();
         }
