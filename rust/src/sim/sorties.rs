@@ -396,10 +396,11 @@ impl Game {
         for id in idle {
             let e = &self.entities[&id];
             let at = (e.x, e.z);
-            let fit = e.hp * 2 > e.spec.hp;
-            if let Some(p) = alert.filter(|p| fit && raid::span(*p, home) < 60.0 && !self.covered(owner, id, flak, at, *p)) {
+            let fit = e.hp * 2 > e.spec.hp && !self.covered(owner, id, flak, at, at);
+            if let Some(p) = alert.filter(|p| fit && raid::span(*p, home) < 45.0 && !self.covered(owner, id, flak, at, *p)) {
                 self.fight_at(owner, id, p);
-            } else if !near(e, home, 28_000) && !matches!(e.order, Order::Attack { .. }) {
+            } else if !near(e, home, if fit && matches!(e.order, Order::Attack { .. }) { 40_000 } else { 12_000 }) {
+                // No chases, and nobody hangs about in the fire.
                 self.fly_to(owner, id, home);
             }
         }
@@ -494,10 +495,10 @@ impl Game {
                 continue;
             }
             let guards = self.worth_around(team, drop, 24_000);
-            if guards > 4200.0 {
+            if guards > 2600.0 {
                 continue;
             }
-            let score = v - guards / 1500.0 - over.len() as f64;
+            let score = v - guards / 900.0 - over.len() as f64;
             if best.is_none_or(|b| score > b.0) {
                 best = Some((score, drop));
             }
