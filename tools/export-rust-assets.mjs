@@ -9,7 +9,8 @@
 //   maps/<id>.mini       minimap colours (N*N RGB), the picture the HUD minimap draws
 //   tex/skin.rgba.gz, tex/surf_a.rgba.gz, tex/surf_n.rgba.gz (tex/leaf.rgba.gz: tools/leaf_atlas.py)
 import { build } from 'esbuild';
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, readdir, stat, unlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -25,7 +26,7 @@ const geoJs = join(tmp, 'fl-rust-geo.mjs');
 await build({ entryPoints: [new URL('tools/rust-geo-entry.js', root).pathname], bundle: true, platform: 'node', format: 'esm', alias, outfile: geoJs, logLevel: 'warning' });
 const geo = await import(geoJs);
 const onlyModels = process.argv[2] === 'models', onlyMaps = process.argv[2] === 'maps';
-for (const m of geo.exportMaps(onlyMaps ? process.argv[3] : '')) if (!onlyModels) { await writeFile(new URL(`maps/${m.id}.world.gz`, out), m.world); await writeFile(new URL(`maps/${m.id}.mini`, out), m.mini); }
+for (const m of geo.exportMaps(onlyMaps ? process.argv[3] : '', onlyModels)) { await writeFile(new URL(`maps/${m.id}.world.gz`, out), m.world); await writeFile(new URL(`maps/${m.id}.mini`, out), m.mini); }
 if (!onlyModels) console.log('maps written');
 if (onlyMaps) {
   /* a house whose model isn't packed yet would be missing from the game */
@@ -35,8 +36,12 @@ if (onlyMaps) {
   if (gone.length) { console.log(`run it again with \`models\`, these are not packed: ${gone.join(' ')}`); process.exitCode = 1; }
   process.exit();
 }
-const models = geo.exportModels(); await writeFile(new URL('models.bin.gz', out), models.bytes);
-console.log(`models.bin.gz: ${models.count} models, ${(models.bytes.length / 1e6).toFixed(1)} MB, triangles full/mid/far: ${models.tris.join(' / ')}`);
+/* packed models are kept between runs; a change to the packing code starts afresh */
+const kept = join(tmp, 'fl-models'), salt = createHash('sha1'); await mkdir(kept, { recursive: true });
+for (const f of ['rust-geo-entry.js', 'ao.js', 'lods.js', 'vendor/meshopt_simplifier.js']) salt.update(await readFile(new URL(f, import.meta.url)));
+const models = geo.exportModels({ dir: kept, salt: salt.digest('hex') }); await writeFile(new URL('models.bin.gz', out), models.bytes);
+for (const f of await readdir(kept)) { const p = join(kept, f); if (Date.now() - (await stat(p)).mtimeMs > 3e8) await unlink(p); }
+console.log(`models.bin.gz: ${models.count} models (${models.fresh} new), ${(models.bytes.length / 1e6).toFixed(1)} MB, triangles full/mid/far: ${models.tris.join(' / ')}`);
 if (onlyModels) process.exit(0);
 
 /* canvas textures, in headless Chromium */
