@@ -243,7 +243,6 @@ impl Limp {
 #[derive(Clone, Copy)]
 enum Cue {
     Muzzle(Volley),
-    Door(Volley),
     Pod(Volley),
     /// The fireball rolling up into smoke.
     Soot(Vec3, f32),
@@ -758,26 +757,26 @@ impl Fx {
     /// Someone firing out of a helicopter's door: a short burst with every
     /// round showing, so that it reads from the height the game is played at.
     pub fn door(&mut self, v: Volley) {
-        let dur = ((v.to - v.from).length() / 240.0).max(0.03);
+        let dur = ((v.to - v.from).length() / 200.0).max(0.04);
+        self.spark(&v);
         for i in 0..3 {
-            let wait = i as f32 * 0.09;
             let mut v = v;
             if i > 0 {
                 v.scar = None;
                 v.to += self.any() * 0.45;
             }
-            self.later.push((wait, Cue::Door(v)));
             self.count += 1;
-            self.shots.push(Shot { v, t: -wait, dur, arc: 0.0, weave: 0.0, trail: self.count, seen: true, line: (0.1, 3.4), hits: true });
+            self.shots.push(Shot { v, t: -0.035 * i as f32, dur, arc: 0.0, weave: 0.0, trail: self.count, seen: true, line: (0.18, 4.5), hits: true });
         }
     }
-    fn spark(&mut self, v: Volley) {
+    fn spark(&mut self, v: &Volley) {
         if v.dark {
             return;
         }
-        let (d, s) = ((v.to - v.from).normalize_or(Vec3::Z), self.rnd(0.85, 1.15));
-        self.jet(v.from, d, 1.9 * s, 0.9 * s, 0.1, 1.3);
-        self.star(v.from + d * 0.2, 1.35 * s, 0.09, [1.0, 0.7, 0.34]);
+        let (d, s) = ((v.to - v.from).normalize_or(Vec3::Z), self.rnd(0.9, 1.1));
+        self.jet(v.from, d, 1.2 * s, 0.55 * s, 0.18, 1.3);
+        // This one also throws a little light on the hull; the flame outlasts it.
+        self.star(v.from + d * 0.2, 1.2 * s, 0.13, [1.0, 0.66, 0.3]);
     }
 
     /// A suppressed rifle: a wisp of gas, and a tracer now and then.
@@ -1187,7 +1186,6 @@ impl Fx {
     fn cue(&mut self, c: Cue) {
         match c {
             Cue::Muzzle(v) => self.muzzle(v),
-            Cue::Door(v) => self.spark(v),
             Cue::Pod(v) => self.pod(v),
             Cue::Soot(p, s) => {
                 // Less its own dust.
