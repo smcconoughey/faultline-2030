@@ -301,6 +301,42 @@ struct Blow {
     peak: i64,
 }
 
+/// Somebody's guns shelling a base from afar, and what came of it.
+struct Shelling {
+    who: usize,
+    by: usize,
+    at: P,
+    from: u64,
+    last: u64,
+    shots: u32,
+    guns: BTreeSet<EntityId>,
+    /// Already on the way there when it began.
+    before: BTreeSet<EntityId>,
+    /// By kind of unit: first tick, and who.
+    sent: BTreeMap<&'static str, (u64, BTreeSet<EntityId>)>,
+    shot: BTreeMap<&'static str, (u64, BTreeSet<EntityId>)>,
+    fell: Option<u64>,
+}
+
+/// Whether it is on its way to that spot, or to shoot at somebody there.
+fn heads(e: &Entity, spot: P, g: &Game) -> bool {
+    match e.order {
+        Order::Move { x, z } | Order::AttackMove { x, z } => gap((f64::from(x) / 1000.0, f64::from(z) / 1000.0), spot) < 30.0,
+        Order::Attack { target } => g.entities.get(&target).is_some_and(|o| gap(at(o), spot) < 30.0),
+        _ => false,
+    }
+}
+
+fn gun(e: &Entity) -> bool {
+    def(e).is_some_and(|d| d["w"]["minRange"].as_f64().is_some_and(|r| r > 0.0))
+}
+
+fn arm(e: &Entity) -> &'static str {
+    let d = def(e);
+    let has = |k: &str| d.is_some_and(|d| on(&d[k]));
+    if e.kind == EntityKind::Building { "buildings" } else if has("jet") { "jets" } else if has("fly") { "helicopters" } else if gun(e) { "guns" } else if d.is_some_and(|d| d["armor"] == "inf") { "infantry" } else { "vehicles" }
+}
+
 struct Trip {
     at: u64,
     by: usize,
@@ -419,6 +455,9 @@ fn main() {
     let mut blows: Vec<Vec<Blow>> = (0..n).map(|_| Vec::new()).collect();
     // Units that did not come out of a building of their own: parachutes, tunnels, columns from the edge of the map.
     let mut dropped: BTreeMap<EntityId, bool> = BTreeMap::new();
+    let mut shelled: Vec<Shelling> = Vec::new();
+    // TRAIL=<seat>: every ten seconds where that bot's wave is, and what for.
+    let trail: Option<usize> = std::env::var("TRAIL").ok().and_then(|v| v.parse().ok());
     let mut charge: Vec<BTreeMap<String, u32>> = vec![BTreeMap::new(); n];
     // Money a minute: sites, trucks, income buildings and specialists, and all that came in.
     let mut purse = vec![[0i64; 4]; n];
@@ -510,6 +549,26 @@ fn main() {
                 };
                 if k < 3 && *owner < n { purse[*owner][k] += i64::from(*amount); }
             }
+            if let GameEvent::Fired { by, target, from, to, .. } = &e {
+                let point = |p: &(i32, i32)| (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0);
+                let (from, to) = (point(from), point(to));
+                if let Some(o) = g.entities.get(by).filter(|o| o.owner < n) {
+                    for s in shelled.iter_mut().filter(|s| s.who == o.owner && s.fell.is_none() && g.tick < s.last + 3600 && gap(s.at, to) < 30.0) {
+                        s.shot.entry(arm(o)).or_insert((g.tick, BTreeSet::new())).1.insert(o.id);
+                    }
+                    let hit = g.entities.get(target).map(|v| v.owner).filter(|v| *v < n && teams[*v] != teams[o.owner]);
+                    if let Some(who) = hit.filter(|_| gun(o) && gap(from, to) > 40.0) {
+                        let door = |p: P, r: f64| g.entities.values().any(|b| b.owner == who && b.kind == EntityKind::Building && role(b) != "derrick" && gap(at(b), p) < r);
+                        if let Some(s) = shelled.iter_mut().find(|s| s.who == who && s.by == o.owner && gap(s.at, from) < 40.0 && g.tick < s.last + 1200) {
+                            (s.last, s.shots) = (g.tick, s.shots + 1);
+                            s.guns.insert(o.id);
+                        } else if door(to, 45.0) && !door(from, 40.0) {
+                            let before = g.entities.values().filter(|e| e.owner == who && heads(e, from, &g)).map(|e| e.id).collect();
+                            shelled.push(Shelling { who, by: o.owner, at: from, from: g.tick, last: g.tick, shots: 1, guns: BTreeSet::from([o.id]), before, sent: BTreeMap::new(), shot: BTreeMap::new(), fell: None });
+                        }
+                    }
+                }
+            }
             if let GameEvent::EntityDestroyed { owner, catalog_id, building, by, at: spot, .. } = e {
                 if owner >= n || g.players[owner].out_at == Some(g.tick) { continue; }
                 let c = GameCatalog::embedded();
@@ -582,6 +641,24 @@ fn main() {
                     let foe = g.bots.get(&i).and_then(|b| b.foe).unwrap_or(i);
                     blows[i].push(Blow { from: g.tick, last: g.tick, foe, what: "strike", peak: 0 });
                 }
+            }
+        }
+        if g.tick % 10 == 0 {
+            for s in shelled.iter_mut().filter(|s| s.fell.is_none() && g.tick < s.last + 1800) {
+                for e in g.entities.values().filter(|e| e.owner == s.who && fights(e) && !s.before.contains(&e.id) && heads(e, s.at, &g)) {
+                    s.sent.entry(arm(e)).or_insert((g.tick, BTreeSet::new())).1.insert(e.id);
+                }
+                if s.guns.iter().all(|id| !g.entities.contains_key(id)) { s.fell = Some(g.tick); }
+            }
+        }
+        if let Some(b) = trail.and_then(|q| g.bots.get(&q)).filter(|_| g.tick % 300 == 0) {
+            for what in [Stance::Attack, Stance::Raid, Stance::Fall] {
+                let out: Vec<&Entity> = b.stance.iter().filter(|s| *s.1 == what).filter_map(|s| g.entities.get(s.0)).collect();
+                if out.is_empty() { continue; }
+                let k = out.len() as f64;
+                let c = (out.iter().map(|e| at(e).0).sum::<f64>() / k, out.iter().map(|e| at(e).1).sum::<f64>() / k);
+                let door = (0..n).filter(|&q| teams[q] != teams[trail.unwrap()]).flat_map(|q| g.entities.values().filter(move |e| e.owner == q && e.kind == EntityKind::Building).map(move |e| (gap(at(e), c), q))).min_by(|p, q| p.0.total_cmp(&q.0));
+                println!("  {:.2} trail {what:?} {} units {:.1}k at ({:.0}, {:.0}), nearest door {:.0?}, foe {:?} call {:?} goal of {:?} target {:.0?} stage {:.0?}", g.tick as f64 / 1800.0, out.len(), out.iter().map(|e| cost(e)).sum::<i64>() as f64 / 1e3, c.0, c.1, door, b.foe, b.call, b.goal.and_then(|id| g.entities.get(&id)).map(|e| e.owner), b.target, b.stage);
             }
         }
         if g.tick % 30 == 0 {
@@ -790,6 +867,10 @@ fn main() {
             let l: Vec<String> = raids[i].iter().map(|r| format!("{:.1}m {:.0}k -{}b", m(r.from), r.peak as f64 / 1e3, r.lost_blds)).collect();
             println!("      attacks: {}", l.join(", "));
         }
+    }
+    for s in &shelled {
+        let say = |of: &BTreeMap<&'static str, (u64, BTreeSet<EntityId>)>| if of.is_empty() { "nothing".into() } else { of.iter().map(|(k, v)| format!("{} {k} after {:.0} s", v.1.len(), (v.0 - s.from) as f64 / 30.0)).collect::<Vec<_>>().join(", ") };
+        println!("  shelled {:.1} {} by {} ({} guns, {} shots in {:.0} s): sent {} | shot at it {} | {}", m(s.from), seats[s.who].0.key(), seats[s.by].0.key(), s.guns.len(), s.shots, (s.last - s.from) as f64 / 30.0, say(&s.sent), say(&s.shot), s.fell.map_or("guns lived".into(), |t| format!("guns dead after {:.0} s", (t - s.from) as f64 / 30.0)));
     }
     for r in trips.iter().filter(|r| humans.contains_key(&r.foe)) {
         let end = r.back.map_or("still out".into(), |(t, v)| format!("back {:.1} with {:.1}k", m(t), v as f64 / 1e3));
