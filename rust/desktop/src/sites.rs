@@ -7,7 +7,15 @@ use faultline_core::{Objective, ObjectiveKind};
 use std::f32::consts::{PI, TAU};
 
 /// Best paid first.
-pub const KINDS: [ObjectiveKind; 5] = [ObjectiveKind::Refinery, ObjectiveKind::Port, ObjectiveKind::Derrick, ObjectiveKind::Depot, ObjectiveKind::Landmark];
+pub const KINDS: [ObjectiveKind; 7] = [
+    ObjectiveKind::Refinery,
+    ObjectiveKind::Port,
+    ObjectiveKind::Derrick,
+    ObjectiveKind::Depot,
+    ObjectiveKind::Landmark,
+    ObjectiveKind::Battery,
+    ObjectiveKind::Pad,
+];
 
 pub fn name(k: ObjectiveKind) -> &'static str {
     cat::cat().building(k.id()).map_or("Site", |d| cat::s(d, "name"))
@@ -19,6 +27,8 @@ pub fn names(k: ObjectiveKind) -> &'static str {
         ObjectiveKind::Port => "port terminals",
         ObjectiveKind::Landmark => "landmarks",
         ObjectiveKind::Depot => "tech campuses",
+        ObjectiveKind::Battery => "heavy batteries",
+        ObjectiveKind::Pad => "reinforcement pads",
     }
 }
 /// Dollars a minute; a site pays every two seconds.
@@ -30,7 +40,7 @@ pub fn pay(k: ObjectiveKind) -> i64 {
 pub fn points(k: ObjectiveKind) -> i64 {
     match k {
         ObjectiveKind::Derrick | ObjectiveKind::Depot => 1,
-        ObjectiveKind::Port => 2,
+        ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Pad => 2,
         ObjectiveKind::Refinery => 3,
         ObjectiveKind::Landmark => 4,
     }
@@ -74,7 +84,7 @@ pub fn holder(m: &Match, o: &Objective) -> (String, Color32) {
 pub fn mark_size(k: ObjectiveKind) -> f32 {
     match k {
         ObjectiveKind::Refinery => 6.5,
-        ObjectiveKind::Port | ObjectiveKind::Landmark => 6.0,
+        ObjectiveKind::Port | ObjectiveKind::Landmark | ObjectiveKind::Battery | ObjectiveKind::Pad => 6.0,
         ObjectiveKind::Derrick => 4.6,
         ObjectiveKind::Depot => 4.0,
     }
@@ -136,6 +146,27 @@ pub fn mark(p: &Painter, k: ObjectiveKind, c: Pos2, r: f32, col: Color32) {
             }
             p.rect_filled(Rect::from_center_size(c, Vec2::splat(r * 1.36)), 0.0, col);
             p.rect_filled(Rect::from_center_size(c, Vec2::splat(r * 0.5)), 0.0, dark);
+        }
+        // A round turret with two barrels.
+        ObjectiveKind::Battery => {
+            for (w, col) in [(2.8, dark), (0.0, col)] {
+                p.circle_filled(c + Vec2::new(0.0, r * 0.3), r * 0.62 + w * 0.5, col);
+                for x in [-0.28, 0.28] {
+                    let x = c.x + x * r;
+                    p.line_segment([pos2(x, c.y - r), pos2(x, c.y + r * 0.3)], Stroke::new((r * 0.24).max(1.2) + w, col));
+                }
+            }
+        }
+        // A ring with an arrow coming down into it.
+        ObjectiveKind::Pad => {
+            let w = (r * 0.24).max(1.2);
+            for (w, col) in [(w + 2.8, dark), (w, col)] {
+                let s = Stroke::new(w, col);
+                p.circle_stroke(c, r * 0.9, s);
+                p.line_segment([c - Vec2::new(0.0, r * 0.5), c + Vec2::new(0.0, r * 0.42)], s);
+                p.line_segment([c + Vec2::new(-r * 0.36, r * 0.06), c + Vec2::new(0.0, r * 0.42)], s);
+                p.line_segment([c + Vec2::new(r * 0.36, r * 0.06), c + Vec2::new(0.0, r * 0.42)], s);
+            }
         }
     }
 }

@@ -30,6 +30,7 @@ mod flora;
 mod launch;
 mod liftoff;
 mod land;
+mod landing;
 mod lawn;
 mod life;
 mod roadside;
@@ -37,6 +38,7 @@ mod firewall;
 mod flights;
 mod fx;
 mod glyph;
+mod guns;
 mod gait;
 mod hillring;
 mod hosting;
@@ -60,6 +62,7 @@ mod rotor;
 mod rubble;
 mod scaffold;
 mod shore;
+mod pads;
 mod post;
 mod prefs;
 mod props;
@@ -938,6 +941,7 @@ impl Match {
                 continue;
             }
             if matches!(ev, faultline_core::GameEvent::Fired { .. }
+                    | faultline_core::GameEvent::BatteryFired { .. }
                     | faultline_core::GameEvent::EntityDestroyed { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }

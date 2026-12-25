@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 16;
+pub const LAN_PROTOCOL: u32 = 17;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3844,6 +3844,7 @@ fn command_value(c: &Command) -> Value {
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
+        Command::RallyPad { pad, x, z } => json!({"k":"rallypad","pad":pad,"x":x,"z":z}),
         Command::Sell { building } => json!({"k":"sell","building":building}),
         Command::Dark { building } => json!({"k":"dark","building":building}),
         Command::Firebase { building, to } => json!({"k":"firebase","building":building,"to":to}),
@@ -3864,6 +3865,7 @@ fn command_value(c: &Command) -> Value {
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
         Command::Clear { ids, x, z } => json!({"k":"clear","ids":ids,"x":x,"z":z}),
         Command::FireAt { ids, x, z } => json!({"k":"fire-at","ids":ids,"x":x,"z":z}),
+        Command::Shell { site, target, at } => json!({"k":"shell","site":site,"target":target,"at":at}),
         Command::Bridge { ids, bridge, repair } => json!({"k":"bridge","ids":ids,"bridge":bridge,"repair":repair}),
         Command::Queue { cmd } => json!({"k":"queue","cmd":command_value(cmd)}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
@@ -3969,6 +3971,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             ids: ids()??,
             target: u32_value(&v["target"])?,
         },
+        "rallypad" => Command::RallyPad {
+            pad: u32_value(&v["pad"])?,
+            x: x()?,
+            z: z()?,
+        },
         "rally" => Command::Rally {
             building: u32_value(&v["building"])?,
             x: x()?,
@@ -3988,6 +3995,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             ids: ids()??,
             x: x()?,
             z: z()?,
+        },
+        "shell" => Command::Shell {
+            site: u32_value(&v["site"])?,
+            target: if v["target"].is_null() { None } else { Some(u32_value(&v["target"])?) },
+            at: if v["at"].is_null() { None } else { Some((i32_value(&v["at"][0])?, i32_value(&v["at"][1])?)) },
         },
         "bridge" => Command::Bridge {
             ids: ids()??,
@@ -4162,6 +4174,8 @@ mod tests {
                 x: -3,
                 z: 8,
             },
+            Command::Shell { site: 2, target: Some(7), at: None },
+            Command::Shell { site: 2, target: None, at: Some((-5, 9)) },
             Command::Aim {
                 ids: vec![1, 2],
                 x: 4,
