@@ -244,6 +244,7 @@ impl Plan {
         self.bases[k].spurs.clear();
         if s.owner < OIL {
             self.bases[k].spurs = self.spurs(k, w);
+            self.bases[k].dock();
         }
         let b = &self.bases[k];
         let meets = |n: usize, p: [f32; 2]| b.ways().enumerate().any(|(i, r)| i != n && r.windows(2).any(|s| seg(p[0], p[1], s[0], s[1]) < 2.5));
@@ -569,6 +570,22 @@ impl Base {
         self.roads.iter().chain(std::iter::once(&self.trunk)).chain(&self.spurs)
     }
 
+    /// Where the map's asphalt comes in, the way out needs no stub of its own
+    /// past the junction to some track.
+    fn dock(&mut self) {
+        let gap = |p: [f32; 2], q: [f32; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+        let cut = self.spurs.iter().filter_map(|s| s.first()).filter_map(|&q| {
+            (1..self.trunk.len()).rev().find(|&i| gap(nearest(q, self.trunk[i - 1], self.trunk[i]), q) < 1.0).map(|i| (i, q))
+        }).max_by_key(|c| c.0);
+        let Some((i, q)) = cut else { return };
+        let rest: Vec<[f32; 2]> = std::iter::once(q).chain(self.trunk[i..].iter().copied()).collect();
+        let used = self.roads.iter().filter_map(|r| r.last()).any(|e| rest.windows(2).any(|s| gap(nearest(*e, s[0], s[1]), *e) < 2.0 && gap(*e, q) > 3.0));
+        if !used && rest.windows(2).map(|s| gap(s[0], s[1])).sum::<f32>() < 30.0 {
+            self.trunk.truncate(i);
+            self.trunk.push(q);
+        }
+    }
+
     /// Whether anything but the building at `own` stands on a path.
     fn built_on(&self, path: &[[f32; 2]], own: (f32, f32)) -> bool {
         path.windows(2).any(|p| {
@@ -864,8 +881,8 @@ impl Base {
                             let (x, z) = (at(ix), at(iz));
                             let t = (((x - ax) * dx + (z - az) * dz) / (len * len)).clamp(0.0, 1.0);
                             let (ox, oz) = (x - ax - dx * t, z - az - dz * t);
-                            // It thins out rather than stops.
-                            let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 13.0).fold(0.0, f32::max) };
+                            // It ends round and worn, not cut off square.
+                            let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 6.0).fold(0.0, f32::max) };
                             let e = half - ox.hypot(oz) - out * out * 3.4;
                             let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
                             if e > k[0] {

@@ -1,6 +1,6 @@
 # Photo credits
 
-Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release. Alpha stand-ins from press pictures are listed separately in `rust/desktop/assets/portraits/PLACEHOLDERS.md`. The portraits of the six reinforcement pad vehicles (LAV-25, Viking, Sprut-SD, ZBD-03, Kumsong tractor, Safir 106) are not photographs: `tools/portraits.cjs` rendered them from the game's own models.
+Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK, and the two howitzer portraits, which come from DVIDS. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release. Alpha stand-ins from press pictures are listed separately in `rust/desktop/assets/portraits/PLACEHOLDERS.md`. The portraits of the six reinforcement pad vehicles (LAV-25, Viking, Sprut-SD, ZBD-03, Kumsong tractor, Safir 106) and of the British, Russian and Chinese howitzer positions are not photographs: they were rendered from the game's own models (the vehicles by `tools/portraits.cjs`).
 
 | Portrait | File on Commons | License | Credit |
 |---|---|---|---|
@@ -244,10 +244,27 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | b_gas | [Kanchurinsko-Musinsky underground gas storage complex in Bashkortostan, Russia.jpg](https://commons.wikimedia.org/wiki/File%3AKanchurinsko-Musinsky_underground_gas_storage_complex_in_Bashkortostan%2C_Russia.jpg) | CC BY 4.0 | Централизованный информационный портал Республики Башкортостан |
 | b_pit | [Coal mine in Inner Mongolia 002.jpg](https://commons.wikimedia.org/wiki/File%3ACoal_mine_in_Inner_Mongolia_002.jpg) | CC BY 2.0 | Herry Lawford |
 | b_uor | [British Lance Cpl helps keep Army rolling along (6635149).jpg](https://commons.wikimedia.org/wiki/File%3ABritish_Lance_Cpl_helps_keep_Army_rolling_along_%286635149%29.jpg) | Public domain | U.S. Army photo by Sgt. Alexandra Shea |
+| b_hillgun_coalition | [M777 Howitzer](https://www.dvidshub.net/image/7443925/m777-howitzer) on DVIDS | Public domain | Photo by Laura Buchta, U.S. Army Contracting Command |
+| b_hillgun_ashfall | [ANA soldiers provide safety through delivery of artillery fires](https://www.dvidshub.net/image/983106/ana-soldiers-provide-safety-through-delivery-artillery-fires) on DVIDS | Public domain | U.S. Army photo by Sgt. Mark VanGerpen, 2nd Brigade Combat Team, 10th Mountain Division Public Affairs |
 
 ## Ground and surface textures
 
 Terrain, rock, road and concrete materials in `tex/` are packed from photo-scanned sets published by Poly Haven (polyhaven.com) under CC0. `tools/fetch_textures.py` lists the set ids and rebuilds the files.
+
+## Leaves and grass
+
+`rust/desktop/assets/tex/leaf.rgba.gz` (leaves, boughs, grass and corn on every map) is laid out by `tools/leaf_atlas.py` from photo-scanned twigs and plants published by Poly Haven under CC0. Palm frond, dry brush and paddle leaf are painted by `src/leaves.js`.
+
+| Set | Title | Author | Source | Licence |
+|---|---|---|---|---|
+| fir_tree_01 | Fir Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fir_tree_01 | CC0 |
+| pine_tree_01 | Pine Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_tree_01 | CC0 |
+| fern_02 | Fern 02 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fern_02 | CC0 |
+| shrub_04 | Shrub 04 | Rico Cilliers | https://polyhaven.com/a/shrub_04 | CC0 |
+| searsia_lucida | Searsia Lucida | James Ray Cock, Jenelle van Heerden | https://polyhaven.com/a/searsia_lucida | CC0 |
+| shrub_02 | Shrub 02 | Rico Cilliers | https://polyhaven.com/a/shrub_02 | CC0 |
+| island_tree_01 | Island Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/island_tree_01 | CC0 |
+| grass_medium_01 | Grass Medium 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/grass_medium_01 | CC0 |
 
 ## Map shorelines
 

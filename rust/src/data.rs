@@ -366,6 +366,45 @@ fn merge_autonomous(raw: &mut Value, auto: &Value) {
     }
 }
 
+/// The roster of every general who goes `without` some of the nation's units
+/// (data.js): the nation's own entry minus those, kept as `rosters[general]`.
+/// `without` also takes building roles that would have nothing to do. Runs
+/// last, once every other file has added its units.
+fn add_rosters(raw: &mut Value) {
+    let mut rosters = serde_json::Map::new();
+    for (id, g) in raw["generals"].as_object().into_iter().flatten() {
+        let Some(gone) = g["without"].as_array().filter(|w| !w.is_empty()) else { continue };
+        let Some(mut force) = g["f"].as_str().and_then(|f| raw["factions"].get(f)).cloned() else { continue };
+        // What no other general of the nation goes without comes first, behind the
+        // line infantry, so a unit keeps its key from one general to the next.
+        let rare: Vec<&Value> = raw["generals"]
+            .as_object()
+            .into_iter()
+            .flat_map(|all| all.values())
+            .filter(|o| o["f"] == g["f"])
+            .flat_map(|o| o["without"].as_array().into_iter().flatten())
+            .collect();
+        for list in force["trains"].as_object_mut().into_iter().flat_map(|t| t.values_mut()).filter_map(Value::as_array_mut) {
+            list.retain(|u| !gone.contains(u) && raw["units"][u.as_str().unwrap_or("")]["gen"].as_str().is_none_or(|o| o == id));
+            if let Some((_, rest)) = list.split_first_mut() {
+                rest.sort_by_key(|u| rare.contains(&&*u) || raw["units"][u.as_str().unwrap_or("")]["gen"].is_string());
+            }
+        }
+        if let Some(b) = force["builds"].as_array_mut() {
+            b.retain(|r| !gone.contains(r));
+        }
+        for b in force["bos"].as_array_mut().into_iter().flatten().filter_map(Value::as_array_mut) {
+            b.retain(|r| !gone.contains(r));
+        }
+        if let Some(p) = force["powers"].as_array_mut() {
+            p.retain(|p| !gone.contains(&raw["powers"][p.as_str().unwrap_or("")]["bld"]));
+        }
+        lay_over(&mut force["opening"], &g["opening"]);
+        rosters.insert(id.clone(), force);
+    }
+    raw["rosters"] = Value::Object(rosters);
+}
+
 impl GameCatalog {
     /// Upgrades a faction can buy for single unit types, tier I then II per
     /// unit, in roster order of the merged tech file.
@@ -424,6 +463,7 @@ impl GameCatalog {
             let covert: Value =
                 serde_json::from_str(EMBEDDED_COVERT).expect("covert.json must be valid JSON");
             merge_covert(&mut c.raw, &covert);
+            add_rosters(&mut c.raw);
             add_france(&mut c.raw);
             c
         })
@@ -445,8 +485,14 @@ impl GameCatalog {
     }
 
     /// What a side actually fields: its general's own roster if they have
-    /// one (`forces`), otherwise the faction's entry.
+    /// one (`forces`), what they keep of the faction's (`rosters`), otherwise
+    /// the faction's entry.
     pub fn force(&self, faction: &str, general: &str) -> Option<&Value> {
+        self.raw["rosters"].get(general).or_else(|| self.whole_force(faction, general))
+    }
+
+    /// The same with nothing held back: scripted missions.
+    pub fn whole_force(&self, faction: &str, general: &str) -> Option<&Value> {
         self.raw["forces"].get(general).or_else(|| self.faction(faction))
     }
 

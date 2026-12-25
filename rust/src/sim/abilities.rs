@@ -118,6 +118,7 @@ pub(crate) fn damage_multiplier(
             }
         }
     }
+    m = m * hillguns::through_earth(target, weapon_kind) / 1000;
     (m, era)
 }
 

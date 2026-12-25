@@ -189,7 +189,7 @@ impl Game {
                     .entities
                     .values()
                     .filter(|u| {
-                        u.kind == EntityKind::Unit
+                        (u.kind == EntityKind::Unit || hillguns::is_hill_gun(u) && u.construction.is_none())
                             && u.inside.is_none()
                             && self.players[u.owner].team == team
                             && matches!(u.order, Order::Idle | Order::Guard { .. })
@@ -203,7 +203,7 @@ impl Game {
                                 let d = distance_sq(u.x, u.z, sx, sz);
                                 let reach = elevation::range_down_to(self.terrain.as_ref(), u, sx, sz, f64::from(u.spec.range_milli)) as i64;
                                 d <= reach.pow(2)
-                                    && d > i64::from(u.spec.min_range_milli).pow(2)
+                                    && d > self.entities.get(&sid).map_or(i64::from(u.spec.min_range_milli), |t| hillguns::too_close(self.terrain.as_ref(), u, t)).pow(2)
                             }
                     })
                     .map(|u| u.id)
@@ -365,10 +365,14 @@ impl Game {
         if self.players[owner].credits < cost {
             return Err(GameError::InsufficientCredits);
         }
+        if def["max"].as_u64().is_some_and(|max| self.owned_count(owner, &new_id) >= max) {
+            return Err(GameError::InvalidBuilding);
+        }
         let spec = UnitSpec::from_building_catalog(&new_id).ok_or(GameError::InvalidBuilding)?;
-        let (x, z, k_milli) = (
+        let (x, z, facing, k_milli) = (
             b.x,
             b.z,
+            b.facing,
             i64::from(b.hp) * 1000 / i64::from(b.spec.hp.max(1)),
         );
         self.players[owner].credits -= cost;
@@ -386,6 +390,7 @@ impl Game {
             // Reactors and data centers grow module by module and keep running.
             let k = if def["role"] == "power" || def["role"] == "datacenter" { k_milli } else { (k_milli * 6 / 10).max(300) };
             e.hp = (i64::from(e.spec.hp) * k / 1000).max(1) as i32;
+            e.facing = facing;
         }
         self.events.push(GameEvent::Upgraded {
             owner,

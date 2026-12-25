@@ -608,7 +608,8 @@ impl Bank {
     /// Decode take `i` if nobody has.
     fn load(&self, i: usize) {
         if self.takes[i].get().is_none() {
-            if let Some(t) = ogg_tune(files::EFFECTS[i].1) {
+            let (name, b) = files::EFFECTS[i];
+            if let Some(t) = ogg_tune(crate::tour::asset(&format!("fx/{name}.ogg"), b)) {
                 let _ = self.takes[i].set(Arc::new(Take { pcm: t.pcm, ch: t.ch, rate: t.rate }));
             }
         }
@@ -694,7 +695,7 @@ fn ogg_tune(b: &[u8]) -> Option<Tune> {
 
 fn load_tune(name: &str) -> Option<Arc<Tune>> {
     let (_, b) = files::MUSIC.iter().find(|(n, _)| *n == name)?;
-    ogg_tune(b).map(Arc::new)
+    ogg_tune(crate::tour::asset(&format!("{name}.ogg"), b)).map(Arc::new)
 }
 
 /// Decodes what the mixer has been told to have ready, on a thread of its
@@ -1406,9 +1407,13 @@ static AUDIO: OnceLock<Option<Audio>> = OnceLock::new();
 pub fn init(levels: Levels) {
     AUDIO.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Option<(f32, Arc<Mutex<Mixer>>)>>();
+        let file = std::env::var("FL_MIX_OUT").ok();
         let spawned = std::thread::Builder::new()
             .name("audio".into())
             .spawn(move || {
+                if let Some(path) = file {
+                    return record(&path, &tx);
+                }
                 let Some((stream, rate, mixer)) = open_stream() else {
                     let _ = tx.send(None);
                     return;
@@ -1448,6 +1453,38 @@ pub fn init(levels: Levels) {
             orders,
         })
     });
+}
+
+/// Developer hook for machines without a sound card: FL_MIX_OUT=<file.wav>
+/// writes down what the speakers would play, by the clock on the wall.
+fn record(path: &str, tx: &std::sync::mpsc::Sender<Option<(f32, Arc<Mutex<Mixer>>)>>) {
+    use std::io::Write;
+    const RATE: u32 = 48_000;
+    let mixer = Arc::new(Mutex::new(Mixer::new(RATE as f32)));
+    let Ok(mut f) = std::fs::File::create(path) else {
+        let _ = tx.send(None);
+        return;
+    };
+    let _ = tx.send(Some((RATE as f32, mixer.clone())));
+    // The length is left open: the game is simply stopped at some point.
+    let mut w = b"RIFF\xff\xff\xff\xffWAVEfmt \x10\0\0\0\x01\0\x02\0".to_vec();
+    w.extend(RATE.to_le_bytes());
+    w.extend((RATE * 4).to_le_bytes());
+    w.extend(b"\x04\0\x10\0data\xff\xff\xff\xff");
+    let start = Instant::now();
+    let mut out = [[0.0f32; 2]; 480];
+    for block in 1u32.. {
+        if f.write_all(&w).is_err() {
+            return;
+        }
+        w.clear();
+        if let Ok(mut m) = mixer.lock() {
+            m.process(&mut out);
+        }
+        w.extend(out.iter().flatten().flat_map(|v| ((v * 32767.0) as i16).to_le_bytes()));
+        let due = std::time::Duration::from_millis(10) * block;
+        std::thread::sleep(due.saturating_sub(start.elapsed()));
+    }
 }
 
 /// Decode the effects on two threads, and hand each loop to the mixer.
@@ -1769,6 +1806,10 @@ pub fn set_music(next: Scene) {
         return;
     };
     if scene.as_ref() != Some(&next) {
+        if std::env::var_os("FL_MIX_OUT").is_some() {
+            static START: OnceLock<Instant> = OnceLock::new();
+            eprintln!("music at {:.1} s: {} {:?}", START.get_or_init(Instant::now).elapsed().as_secs_f32(), next.house, next.mix);
+        }
         let names = stage(&a.mixer, scene.as_ref(), &next);
         let _ = a.orders.send(names);
         *scene = Some(next);

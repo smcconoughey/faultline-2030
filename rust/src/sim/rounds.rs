@@ -202,6 +202,7 @@ impl Game {
                 }
             }
             let mut struck = false;
+            let gun = self.entities.get(&r.by);
             let hits: Vec<(EntityId, i32)> = self
                 .entities
                 .values()
@@ -221,14 +222,19 @@ impl Game {
                     } else if dd > rad + 1000 {
                         return None;
                     }
+                    let k = hillguns::corrected(self.terrain.as_ref(), gun, t, tick);
                     if t.id == r.target {
-                        Some((t.id, r.damage))
+                        Some((t.id, (i64::from(r.damage) * k / 1000) as i32))
                     } else if r.splash > 0 {
                         let scale = if r.by == 0 { battery::bite(t.spec.class) } else { damage_multiplier_milli(r.kind, t.spec.class) };
                         Some((
                             t.id,
                             (i64::from(r.base) * i64::from(scale) / 1000 / 2
                                 * t.perks.taken(r.kind, true)
+                                / 1000
+                                * hillguns::through_earth(t, r.kind)
+                                / 1000
+                                * k
                                 / 1000) as i32,
                         ))
                     } else {

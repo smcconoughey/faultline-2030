@@ -16,6 +16,9 @@ const FANS: f32 = 5.0;
 pub struct Rotor {
     /// Entry in `Models::flat` with only what sits close round the shaft.
     hub: u32,
+    /// The entry after it: a single blade, pointing `along`.
+    blade: u32,
+    along: Vec3,
     axis: Vec3,
     /// 1 or -1: which way round it goes.
     way: f32,
@@ -131,15 +134,24 @@ pub fn split(m: &mut Models) {
         let painted = (0..3).any(|k| tip[k].abs_diff(mid[k]) > 24);
         let levels = [(first, count), m.lods[part as usize][0], m.lods[part as usize][1]];
         let kept: Vec<Vec<u32>> = levels.iter().map(|&l| tris(l).filter(near).flatten().copied().collect()).collect();
-        let rotor = Rotor { hub: m.flat.len() as u32, axis, way: w.signum(), at: level / inner, radius, blades, chord: inner / (0.65 * radius * radius * blades.max(1) as f32), col: mid, tip, painted, wide: wide && axis == Vec3::Y };
-        let mut runs = [(0, 0); 3];
-        for (run, k) in runs.iter_mut().zip(kept) {
-            *run = (m.indices.len() as u32, k.len() as u32);
-            m.indices.extend(k);
+        let first_at = wave[blades as usize].1.atan2(wave[blades as usize].0) / blades.max(1) as f32;
+        let along = ex * first_at.cos() + ey * first_at.sin();
+        let one = |t: &&[u32]| {
+            let p = t.iter().map(|&i| at(i)).sum::<Vec3>();
+            blades > 0 && !near(t) && (p - axis * p.dot(axis)).angle_between(along) <= std::f32::consts::PI / blades as f32
+        };
+        let single: Vec<Vec<u32>> = levels.iter().map(|&l| tris(l).filter(one).flatten().copied().collect()).collect();
+        let rotor = Rotor { hub: m.flat.len() as u32, blade: m.flat.len() as u32 + 1, along, axis, way: w.signum(), at: level / inner, radius, blades, chord: inner / (0.65 * radius * radius * blades.max(1) as f32), col: mid, tip, painted, wide: wide && axis == Vec3::Y };
+        for kept in [kept, single] {
+            let mut runs = [(0, 0); 3];
+            for (run, k) in runs.iter_mut().zip(kept) {
+                *run = (m.indices.len() as u32, k.len() as u32);
+                m.indices.extend(k);
+            }
+            m.flat.push((runs[0].0, runs[0].1, base));
+            m.lods.push([runs[1], runs[2]]);
+            m.errs.push(m.errs[part as usize]);
         }
-        m.flat.push((runs[0].0, runs[0].1, base));
-        m.lods.push([runs[1], runs[2]]);
-        m.errs.push(m.errs[part as usize]);
         m.rotors.insert(part, rotor);
     }
 }
@@ -171,5 +183,59 @@ pub fn blur(m: &Models, draws: &mut [Draw], spin: Spin, open: bool, out: &mut Ve
         let c = r.col.map(|v| f32::from(v) / 255.0);
         let seed = (i as f32 * 0.37).fract() * 0.99 + f32::from(u8::from(open));
         out.push(Sprite { pos: [p.x, p.y, p.z, radius], col: [c[0], c[1], c[2], k], axis: [n.x, n.y, n.z, 21.0], side: [(spin.turned * FANS) % TAU, code as f32, r.chord * r.way, seed] });
+    }
+}
+
+/// Break the rotors among a wreck's `draws` (those after `from`): stumps of all
+/// lengths, some of them bent down, and three pieces thrown clear. `age` is
+/// counted from the crash; no pieces are left on water (`ground` is `None`).
+pub fn shatter(m: &Models, draws: &mut Vec<Draw>, from: usize, seed: f32, age: f32, sunk: f32, ground: Option<impl Fn(f32, f32) -> f32>) {
+    for i in from..draws.len() {
+        let Some(r) = m.rotors.get(&draws[i].part) else { continue };
+        // Too thin to glow for long.
+        draws[i].inst.dust[3] = draws[i].inst.dust[3].max(1.08);
+        if r.axis != Vec3::Y || r.blades == 0 || r.radius < 1.2 {
+            continue;
+        }
+        draws[i].part = r.hub;
+        let inst = draws[i].inst;
+        let mut lies = Mat4::from_cols_array_2d(&inst.m);
+        lies.x_axis.w = 0.0;
+        let mut put = |at: Mat4, moving: f32| {
+            let mut d = Draw { part: r.blade, inst };
+            d.inst.m = at.to_cols_array_2d();
+            d.inst.m[0][3] = moving;
+            draws.push(d);
+        };
+        let any = |k: u32, n: f32| (seed * 31.7 + i as f32 * 0.37 + (k + 1) as f32 * n).fract();
+        let side = Vec3::Y.cross(r.along);
+        // As long as this share of the whole blade, and as wide as ever.
+        let cut = |l: f32| {
+            let b = Mat4::from_cols(r.along.extend(0.0), Vec3::Y.extend(0.0), side.extend(0.0), glam::Vec4::W);
+            b * Mat4::from_scale(Vec3::new(l, 1.0, 1.0)) * b.transpose()
+        };
+        let mast = Vec3::Y * r.at;
+        for k in 0..r.blades {
+            let (long, droop) = if k % 3 == 1 { (0.42 + 0.22 * any(k, 0.618), 0.2 + 0.25 * any(k, 0.414)) } else { (0.14 + 0.2 * any(k, 0.618), 0.02 + 0.2 * any(k, 0.414)) };
+            let turned = Mat4::from_rotation_y((k as f32 + 0.3 * (any(k, 0.732) - 0.5)) * TAU / r.blades as f32);
+            put(lies * turned * Mat4::from_translation(mast) * Mat4::from_axis_angle(side, droop) * cut(long) * Mat4::from_translation(-mast), inst.m[0][3]);
+        }
+        let Some(ground) = &ground else { continue };
+        let (hub, scale) = (lies.transform_point3(mast), lies.y_axis.truncate().length());
+        for k in 0..r.blades.min(3) {
+            let way = (seed + k as f32 * 0.37 + 0.1 * any(k, 0.291)) * TAU;
+            let far = r.radius * scale * (0.75 + 0.55 * any(k, 0.553));
+            let (x, z) = (hub.x + way.sin() * far, hub.z + way.cos() * far);
+            let floor = ground(x, z) + 0.08;
+            // Thrown up, turning over, and flat on the ground when it is down.
+            let (up, g) = (5.0 + 4.0 * any(k, 0.877), 15.0);
+            let secs = (up + (up * up + 2.0 * g * (hub.y - floor).max(0.0)).sqrt()) / g;
+            let t = (age / secs).clamp(0.0, 1.0);
+            let y = if t < 1.0 { hub.y + up * age - 0.5 * g * age * age } else { floor };
+            let p = Vec3::new(hub.x + (x - hub.x) * t, y.max(floor) - sunk * 0.5, hub.z + (z - hub.z) * t);
+            let long = 0.3 + 0.2 * any(k, 0.169);
+            let turned = Mat4::from_rotation_y(way * 2.3 + (1.0 - t) * 9.0) * Mat4::from_axis_angle(side, (1.0 - t) * 7.0);
+            put(Mat4::from_translation(p) * turned * Mat4::from_scale(Vec3::splat(scale)) * cut(long) * Mat4::from_translation(-mast - r.along * r.radius * 0.55), if t < 1.0 { 0.8 } else { inst.m[0][3] });
+        }
     }
 }

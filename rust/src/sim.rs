@@ -30,14 +30,17 @@ mod motion;
 pub mod naval;
 mod logistics;
 pub mod elevation;
+pub mod hillguns;
 mod tactics;
 pub mod orders;
 mod rounds;
 pub mod battery;
 mod strongholds;
+mod walls;
 mod scrap;
 mod tow;
 mod weapons;
+mod wingmen;
 pub mod covert;
 mod airships;
 pub mod bridges;
@@ -242,6 +245,10 @@ pub struct UnitSpec {
     pub secondary_hard: bool,
     pub splash_milli: i32,
     pub min_range_milli: i32,
+    /// Dug in to fire downhill (see `hillguns.rs`): how far the dead ground
+    /// grows for each unit of height. 0 for everything else.
+    #[serde(default)]
+    pub hill_milli: i32,
     pub burst: u16,
     pub burst_gap_ticks: u32,
     pub aa: bool,
@@ -280,6 +287,7 @@ impl UnitSpec {
             secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
+            hill_milli: 0,
             burst: 1,
             burst_gap_ticks: 0,
             aa: true,
@@ -315,6 +323,7 @@ impl UnitSpec {
             secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
+            hill_milli: 0,
             burst: 1,
             burst_gap_ticks: 0,
             aa: false,
@@ -470,6 +479,7 @@ impl UnitSpec {
             damage_kind,
             splash_milli,
             min_range_milli: (weapon["minRange"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
+            hill_milli: (weapon["hill"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
             burst: weapon["burst"].as_u64().unwrap_or(1).clamp(1, 255) as u16,
             burst_gap_ticks: (weapon["burstGap"].as_f64().unwrap_or(0.0)
                 * f64::from(TICKS_PER_SECOND))
@@ -1957,6 +1967,7 @@ impl Game {
                 game.objectives[i].guns = Some(gun);
             }
         }
+        game.raise_walls(map_id);
         game.grade_civ_sites();
         game.init_bridges();
         game.vision = Vision::new(
@@ -2668,12 +2679,7 @@ impl Game {
                 .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
         let buildable = buildable && !field_work;
         if let Some(max) = def["max"].as_u64() {
-            let n = self
-                .entities
-                .values()
-                .filter(|e| e.owner == owner && e.catalog_id.as_deref() == Some(building_id))
-                .count();
-            if n as u64 >= max {
+            if self.owned_count(owner, building_id) >= max {
                 return Err(GameError::InvalidBuilding);
             }
         }
@@ -3400,6 +3406,12 @@ impl Game {
     /// Scripted missions and armies without a general have the whole roster,
     /// signature units aside.
     pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
+        if self.lean(owner) {
+            let general = crate::data::GameCatalog::embedded().general(&self.players[owner].general);
+            if general.and_then(|g| g["without"].as_array()).is_some_and(|w| w.contains(&def["id"])) {
+                return false;
+            }
+        }
         let Some(g) = def["gen"].as_str() else { return true };
         // A general with a force of his own fields whatever it lists.
         if self.smart(owner) {
@@ -3606,6 +3618,7 @@ impl Game {
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
+            self.update_wingmen();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -3626,6 +3639,12 @@ impl Game {
                 e.order = Order::Attack { target };
                 e.resume = Some(resume);
                 e.leash = leash;
+            }
+        }
+        for (id, target) in self.hill_targets(&snapshot, &spot) {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.order = Order::Attack { target };
+                e.resume = Some(Order::Idle);
             }
         }
         self.refresh_power();
@@ -4049,6 +4068,12 @@ impl Game {
                         range = range * spot.link_range(entity, other) / 1000;
                         let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
                         let range = range.max(i64::from(arm.min_range_milli));
+                        let close = hillguns::too_close(terrain, entity, other);
+                        if hillguns::is_hill_gun(entity) && !(close * close..=range * range).contains(&(dx * dx + dz * dz)) {
+                            entity.order = Order::Idle;
+                            entity.resume = None;
+                            continue;
+                        }
                         if (entity.dig.trench.is_some()
                             || (entity.spec.min_range_milli > 0
                                 && matches!(entity.resume, Some(Order::Move { .. }))))
@@ -4092,7 +4117,7 @@ impl Game {
                                     damage_multiplier_milli(weapon.damage_kind, target_class);
                                 if valid_class
                                     && scale > 0
-                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).pow(2)
+                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).max(close).pow(2)
                                 {
                                     let mut amount =
                                         i64::from(weapon.damage) * i64::from(scale) / 1000;
@@ -4261,7 +4286,7 @@ impl Game {
                                         let (r1, r2) = (self.rng.next_u32(), self.rng.next_u32());
                                         let marked = spot.marked(tgt.id, self.players[entity.owner].team);
                                         aim_at = rounds::aim(entity, tgt, guided, marked, tick, r1, r2);
-                                        let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at);
+                                        let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at) + hillguns::hang(entity, tick);
                                         let my_team = self.players[entity.owner].team;
                                         let link_arty = sdef.is_some_and(|d| {
                                             tactics::has(&d["link"])
@@ -4416,12 +4441,13 @@ impl Game {
                                             }
                                         }
                                     }
-                                    entity.cooldown = if arm.burst > 1 && entity.tac.salvo + 1 < arm.burst {
+                                    let (burst, gap) = hillguns::opening(entity, tick).unwrap_or((arm.burst, arm.burst_gap_ticks));
+                                    entity.cooldown = if burst > 1 && entity.tac.salvo + 1 < burst {
                                         entity.tac.salvo += 1;
-                                        arm.burst_gap_ticks.max(1)
+                                        gap.max(1)
                                     } else {
                                         entity.tac.salvo = 0;
-                                        arm.reload_ticks
+                                        hillguns::reload(entity, &snapshot, arm.reload_ticks)
                                     };
                                     entity.fired_at = Some(tick);
                                     shot_events.push(GameEvent::Fired {
@@ -4467,7 +4493,7 @@ impl Game {
                     }
                 }
                 Order::Idle => {
-                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building {
+                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building && !hillguns::is_hill_gun(entity) {
                         let powered_off = power_snapshot
                             .get(entity.owner)
                             .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
@@ -5130,7 +5156,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 9;
+        const EDITION: u64 = 10;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5160,6 +5186,7 @@ impl Game {
                 u64::from(spec.secondary_ag),
                 spec.splash_milli as u64,
                 spec.min_range_milli as u64,
+                spec.hill_milli as u64,
                 u64::from(spec.burst),
                 u64::from(spec.burst_gap_ticks),
                 u64::from(spec.aa),
@@ -5848,9 +5875,9 @@ fn walkable_with_buildings(
     terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, need)
 }
 
-/// Cells whose centre lies inside a building footprint, so path searches do
-/// not rescan every building for every cell they visit. Kept until a building
-/// comes, goes or moves.
+/// Cells whose centre lies inside a building footprint or the walls of a
+/// site, so path searches do not rescan every building for every cell they
+/// visit. Kept until a building comes, goes or moves.
 pub(crate) struct BuildingGrid {
     /// Which grid this is: another number, another set of buildings.
     serial: u64,
@@ -5882,7 +5909,8 @@ impl BuildingGrid {
         entities: &BTreeMap<EntityId, Entity>,
     ) -> std::rc::Rc<Self> {
         let size = terrain.map_or((0, 0), |t| (t.n, t.half_extent_milli));
-        let prints: Vec<_> = entities.values().filter_map(footprint::of).collect();
+        let walls = terrain.map_or(&[][..], |t| &t.walls);
+        let prints: Vec<_> = entities.values().filter_map(footprint::of).chain(walls.iter().copied()).collect();
         LAST_GRID.with(|last| {
             let mut last = last.borrow_mut();
             if let Some((of, stood, grid)) = last.as_ref() {

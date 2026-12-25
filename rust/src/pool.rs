@@ -16,7 +16,7 @@ pub const MAP_POOL_1V1: &[PoolMap] = &[
     PoolMap { id: "frostline", starts: [0, 1], note: "Winter front line: one long ridge, short rush distance." },
     PoolMap { id: "serpent", starts: [0, 1], note: "Desert pass: a winding road and a hill that watches it." },
     PoolMap { id: "tidewater", starts: [0, 1], note: "A strait between the bases: the fleet decides the middle." },
-    PoolMap { id: "slagworks", starts: [0, 2], note: "Four-player map played across the steel town: slag heaps are the only high ground." },
+    PoolMap { id: "slagworks", starts: [0, 2], note: "Four-player map played across the steel town in its pit: whoever holds the rim looks down on the refineries." },
 ];
 
 /// The pool entry for a map, if it is in the pool.

@@ -52,6 +52,9 @@ pub struct TerrainMap {
     /// Civilian buildings, in the browser's buildMap order.
     #[serde(default)]
     pub civ: Vec<CivSite>,
+    /// The solid parts of the map's sites (`sim/walls.rs`).
+    #[serde(default)]
+    pub walls: Vec<crate::sim::footprint::Footprint>,
     /// Connected bodies of water and distance to shore, built on first use
     /// (see [`TerrainMap::water`]).
     #[serde(skip)]
@@ -144,6 +147,7 @@ impl TerrainMap {
             heights,
             blockers,
             civ,
+            walls: Vec::new(),
             water: std::sync::OnceLock::new(),
             revision: 0,
             fallen: std::collections::BTreeMap::new(),

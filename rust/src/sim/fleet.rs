@@ -156,10 +156,17 @@ pub(super) fn prize(t: &Entity) -> f64 {
 
 impl Game {
     /// The roster and names `owner` plays with: the general's own if they
-    /// bring one, else the faction's.
+    /// bring one, else the faction's, less what the general goes without.
+    /// Scripted missions leave everybody the whole of it.
     pub fn force(&self, owner: usize) -> &'static Value {
         let p = &self.players[owner];
-        catalog().force(p.faction.key(), &p.general).expect("every faction is in the catalog")
+        let (f, c) = (p.faction.key(), catalog());
+        if self.no_openings { c.whole_force(f, &p.general) } else { c.force(f, &p.general) }.expect("every faction is in the catalog")
+    }
+
+    /// Whether `owner`'s general goes without some of the nation's units.
+    pub fn lean(&self, owner: usize) -> bool {
+        !self.no_openings && catalog().raw()["rosters"].get(&self.players[owner].general).is_some()
     }
 
     /// Whether `owner` runs a networked robotic force.

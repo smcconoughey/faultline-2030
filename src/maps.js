@@ -5,8 +5,14 @@ import { DUST } from './heights/dustdevil.js';
 import { TRI } from './heights/tripoint.js';
 import { CROSS } from './heights/crossroads.js';
 import { VALLEY } from './heights/deathvalley.js';
+import { STARFALL } from './heights/starfall.js';
+import { SIXWINDS } from './heights/sixwinds.js';
+import { SLAGWORKS } from './heights/slagworks.js';
+import { TWINFRONTS } from './heights/twinfronts.js';
+import { ATOLL } from './heights/atoll.js';
+import { BREAKWATER } from './heights/breakwater.js';
 import { FALKENJOCH, inPlot } from './heights/falkenjoch.js';
-import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
+import { TAU, lerp, clamp, sstep, fbm, vnoise, hash2, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
 export const BIOMES = {
   desert: {
@@ -84,21 +90,6 @@ export const MAPS = [
     center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
   },
   {
-    id: 'atoll', name: 'Kessler Atoll', players: 4, N: 208, biome: 'tropical', sym: 4, seed: 47, sea: 176,
-    desc: 'A ring of jungle around a turquoise lagoon. Sandbars lead to the islet at its heart.',
-    sector: {
-      starts: [[-108, -108]],
-      lakes: [[0, -186, 34, 44], [-34, -34, 26, 26], [0, -62, 22, 16]],
-      mesas: [[-64, -150, 12, 9, 7], [-150, -64, 9, 12, 7]],
-      roads: [{ pts: [[-108, -108], [-70, -70], [-46, -46], [0, 0]], w: 6, bridge: 1 }, { pts: [[-108, -108], [-60, -128], [0, -122], [60, -128], [108, -108]], w: 5, bridge: 1 }],
-      forests: [[-140, -30, 22, .6], [-30, -140, 22, .6], [-84, -40, 10, .55], [-160, -120, 14, .5]],
-      towns: [[-12, -112, 12, 4]],
-      piles: [[-140, -100], [-100, -140], [-28, -98], [-74, -22]],
-      derricks: [[0, -100], [-128, -8]],
-    },
-    center: { hills: [[0, 0, 26, 26, 3]], derricks: [[0, 0]], towns: [[0, 0, 14, 4]] },
-  },
-  {
     id: 'tripoint', name: 'Tripoint', players: 3, N: 208, biome: 'temperate', sym: 3, seed: 37,
     desc: 'Three bases on a ring road around a crossroads village. Ridges screen each neighbour until the last stretch.',
     sector: {
@@ -129,42 +120,7 @@ export const MAPS = [
       piles: [[-182, -92], [-178, -44], [-182, 92], [-178, 44], [-112, -22], [-112, 22]],
       derricks: [[-128, 0], [-32, -26], [-32, 80]],
     },
-    center: { mesas: [[0, -112, 12, 38, 10], [0, 112, 12, 38, 10], [0, 0, 10, 24, 9]] },
-  },
-  {
-    id: 'starfall', name: 'Starfall Basin', players: 5, N: 240, biome: 'desert', sym: 5, seed: 59,
-    desc: 'Five armies ring a ruined oil city. Mesas wall off each neighbour, so every path bends toward the centre.',
-    sector: {
-      starts: [[0, -176]],
-      mesas: [[0, -90, 12, 20, 10], [80, -126, 22, 12, 11], [44, -176, 9, 20, 8], [-22, -224, 26, 9, 9], [26, -52, 8, 7, 6]],
-      lakes: [[104, -168, 19, 13]],
-      roads: [
-        { pts: [[0, -176], [-30, -138], [-34, -92], [-18, -50], [0, -18], [0, 0]], w: 7 },
-        { pts: [[0, -176], [34, -142], [58, -84], [74, -22], [94, 22]], w: 5 },
-        { pts: [[0, -176], [56, -206], [112, -196], [150, -150], [167, -54]], w: 5 },
-      ],
-      forests: [[104, -168, 32, .55], [-60, -200, 16, .3], [40, -110, 10, .3]],
-      towns: [[62, -70, 15, 6], [130, -182, 13, 4]],
-      piles: [[-30, -204], [34, -204], [72, -98], [-14, -66], [142, -168]],
-      derricks: [[58, -52], [118, -150]],
-      pads: [[48, -92]],
-    },
-    center: { towns: [[0, 0, 42, 22]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.4]] },
-  },
-  {
-    id: 'sixwinds', name: 'Six Winds', players: 6, N: 240, biome: 'steppe', sym: 6, seed: 67,
-    desc: 'Six camps on the open steppe. A ring road joins the neighbours and six spokes meet at the depot town.',
-    sector: {
-      starts: [[0, -190]],
-      mesas: [[86, -132, 9, 22, 9], [38, -72, 9, 10, 7]],
-      lakes: [[-62, -132, 12, 14]],
-      roads: [{ pts: [[0, -190], [0, -120], [0, -50], [0, 0]], w: 7 }, { pts: [[0, -190], [60, -186], [122, -150], [164.5, -95]], w: 5 }],
-      forests: [[-62, -132, 22, .45], [60, -214, 16, .45], [28, -104, 10, .4]],
-      towns: [[-28, -92, 10, 3]],
-      piles: [[-28, -214], [28, -214], [32, -152], [16, -86]],
-      derricks: [[46, -138], [-16, -62]],
-    },
-    center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
+    center: { mesas: [[0, -112, 12, 38, 10], [0, 112, 12, 38, 10], [0, 0, 10, 24, 9]], marks: [[1, 0, 0, 'radome']] },
   },
   {
     id: 'circuit', name: 'Iron Circuit', players: 8, N: 256, biome: 'temperate', sym: 8, seed: 71,
@@ -178,46 +134,9 @@ export const MAPS = [
       towns: [[20, -134, 10, 3]],
       piles: [[-26, -230], [26, -230], [-30, -150], [0, -84]],
       derricks: [[40, -164], [-18, -100]],
+      marks: [[36, -104, 0, 'cooler']],
     },
     center: { towns: [[0, 0, 46, 26]], derricks: [[0, 0]] },
-  },
-  {
-    id: 'twinfronts', name: 'Twin Fronts', players: 8, N: 256, biome: 'steppe', sym: 2, seed: 83, teams: [1, 1, 1, 1, 2, 2, 2, 2],
-    desc: 'Four bases a side, a wide river between them and four bridges to fight over. Built for 4 v 4.',
-    sector: {
-      starts: [[-196, -186], [-204, -64], [-204, 64], [-196, 186]],
-      mesas: [[-110, -126, 12, 20, 8], [-110, 0, 10, 22, 9], [-110, 126, 12, 20, 8], [-150, -244, 40, 8, 8], [-244, 0, 8, 30, 8], [-56, -60, 9, 8, 6], [-56, 66, 9, 8, 6]],
-      lakes: [[-150, -124, 11, 8], [-150, 124, 11, 8]],
-      roads: [
-        { pts: [[-196, -186], [-140, -186], [-70, -180], [0, -176], [70, -180]], w: 6 }, { pts: [[-204, -64], [-150, -62], [-80, -60], [0, -58], [80, -60]], w: 6 },
-        { pts: [[-204, 64], [-150, 62], [-80, 60], [0, 58], [80, 60]], w: 6 }, { pts: [[-196, 186], [-140, 186], [-70, 180], [0, 176], [70, 180]], w: 6 },
-        { pts: [[-150, -186], [-152, -62], [-152, 62], [-150, 186]], w: 5 }, { pts: [[-62, -180], [-64, -60], [-64, 60], [-62, 180]], w: 5 },
-      ],
-      forests: [[-100, -230, 16, .5], [-100, 230, 16, .5], [-180, -124, 12, .5], [-180, 124, 12, .5], [-30, -120, 14, .45], [-30, 120, 14, .45], [-30, 0, 12, .4]],
-      towns: [[-82, -150, 12, 4], [-82, 150, 12, 4], [-84, -26, 12, 4], [-84, 26, 12, 4]],
-      piles: [[-226, -206], [-170, -216], [-232, -84], [-232, -40], [-232, 84], [-232, 40], [-226, 206], [-170, 216], [-128, -62], [-128, 62], [-40, -150], [-40, 150], [-40, -30], [-40, 30]],
-      derricks: [[-96, -184], [-96, 184], [-100, -62], [-100, 62], [-24, -176], [-24, 176], [-24, -58], [-24, 58]],
-      forts: [[-30, -78], [-30, 78]],
-    },
-    center: { rivers: [{ pts: [[8, -270], [-6, -180], [6, -120], [-4, -58], [0, 0], [4, 58], [-6, 120], [6, 180], [-8, 270]], w: 22 }] },
-  },
-  {
-    id: 'breakwater', name: 'Breakwater Terminal', players: 2, N: 176, biome: 'tropical', sym: 2, seed: 91, sea: 190,
-    desc: 'A container port. The stacked yard in the middle is a maze for infantry, the quay roads on both flanks are wide open, and each pier refinery sits the same distance from both bases.',
-    sector: {
-      starts: [[-90, -116]],
-      lakes: [[-158, 34, 26, 58], [-10, -166, 20, 10]],
-      mesas: [[-56, -66, 7, 22, 7], [-142, -50, 10, 14, 8]],
-      hills: [[-26, -88, 22, 16, 6], [-94, 20, 18, 18, 6]],
-      roads: [{ pts: [[-90, -116], [-60, -96], [-24, -52], [0, 0]], w: 7 }, { pts: [[-90, -116], [-116, -64], [-113, 30], [-118, 84]], w: 9 }, { pts: [[-118, 84], [-70, 130], [10, 142], [90, 116]], w: 6 }],
-      forests: [[-150, -120, 14, .5], [30, -150, 16, .5], [70, -70, 14, .45], [-60, 60, 12, .5]],
-      towns: [[-72, -16, 14, 4, 'port'], [22, -120, 14, 5]],
-      piles: [[-118, -140], [-62, -150], [-150, -92], [-8, -70]],
-      derricks: [[-48, -138], [46, -64]],
-      refineries: [[-126, 104]],
-      forts: [[-94, 20], [-31, -39]],
-    },
-    center: { towns: [[0, 0, 44, 30, 'port']] },
   },
   {
     id: 'serpent', name: 'Serpent Pass', players: 2, N: 192, biome: 'desert', sym: 2, seed: 103,
@@ -253,23 +172,6 @@ export const MAPS = [
       forts: [[18, -50]],
     },
     center: { roads: [{ pts: [[0, -44], [0, 44]], w: 9 }], refineries: [[0, 0]] },
-  },
-  {
-    id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97,
-    desc: 'Four bases around a steel town and its refinery. A rail embankment walls off each base with one underpass, and the slag heaps between neighbours are the only high ground for miles.',
-    sector: {
-      starts: [[0, -156]],
-      hills: [[-84, -84, 30, 30, 7.5]],
-      mesas: [[0, -98, 46, 6, 5.5], [52, -150, 8, 18, 7]],
-      lakes: [[58, -112, 13, 9]],
-      roads: [{ pts: [[0, -156], [0, -98], [0, -40], [0, 0]], w: 7 }, { pts: [[0, -156], [-60, -152], [-116, -116], [-152, -60], [-156, 0]], w: 5 }],
-      forests: [[-146, -146, 16, .5], [100, -182, 16, .45], [-40, -184, 10, .4]],
-      towns: [[-34, -128, 12, 4, 'industrial']],
-      piles: [[-26, -182], [26, -182], [-170, -170], [30, -70]],
-      derricks: [[-184, -158], [-36, -66]],
-      forts: [[-84, -84]],
-    },
-    center: { towns: [[0, 0, 52, 44, 'industrial']], refineries: [[0, 0]] },
   },
   {
     id: 'manifold', name: 'Polar Manifold', players: 5, N: 240, biome: 'winter', sym: 5, seed: 109,
@@ -321,6 +223,7 @@ MAPS.push({
     derricks: WK_BASES.map(b => wkAt(b, -11, -14)).concat(wks([[650, 356], [598, 484], [528, 418], [224, 251], [436, 426], [366, 476], [350, 285], [345, 378]])),
     refineries: wks([[452, 298], [404, 460.5]]),
     forts: wks([[528.2, 287.1], [549.5, 304.7], [436.1, 449.4], [463.3, 440.8]]),
+    marks: [[194, 276, 3.76, 'wreck']],
   },
 });
 /* Frozen Isles: eight bases on snowbound islands, four a side, chained to each other and to a great ring island
@@ -402,23 +305,17 @@ MAPS.push({
 export const HIGH_GROUND = {
   dustdevil: [[-40, -84, 18, 18, 5.6], [-48, -8, 20, 12, 3.8]],
   frostline: [[-28, -64, 16, 16, 5.0], [76, 120, 25, 15, 4.7]],
-  breakwater: [[96, 48, 16, 16, 5.0], [80, -64, 25, 15, 4.7]],
   serpent: [[160, -36, 16, 16, 5.0], [132, -88, 25, 15, 4.7]],
   tripoint: [[72, -92, 21, 21, 6.6], [-68, -156, 20, 12, 3.8]],
   crossroads: [[32, -120, 16, 16, 5.0], [80, -48, 20, 12, 3.8]],
-  atoll: [[100, 40, 16, 16, 5.0]],
   whiteout: [[-80, 108, 24, 24, 7.5], [-88, -100, 20, 12, 3.8]],
-  slagworks: [[72, 164, 16, 16, 5.0], [80, -164, 25, 15, 4.7]],
-  starfall: [[-208, -116, 18, 18, 5.6], [172, -164, 20, 12, 3.8]],
   manifold: [[24, -84, 16, 16, 5.0], [-136, 160, 25, 15, 4.7]],
-  sixwinds: [[-104, -184, 21, 21, 6.6], [-160, -164, 20, 12, 3.8]],
   circuit: [[-32, -72, 16, 16, 5.0], [104, -200, 20, 12, 3.8]],
-  twinfronts: [[-172, -4, 16, 16, 5.0], [128, 160, 20, 12, 3.8], [128, -160, 16, 16, 5.0], [-44, -100, 20, 12, 3.8]],
 };
 for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hills || []), ...HIGH_GROUND[m.id]];
 /* Reworked with real height. The campaign still plays on the first versions, which no picker lists. */
 for (const m of [DUST, TRI, CROSS]) { mapOld(m.id.slice(0, -1)).old = true; MAPS.push(m); }
-MAPS.push(VALLEY, FALKENJOCH);
+MAPS.push(VALLEY, FALKENJOCH, SLAGWORKS, STARFALL, SIXWINDS, TWINFRONTS, ATOLL, BREAKWATER);
 MAPS.sort((a, b) => a.players - b.players);
 function mapOld(id) { return MAPS.find(m => m.id === id); }
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
@@ -426,18 +323,23 @@ export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 MAPS.push(SF);
 
 /* places troops can take, besides oil and strongpoints */
+/* `marks` ([x, z, way it faces, kind]): what a map is known by, drawn by marks.rs. How much of it stands on the ground:
+   [along, across, forward of the middle], and how far trees and houses keep away. */
+const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]], 17], meteor: [[[7, 6, 0]], 14], ship: [[[50, 10, 0]], 5],
+  dish: [[[6, 6, 0]], 10], headframe: [[[6, 6, 0], [8, 9, -16.5], [15, 11, 14]], 13], memorial: [[[9, 15, 0]], 10], wreck: [[[52, 12, 0]], 3], cooler: [[[12, 12, 0]], 9],
+  radome: [[[8, 20, 0]], 12] };
 const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads'];
 function expand(def) {
-  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
+  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], craters: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', ...SITES])
+    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
@@ -448,6 +350,12 @@ function ellD(x, z, f, hasH) {
   if (!a) return hyp(dx / f[2], dz / f[3]);
   const c = Math.cos(-a), s = Math.sin(-a);
   return hyp((dx * c - dz * s) / f[2], (dx * s + dz * c) / f[3]);
+}
+
+/* metres outside a box [x, z, half width, half depth, sectorAngle] */
+function boxD(x, z, f) {
+  const [u, v] = rot2(x - f[0], z - f[1], -(f[4] || 0)), a = Math.abs(u) - f[2], b = Math.abs(v) - f[3];
+  return a > 0 && b > 0 ? hyp(a, b) : Math.max(a, b);
 }
 
 /* Mountains: `ranges` ({ pts, w, h }) are ridgelines w across and up to h high, too steep for anyone.
@@ -487,16 +395,36 @@ function levels(def, X, kal) {
     return [m, u];
   };
   const valleys = X.valleys.map(curve), ramps = X.ramps.map(curve);
-  return (x, z) => {
-    const wavy = (kal(x, z, .05) - .5) * 9 + (kal(x, z, .17) - .5) * 3;
-    let L = table;
-    for (const f of X.plateaus) L = Math.max(L, lerp(f[4], table, sstep(-EDGE, EDGE, oval(x, z, f) + wavy)));
+  const shore = def.sea && def.sea - (def.beach ?? 14);
+  /* `joints`: the rock breaks off in blocks, so here and there a corner of the high ground is gone. It only ever loses
+     ground, nothing below comes closer to a wall. */
+  const turn = TAU / def.sym, gone = (wx, wz) => {
+    const r = hyp(wx, wz), t = ((Math.atan2(wz, wx) % turn) + turn) % turn, q = Math.min(t, turn - t), x = r * Math.cos(q), z = r * Math.sin(q);
+    const u = x / 7.5 + kal(x, z, .09) * .9, v = z / 7.5 + kal(z, x, .09) * .9, a = Math.floor(u), b = Math.floor(v); let best = 9, id = 0;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = a + i + def.seed, e = b + j, d = hyp(a + i + .15 + .7 * hash2(c, e) - u, e + .15 + .7 * hash2(e, c) - v); if (d < best) { best = d; id = hash2(c + 57, e - 31); } }
+    return Math.max(0, id - .38) * 12;
+  };
+  const at = (x, z, less) => {
+    let wavy = (kal(x, z, .05) - .5) * 9 + (kal(x, z, .17) - .5) * 3, L = table;
+    const over = wavy + less; wavy -= less;
+    for (const f of X.plateaus) L = Math.max(L, lerp(f[4], table, sstep(-EDGE, EDGE, oval(x, z, f) + over)));
     /* massifs: a plateau of any outline, { pts, h }, with a broader, more broken face */
-    for (const f of X.massifs) L = Math.max(L, lerp(table, f.h, sstep(-EDGE * 1.7, EDGE * 1.7, ringIn(x, z, f.pts) + wavy * .55)));
+    for (const f of X.massifs) L = Math.max(L, lerp(table, f.h, sstep(-EDGE * 1.7, EDGE * 1.7, ringIn(x, z, f.pts) + over * .55)));
     for (const f of X.basins) L = Math.min(L, lerp(f[4], Math.max(L, f[4]), sstep(-EDGE, EDGE, oval(x, z, f) + wavy)));
     for (const v of valleys) L = Math.min(L, lerp(v.h || 0, Math.max(L, v.h || 0), sstep(-EDGE, EDGE, strip(x, z, v)[0] + wavy * .7)));
     for (const r of ramps) { const [d, u] = strip(x, z, r); if (d < 6) L = lerp(lerp(r.h[0], r.h[1], u), L, sstep(0, 6, d)); }
+    /* down to the beach all along the open sea */
+    if (shore) L *= 1 - sstep(shore - 5, shore, hyp(x, z) + (kal(x, z, .02) - .5) * 44);
     return L;
+  };
+  if (!def.joints) return (x, z) => at(x, z, 0);
+  /* no bite out of a road or the ground of a site */
+  const sites = ['starts', 'piles', 'derricks', 'refineries', 'forts', 'pads', 'radars', 'armsworks'].flatMap(k => X[k] || []);
+  return (x, z) => {
+    const less = gone(x, z), whole = at(x, z, 0); if (!less) return whole;
+    const L = at(x, z, less); if (Math.abs(L - whole) < .05) return whole;
+    let free = 99; for (const r of X.roads) free = Math.min(free, polyDist(x, z, r.pts) - r.w / 2); for (const p of sites) free = Math.min(free, hyp(p[0] - x, p[1] - z) - 7);
+    return lerp(whole, L, sstep(2, 8, free));
   };
 }
 
@@ -659,6 +587,8 @@ export function buildMap(def, opts = {}) {
     const n1 = kal(x, z, .011), n2 = kal(x, z, .045), wob = (vnoise(x * .07 + 9, z * .07 + 4) - .5);
     let h = 2 + (n1 - .5) * bio.amp * 2 + (n2 - .5) * 1.1, rock = 0;
     for (const f of X.hills) { const d = ellD(x, z, f, true); if (d < 1) h += f[4] * (1 - d * d) * (1 - d * d); }
+    /* a crater: its floor, and the sand thrown up round it (marks.rs knows the same shape) */
+    for (const f of X.craters) { const d = hyp(x - f[0], z - f[1]) / f[2]; if (d < 2) h += .9 * Math.exp(-(((d - 1.12) / .24) ** 2)) - 1.5 * Math.max(0, 1 - d * d) ** 2; }
     const base = Math.max(h, 1.15);
     for (const f of X.mesas) {
       const d = ellD(x, z, f, true) + wob * .34;
@@ -673,6 +603,9 @@ export function buildMap(def, opts = {}) {
     for (const f of X.lakes) { const d = ellD(x, z, f, false) + wob * .3; if (d < 1.5) h = lerp(-3, h, sstep(.72, 1.4, d)); }
     for (const r of X.rivers) { const d = polyDist(x, z, r.pts) / (r.w / 2) + wob * .35; if (d < 1.9) h = lerp(-2.6, h, sstep(.7, 1.8, d)); }
     if (def.sea) { const r = hyp(x, z) + (kal(x, z, .02) - .5) * 44; if (r > def.sea) h = lerp(h, -4, sstep(def.sea, def.sea + 24, r)); }
+    /* `docks` ([x, z, half width, half depth]): deep basins with a quay wall round them and paving behind it */
+    let apron = 0, wet = 9;
+    for (const f of X.docks) { const d = boxD(x, z, f); wet = Math.min(wet, d); if (d < 22) { h = lerp(2.2, h, sstep(14, 22, d)); rock *= sstep(10, 22, d); apron = Math.max(apron, 1 - sstep(11, 16, d)); } }
     /* Ocean maps: open sea everywhere except the listed islands (ellipses) and land strips, with gentle beaches
        a landing craft can run onto and a shallow shelf around them. Lagoons are shallows; reefs are coral that
        neither ships nor troops can cross. */
@@ -702,7 +635,7 @@ export function buildMap(def, opts = {}) {
     /* a road bridge leaves the water under it alone */
     const decked = spans.length && h < 1 && spans.some(b => polyDist(x, z, b.pts) < b.w / 2 + 5);
     if (rd < 9 && !decked) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, coast ? 2.1 + rise : Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
-    let pad = 0;
+    let pad = apron;
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
     for (const s of X.derricks) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
@@ -711,6 +644,7 @@ export function buildMap(def, opts = {}) {
     for (const s of X.refineries) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
+    if (wet < 1) { h = lerp(-4, h, sstep(-1, 1, wet)); if (wet < -2) pad = 0; }
     /* the ground a bridge lands on stays low and level for 12 m so the deck's ramp meets it, and rises to either side over `banks` metres */
     for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (a > -6 && a < 17 && n < e[4] + 1 + banks && h > .42) h = lerp(h, Math.min(h, 1.4), (1 - sstep(12, 17, a)) * (1 - sstep(e[4] + 1, e[4] + 1 + banks, n))); }
     /* nothing built on a traced coast moves its waterline or flattens its beach */
@@ -805,6 +739,7 @@ export function buildMap(def, opts = {}) {
     for (const s of X.refineries) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
     for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
     for (const s of sites) if (hyp(x - s[0], z - s[1]) < r + s[3]) return false;
+    for (const s of X.marks) if (hyp(x - s[0], z - s[1]) < r + MARKS[s[3]][1]) return false;
     for (const s of X.heavyguns) if (hyp(x - s[0], z - s[1]) < r + 11) return false;
     if (onBridgeLine(x, z, r)) return false;
     return Math.abs(x) < HALF - 8 && Math.abs(z) < HALF - 8;
@@ -820,13 +755,54 @@ export function buildMap(def, opts = {}) {
     return true;
   };
 
+  for (const [x, z, rot, kind, a] of X.marks) for (const [l, w, on] of MARKS[kind][0]) markRect(x + Math.cos(rot + a) * on, z + Math.sin(rot + a) * on, l, w, rot + a, 2);
+
   /* civilian buildings */
   M.civ = [];
   const CIV = { house: [6, 6], house2: [6, 8], shop: [8, 6], apt: [8, 10], warehouse: [10, 14], tower: [4, 4], station: [10, 8], silo: [4, 4], ruin: [8, 8], containers: [8, 14], tank: [8, 8] };
   for (const f of X.forts) { markRect(f[0], f[1], 6, 6, 0, 4); M.civ.push({ x: f[0], z: f[1], rot: 0, type: 'fort', w: 6, d: 6, seed: 1, y: getH(f[0], f[1]) }); }
   const KIND = { airfield: ['warehouse', 'warehouse', 'warehouse', 'tank', 'station', 'tower', 'containers'], port: ['containers', 'containers', 'containers', 'containers', 'warehouse', 'warehouse', 'tank', 'station', 'tower'], industrial: ['warehouse', 'warehouse', 'warehouse', 'tank', 'tank', 'silo', 'apt', 'ruin', 'station', 'containers'], tankfarm: ['tank', 'tank', 'tank', 'tank', 'warehouse', 'station', 'silo'] };
   const townList = (def.sector && def.sector.towns || []).map(t => [t, true]).concat((def.center && def.center.towns || []).map(t => [t, false]));
+  /* `rows` in a map: its towns stand along their streets. Blocks of three or four houses face the road, smaller ones
+     behind them, and after every block a lane that tanks fit through. Laid out once and turned, the same for every side. */
+  const corners = [], rowTown = ([tx, tz, tr, count, kind], isSector) => {
+    const own = mkRng(def.seed * 97 + Math.round(tx * 7 + tz * 13)), span = TAU / def.sym, big = tr > 30, tall = { tower: 0, silo: 0, station: 0 };
+    const mine = (x, z) => hyp(x - tx, z - tz) <= tr && (isSector || ((Math.atan2(z, x) + TAU / 4 + span / 2 + TAU * 2) % TAU) < span);
+    const max = isSector ? count : Math.round(count / def.sym); let n = 0, last = 0;
+    const put = (x, z, rot, type) => {
+      const [w, d] = CIV[type], at = [];
+      if (!mine(x, z)) return false;
+      for (let k = 0; k < def.sym; k++) { const a = k * span, [px, pz] = rot2(x, z, a); if (!clearOf(px, pz, Math.min(w, d) / 2 + 1) || fieldAt(fRoad, px, pz) < Math.min(w, d) / 2 + 1 || getH(px, pz) < 1.2 || !markRect(px, pz, w + .6, d + .6, rot + a, 0, true)) continue; at.push([px, pz, rot + a]); }
+      /* the odd site in the way takes a house from one side, not from all */
+      if (at.length < def.sym * .6) return false;
+      last = (last + 1 + Math.floor(own() * 3)) % 4;
+      const seed = Math.floor(own() * 2400) * 4 + last;
+      for (const [px, pz, r] of at) { markRect(px, pz, w, d, r, 4); M.civ.push({ x: px, z: pz, rot: r, type, w, d, seed, y: getH(px, pz) }); }
+      n++; return true;
+    };
+    const pick = list => { for (;;) { const t = list[Math.floor(own() * list.length)]; if (t in tall && tall[t]++ >= (big ? 2 : 1)) continue; return t; } };
+    /* tall by the crossing, low at the edge of town */
+    const front = far => kind === 'industrial' ? ['warehouse', 'tank', 'warehouse', 'station', 'silo', 'warehouse', 'containers', 'ruin', 'apt'] : kind === 'port' ? ['containers', 'warehouse', 'containers', 'station', 'tank'] : !big ? ['house', 'house2', 'shop', 'house', 'house2', 'tower'] : far < .62 ? ['apt', 'apt', 'apt', 'shop', 'tower', 'station'] : ['shop', 'house2', 'apt', 'warehouse', 'house', 'ruin'];
+    const streets = X.roads.filter(r => r.w > 4 && polyDist(tx, tz, r.pts) < tr + r.w).sort((a, b) => b.w - a.w);
+    for (const row of [0, 1]) for (const r of streets) for (const side of [1, -1]) {
+      let block = 0, depth = 0, skip = 0, end = null, want = null, tries = 0;
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        const [ax, az] = r.pts[i], [bx, bz] = r.pts[i + 1], l = hyp(bx - ax, bz - az), ux = (bx - ax) / l, uz = (bz - az) / l, fx = uz * side, fz = -ux * side;
+        for (let s = skip; s < l && n < max;) {
+          const type = want || pick(row ? kind ? ['tank', 'containers', 'silo', 'ruin', 'tank'] : ['house', 'house2', 'house', 'shop', 'silo'] : front(hyp(ax + ux * s - tx, az + uz * s - tz) / tr)), [w, d] = CIV[type];
+          const away = r.w / 2 + Math.max(2.6, (15 - r.w) / 2) + d / 2 + (row ? kind ? 17 : 13 : 0), c = s + w / 2;
+          if (put(ax + ux * c - fx * away, az + uz * c - fz * away, Math.atan2(-fx, fz), type)) {
+            want = null; tries = 0;
+            s += w + own.range(1.2, 2.6); depth++; end = [ax + ux * s - fx * (r.w / 2 + 3.4), az + uz * s - fz * (r.w / 2 + 3.4)];
+            if (depth >= 3 + (block + row) % 2) { corners.push(end); s += 14; depth = 0; block++; }
+          } else { want = ++tries % 4 ? type : null; if (!want && type in tall) tall[type]--; s += 2; if (depth) { corners.push(end); depth = 0; s += 10; } }
+          skip = Math.max(0, s - l);
+        }
+      }
+    }
+  };
   for (const [t, isSector] of townList) {
+    if (def.rows && t[4] !== 'airfield' && X.roads.some(r => r.w > 4 && polyDist(t[0], t[1], r.pts) < t[2])) { rowTown(t, isSector); continue; }
     const [tx, tz, tr, count] = t, big = tr > 30, kind = KIND[t[4]], placed = [];
     const base = rng.int(0, 3) * TAU / 4 + (big || kind ? 0 : rng.range(-.3, .3));
     const fits = (x, z, w, d, r2) => clearOf(x, z, 6) && fieldAt(fRoad, x, z) >= Math.max(w, d) / 2 + 1.5 && getH(x, z) >= 1.2 && markRect(x, z, w + 2, d + 2, r2, 0, true);
@@ -882,6 +858,31 @@ export function buildMap(def, opts = {}) {
     }
     for (let k = 0; k < (isSector ? def.sym : 1); k++) { const a = k * TAU / def.sym; for (const p of pts) { const [x, z] = rot2(p[0], p[1], a); tryTree(x, z, null, true); } }
   }
+  /* a tree at the corner of a block, and groves of three to five at the foot of the cliffs */
+  if (def.rows) {
+    const own = mkRng(def.seed * 53 + 11), turned = (x, z, type) => { for (let k = 0; k < def.sym; k++) { const [a, b] = rot2(x, z, k * TAU / def.sym); tryTree(a, b, type, true); } };
+    const kinds = treeTypes.filter(t => t[1] > 1).map(t => t[0]), sort = h => def.biome === 'desert' || def.biome === 'tropical' ? (own() < .75 ? 'palm' : kinds[0]) : kinds[Math.floor(own() * kinds.length)];
+    for (const c of corners) if (own() < .85) turned(c[0], c[1], sort());
+    const spots = [], grove = (x, z) => {
+      spots.push([x, z]); const type = sort();
+      for (let k = 0, m = own.int(3, 5), a = own() * TAU; k < m; k++) { const q = a + k * TAU / m + own.range(-.4, .4), e = k ? own.range(2.4, 4.4) : 0; turned(x + Math.cos(q) * e, z + Math.sin(q) * e, type); }
+    };
+    const sector = () => { for (;;) { const x = own.range(-HALF, HALF), z = own.range(-HALF, HALF); if ((Math.atan2(z, x) + TAU) % TAU < TAU / def.sym) return [x, z]; } };
+    const alone = (x, z, r) => spots.every(s => hyp(s[0] - x, s[1] - z) > r);
+    for (let tries = 0; tries < 4000 && spots.length < def.rows; tries++) {
+      const [x, z] = sector(); if (blk[cellOf(x, z)] !== 2) continue;
+      const gx = getH(x - 3, z) - getH(x + 3, z), gz = getH(x, z - 3) - getH(x, z + 3), l = hyp(gx, gz); if (l < 2.5) continue;
+      let d = 1; while (d < 9 && blk[cellOf(x + gx / l * d, z + gz / l * d)] === 2) d++;
+      const px = x + gx / l * (d + 4.5), pz = z + gz / l * (d + 4.5);
+      if (d < 9 && getH(px, pz) > 1 && slope[cellOf(px, pz)] < .9 && alone(px, pz, 20)) grove(px, pz);
+    }
+    /* and a few in the open, where nothing else grows */
+    for (let tries = 0, n = 0; tries < 900 && n < def.rows * .7; tries++) {
+      const [x, z] = sector();
+      if (blk[cellOf(x, z)] || !clearOf(x, z, 5) || fieldAt(fRoad, x, z) < 7 || !alone(x, z, 30) || M.trees.filter(t => hyp(t.x - x, t.z - z) < 17).length > 2) continue;
+      grove(x, z); n++;
+    }
+  }
   for (const [x, z] of lawn) if (rng() < .03) tryTree(x + rng.range(-1, 1), z + rng.range(-1, 1), null, true);
   const nScatter = Math.round(N * N * CS * CS * (def.scatter ?? bio.scatter) / def.sym);
   for (let i = 0; i < nScatter; i++) {
@@ -895,6 +896,45 @@ export function buildMap(def, opts = {}) {
     const x = rng.range(-HALF + 8, HALF - 8), z = rng.range(-HALF + 8, HALF - 8), rk = fieldAt(fRock, x, z), c = cellOf(x, z);
     if (blk[c] === 1 || blk[c] === 4 || getH(x, z) < .6 || onBridgeLine(x, z, 2)) continue;
     if ((rk > .05 && rk < .6) || rng() < .04) { if (!blk[c] && (!clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3)) continue; M.rocks.push({ x, z, y: getH(x, z), s: rng.range(.5, 1.9) * (rk > .05 ? 1.2 : .7), rot: rng() * TAU, seed: rng() }); }
+  }
+
+  /* and what has come down from the cliffs of a map with levels, a few heaps at the foot of each */
+  if (def.table || X.massifs.length) {
+    const own = mkRng(def.seed * 31 + 7), sec = (def.sector.mesas || []).length;
+    for (let j = 0; j < sec; j++) {
+      const f = X.mesas[j], pts = [];
+      for (let g = 0, n = Math.round((f[2] + f[3]) / 9); g < n; g++) {
+        const a = own() * TAU;
+        for (let i = 0, m = 2 + Math.floor(own() * 3); i < m; i++) pts.push([a + own.range(-.22, .22) * (12 / Math.max(f[2], f[3])), 1.18 + own() * .16, i ? own.range(.4, 1) : own.range(1.2, 2.1), own() * TAU, own()]);
+      }
+      for (let k = 0; k < def.sym; k++) {
+        const g = X.mesas[k * sec + j]; if (!g) continue;
+        for (const [a, d, s, rot, seed] of pts) {
+          const [ox, oz] = rot2(Math.cos(a) * d * f[2], Math.sin(a) * d * f[3], g[5] || 0), x = g[0] + ox, z = g[1] + oz, c = cellOf(x, z);
+          if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 4 || blk[c] === 1 || blk[c] === 4 || !clearOf(x, z, 3) || fieldAt(fRoad, x, z) < 3 || getH(x, z) < .6) continue;
+          M.rocks.push({ x, z, y: getH(x, z), s, rot: rot + (g[5] || 0), seed });
+        }
+      }
+    }
+    /* and along the walls of the high ground: rubble below, now and then a slab about to follow it */
+    const put = (x, z, s, rot, seed) => {
+      for (let k = 0; k < def.sym; k++) {
+        const [a, b] = rot2(x, z, k * TAU / def.sym), c = cellOf(a, b);
+        if (Math.max(Math.abs(a), Math.abs(b)) > HALF - 4 || blk[c] === 1 || blk[c] === 4 || !clearOf(a, b, 3) || fieldAt(fRoad, a, b) < 3 || getH(a, b) < .6 || X.mesas.some(f => ellD(a, b, f, true) < 1.4)) continue;
+        M.rocks.push({ x: a, z: b, y: getH(a, b), s, rot: rot + k * TAU / def.sym, seed });
+      }
+    };
+    for (let i = 0; i < N * N; i++) {
+      if (blk[i] !== 2) continue;
+      const x = cwx(i % N), z = cwx(Math.floor(i / N)), turn = (Math.atan2(z, x) + TAU) % TAU;
+      if (turn >= TAU / def.sym || own() > .022) continue;
+      const gx = getH(x - 3, z) - getH(x + 3, z), gz = getH(x, z - 3) - getH(x, z + 3), l = hyp(gx, gz);
+      if (l < 3) continue;
+      const out = way => { for (let d = 1; d < 9; d++) { const p = [x + gx / l * d * way, z + gz / l * d * way]; if (blk[cellOf(p[0], p[1])] !== 2) return [x + gx / l * (d + .6) * way, z + gz / l * (d + .6) * way]; } };
+      const foot = out(1), brink = out(-1);
+      if (foot) for (let j = 0, m = 1 + Math.floor(own() * 3); j < m; j++) put(foot[0] + own.range(-2, 2), foot[1] + own.range(-2, 2), j ? own.range(.4, .9) : own.range(.9, 1.8), own() * TAU, own());
+      if (brink && own() < .6) put(brink[0], brink[1], own.range(.6, 1.3), own() * TAU, own());
+    }
   }
 
   /* boulders strewn over the hills, laid out once per hill and copied to its rotated twins */
@@ -944,26 +984,54 @@ export function buildMap(def, opts = {}) {
       }
     }
   }
+  /* nothing grows through a wall or a bridge (last, so that no other tree moves) */
+  const pinned = t => M.civ.some(c => { const dx = t.x - c.x, dz = t.z - c.z, s = Math.sin(-c.rot), q = Math.cos(-c.rot); return Math.max(Math.abs(dx * q - dz * s) - c.w / 2, Math.abs(dx * s + dz * q) - c.d / 2) < .6 + t.s * .5; }) || X.bridges.some(b => polyDist(t.x, t.z, b.pts) < b.w / 2 + 2.2 * t.s);
+  M.trees = M.trees.filter(t => { if (!pinned(t)) return true; const i = cellOf(t.x, t.z); if (blk[i] === 3) blk[i] = 0; return false; });
   M.roads = X.roads;
   M.buildSplat = () => buildSplat(M);
   M.miniColors = () => miniColors(M);
   return M;
 }
 
+/* Cracked clay in a desert lies where rain gathers: in the hollows and in long pans drawn out by the wind. Sand keeps
+   the slopes and heaps up behind the rocks. */
+const WIND = [-.872, -.49];
+function clayAt(M, x, z) {
+  const { getH, fieldAt, fRock } = M, h = getH(x, z);
+  const round = r => { let s = 0; for (let k = 0; k < 8; k++) s += getH(x + Math.cos(k * TAU / 8) * r, z + Math.sin(k * TAU / 8) * r); return s / 8 - h; };
+  const steep = Math.hypot(getH(x + 3, z) - getH(x - 3, z), getH(x, z + 3) - getH(x, z - 3)) / 6;
+  let lee = 0; for (const [r, k] of [[4, 1], [10, .8], [17, .5]]) lee = Math.max(lee, k * clamp(fieldAt(fRock, x - WIND[0] * r, z - WIND[1] * r), 0, 1));
+  const a = x * WIND[0] + z * WIND[1], c = z * WIND[0] - x * WIND[1], bend = (vnoise(a * .021, c * .034) - .5) * 26;
+  const pan = 1 - Math.abs(fbm(a * .0125 + 3, (c + bend) * .036 + 7, 3) - .5) * 7;
+  return clamp(sstep(.1, .75, pan * .75 + clamp(round(9) * .9 + round(22) * .5, -.7, .8) + (vnoise(x * .11, z * .11) - .5) * .3) - sstep(.1, .26, steep) - lee, 0, 1);
+}
+
 /* RGBA weights: R alt ground, G rock, B road, A pad. Base layer is whatever is left. */
 function buildSplat(M) {
-  const { N, HALF, fRoad, fRock, fPad, fShore, fieldAt, getH, bio } = M, SP = N * 2, data = new Uint8Array(SP * SP * 4);
+  const { N, HALF, fRoad, fRock, fPad, fShore, fieldAt, getH, bio, def, X } = M, SP = N * 2, data = new Uint8Array(SP * SP * 4);
   for (let pz = 0; pz < SP; pz++) for (let px = 0; px < SP; px++) {
     const x = (px + .5) / SP * HALF * 2 - HALF, z = (pz + .5) / SP * HALF * 2 - HALF, i = (pz * SP + px) * 4;
     const h = getH(x, z), n = fbm(x * .035 + 3, z * .035 + 7, 3), nf = vnoise(x * .9, z * .9);
     const dh = Math.abs(getH(x + 1, z) - getH(x - 1, z)) + Math.abs(getH(x, z + 1) - getH(x, z - 1));
     let rock = clamp(Math.max(fieldAt(fRock, x, z) * 1.5 - .1, (dh - .9) * 1.4) + (nf - .5) * .25, 0, 1);
+    /* the brink of a cliff is no clean line: bare rock shows a few metres back from it, here and there, and the rest of
+       the top lies under sand or turf */
+    if (def.table || X.massifs.length || def.biome === 'desert') {
+      let near = 0, foot = false;
+      for (const [r, w] of [[1.8, .5], [3.4, .3], [5.4, .2]]) {
+        let m = 0; for (let k = 0; k < 8; k++) { const d = h - getH(x + Math.cos(k * TAU / 8) * r, z + Math.sin(k * TAU / 8) * r); m = Math.max(m, d); if (d < -1.4) foot = true; }
+        near += w * sstep(1.4, 2.6, m);
+      }
+      if (near > 0) rock = Math.max(rock, sstep(.5, .68, near * .62 + vnoise(x * .17 + 5, z * .17) * .5 + (nf - .5) * .3));
+      else if (!foot && dh < .6) rock *= .55;
+    }
     const rd = fieldAt(fRoad, x, z) + (nf - .5) * .7;
     const rd0 = fieldAt(fRoad, x, z), road = 1 - sstep(-1.2, 1.2, rd0), roadT = clamp(.5 - rd0 / 4, 0, 1), shoulder = (1 - sstep(.5, 3.2, rd)) * .55;
     const pad = clamp(fieldAt(fPad, x, z) * 1.25 + (nf - .5) * .3, 0, 1) * (1 - road);
     let alt = clamp(sstep(.48, .64, n) * .85 + shoulder + (1 - sstep(.5, 1.5 + nf * .5, h)), 0, 1);
     /* traced coasts: sand from the seabed up over the beach, scrub behind it with a few bare patches */
     if (fShore) alt = clamp(sstep(-15 - nf * 2, -9, fieldAt(fShore, x, z)) + sstep(.6, .72, n) * .5 + shoulder, 0, 1);
+    else if (def.biome === 'desert') alt = clamp(clayAt(M, x, z) * .9 + shoulder * .6 + (1 - sstep(.5, 1.5 + nf * .5, h)), 0, 1);
     if (bio.ice && h < .5) alt = 0;
     rock *= (1 - road) * (1 - pad * .8); alt *= (1 - road) * (1 - rock) * (1 - pad);
     data[i] = alt * 255; data[i + 1] = rock * 255; data[i + 2] = roadT * 255; data[i + 3] = pad * 255;

@@ -17,6 +17,7 @@ use wgpu::util::DeviceExt;
 pub const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub const MSAA: u32 = 4;
+const SHAPE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SHADOW: u32 = 4096;
 const SHADOW_FAR: u32 = 2048;
 const REFL_W: u32 = 1280;
@@ -46,6 +47,9 @@ pub struct Inst {
     pub dust: [f32; 4],
 }
 
+/// `team[3]` of a site nobody holds: whatever shines in it is out.
+pub const IDLE: f32 = 4e4;
+
 impl Inst {
     pub fn new(m: Mat4) -> Self {
         Self {
@@ -68,7 +72,7 @@ pub struct Draw {
 }
 
 impl Draw {
-    /// How far its silhouette has come up, if something hides it.
+    /// How far the line round it has come up, if something hides it.
     pub fn veil(&self) -> f32 {
         (self.inst.team[3] - 1e4).max(0.0) % 2000.0 / 1000.0
     }
@@ -184,8 +188,8 @@ pub struct Frame {
     /// Where loose ground cover piles up.
     pub drift: (u64, Arc<Vec<u8>>, u32),
     pub draws: Vec<Draw>,
-    /// Ground units: also drawn as a silhouette where a building or scenery
-    /// hides them (see veil.rs).
+    /// Ground units: with a line round those a building or scenery hides
+    /// (see veil.rs).
     pub units: Vec<Draw>,
     pub ghosts: Vec<Draw>,
     pub sprites: Vec<crate::fx::Sprite>,
@@ -384,7 +388,11 @@ pub struct Resources {
     model_pipe: wgpu::RenderPipeline,
     ghost_pipe: wgpu::RenderPipeline,
     ghost_depth: wgpu::RenderPipeline,
-    veil_pipes: [wgpu::RenderPipeline; 2],
+    hid_pipe: wgpu::RenderPipeline,
+    veil_pipe: wgpu::RenderPipeline,
+    /// The shapes of hidden units, for the scene's size, made when first needed.
+    hidden: Option<([u32; 2], wgpu::TextureView, wgpu::BindGroup)>,
+    feed_layout: wgpu::BindGroupLayout,
     shadow_pipe: wgpu::RenderPipeline,
     terrain_shadow_pipe: wgpu::RenderPipeline,
     fx_pipe: wgpu::RenderPipeline,
@@ -873,34 +881,22 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let refl_cull = wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Front), ..Default::default() };
     let refl_terrain_pipe = pipe("refl terrain", &main_pl, "vs_terrain", Some("fs_terrain"), &terr_buf, &opaque, true, wgpu::PrimitiveState::default(), no_ms, false);
     let refl_model_pipe = pipe("refl models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, refl_cull, no_ms, false);
-    // Silhouettes: only where something already drawn (buildings, scenery)
-    // lies in front of the unit. Two blends that do not add up, see fs_cap.
-    let veil = |label: &str, fs: &str, operation: wgpu::BlendOperation, write_mask: wgpu::ColorWrites| {
-        let c = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation };
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&main_pl),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_model"), compilation_options: Default::default(), buffers: &model_bufs },
-            primitive: cull,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: ms,
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(fs),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState { color: c, alpha: c }), write_mask })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    let veil_pipes = [veil("veil cap", "fs_cap", wgpu::BlendOperation::Min, wgpu::ColorWrites::ALL), veil("veil fill", "fs_fill", wgpu::BlendOperation::Max, wgpu::ColorWrites::COLOR)];
+    // Hidden units: their shapes, and the line round them laid on the scene.
+    let shape = [Some(wgpu::ColorTargetState { format: SHAPE, blend: None, write_mask: wgpu::ColorWrites::ALL })];
+    let hid_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("hidden units"),
+        layout: Some(&main_pl),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_hid"), compilation_options: Default::default(), buffers: &model_bufs },
+        primitive: cull,
+        depth_stencil: None,
+        multisample: no_ms,
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_hid"), compilation_options: Default::default(), targets: &shape }),
+        multiview_mask: None,
+        cache: None,
+    });
+    // Alpha is left alone: it says how still the scene is.
+    let over = [Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR })];
+    let veil_pipe = pipe("line round hidden units", &main_pl, "vs_veil", Some("fs_veil"), &[], &over, false, wgpu::PrimitiveState::default(), ms, false);
     let shadow_pipe = pipe("shadow", &shadow_pl, "vs_shadow", Some("fs_shadow"), &model_bufs, &[], true, wgpu::PrimitiveState::default(), wgpu::MultisampleState::default(), true);
     let terrain_shadow_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("terrain shadow"),
@@ -1120,7 +1116,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let refl_depth = refl_depth_tex.create_view(&Default::default());
     let refl_feed = post::feed_group(device, &feed_layout, &refl_view);
 
-    let post = Post::new(device, queue, render_state.target_format, &uniform, &s_clamp, &s_cmp, &shadow_far_view, feed_layout);
+    let post = Post::new(device, queue, render_state.target_format, &uniform, &s_clamp, &s_cmp, &shadow_far_view, feed_layout.clone());
     render_state.renderer.write().callback_resources.insert(Resources {
         terrain_pipe,
         grass_pipe,
@@ -1128,7 +1124,10 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         model_pipe,
         ghost_pipe,
         ghost_depth,
-        veil_pipes,
+        hid_pipe,
+        veil_pipe,
+        hidden: None,
+        feed_layout,
         shadow_pipe,
         terrain_shadow_pipe,
         fx_pipe,
@@ -1315,7 +1314,7 @@ fn beyond(id: &str, w: &World, look: &crate::looks::Look, out: &mut Vec<Draw>) {
     for (k, (tree, x, y, z, s, rot)) in crate::land::beyond(id, w).into_iter().enumerate() {
         let ty = if w.tree_types.is_empty() { "oak" } else { &w.tree_types[k % w.tree_types.len()] };
         let sp = crate::flora::species(w, ty, x, z);
-        let id = if tree { format!("tree:{sp}") } else { format!("rock:{}", k % 3) };
+        let id = if tree { format!("tree:{sp}") } else { crate::boulders::id(x, z).to_owned() };
         let Some(mi) = models.get(&id) else { continue };
         let mut inst = Inst::new(Mat4::from_scale_rotation_translation(Vec3::splat(s), glam::Quat::from_rotation_y(rot), Vec3::new(x, y - 0.2, z)));
         if tree {
@@ -1378,7 +1377,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
         let v = 0.85 + crate::dressing::hash(p.x, p.z, 31) * 0.3;
         let tilt_x = (crate::dressing::hash(p.x, p.z, 32) - 0.5) * 0.26;
         let tilt_z = (crate::dressing::hash(p.x, p.z, 33) - 0.5) * 0.26;
-        let Some(mi) = models.get(&format!("rock:{}", i % 3)) else { continue };
+        let Some(mi) = models.get(crate::boulders::id(p.x, p.z)) else { continue };
         let model = &models.list[mi];
         let rot = glam::Quat::from_rotation_y(p.rot) * glam::Quat::from_rotation_x(tilt_x) * glam::Quat::from_rotation_z(tilt_z);
         let m = Mat4::from_scale_rotation_translation(Vec3::new(p.s, p.s * (0.85 + (i % 4) as f32 * 0.1), p.s), rot, Vec3::new(p.x, p.y - 0.25, p.z));
@@ -1394,7 +1393,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     let winter = w.info["biome"].as_str() == Some("winter");
     let sandy = w.info["biome"].as_str() == Some("desert");
     for (_, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
-        for p in list.iter().filter(|p| open(p)) {
+        for p in list.iter().filter(|p| open(p) && land.snow(w, p.x, p.z) < 0.12) {
             let at = out.len();
             if winter {
                 // Grass lies under the snow; a few seedling firs look out.
@@ -1428,9 +1427,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     }
     meta.resize(out.len(), Meta::Shift);
     // Bridges: 6 m deck bays end to end with a pier under every second one,
-    // and a ramp bay from each end down into the ground.
-    if let Some(mi) = models.get("prop:bridge") {
-        let model = &models.list[mi];
+    // and a ramp from each end down into the ground.
+    if let (Some(span), Some(ramp)) = (models.get("prop:bridge"), models.get("mark:ramp")) {
         let deck = faultline_core::terrain::DECK_HEIGHT as f32;
         for b in &w.decks {
             let bays = (b.len / 6.0).ceil().max(1.0) as usize;
@@ -1439,7 +1437,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             let at = |s: f32, y: f32| Vec3::new(b.a.0 + b.dir.0 * s, y, b.a.1 + b.dir.1 * s);
             // `cell`: the deck cell under a span bay, whose parts (all but
             // the pier) come down when the sim drops the bridge.
-            let mut bay = |m: Mat4, pier: bool, lamp: bool, cell: Option<u32>| {
+            let mut bay = |model: usize, m: Mat4, pier: bool, lamp: bool, cell: Option<u32>| {
+                let model = &models.list[model];
                 for (k, part) in model.parts.iter().enumerate() {
                     if part.name == "pier" && !pier || part.name == "lamp" && !lamp {
                         continue;
@@ -1466,15 +1465,17 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                 }
                 // Turned about in pairs, so the lamps stand on alternate sides.
                 let turn = glam::Quat::from_rotation_y(if i / 2 % 2 == 1 { std::f32::consts::PI } else { 0.0 });
-                bay(Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0, i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
+                bay(span, Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0, i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
             }
-            for (foot, s, rise) in [(b.feet[0], -assets3d::RAMP / 2.0, 1.0), (b.feet[1], b.len + assets3d::RAMP / 2.0, -1.0)] {
+            for (foot, s, round) in [(b.feet[0], 0.0, std::f32::consts::PI), (b.feet[1], b.len, 0.0)] {
                 let drop = deck - foot;
                 if drop < 0.02 {
                     continue;
                 }
-                let pitch = glam::Quat::from_rotation_z((drop * rise).atan2(assets3d::RAMP));
-                bay(Mat4::from_scale_rotation_translation(Vec3::new(assets3d::RAMP.hypot(drop) / 6.0, 1.0, sz), yaw * pitch, at(s, deck - drop / 2.0)), false, false, None);
+                // Sheared, not turned, so the walls stay upright; the foot goes just under the ground.
+                let mut m = Mat4::from_rotation_translation(yaw * glam::Quat::from_rotation_y(round), at(s, deck)) * Mat4::from_scale(Vec3::new(1.0, 1.0, sz));
+                m.x_axis.y -= (drop + 0.12) / assets3d::RAMP;
+                bay(ramp, m, false, false, None);
             }
         }
     }
@@ -1731,6 +1732,24 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
                     let d2 = crate::dressing::vnoise(wx * 0.14, wz * 0.14, 712) - 0.5;
                     out[iz * sv + ix] = h0 + (d1 * 0.16 + d2 * 0.05) * edge_fade;
                 }
+            }
+        }
+    }
+    // The ground lies flat under a bridge's ramps and a little beyond, so that
+    // they run out into it in a straight line.
+    for d in &w.decks {
+        let r = assets3d::RAMP;
+        for iz in 0..sv {
+            for ix in 0..sv {
+                let (px, pz) = (ix as f32 * scs - half - d.a.0, iz as f32 * scs - half - d.a.1);
+                let (s, off) = (px * d.dir.0 + pz * d.dir.1, (pz * d.dir.0 - px * d.dir.1).abs());
+                let (past, foot) = if s < 0.0 { (-s, d.feet[0]) } else { (s - d.len, d.feet[1]) };
+                if past < 0.5 || past > r + 6.0 || off > d.half + 3.0 || foot < 0.3 {
+                    continue;
+                }
+                let h = &mut out[iz * sv + ix];
+                let k = sstep(d.half + 3.0, d.half + 0.6, off) * sstep(r + 6.0, r + 1.5, past) * sstep(0.2, 0.6, *h);
+                *h += ((d.level(s) - 0.15).min(foot + 0.05) - *h) * k;
             }
         }
     }
@@ -3032,6 +3051,41 @@ impl Frame {
             }
         }
 
+        // The shapes of units out of sight, some 1080 lines high whatever the
+        // scene's size, so the line round them is as thick on any screen.
+        let veiled = &lists.units.0[cull::VEIL];
+        let squares = if veiled.is_empty() { Vec::new() } else { crate::veil::squares(self.units.iter().filter(|d| d.veil() > 0.0).map(|d| cull::bounds(models, d)).map(|b| (vp_unjit * b.c.extend(1.0), b.r)), self.camera.lens) };
+        if let (Some((b, _)), false) = (&res.instances, squares.is_empty()) {
+            let size = res.post.size();
+            if res.hidden.as_ref().is_none_or(|h| h.0 != size) {
+                let n = ((size[1] as f32 / 1080.0).round() as u32).max(1);
+                let shapes = post::view(device, "hidden units", size.map(|v| v.div_ceil(n)), SHAPE, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+                let group = post::feed_group(device, &res.feed_layout, &shapes);
+                res.hidden = Some((size, shapes, group));
+            }
+            let shapes = &res.hidden.as_ref().expect("just made").1;
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hidden units"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: shapes,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&res.hid_pipe);
+            pass.set_bind_group(0, &map.group, &[]);
+            pass.set_bind_group(1, res.post.no_feed(), &[]);
+            pass.set_vertex_buffer(0, res.model_vb.slice(..));
+            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(1, b.slice(..));
+            draw_runs(&mut pass, veiled, meter::Pass::Xray, false);
+        }
+
         let target = res.post.scene.as_ref().expect("made in begin");
         let fog = map.base.fog;
         let exp = map.base.sun[3].max(0.1);
@@ -3062,9 +3116,8 @@ impl Frame {
         });
         pass.set_bind_group(0, &map.group, &[]);
         pass.set_bind_group(1, res.post.feed(), &[]);
-        let (units, veiled) = (&lists.units.0[cull::MAIN], &lists.units.0[cull::VEIL]);
-        // Buildings and scenery first, then the silhouettes of the units
-        // they hide, then the ground and the units themselves on top.
+        let units = &lists.units.0[cull::MAIN];
+        // Buildings and scenery first, then the ground and the units.
         pass.set_pipeline(&res.model_pipe);
         pass.set_vertex_buffer(0, res.model_vb.slice(..));
         pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -3075,10 +3128,6 @@ impl Frame {
         if let Some((b, _)) = &res.instances {
             pass.set_vertex_buffer(1, b.slice(..));
             draw_runs(&mut pass, &lists.draws.0[cull::MAIN], meter::Pass::Main, false);
-            for pipe in res.veil_pipes.iter().filter(|_| !veiled.is_empty()) {
-                pass.set_pipeline(pipe);
-                draw_runs(&mut pass, veiled, meter::Pass::Xray, false);
-            }
         }
         pass.set_pipeline(&res.terrain_pipe);
         draw_terrain(&mut pass, map, &lists.terrain[cull::MAIN], meter::Pass::Main);
@@ -3104,6 +3153,14 @@ impl Frame {
         pass.set_vertex_buffer(0, map.water.0.slice(..));
         if water_on {
             pass.draw(0..map.water.1, 0..1);
+        }
+        if let (Some((.., shapes)), false) = (&res.hidden, squares.is_empty()) {
+            pass.set_pipeline(&res.veil_pipe);
+            pass.set_bind_group(1, shapes, &[]);
+            for run in squares {
+                pass.draw(0..6, run);
+            }
+            pass.set_bind_group(1, res.post.no_feed(), &[]);
         }
         if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
             pass.set_pipeline(&res.fx_pipe);

@@ -90,6 +90,8 @@ pub struct Vision {
     pub half_extent_milli: i32,
     pub teams: BTreeMap<u8, TeamVision>,
     #[serde(skip)]
+    pub(super) rims: hillguns::Rims,
+    #[serde(skip)]
     relief: Relief,
 }
 
@@ -104,6 +106,7 @@ impl Vision {
         Self {
             size,
             half_extent_milli,
+            rims: hillguns::Rims::default(),
             relief: Relief::default(),
             teams: teams
                 .into_iter()
@@ -271,6 +274,7 @@ impl Game {
         for (team, x, z, r, cap) in stamps {
             self.vision.stamp(team, x, z, r, cap);
         }
+        self.watch_from_rims();
         if self.vision.relief.top <= 0.0 {
             return;
         }

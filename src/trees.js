@@ -30,6 +30,8 @@ class Leaves {
     const uv = [[T[0], T[1]], [T[2], T[1]], [T[2], T[3]], [T[0], T[3]]];
     for (const i of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) { this.pos.push(...P[i]); this.uv.push(...uv[i]); this.nrm.push(...(n.length === 4 ? n[i] : n)); this.rgb.push(...C[i]); this.sw.push(typeof sw === 'number' ? sw : sw[i]); }
   }
+  /* the same seen from one side only */
+  quad1(P, T, n, C, sw) { const uv = [[T[0], T[1]], [T[2], T[1]], [T[2], T[3]], [T[0], T[3]]]; for (const i of [0, 1, 2, 0, 2, 3]) { this.pos.push(...P[i]); this.uv.push(...uv[i]); this.nrm.push(...n[i]); this.rgb.push(...C[i]); this.sw.push(sw); } }
   card(c, U, V, tile, n, C, sw) { this.quad([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, d]) => [0, 1, 2].map(k => c[k] + U[k] * a + V[k] * d)), TILE(tile), n, C, sw); }
   /* one side only, facing U x V: for the outside of a crown */
   face(c, U, V, T, n, C, sw) {
@@ -108,21 +110,25 @@ function frond(F, at, ang, len, w, c, o = {}) {
   }
 }
 
-/* spruce or fir: whorls of drooping boughs, dark next to the stem, light at the tips */
+/* spruce or fir: whorls of long drooping boughs, dark next to the stem, light at the tips; tile 13 is a bough under snow */
 function spire(b, r, o) {
-  const F = new Leaves(), C = o.cols.map(lin), H = o.h, W = o.whorls, snow = lin(0xf3f7fa);
+  const F = new Leaves(), C = o.cols.map(lin), H = o.h, W = o.whorls;
   trunk(b, [[0, o.stem ?? .3], [.25, (o.stem ?? .3) * .62], [H * .5, .1], [H * .95, .02]], o.bark ?? 0x54463a, 6);
-  const heart = [[o.y0 + .1, o.R * .2], [o.y0 + .5, o.R * .5], [o.y0 + (H - o.y0) * .55, o.R * .27], [H * .97, .02]];
+  const heart = [[o.y0 + .35, o.R * .04], [o.y0 + 1.1, o.R * .27], [o.y0 + (H - o.y0) * .55, o.R * .2], [H * .97, .02]];
   b.loft(heart.map(([y, q]) => ({ at: y, pts: Array.from({ length: 6 }, (_, i) => [Math.cos(i / 6 * TAU) * q, Math.sin(i / 6 * TAU) * q]) })), 0, 0, 0, leaf(0xffffff, .3), { axis: 'y', crease: 1.4 });
-  const hc = last(b).attributes.color; for (let i = 0; i < hc.count; i++) hc.setXYZ(i, ...tone(C[0], .18, .7));
+  const hc = last(b).attributes.color; for (let i = 0; i < hc.count; i++) hc.setXYZ(i, ...tone(C[0], .12, .6));
   for (let i = 0; i < W; i++) {
-    const t = i / (W - 1), y = o.y0 + (H - o.y0 - .35) * Math.pow(t, .92), R = (o.R * Math.pow(1 - t, .85) + .2) * r.range(.9, 1.1), n = Math.max(4, Math.round((o.n ?? 8) * (1 - t * .45))), a0 = i * 2.4 + r() * .4;
+    const t = i / (W - 1), y = o.y0 + (H - o.y0 - .3) * Math.pow(t, .9), R = (o.R * Math.pow(1 - t, .8) + .26) * r.range(.88, 1.12), n = Math.max(4, Math.round((o.n ?? 8) * (1 - t * .42))), a0 = i * 2.4 + r() * .5;
     for (let j = 0; j < n; j++) {
-      const a = a0 + j / n * TAU + r.range(-.17, .17), L = R * r.range(.8, 1.14), dr = (o.droop ?? .38) * r.range(.7, 1.3) - t * .5, ca = Math.cos(a), sa = Math.sin(a), hw = Math.min(L * .46, .8) * r.range(.85, 1.15), col = C[(i + j) % C.length], k = r.range(.85, 1.15);
-      const lift = .1 * L, P0 = [ca * L * .08, y + lift, sa * L * .08], P1 = [ca * L, y + lift - Math.sin(dr) * L, sa * L], S = [-sa * hw, 0, ca * hw], q = (p, s, d = 0) => [p[0] + S[0] * s, p[1] - d, p[2] + S[2] * s];
-      const li = .16 + .25 * t, lo = .7 + .3 * t, ci = tone(col, li, k), co = tone(col, lo * r.range(.9, 1.1), k), nr = nz([ca * .75, .8, sa * .75]);
-      F.quad([q(P0, -1), q(P1, -1, .1 * L), q(P1, 1, .1 * L), q(P0, 1)], TILE(1), nr, [ci, co, co, ci], sway(y) * .5);
-      if (o.snow && r() < o.snow) { const up = p => [p[0], p[1] + .07, p[2]], s = .86, si = snow.map(v => v * .62), so = snow.map(v => v * .97); F.quad([up(q(P0, -s)), up(q(P1, -s, .1 * L)), up(q(P1, s, .1 * L)), up(q(P0, s))].map(p => [p[0] * .95, p[1], p[2] * .95]), TILE(1), nz([ca * .3, 1, sa * .3]), [si, so, so, si], sway(y) * .5); }
+      /* each bough leaves the stem a little upward and bends over under its own weight */
+      const a = a0 + j / n * TAU + r.range(-.2, .2), L = R * r.range(.72, 1.18), dr = (o.droop ?? .38) * r.range(.75, 1.3) * (1 - t * .75) - t * .35, ca = Math.cos(a), sa = Math.sin(a), hw = Math.min(L * .5, .92) * r.range(.88, 1.12), roll = r.range(-.16, .16), yy = y + r.range(-.12, .12);
+      const at = (u, d, s) => [ca * L * u - sa * hw * s, yy + d + roll * hw * s - .06 * Math.abs(s) * L, sa * L * u + ca * hw * s];
+      /* the lowest rest their tips on the ground, not in it */
+      const d0 = .02, h1 = .04 * L - Math.sin(dr * .55) * L * .5, h2 = h1 - Math.sin(dr * 1.35) * L * .52, d1 = Math.max(h1, .4 - yy), d2 = Math.max(h2, .3 - yy), T = TILE(o.snow && r() < o.snow + (1 - o.snow) * t ? 13 : 1), um = T[0] + (T[2] - T[0]) * .5, snow = T[0] > .7, flip = r() < .5, v0 = flip ? T[3] : T[1], v1 = flip ? T[1] : T[3];
+      const col = snow ? [1, 1, 1] : C[(i + j) % C.length], k = r.range(.85, 1.15), li = snow ? .34 + .2 * t : .1 + .22 * t, lm = snow ? .68 : .46 + .22 * t, lo = (snow ? .98 : .86 + .14 * t) * r.range(.94, 1.06);
+      const c = l => snow ? [l * .97, l * .985, l] : tone(col, l, k), ci = c(li), cm = c(lm), co = c(lo), nr = q => nz([ca * q, .82, sa * q]), sw = sway(y) * .5;
+      F.quad1([at(.05, d0, 1), at(.5, d1, 1), at(.5, d1, -1), at(.05, d0, -1)], [T[0], v0, um, v1], [nr(.25), nr(.55), nr(.55), nr(.25)], [ci, cm, cm, ci], sw * .5);
+      F.quad1([at(.5, d1, 1), at(1, d2, 1), at(1, d2, -1), at(.5, d1, -1)], [um, v0, T[2], v1], [nr(.55), nr(.9), nr(.9), nr(.55)], [cm, co, co, cm], sw);
     }
   }
   F.put(b);
@@ -130,7 +136,7 @@ function spire(b, r, o) {
 
 const G = {
   oak: [0x74803f, 0x6a773b, 0x7e8947, 0x64723a], lime: [0x81944a, 0x788b44, 0x8b9d52], beech: [0x5f7038, 0x6a7a3e, 0x56663a], ash: [0x8d9b52, 0x97a35a, 0x83914c],
-  birch: [0x97a45a, 0x8c9a52, 0xa3ae62], willow: [0x98a56c, 0x8d9b62, 0xa2ac74], poplar: [0x788845, 0x6d7d40, 0x82914c],
+  birch: [0x97a45a, 0x8c9a52, 0xa3ae62], willow: [0x7d8b54, 0x72814c, 0x87935c], poplar: [0x788845, 0x6d7d40, 0x82914c],
   spruce: [0x5b6f4e, 0x526646, 0x647857], fir: [0x566c55, 0x4d6350, 0x60765e], scots: [0x6f8056, 0x64764e, 0x798a5e],
   rain: [0x5f7a3a, 0x557036, 0x6b8542, 0x7a8f48], bread: [0x4f6c34, 0x5a7739, 0x46612f], figs: [0x68803e, 0x5c7438, 0x748b46],
   palm: [0x85954a, 0x788a44, 0x909e52], date: [0x7c8860, 0x717d56, 0x868f66], scrub: [0x8b8a58, 0x97935f, 0x7d7f50, 0xa09a68], acacia: [0x8a8f56, 0x7e844e, 0x969a60],
@@ -152,7 +158,7 @@ export const TREES = {
   oak3(b) {
     const r = mkRng(53), K = [[1.5, 3.4, .4, 1.15, .7], [-1.2, 3.9, 1.0, 1.1, .7], [-.6, 4.4, -1.3, 1.15, .7], [.7, 5.2, -.3, 1.05, .7], [1.7, 4.3, -1.3, .85, .7], [-1.9, 3.0, -.6, .85, .7], [.3, 3.3, 1.8, .85, .7], [-.2, 5.7, .6, .75, .7]];
     limb(b, [0, -.1, 0], [.35, 1.5, .1], .24, .19, 0x72685a, 6); for (const [i, j] of [[0, 4], [1, 5], [2, 7], [3, 3], [6, 1]]) { const p = K[i]; limb(b, [.3, 1.35, .1], [p[0] * .6 + .1, p[1] * .68, p[2] * .6], .14, .09, 0x72685a); limb(b, [p[0] * .6 + .1, p[1] * .68, p[2] * .6], [p[0], p[1], p[2]], .09, .04, 0x72685a, 4); const q = K[j]; limb(b, [p[0] * .6 + .1, p[1] * .68, p[2] * .6], [q[0], q[1] - .2, q[2]], .07, .03, 0x72685a, 4); }
-    canopy(b, r, K, G.ash, { n: 12, tile: 3, core: .5, cs: 1.08 });
+    canopy(b, r, K, G.ash, { n: 12, tile: 12, core: .5, cs: 1.08 });
   },
   /* small rounded tree or tall shrub */
   oak4(b) {
@@ -169,35 +175,38 @@ export const TREES = {
     trunk(b, [[0, .22], [.15, .14], [1.5, .12, .05], [3.0, .09, .12, .04], [4.4, .06, .16, .08], [5.4, .025, .14, .1]], W, 6);
     for (const y of [.5, .95, 1.3, 1.9, 2.6]) b.cyl(.132 - y * .014, .05 + (y * 7 % 1) * .06, y * .035, y, y * .012, 0x2a2a28, { seg: 6 });
     for (let i = 0; i < 12; i++) { const t = i / 11, a = i * 2.4 + r() * .5, d = (1 - Math.pow(t, 1.5) * .85) * r.range(.6, 1.05); K.push([Math.cos(a) * d + .1, 2.5 + t * 3.2, Math.sin(a) * d + .05, r.range(.6, .8) * (1.08 - t * .3), 1.1]); }
-    boughs(b, K.slice(0, 7), 1.7, .05, W, { min: .3 }); canopy(b, r, K, G.birch, { n: 8, tile: 3, core: .45, cs: 1.12, low: -.6 });
+    boughs(b, K.slice(0, 7), 1.7, .05, W, { min: .3 }); canopy(b, r, K, G.birch, { n: 8, tile: 12, core: .45, cs: 1.12, low: -.6 });
   },
-  /* weeping crown: strands fall in tiers from every bough, uneven at the hem */
+  /* weeping crown: strands arch out of every bough and fall in bunches, with gaps between them and an uneven hem */
   willow(b) {
     const r = mkRng(97), K = [[1.25, 4.0, .3, .85, .75], [-1.0, 4.3, .85, .9, .75], [-.55, 4.0, -1.25, .85, .75], [.65, 4.75, -.7, .95, .75], [-.2, 5.15, .25, .9, .75], [.45, 4.2, 1.35, .75, .75], [-1.6, 3.7, -.3, .7, .75]], F = new Leaves(), C = G.willow.map(lin);
     trunk(b, [[0, .55], [.2, .38], [1.2, .32, .06], [2.4, .24, .12, .04]], 0x6e6355); for (const [x, y, z] of K) { limb(b, [.1, 1.9, .03], [x * .5, y * .78, z * .5], .15, .1, 0x6e6355, 5); limb(b, [x * .5, y * .78, z * .5], [x, y + .1, z], .1, .04, 0x6e6355, 4); }
-    canopy(b, r, K, G.willow, { n: 6, tile: 12, cs: 1.05, core: .5, low: -.2 });
+    canopy(b, r, K, G.willow, { n: 3, tile: 12, cs: .95, core: .36, low: .1 });
     const T = TILE(8);
     K.forEach(([x, y, z, R], ki) => {
-      for (let i = 0; i < 11; i++) {
-        const a = i * 2.4 + ki + r.range(-.3, .3), d = R * r.range(.55, 1.12), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, o = nz([px * .7 + Math.cos(a) * .6, 0, pz * .7 + Math.sin(a) * .6]), top = y + r.range(-.05, .35) - d * .25, L = Math.min(top - .35, r.range(1.1, 2.9)), w = r.range(.2, .34), S = [-o[2] * w, 0, o[0] * w], k = r.range(.78, 1.16), cut = r.range(.55, .8);
-        const l = Math.min(1, .5 + Math.hypot(px, pz) * .22), hi = tone(C[(i + ki) % 3], l, k), lo = tone(C[(i + ki) % 3], l * .62, k), P = (s, t) => [px + o[0] * (.3 * Math.sin(t * 1.9)) + S[0] * s, top - L * t, pz + o[2] * (.3 * Math.sin(t * 1.9)) + S[2] * s], u0 = T[0] + (T[2] - T[0]) * r.range(0, .5), u1 = u0 + (T[2] - T[0]) * .5, vt = T[3], vm = T[3] - (T[3] - T[1]) * cut * .5, vb = T[3] - (T[3] - T[1]) * cut;
-        const n0 = nz([o[0], .8, o[2]]), n1 = nz([o[0], .3, o[2]]), md = hi.map((v, q) => (v + lo[q]) / 2);
-        F.quad([P(-1, .5), P(1, .5), P(1, 0), P(-1, 0)], [u0, vm, u1, vt], n0, [md, md, hi, hi], [.45, .45, .2, .2]); F.quad([P(-1, 1), P(1, 1), P(1, .5), P(-1, .5)], [u0, vb, u1, vm], n1, [lo, lo, md, md], [.85, .85, .45, .45]);
+      for (let i = 0; i < 12; i++) {
+        const a = (i >> 1) * 1.05 + ki * 1.7 + (i % 2) * .34 + r.range(-.12, .12), ca = Math.cos(a), sa = Math.sin(a), d = R * r.range(.7, 1.15), y0 = y + R * r.range(.45, .7), y1 = y + r.range(-.1, .2), L = Math.min(y1 - .3, r.range(.9, 2.7)), w = r.range(.2, .32), k = r.range(.76, 1.16);
+        const l = Math.min(1, .5 + Math.hypot(x + ca * d, z + sa * d) * .22), c = C[(i + ki) % 3], hi = tone(c, l, k), md = tone(c, l * .8, k), lo = tone(c, l * .55, k), in0 = tone(c, l * .7, k);
+        const at = (e, h, s, q) => [x + ca * e - sa * w * q * s, h, z + sa * e + ca * w * q * s], u0 = T[0] + (T[2] - T[0]) * r.range(0, .5), u1 = u0 + (T[2] - T[0]) * .5, V = [0, .24, .62, 1].map(t => T[3] - (T[3] - T[1]) * t * r.range(.94, 1));
+        const nr = (o, h) => nz([ca * o, h, sa * o]), e1 = d + .12, e2 = d + .2;
+        F.quad1([at(d, y1, -1, 1), at(d, y1, 1, 1), at(R * .1, y0, 1, .7), at(R * .1, y0, -1, .7)].reverse(), [u0, V[0], u1, V[1]], [nr(.2, 1), nr(.2, 1), nr(.8, .7), nr(.8, .7)], [in0, in0, hi, hi], .2);
+        F.quad([at(e1, y1 - L * .5, -1, 1), at(e1, y1 - L * .5, 1, 1), at(d, y1, 1, 1), at(d, y1, -1, 1)], [u0, V[2], u1, V[1]], nr(1, .5), [md, md, hi, hi], [.45, .45, .2, .2]);
+        F.quad([at(e2, y1 - L, -1, .9), at(e2, y1 - L, 1, .9), at(e1, y1 - L * .5, 1, 1), at(e1, y1 - L * .5, -1, 1)], [u0, V[3], u1, V[2]], nr(1, .25), [lo, lo, md, md], [.85, .85, .45, .45]);
       }
     });
     F.put(b);
   },
-  pine(b) { spire(b, mkRng(17), { h: 7.0, y0: .75, R: 2.05, whorls: 11, n: 8, cols: G.spruce }); },
+  pine(b) { spire(b, mkRng(17), { h: 7.2, y0: .7, R: 2.15, whorls: 13, n: 9, cols: G.spruce }); },
   /* slimmer and taller */
-  pine2(b) { spire(b, mkRng(37), { h: 8.4, y0: 1.3, R: 1.6, whorls: 13, n: 7, cols: G.fir, droop: .5 }); },
+  pine2(b) { spire(b, mkRng(37), { h: 8.8, y0: 1.2, R: 1.75, whorls: 15, n: 8, cols: G.fir, droop: .55 }); },
   /* long bare reddish stem with flat plates of needles at the top */
   pine3(b) {
     const r = mkRng(61), K = [[.9, 4.7, .5, .95, .5], [-1.0, 5.2, .3, 1.0, .5], [.1, 5.6, -1.05, 1.0, .5], [.75, 6.2, -.1, .95, .5], [-.35, 6.7, .1, .85, .55], [-.7, 4.3, -.9, .7, .5]];
     trunk(b, [[0, .34], [.2, .24], [1.6, .2, .04], [3.6, .17, .1, .04], [5.2, .12, .06, .02], [6.5, .05, 0, .02]], 0x6e5a4a, 7); boughs(b, K, 3.7, .08, 0x7a6352, { min: .3, rise: .5 }); canopy(b, r, K, G.scots, { n: 11, tile: 11, core: .5, low: -.3 });
   },
-  snowpine(b) { spire(b, mkRng(41), { h: 6.9, y0: .7, R: 1.95, whorls: 11, n: 8, cols: G.fir, snow: .8, droop: .5 }); },
-  snowpine2(b) { spire(b, mkRng(43), { h: 8.6, y0: 1.0, R: 1.5, whorls: 13, n: 7, cols: G.fir, snow: .7, droop: .62 }); },
-  snowpine3(b) { spire(b, mkRng(47), { h: 4.0, y0: .35, R: 1.45, whorls: 8, n: 7, cols: G.spruce, snow: .95, droop: .45, stem: .18 }); },
+  snowpine(b) { spire(b, mkRng(41), { h: 7.2, y0: .7, R: 2.1, whorls: 13, n: 9, cols: G.fir, snow: .78, droop: .5 }); },
+  snowpine2(b) { spire(b, mkRng(43), { h: 9.0, y0: 1.0, R: 1.7, whorls: 15, n: 8, cols: G.fir, snow: .7, droop: .62 }); },
+  snowpine3(b) { spire(b, mkRng(47), { h: 4.2, y0: .3, R: 1.55, whorls: 9, n: 8, cols: G.spruce, snow: .85, droop: .45, stem: .18 }); },
   /* coconut palm on a leaning, curved stem */
   palm(b) { palmTree(b, mkRng(3), { lean: .055, step: .5, stem: .2, cols: G.palm, n: 19, len: 2.9, w: 1.15 }); },
   /* nearly straight and taller */

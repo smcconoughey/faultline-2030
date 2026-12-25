@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { flagUV } from '../skins.js';
 import { FLAGS } from '../flagart.js';
+import { deckhand } from './people.js';
+import { HP } from '../util.js';
 
 const NAT = { coalition: 'usa', uk: 'uk', meridian: 'china', russia: 'russia', korea: 'korea', ashfall: 'ashfall' }, SEA = { uk: 'rn', russia: 'vmf' };
 export const nation = (f, sea) => (sea && SEA[f]) || NAT[f];
@@ -38,3 +40,12 @@ export function staff(b, n, x, y, z, h, w, o = {}) {
   const r = o.r || .012, d = o.dir ?? Math.PI, sag = r * .5; b.cyl(r, h, x, y + h / 2, z, o.col || 'm', { seg: o.seg || 5, rt: .7 }); if (o.ball) b.sph(r * 1.9, x, y + h + r, z, o.col || 'm', { seg: 6 });
   const top = y + h - sag; if (n) cloth(b, n, x, y + h - sag, z, w, d); if (o.team !== false) pennant(b, x, n ? top - w / aspect(n) * 1.06 : top, z, w * (n ? .72 : .9), d);
 }
+/* What troops can take. The client leaves out 'flag' and 'side' while nobody holds the place, and 'crew' and 'flame' unless it pays. */
+export const held = (b, name, draw, pivot = [0, .2, 0]) => { const was = b.cur; b.part(name, pivot); draw(); b.part(was); };
+/* its flagstaff, bare without a holder; the client puts the holder's nation in place of this one */
+export function mast(b, x, y, z, h, w) {
+  b.box(.44, .18, .44, x, y + .09, z, 0x8b887d); staff(b, null, x, y, z, h, 0, { r: .065, seg: 8, ball: 1, col: 's', team: false });
+  held(b, 'flag', () => { cloth(b, 'usa', x, y + h - .05, z, w, HP); pennant(b, x, y + h - .05 - w / aspect('usa') * 1.08, z, w * .72, HP); }, [x, .2, z]);
+}
+/* two people at work there: [x, z, way they face] */
+export const crew = (b, y, ...at) => held(b, 'crew', () => at.forEach(([x, z, ry], i) => deckhand(b, x, y, z, i ? 0x6b6a4d : 0x5c6650, i ? 0xd8d4c8 : 0xe0a030, { scale: .62, ry, pose: i * 2 })));

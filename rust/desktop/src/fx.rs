@@ -299,6 +299,14 @@ impl Wreck {
     pub fn moving(&self) -> f32 {
         if self.fall > 0.0 || self.sea.is_some() || self.toss.is_some_and(|t| t.1 != Vec3::ZERO) || self.sunk > 0.0 && self.sunk < 1.0 { 0.8 } else { 0.0 }
     }
+    /// Its own number, 0 to 1: no two break alike.
+    pub fn seed(&self) -> f32 {
+        self.seed
+    }
+    /// How high over the ground it burns: on top of a big hull, not inside it.
+    fn seat(&self) -> f32 {
+        0.7 + (self.r - 1.6).max(0.0) * 1.2
+    }
     /// How far its nose is down and how far it leans while it falls out of the sky.
     pub fn tumble(&self) -> (f32, f32) {
         let k = (self.fall / 3.0).min(1.0);
@@ -1796,7 +1804,7 @@ impl Fx {
                     if self.at_sea(w.p) {
                         self.ditch(w);
                     } else {
-                        self.wrecked(w.p, (w.r * 1.7).clamp(1.8, 3.6));
+                        self.wrecked(w.p, (w.r * 1.7).clamp(1.8, 4.6));
                     }
                     w.age = 0.0;
                 }
@@ -2059,7 +2067,7 @@ impl Fx {
             if w.age < 34.0 && w.sea.is_none() && self.shown(w.p, 16.0) && vis(w.p.x, w.p.z) {
                 let fire = (w.age * 2.0).min(1.0) * (1.0 - (w.age - 11.0) / 9.0).clamp(0.0, 1.0);
                 let smoke = 0.62 * ((w.age - 0.6) * 0.6).clamp(0.0, 1.0) * (1.0 - (w.age - 14.0) / 12.0).clamp(0.0, 1.0);
-                let p = w.p + Vec3::Y * (0.7 + w.fall);
+                let p = w.p + Vec3::Y * (w.seat() + w.fall);
                 let h = if w.fall > 0.0 { 0.0 } else { (5.0 + w.r * 2.6) * (1.0 - (-w.age * 0.35).exp()) };
                 self.blaze(&mut out, p, w.r, h, fire, smoke, w.seed);
             }

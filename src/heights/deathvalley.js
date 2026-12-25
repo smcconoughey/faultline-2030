@@ -5,7 +5,7 @@ const BASE = 15, DESERT = 8;
 const both = f => [f(-1), f(1)];
 
 export const VALLEY = {
-  id: 'deathvalley', name: 'Death Valley', players: 8, N: 352, biome: 'desert', sym: 2, seed: 173, table: DESERT, desktop: true, banks: 16,
+  id: 'deathvalley', name: 'Death Valley', players: 8, N: 352, biome: 'desert', sym: 2, seed: 173, table: DESERT, desktop: true, banks: 16, salt: true,
   desc: 'Eight bases on high ground around a deep basin. A river runs through the bottom and parts around an island with a heavy battery on it. Two short bridges lead there, two long ones past it, and most of the oil on the map lies within its reach.',
   sector: {
     starts: [[-118, -264], [118, -264], [-274, -104], [274, -104]],
@@ -31,7 +31,7 @@ export const VALLEY = {
       ...both(s => [s * 326, -322, 26, 28, 12]), ...both(s => [s * 338, -258, 14, 30, 10]), ...both(s => [s * 258, -340, 30, 12, 10]),
       [0, -342, 34, 10, 9],
     ],
-    hills: [...both(s => [s * 236, -226, 16, 13, 2.2]), ...both(s => [s * 30, -214, 13, 12, 2]), ...both(s => [s * 92, -100, 13, 9, 1.6])],
+    hills: [...both(s => [s * 236, -226, 16, 13, 2.2]), [30, -214, 13, 12, 2], ...both(s => [s * 92, -100, 13, 9, 1.6])],
     roads: [
       ...both(s => ({ pts: [[s * 118, -264], [s * 113, -200], [s * 106, -128], [s * 112, -92], [s * 134, -62]], w: 6 })),
       ...both(s => ({ pts: [[s * 274, -104], [s * 216, -94], [s * 146, -80], [s * 134, -62]], w: 6 })),
@@ -51,8 +51,10 @@ export const VALLEY = {
     ],
     refineries: [...both(s => [s * 74, -60])],
     forts: [...both(s => [s * 30, -140])],
+    marks: [[-38, -206, 0, 'headframe']],
     pads: [...both(s => [s * 128, -100])], // canyon floor, between the ramps of two neighbours
   },
+  level: [[-38, -206, 18], [38, 206, 18]],
   center: {
     basins: [[0, 0, 190, 112, 0]],
     valleys: [
