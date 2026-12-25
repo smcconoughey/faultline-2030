@@ -9,7 +9,7 @@ import { vn, hill, boulder, portal, smooth } from './eastkit.js';
 import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 
-const OG = flat(0x3f4636, .7, .08), OGD = flat(0x2a2e25, .74, .08), OGT = flat(0x575340, .9, .02), TUBE = flat(0x75756a, .55, .2), SLEEVE = [0xa3a6a6, 0, 0, .8, 0, .34], BARE = [0xb4b8bb, 0, 0, .85, 0, .3], BLK = flat(0x1d1f1f, .8, .1), RUBR = flat(0x17181a, .85, 0), LABEL = flat(0xe4e0d6, .5, 0), REDL = flat(0xb03426, .5, 0), GLS = [0x1c2a30, 0, 0, .7, 0, .12],
+const OG = flat(0x3c4836, .7, .08), OGD = flat(0x2a2e25, .74, .08), OGT = flat(0x575340, .9, .02), TUBE = flat(0x75756a, .55, .2), SLEEVE = [0xa3a6a6, 0, 0, .8, 0, .34], BARE = [0xb4b8bb, 0, 0, .85, 0, .3], BLK = flat(0x1d1f1f, .8, .1), RUBR = flat(0x17181a, .85, 0), LABEL = flat(0xe4e0d6, .5, 0), REDL = flat(0xb03426, .5, 0), GLS = [0x1c2a30, 0, 0, .7, 0, .12],
   LINER = 0xcdb98c, LINER2 = 0xbda878, FILL = 0x8a7450, SOILT = 0x93805c, STONE = 0xada48f, WIRE = 0x9ea6a8, BRASS = [0xb08a3e, 0, 0, .8, 0, .35];
 surf([LINER, LINER2], 'fabric'); surf([STONE, SOILT, FILL], 'tarmac');
 
