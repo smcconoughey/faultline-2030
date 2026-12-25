@@ -106,7 +106,7 @@ impl Human {
             let (b, h) = (f["builder"].as_str().unwrap_or(""), f["hauler"].as_str().unwrap_or(""));
             let want = if builders.len() + queued(b) < if t > 60.0 { 2 } else { 1 } {
                 Some(b)
-            } else if haulers.len() + queued(h) < (5 * has("depot")).min(13) && army.len() >= 2 || haulers.len() + queued(h) < 3 {
+            } else if haulers.len() + queued(h) < (5 * has("depot")).min(13) && army.len() >= 2 || haulers.len() + queued(h) < 4 {
                 Some(h)
             } else {
                 None
@@ -125,7 +125,7 @@ impl Human {
             "turret", "turret", "aa", "factory", "turret", "turret",
         ];
         let earner = ["market", "dropzone", "datacenter", "cyber", "gas", "pit", "uor"].into_iter().find(|r| builds(r));
-        let mut save = if haulers.len() < 5 && army.len() >= 4 && has("depot") > 0 { f["hauler"].as_str().and_then(|h| c.unit(h)).map_or(0, |d| g.cost_for(me, d)) } else { 0 };
+        let mut save = if (haulers.len() < 5 && army.len() >= 4 || haulers.len() < 3 && t > 90.0) && has("depot") > 0 { f["hauler"].as_str().and_then(|h| c.unit(h)).map_or(0, |d| g.cost_for(me, d)) } else { 0 };
         for b in builders.iter().filter(|b| b.order == Order::Idle) {
             let taken = |id: EntityId| builders.iter().any(|o| o.order == (Order::Build { target: id }));
             let job = blds.iter().find(|s| s.construction.is_some() && !taken(s.id)).or_else(|| blds.iter().find(|s| s.construction.is_none() && s.hp * 10 < s.spec.hp * 7 && !taken(s.id)));
@@ -283,6 +283,7 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (map, seed) = (&a[0], a[2].parse::<u32>().unwrap());
     let mins: u64 = a.get(3).and_then(|m| m.parse().ok()).unwrap_or(30);
+    let trace: Option<usize> = std::env::var("TRACE").ok().and_then(|v| v.parse().ok());
     let verbose = std::env::var("ROWS").is_ok();
     let mut seats: Vec<(Faction, String, String, u8)> = Vec::new();
     for (i, s) in a[1].split(',').enumerate() {
@@ -344,13 +345,17 @@ fn main() {
             }
         }
         for e in g.drain_events() {
-            if let GameEvent::EntityDestroyed { owner, catalog_id, building, by, .. } = e {
+            if let GameEvent::EntityDestroyed { owner, catalog_id, building, by, at: spot, .. } = e {
                 if owner >= n || g.players[owner].out_at == Some(g.tick) { continue; }
                 let c = GameCatalog::embedded();
                 let d = catalog_id.as_deref().and_then(|id| if building { c.building(id) } else { c.unit(id) });
                 let v = d.and_then(|d| d["cost"].as_i64()).unwrap_or(0);
                 lost[owner] += v;
                 if let Some((q, _)) = by.filter(|b| b.0 < n) { hurt[owner][q] += v; }
+                if trace == Some(owner) {
+                    let home = (f64::from(g.starts[owner].0) / 1000.0, f64::from(g.starts[owner].1) / 1000.0);
+                    println!("  {:.2} {} by {:?} at {:.0} m", g.tick as f64 / 1800.0, catalog_id.as_deref().unwrap_or("?"), by, gap(home, (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0)));
+                }
                 let real = building && d.is_some_and(|d| d["mine"].is_null() && d["obst"].is_null() && v >= 300);
                 if real && first_bld[owner] == 0 { first_bld[owner] = g.tick; }
                 if let Some(r) = raids[owner].last_mut().filter(|r| g.tick - r.last < 300) {
