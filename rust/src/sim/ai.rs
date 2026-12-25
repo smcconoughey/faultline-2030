@@ -715,12 +715,11 @@ impl Game {
         // One doctrine for the match, never the safe one (JS `A.pick`),
         // weighted by each option's `bot` value so a nation's bot leans on
         // its real-world doctrine (missing weight = 1).
-        let general = self.players[owner].general.as_str();
         let opts: Vec<(String, f64)> = catalog.raw()["choices"][faction]["opts"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|o| o["gen"].as_str().is_none_or(|g| g == general))
+            .filter(|o| self.choice_open(owner, o))
             .filter_map(|o| Some((o["id"].as_str()?, o["bot"].as_f64().unwrap_or(1.0).max(0.0))))
             .filter(|(id, _)| *id != "safe")
             .map(|(id, w)| (id.to_owned(), w))

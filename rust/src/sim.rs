@@ -3398,6 +3398,12 @@ impl Game {
     /// Scripted missions and armies without a general have the whole roster,
     /// signature units aside.
     pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
+        if self.lean(owner) {
+            let general = crate::data::GameCatalog::embedded().general(&self.players[owner].general);
+            if general.and_then(|g| g["without"].as_array()).is_some_and(|w| w.contains(&def["id"])) {
+                return false;
+            }
+        }
         let Some(g) = def["gen"].as_str() else { return true };
         // A general with a force of his own fields whatever it lists.
         if self.smart(owner) {

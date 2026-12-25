@@ -24,6 +24,11 @@ pub fn only(id: &str) -> Vec<&'static Value> {
     own.into_iter().map(|o| o.1).collect()
 }
 
+/// What general `g` goes without, in one line.
+pub fn gap_line(g: &Value) -> Option<String> {
+    Some(s(g, "lacks")).filter(|l| !l.is_empty()).map(|l| format!("Goes without {l}."))
+}
+
 pub fn cat() -> &'static GameCatalog {
     GameCatalog::embedded()
 }
