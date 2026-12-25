@@ -199,7 +199,7 @@ impl Models {
                 continue;
             }
             // What a crew carries comes and goes: never joined.
-            let whole: Vec<&str> = m.parts.iter().map(|p| p.name.as_str()).filter(|n| !matches!(*n, "gear" | "slung")).collect();
+            let whole: Vec<&str> = m.parts.iter().map(|p| p.name.as_str()).filter(|n| !matches!(*n, "gear" | "slung" | "finL" | "finR")).collect();
             let upper: Vec<&str> = whole.iter().copied().filter(|n| !n.starts_with("leg") && !n.starts_with("shin")).collect();
             let sets: Vec<Vec<(usize, Vec3)>> = [whole, upper, vec!["legL", "shinL"], vec!["legR", "shinR"]]
                 .iter()
