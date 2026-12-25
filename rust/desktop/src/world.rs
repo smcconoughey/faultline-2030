@@ -346,7 +346,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         o.x as f32 / 1000.0,
                         o.z as f32 / 1000.0,
                         match o.kind {
-                            ObjectiveKind::Refinery | ObjectiveKind::Port => 11.5,
+                            ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Pad => 11.5,
                             _ => 8.5,
                         },
                     )
@@ -364,7 +364,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Oil sites: a slab each and a road in from the start.
             for (k, o) in g.objectives.iter().enumerate() {
                 let r = match o.kind {
-                    ObjectiveKind::Refinery | ObjectiveKind::Port => 6.0,
+                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Pad => 6.0,
                     ObjectiveKind::Derrick => 2.4,
                     _ => 4.0,
                 };
@@ -1472,7 +1472,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         // What the map comes with is lit already.
-        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot") {
+        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "battery" | "landpad") {
             let half = def.filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)).map(cat::halves);
             let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
             if let Some(p) = fit.door {

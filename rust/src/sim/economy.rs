@@ -254,7 +254,7 @@ impl Game {
         for o in &self.objectives {
             let w = match o.kind {
                 ObjectiveKind::Refinery => VP_REFINERY,
-                ObjectiveKind::Port => VP_PORT,
+                ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Pad => VP_PORT,
                 ObjectiveKind::Landmark => VP_LANDMARK,
                 ObjectiveKind::Derrick | ObjectiveKind::Depot => VP_DERRICK,
             };

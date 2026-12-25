@@ -586,6 +586,10 @@ pub enum ObjectiveKind {
     Landmark,
     /// Data centre: the city's derrick.
     Depot,
+    /// Heavy guns that shell enemies round them for their holder.
+    Battery,
+    /// Landing pad: a heavy vehicle of the holder's nation every so often.
+    Pad,
 }
 
 impl ObjectiveKind {
@@ -597,12 +601,14 @@ impl ObjectiveKind {
             Self::Port => "port",
             Self::Landmark => "landmark",
             Self::Depot => "depot",
+            Self::Battery => "battery",
+            Self::Pad => "landpad",
         }
     }
     /// Kept clear of buildings round the middle, in milli-units.
     pub(crate) fn clear(self) -> i64 {
         match self {
-            Self::Refinery | Self::Port => 7000,
+            Self::Refinery | Self::Port | Self::Battery | Self::Pad => 7000,
             _ => 4000,
         }
     }
@@ -614,6 +620,8 @@ impl ObjectiveKind {
             Self::Port => (5000, 8, 60),
             Self::Landmark => (3500, 6, 0),
             Self::Depot => (3500, 5, 25),
+            Self::Battery => (6000, 12, 0),
+            Self::Pad => (6000, 8, 0),
         }
     }
 }
@@ -1766,6 +1774,8 @@ impl Game {
             (ObjectiveKind::Port, map.ports.iter()),
             (ObjectiveKind::Landmark, map.landmarks.iter()),
             (ObjectiveKind::Depot, map.depots.iter()),
+            (ObjectiveKind::Battery, map.batteries.iter()),
+            (ObjectiveKind::Pad, map.pads.iter()),
         ] {
             for point in points {
                 let (radius, secs, income) = kind.terms();

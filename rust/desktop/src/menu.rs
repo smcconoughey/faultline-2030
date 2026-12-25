@@ -687,7 +687,7 @@ pub fn color_palette(resp: &egui::Response, current: usize, held: &[Option<Holde
 }
 
 /// The sites on a map that can be captured, by kind.
-fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultline_core::data::MapPoint>); 5] {
+fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultline_core::data::MapPoint>); 7] {
     sites::KINDS.map(|k| {
         let pts = match k {
             ObjectiveKind::Derrick => &l.derricks,
@@ -695,6 +695,8 @@ fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultl
             ObjectiveKind::Port => &l.ports,
             ObjectiveKind::Landmark => &l.landmarks,
             ObjectiveKind::Depot => &l.depots,
+            ObjectiveKind::Battery => &l.batteries,
+            ObjectiveKind::Pad => &l.pads,
         };
         (k, pts)
     })

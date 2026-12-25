@@ -3593,7 +3593,12 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         sites::mark(p, o.kind, c, size, col);
         if let Some(d) = ptr.map(|q| q.distance(c)).filter(|d| *d < near) {
             near = d;
-            let desc = if o.kind == ObjectiveKind::Port { "Repairs its holder's ships close by." } else { "" };
+            let desc = match o.kind {
+                ObjectiveKind::Port => "Repairs its holder's ships close by.",
+                ObjectiveKind::Battery => "Shells the holder's enemies far around it.",
+                ObjectiveKind::Pad => "A heavy vehicle lands here for its holder every so often.",
+                _ => "",
+            };
             tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc: desc.into(), ..Default::default() }));
         }
     }
