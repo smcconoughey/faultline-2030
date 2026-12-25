@@ -128,6 +128,7 @@ pub fn works(role: &str) -> Option<(f32, f32)> {
         "mgnest" => (1.9, 0.24),
         "bunker" | "pillbox" => (2.3, 0.3),
         "turret" | "aa" | "tunnel" => (2.1, 0.16),
+        "hillgun" => (2.6, 0.2),
         "traps" => (1.4, 0.1),
         "tower" => (1.7, 0.08),
         "mine" | "ied" => (0.8, 0.05),

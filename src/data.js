@@ -404,7 +404,7 @@ const BR = {
   fb_tow: { size: 2, hp: 3400, cost: 500, time: 9, power: -1, sight: 38, det: 12, up: 1, w: W('missile', 150, 36, 2.4, { proj: 'missile' }) },
   fb_radar: { size: 2, hp: 3000, cost: 400, time: 9, power: -2, sight: 46, det: 34, up: 1, cbr: 95 },
   /* a howitzer dug in to command the ground below; each nation's own gun is set further down */
-  hillgun: { size: 3, hp: 3200, cost: 700, time: 12, power: 0, sight: 32, det: 10, up: 1, req: ['barracks', 'factory'], w: W('arty', 120, 40, 5.5, { splash: 5, minRange: 10, proj: 'arc', hill: 1 }) },
+  hillgun: { size: 3, max: 4, hp: 3200, cost: 700, time: 12, power: 0, sight: 32, det: 10, up: 1, req: ['barracks', 'factory'], w: W('arty', 120, 40, 5.5, { splash: 5, minRange: 10, proj: 'arc', hill: 1 }) },
   heavy: { size: 6, hp: 5500, cost: 1800, time: 26, power: -4, req: 'factory', excl: 'cyber' },
   cyber: { size: 4, hp: 3000, cost: 1600, time: 22, power: -3, req: 'tech', excl: 'heavy', income: 32 },
   pillbox: { size: 2, hp: 3600, cost: 350, time: 8, power: 0, sight: 30, det: 10, req: 'barracks', gar: 4 },

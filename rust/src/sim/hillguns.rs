@@ -90,6 +90,11 @@ impl PartialEq for Rims {
 impl Eq for Rims {}
 
 impl Game {
+    /// How many of this building a player has, sites included (`max`).
+    pub fn owned_count(&self, owner: usize, id: &str) -> u64 {
+        self.entities.values().filter(|e| e.owner == owner && e.catalog_id.as_deref() == Some(id)).count() as u64
+    }
+
     /// Targets for the hill guns with nothing to do. Enemy guns first, then
     /// whatever is near; something driving is hard to hit.
     pub(super) fn hill_targets(&self, snapshot: &BTreeMap<EntityId, Entity>, spot: &tactics::Spot) -> Vec<(EntityId, EntityId)> {
@@ -180,7 +185,7 @@ fn rim_view(m: &crate::terrain::TerrainMap, gun: &Entity, size: i32, half: i32) 
             let low = elevation::ground(m, wx, wz);
             let reach = base * reach_mult(level - low);
             let d2 = distance_sq(gun.x, gun.z, wx, wz) as f64;
-            if level - low >= BELOW && d2 <= reach * reach && open_line(m, gun, level + EYES, (wx, wz), low + 1.0) {
+            if level - low >= BELOW && d2 <= reach * reach && open_line(m, (gun.x, gun.z), level + EYES, (wx, wz), low + 1.0) {
                 out.push((z * size + x) as usize);
             }
         }
@@ -188,12 +193,108 @@ fn rim_view(m: &crate::terrain::TerrainMap, gun: &Entity, size: i32, half: i32) 
     out
 }
 
-fn open_line(m: &crate::terrain::TerrainMap, gun: &Entity, eyes: f64, to: (i32, i32), foot: f64) -> bool {
-    let (dx, dz) = (f64::from(to.0 - gun.x), f64::from(to.1 - gun.z));
+fn open_line(m: &crate::terrain::TerrainMap, from: (i32, i32), eyes: f64, to: (i32, i32), foot: f64) -> bool {
+    let (dx, dz) = (f64::from(to.0 - from.0), f64::from(to.1 - from.1));
     let n = (exact_hypot(dx, dz) / 2000.0).ceil().max(1.0) as i32;
     (1..n).all(|i| {
         let k = f64::from(i) / f64::from(n);
-        let (x, z) = (f64::from(gun.x) + dx * k, f64::from(gun.z) + dz * k);
+        let (x, z) = (f64::from(from.0) + dx * k, f64::from(from.1) + dz * k);
         elevation::ground(m, x as i32, z as i32) <= eyes + (foot - eyes) * k + 0.25
     })
+}
+
+/// How many hill guns a bot wants, and from when on, seconds.
+const BOT_GUNS: usize = 2;
+const BOT_FROM: f64 = 240.0;
+
+type P = (f64, f64);
+
+/// The ground a base's hill guns should command: below the ramp whoever comes
+/// from `foe` has to climb, else out on the way to it.
+fn approach(base: P, foe: P, gate: Option<&levels::Ramp>) -> Vec<P> {
+    let from = gate.map_or(base, |r| r.foot());
+    let (dx, dz) = (foe.0 - from.0, foe.1 - from.1);
+    let n = exact_hypot(dx, dz).max(1.0);
+    let first = if gate.is_some() { 0 } else { 3 };
+    (first..first + 5).map(|k| (from.0 + dx / n * 10.0 * f64::from(k), from.1 + dz / n * 10.0 * f64::from(k))).collect()
+}
+
+impl Game {
+    /// How much of `ways` a gun at `at` would hit from above, in thousandths,
+    /// more for what its observers see. Nothing on level ground.
+    fn hill_worth(&self, spec: &UnitSpec, at: (i32, i32), ways: &[P]) -> i64 {
+        let Some(m) = self.terrain.as_ref() else { return 0 };
+        let up = elevation::ground(m, at.0, at.1);
+        let worth = |p: &P| {
+            let to = ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32);
+            let low = elevation::ground(m, to.0, to.1);
+            let d = (distance_sq(at.0, at.1, to.0, to.1) as f64).sqrt();
+            if up - low < 4.0 || d < dead_ground(spec, up - low) || d > f64::from(spec.range_milli) * reach_mult(up - low) {
+                return 0;
+            }
+            if open_line(m, at, up + EYES, to, low + 1.0) { 300 } else { 100 }
+        };
+        ways.iter().map(worth).sum()
+    }
+
+    fn bot_hill_count(&self, owner: usize) -> usize {
+        self.entities.values().filter(|e| e.owner == owner && is_hill_gun(e)).count()
+    }
+
+    /// Whether the bot should turn this Firebase into a howitzer: it stands
+    /// where one commands the approach.
+    pub(super) fn bot_hill_gun_here(&self, owner: usize, fb: &Entity, base: P, foe: P, gate: Option<&levels::Ramp>) -> bool {
+        let id = format!("{}_hillgun", self.players[owner].faction.key());
+        self.bot_hill_count(owner) < BOT_GUNS
+            && UnitSpec::from_building_catalog(&id).is_some_and(|s| self.hill_worth(&s, (fb.x, fb.z), &approach(base, foe, gate)) >= 600)
+    }
+
+    /// Puts a hill gun, or the Firebase that becomes one, on the edge of the
+    /// bot's own high ground, over the way up. One at a time, two in all, and
+    /// none where the ground is level.
+    pub(super) fn bot_hill_guns(&mut self, owner: usize, builder: Option<EntityId>, base: P, foe: P, gate: Option<&levels::Ramp>, t: f64) {
+        // Looked at every 12 seconds, no two bots at once.
+        let turn = self.tick / u64::from(TICKS_PER_SECOND) % 12 == owner as u64 % 12;
+        let (Some(builder), true) = (builder, turn && t > BOT_FROM && self.bot_hill_count(owner) < BOT_GUNS) else { return };
+        let (catalog, key) = (crate::data::GameCatalog::embedded(), self.players[owner].faction.key());
+        let Some(gun) = catalog.building(&format!("{key}_hillgun")) else { return };
+        let Some(spec) = UnitSpec::from_building_catalog(&format!("{key}_hillgun")) else { return };
+        let up = json_truthy(&gun["up"]);
+        let Some(site) = (if up { catalog.building(&format!("{key}_turret")) } else { Some(gun) }) else { return };
+        let cost = self.cost_for(owner, site) + if up { self.cost_for(owner, gun) } else { 0 };
+        if self.players[owner].credits < cost + 500 || !self.requirements_met(owner, site.get("req")) {
+            return;
+        }
+        let ways = approach(base, foe, gate);
+        // A Firebase up there already, or a site begun, will do.
+        let taken = |e: &Entity| e.owner == owner && e.kind == EntityKind::Building && e.catalog_id.as_deref() == site["id"].as_str() && (e.construction.is_some() || self.hill_worth(&spec, (e.x, e.z), &ways) >= 600);
+        if self.entities.values().any(|e| taken(e)) {
+            return;
+        }
+        let mid = gate.map_or(base, |r| r.top());
+        let r = site["r"].as_f64().unwrap_or(2.0);
+        let mut spots: Vec<(i64, i32, i32)> = Vec::new();
+        for dz in -9..=9 {
+            for dx in -9..=9 {
+                let p = (mid.0 + f64::from(dx) * 4.0, mid.1 + f64::from(dz) * 4.0);
+                let (x, z) = (snap_map_coord((p.0 * 1000.0) as i32), snap_map_coord((p.1 * 1000.0) as i32));
+                if !self.same_level(p, base) || !self.off_ramps(p, r) {
+                    continue;
+                }
+                let worth = self.hill_worth(&spec, (x, z), &ways);
+                if worth >= 600 {
+                    // The nearer the way up, the more of it lies in reach.
+                    let far = (distance_sq(x, z, (ways[0].0 * 1000.0) as i32, (ways[0].1 * 1000.0) as i32) as f64).sqrt() as i64;
+                    spots.push((far / 100 - worth, x, z));
+                }
+            }
+        }
+        spots.sort_unstable();
+        let (fx, fz) = (((foe.0 - mid.0) * 1000.0) as i64, ((foe.1 - mid.1) * 1000.0) as i64);
+        let rot = footprint::facing_toward(fx, fz);
+        if let Some((x, z, rot)) = spots.into_iter().find_map(|(_, x, z)| self.placement_facing(site, x, z, rot).map(|f| (x, z, f))) {
+            let id = site["id"].as_str().unwrap_or_default().to_owned();
+            let _ = self.command(owner, Command::Construct { builders: vec![builder], building_id: id, x, z, rot });
+        }
+    }
 }

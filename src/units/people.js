@@ -104,11 +104,13 @@ const DO = [
 const SKINS = [0xc8946c, 0x8d5a3a, 0xd8aa84, 0xa8744c]; let turn = 0;
 const tone = c => (Array.isArray(c) ? c[0] : c);
 export function deckhand(b, x, y, z, coat, hat, o = {}) {
-  const c = tone(coat), h = tone(hat), k = Math.abs(Math.round(x * 7.3 + z * 11.7 + (c & 15))) % 4, S = o.scale || .225, bright = (h >> 16) > 190, ry = o.ry ?? (x * 3.1 + z * 1.7) % 6.28;
-  stamp(b, 'd' + [c, h, k], m => {
-    const J = skeleton({ ...WALK, hands: Object.fromEntries(Object.entries(DO[k].hands).map(([n, q]) => [n, { ...q, f: unit(q.f), n: unit(q.n) }])) }); body(m, J, { top: c, legs: 0x2f3338, jacket: { hem: .08, loose: .02, cuff: .045, girth: 1.06 }, leg: { pocket: 0, loose: .02, cut: .02, leg: .05 }, boot: { hex: 0x1c1b1a, shaft: .04, h: .066 }, h: .068, crease: 0, lite: 1 });
+  const c = tone(coat), h = tone(hat), k = o.pose ?? Math.abs(Math.round(x * 7.3 + z * 11.7 + (c & 15))) % 4, S = o.scale || .225, bright = (h >> 16) > 190, ry = o.ry ?? (x * 3.1 + z * 1.7) % 6.28;
+  stamp(b, 'd' + [c, h, k, o.legs, o.vest, o.cell], m => {
+    const J = skeleton({ ...WALK, hands: Object.fromEntries(Object.entries(DO[k].hands).map(([n, q]) => [n, { ...q, f: unit(q.f), n: unit(q.n) }])) }); body(m, J, { top: c, legs: o.legs ?? 0x2f3338, jacket: { hem: .08, loose: .02, cuff: .045, girth: 1.06 }, leg: { pocket: 0, loose: .02, cut: .02, leg: .05 }, boot: { hex: 0x1c1b1a, shaft: .04, h: .066 }, h: o.cell ?? .068, crease: 0, lite: 1 });
     for (const n of ['L', 'R']) { const q = J[n], d = unit(sub(q.wrist, q.elbow)); carry(m, frame(add(q.wrist, d, .04)), () => m.sph(.045, 0, 0, 0, SKINS[k], { seg: 5, sy: 1.2 })); }
-    head(m, J, { skin: SKINS[k], lite: 1, noears: 1 }); shell(m, J, { hex: h, edge: th => rimAt(HC, .03 + (bright ? .008 : 0) * Math.cos(th), .1), off: () => (bright ? .024 : .013), nl: 12, nr: 4, rough: bright ? .4 : .9 }); if (bright) carry(m, J.F.head, () => m.cyl(.125, .01, 0, .042, .018, h, { seg: 10, rough: .4 }));
+    head(m, J, { skin: SKINS[k], lite: 1, noears: 1 }); shell(m, J, { hex: h, edge: th => rimAt(HC, .03 + (bright ? .008 : 0) * Math.cos(th), .1), off: () => (o.vest ? .03 : bright ? .024 : .013), nl: 12, nr: 4, rough: bright ? .4 : .9 }); if (bright) carry(m, J.F.head, () => m.cyl(.125, .01, 0, .042, .018, h, { seg: 10, rough: .4 }));
+    /* body armour with its pouches, headset under the helmet */
+    if (o.vest) carry(m, J.F.chest, () => { m.box(.35, .33, .29, 0, .17, .01, o.vest, { bevel: .05 }); for (const x of [-.1, 0, .1]) m.box(.085, .13, .05, x, .08, .17, o.vest, { bevel: 0 }); m.box(.24, .26, .1, 0, .2, -.17, o.vest, { bevel: .03 }); for (const q of [-1, 1]) m.box(.07, .03, .3, q * .12, .36, 0, o.vest, { bevel: 0 }); }); if (o.vest) for (const q of [-1, 1]) carry(m, J.F.head, () => m.box(.035, .08, .06, q * .1, -.01, 0, 0x26282a, { bevel: 0 }));
     if ((c >> 16) > 190) { ring(m, J.skin, at(J.F.chest, 0, .2, 0), at(J.F.chest, 0, .15, 0), 0xe8e8dc, { cap: .24, n: 10, off: .014, rough: .3 }); }
   }, new THREE.Matrix4().makeRotationY(ry).scale(new THREE.Vector3(S, S, S)).setPosition(x, y, z));
 }

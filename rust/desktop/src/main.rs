@@ -38,6 +38,7 @@ mod flights;
 mod fx;
 mod glyph;
 mod gait;
+mod hillring;
 mod hosting;
 mod hud;
 mod hudshots;
