@@ -120,22 +120,32 @@ def bough():
     """A whole spruce bough: stem along x, side twigs swept forward, long ones near the trunk."""
     cv = tile()
     twigs = []
-    n = 6
+    n = 9
     for i in range(n):
-        t = .05 + i * .125
+        t = .04 + i * .098
         for s in (-1, 1):
             u = t + (.06 if s > 0 else 0) + rr(-.012, .012)
-            L = (S * .5) * min(1, .55 + u * 2.4) * (1 - max(0, u - .22) / .78 * .72) * rr(.86, 1.08)
-            twigs.append((u, s, s * rr(46, 58) * (1 - .22 * u), L))
-    for (u, s, a, L) in twigs:                                    # a darker layer below
-        put(cv, FIR[rnd.choice([0, 2, 5])], axis(max(0, u - .04)), a * 1.12, L * .92, light=.5, shadow=0)
-    stem(cv, [axis(i / 12) for i in range(13)], 17)
+            L = (S * .46) * min(1, .6 + u * 2.4) * (1 - max(0, u - .16) / .84 * .84) * rr(.72, 1.14)
+            twigs.append((u, s, s * rr(40, 56) * (1 - .22 * u), L))
+    for (u, s, a, L) in twigs[::2]:                               # a dark layer below, seen between the twigs
+        put(cv, FIR[rnd.choice([0, 2, 5])], axis(max(0, u - .04)), a * 1.08, L * .84, light=.34, shadow=0)
+    stem(cv, [axis(i / 12) for i in range(13)], 15)
+    thin = slim(FIR[1], .62)
     for (u, s, a, L) in twigs:
-        put(cv, FIR[rnd.choice([0, 2, 4, 5, 5])], axis(u), a, L, light=rr(.85, 1.15), shadow=.6)
-    for t, L in ((.3, .4), (.5, .36), (.66, .34)):
-        put(cv, FIR[1], axis(t), rr(-9, 9), S * L * .7, light=1.12)
-    put(cv, FIR[4], axis(.62), rr(-3, 3), S * .4, light=1.1)
+        lit = rr(.9, 1.2)
+        put(cv, thin, axis(u), a, L, light=lit, shadow=.8)
+        p = axis(u)
+        for q, da in ((.3, 34), (.34, -34), (.58, 28), (.6, -28)):  # its own shoots, shorter toward the tip
+            at = (p[0] + math.cos(math.radians(a)) * L * q, p[1] + math.sin(math.radians(a)) * L * q)
+            put(cv, thin, at, a + da, L * (.52 - q * .42), light=lit * .94, shadow=.5)
+    for t in (.36, .52, .66, .78):
+        put(cv, thin, axis(t), rr(-7, 7), S * .22, light=1.2, shadow=.6)
     return cv, twigs
+
+
+def slim(piece, k):
+    im, f = piece
+    return im.resize((max(2, int(im.width * k)), im.height), Image.LANCZOS), (f[0] * k, f[1])
 
 
 def snowed(cv, twigs):
@@ -156,10 +166,10 @@ def snowed(cv, twigs):
             k += w * .6 / L
     for t, s, ang, L in twigs:
         p = axis(t)
-        pad((p[0] + math.cos(math.radians(ang)) * L * .1, p[1] + math.sin(math.radians(ang)) * L * .1), ang, L * .74, 36)
+        pad((p[0] + math.cos(math.radians(ang)) * L * .1, p[1] + math.sin(math.radians(ang)) * L * .1), ang, L * .7, 21)
         for q, da in ((.42, 38), (.42, -38)):
-            pad((p[0] + math.cos(math.radians(ang)) * L * q, p[1] + math.sin(math.radians(ang)) * L * q), ang + da, L * .3, 25)
-    pad(axis(.12), 0, S * .78, 52)
+            pad((p[0] + math.cos(math.radians(ang)) * L * q, p[1] + math.sin(math.radians(ang)) * L * q), ang + da, L * .26, 13)
+    pad(axis(.1), 0, S * .74, 30)
     cover = blur(np.array(top).astype(np.float32) / 255, 7)
     cover = np.clip((cover - .42) / .2, 0, 1)
     thick = blur(np.array(top).astype(np.float32) / 255, 13) * .6 + blur(cover, 5) * .4
