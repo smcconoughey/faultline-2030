@@ -1476,6 +1476,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
         inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne || time - v.recoil_at < 0.5 { 0.5 } else { 0.0 });
+        if building && e.construction.is_none() {
+            // How badly it is hit, in fifteen steps, for the marks on it (fs_model).
+            inst.m[0][3] += 4.0 * ((1.0 - e.hp as f32 / e.spec.hp.max(1) as f32).clamp(0.0, 1.0) * 15.0).round();
+        }
         if !building {
             // No two look alike: its own number, dirt and patched plate.
             inst.tint[3] = (e.id as u32 % 62) as f32 / 62.0 * 0.4;
