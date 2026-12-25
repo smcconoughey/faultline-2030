@@ -51,6 +51,7 @@ export const VALLEY = {
     ],
     refineries: [...both(s => [s * 74, -60])],
     forts: [...both(s => [s * 30, -140])],
+    pads: [...both(s => [s * 128, -100])], // canyon floor, between the ramps of two neighbours
   },
   center: {
     basins: [[0, 0, 190, 112, 0]],

@@ -1879,6 +1879,7 @@ impl Game {
             }
             if !hot {
                 self.bot_help(owner, a, &army, base, t);
+                self.bot_pads(owner, a, &army, base, t);
             }
         }
         if self.tick % 90 < 15 {
@@ -1936,10 +1937,10 @@ impl Game {
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {
-                    // A refinery is worth a longer walk.
+                    // A refinery or a reinforcement pad is worth a longer walk.
                     let far = |o: &Objective| {
                         dist(f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0, base.0, base.1)
-                            * if o.kind == ObjectiveKind::Refinery { 0.7 } else { 1.0 }
+                            * if matches!(o.kind, ObjectiveKind::Refinery | ObjectiveKind::Pad) { 0.7 } else { 1.0 }
                     };
                     far(p).total_cmp(&far(q))
                 })

@@ -20,6 +20,7 @@ mod economy;
 mod autonomy;
 pub mod fleet;
 mod cargo;
+pub mod landpad;
 mod losses;
 mod civ;
 mod defense;
@@ -352,12 +353,19 @@ impl UnitSpec {
         self.main_hits(t) || self.second_hits(t)
     }
 
+    /// A gun beside a mortar covers what is too close for the mortar.
+    fn guards_close(&self) -> bool {
+        self.min_range_milli > 0 && self.secondary_damage > 0 && !self.secondary_hard
+    }
+
     /// The mount to use on `t`: the main weapon, unless only the second one
     /// can hurt it or reach it from here.
     pub(crate) fn armed_for(&self, t: &Entity, dist_sq: i64) -> Self {
         let main = self.main_hits(t);
+        // Out of the main weapon's reach, or too close for it.
         let beyond = dist_sq > i64::from(self.range_milli).pow(2)
-            && self.secondary_range_milli > self.range_milli;
+            && self.secondary_range_milli > self.range_milli
+            || self.guards_close() && dist_sq < i64::from(self.min_range_milli).pow(2);
         let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
         if !self.second_hits(t) || (main && !beyond && !hard) {
             return *self;
@@ -586,6 +594,10 @@ pub enum ObjectiveKind {
     Landmark,
     /// Data centre: the city's derrick.
     Depot,
+    /// Heavy guns that shell enemies round them for their holder.
+    Battery,
+    /// Landing pad: a heavy vehicle of the holder's nation every so often.
+    Pad,
 }
 
 impl ObjectiveKind {
@@ -597,12 +609,14 @@ impl ObjectiveKind {
             Self::Port => "port",
             Self::Landmark => "landmark",
             Self::Depot => "depot",
+            Self::Battery => "battery",
+            Self::Pad => "landpad",
         }
     }
     /// Kept clear of buildings round the middle, in milli-units.
     pub(crate) fn clear(self) -> i64 {
         match self {
-            Self::Refinery | Self::Port => 7000,
+            Self::Refinery | Self::Port | Self::Battery | Self::Pad => 7000,
             _ => 4000,
         }
     }
@@ -614,6 +628,8 @@ impl ObjectiveKind {
             Self::Port => (5000, 8, 60),
             Self::Landmark => (3500, 6, 0),
             Self::Depot => (3500, 5, 25),
+            Self::Battery => (6000, 12, 0),
+            Self::Pad => (6000, 8, 0),
         }
     }
 }
@@ -1036,6 +1052,12 @@ pub enum Command {
         x: i32,
         z: i32,
     },
+    /// Where the vehicles landed at a reinforcement pad drive to.
+    RallyPad {
+        pad: u32,
+        x: i32,
+        z: i32,
+    },
     /// Sell a building for half its price.
     Sell {
         building: EntityId,
@@ -1307,6 +1329,12 @@ pub struct Game {
     /// Strike plans of robotic forces, by seat (see `fleet.rs`).
     #[serde(default)]
     pub fleets: BTreeMap<usize, fleet::Fleet>,
+    /// Clocks of the reinforcement pads by site, and the helicopters out for
+    /// them (see `landpad.rs`).
+    #[serde(default)]
+    pub pads: BTreeMap<u32, landpad::Pad>,
+    #[serde(default)]
+    pub lifts: Vec<landpad::Lift>,
     next_id: EntityId,
 }
 
@@ -1470,6 +1498,14 @@ pub enum GameEvent {
         amount: i32,
         at: (i32, i32),
     },
+    /// A helicopter set out for a reinforcement pad.
+    LiftInbound { owner: usize, pad: u32 },
+    /// It set its vehicle down.
+    LiftLanded { owner: usize, pad: u32, id: EntityId, unit_id: String, at: (i32, i32) },
+    /// It was shot down with the vehicle still on the sling.
+    LiftLost { owner: usize, pad: u32, unit_id: String, at: (i32, i32) },
+    /// The pad was lost before it got there: it turned back.
+    LiftTurned { owner: usize, pad: u32 },
     /// A unit left the map (supply flights).
     Departed {
         id: EntityId,
@@ -1722,6 +1758,8 @@ impl Game {
             bridge_falls: Vec::new(),
             no_openings: false,
             fleets: BTreeMap::new(),
+            pads: BTreeMap::new(),
+            lifts: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1766,6 +1804,8 @@ impl Game {
             (ObjectiveKind::Port, map.ports.iter()),
             (ObjectiveKind::Landmark, map.landmarks.iter()),
             (ObjectiveKind::Depot, map.depots.iter()),
+            (ObjectiveKind::Battery, map.batteries.iter()),
+            (ObjectiveKind::Pad, map.pads.iter()),
         ] {
             for point in points {
                 let (radius, secs, income) = kind.terms();
@@ -2146,6 +2186,7 @@ impl Game {
             Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
+            Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
             Command::Choose { id } => self.choose(owner, &id),
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
@@ -2210,6 +2251,7 @@ impl Game {
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
+                    | Command::RallyPad { .. }
                     | Command::Sell { .. }
                     | Command::Choose { .. }
                     | Command::Kit { .. }
@@ -3054,7 +3096,7 @@ impl Game {
                     continue;
                 }
                 let dd = (distance_sq(e.x, e.z, t.x, t.z) as f64).sqrt();
-                if dd < f64::from(e.spec.min_range_milli) {
+                if dd < f64::from(e.spec.min_range_milli) && !(e.spec.guards_close() && e.spec.second_hits(t)) {
                     continue;
                 }
                 // High ground: a garrison can only take shots it has, in
@@ -4764,6 +4806,7 @@ impl Game {
         self.update_bonus();
         if self.map.is_some() {
             self.update_cargo();
+            self.update_pads();
         }
         self.update_doctrines();
         self.update_economy();
@@ -4872,6 +4915,9 @@ impl Game {
     /// stands, the Treasury pays back a share (`refund`, thousandths) of
     /// whatever the enemy destroys.
     fn refund_loss(&mut self, dead: &Entity) {
+        if landpad::free_of_supply(abilities::unit_def(dead)) {
+            return;
+        }
         let catalog = crate::data::GameCatalog::embedded();
         let share = self
             .entities
@@ -4937,7 +4983,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 6;
+        const EDITION: u64 = 7;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5287,6 +5333,9 @@ impl Game {
             mix(&mut h, site.income as u64);
             mix(&mut h, site.owner.map_or(u64::MAX, |p| p as u64));
             mix(&mut h, u64::from(site.income_ticks));
+        }
+        if !self.pads.is_empty() {
+            mix_text(&mut h, &format!("{:?}{:?}", self.pads, self.lifts));
         }
         mix(&mut h, self.piles.len() as u64);
         for pile in &self.piles {

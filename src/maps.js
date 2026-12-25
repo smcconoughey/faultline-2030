@@ -146,6 +146,7 @@ export const MAPS = [
       towns: [[62, -70, 15, 6], [130, -182, 13, 4]],
       piles: [[-30, -204], [34, -204], [72, -98], [-14, -66], [142, -168]],
       derricks: [[58, -52], [118, -150]],
+      pads: [[48, -92]],
     },
     center: { towns: [[0, 0, 42, 22]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.4]] },
   },
@@ -422,16 +423,16 @@ export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 MAPS.push(SF);
 
 function expand(def) {
-  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], ports: [], landmarks: [], depots: [] };
+  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], ports: [], landmarks: [], depots: [], batteries: [], pads: [] };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots'])
+    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots', 'batteries', 'pads'])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots', 'batteries', 'pads']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
@@ -639,7 +640,7 @@ export function buildMap(def, opts = {}) {
   };
   /* level at the height of the hill they stand on */
   const siteRise = s => [...s, coast ? riseAt(s[0], s[1], Math.round((s[1] + HALF) / CS) * V + Math.round((s[0] + HALF) / CS)) : 0];
-  const sites = [...X.ports.map(p => [p[0], p[1], 13, def.paved ? 30 : 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
+  const sites = [...X.ports.map(p => [p[0], p[1], 13, def.paved ? 30 : 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8]), ...X.batteries.map(p => [p[0], p[1], 12, 11]), ...X.pads.map(p => [p[0], p[1], 13, 12]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
   const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
     const n1 = kal(x, z, .011), n2 = kal(x, z, .045), wob = (vnoise(x * .07 + 9, z * .07 + 4) - .5);

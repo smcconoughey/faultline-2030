@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { MB, surf } from './kit.js';
 import { HP, TAU, mkRng } from './util.js';
 import { flag } from './models_bld.js';
+import { battery } from './buildings/battery.js';
+import { landpad } from './buildings/landpad.js';
 
 /* ---------- San Francisco ----------
    Front on +z, y up. Windows are single panes, a third of them lit: at night they are the light. The desktop draws a room
@@ -598,4 +600,4 @@ function datacenter(b) {
   const R = 3.38, posts = []; for (const [ax, az, cx, cz] of [[-R, R, -.9, R], [.9, R, R, R], [R, R, R, -R], [R, -R, -R, -R], [-R, -R, -R, R]]) { const L = Math.hypot(cx - ax, cz - az), m = Math.max(1, Math.round(L / 1.7)); for (let i = 0; i <= m; i++) posts.push([ax + (cx - ax) * i / m, az + (cz - az) * i / m]); for (const y of [.75, 1.55]) G.rod([ax, T + y, az], [cx, T + y, cz], .03, 0x80878a, { seg: 3 }); } for (const [x, z] of posts) G.block(.08, 1.7, .08, x, T, z, 0x80878a); for (const e of [-1, 1]) G.block(.26, 1.8, .26, e * .9, T, R, STONE2);
   mast(G, -3.0, T, 2.9, 4.6, 2); b.at(2.6, T, 2.6, 0, () => flag(b, 4.8, 1.4)); b.meta.h = 5;
 }
-export const SITES = { port, landmark, depot: datacenter };
+export const SITES = { port, landmark, depot: datacenter, battery, landpad };
