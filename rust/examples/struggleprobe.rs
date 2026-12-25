@@ -294,8 +294,8 @@ fn cpu() -> f64 {
 /// start has within 45 and 92 m, on every map.
 fn room(only: Option<&String>) {
     let c = GameCatalog::embedded();
-    let maps = c.raw()["maps"].as_object().expect("maps");
-    for (id, d) in maps.iter().filter(|(id, _)| only.is_none_or(|o| o == *id)) {
+    let maps = c.raw()["maps"].as_array().expect("maps");
+    for (id, d) in maps.iter().filter_map(|d| Some((d["id"].as_str()?, d))).filter(|(id, _)| only.is_none_or(|o| o == id)) {
         let n = d["players"].as_u64().unwrap_or(2) as usize;
         let players = (0..n).map(|i| PlayerConfig { faction: Faction::Meridian, team: i as u8, starting_credits: 5000 }).collect();
         let Ok(g) = Game::new_on_map_at(Config { seed: 1, half_extent_milli: 1, players }, id, &(0..n).map(Some).collect::<Vec<_>>()) else {
