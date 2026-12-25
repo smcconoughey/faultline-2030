@@ -75,7 +75,7 @@ const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7, r_atlant: .8 };
 const SIDE = { c_chinook: [.486, .396, .2, .015, .19], k_md500: [.555, .46, .7, .015], r_ka52: [.42, .4, .7, .02], m_kj500: [.388, .22, .8, .012], r_atlant: [.39, .74, .6, .02, .56] };
 
 /* wing marks that need another spot or size: [span share, largest radius as a share of the half-span] */
-const WING = { c_f35: [.67, .085], b_f35b: [.66, .125] };
+const WING = { c_f35: [.67, .085], c_f47: [.5, .08], b_f35b: [.66, .125] };
 
 export function livery(b, def) {
   if (def.armor === 'inf' || !b.parts.has('body')) return; const id = def.id, n = nation(def.f);

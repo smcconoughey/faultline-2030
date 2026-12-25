@@ -97,6 +97,9 @@ pub struct Tactics {
     /// Command vehicle aura: 10% less damage, reloads 15% faster.
     #[serde(default)]
     pub cmd_until: u64,
+    /// An F-47 leads this uncrewed jet: see `wingmen.rs`.
+    #[serde(default)]
+    pub lead_until: u64,
     /// Jammer van concealment.
     #[serde(default)]
     pub cloak_until: u64,
@@ -215,6 +218,9 @@ impl Spot {
         if d.is_some_and(|d| has(&d["hull"])) && self.tick.saturating_sub(src.still_since) > 3 * TPS {
             r = r * 1100 / 1000;
         }
+        if src.tac.lead_until > self.tick {
+            r = r * wingmen::LED_RANGE / 1000;
+        }
         r
     }
 
@@ -236,6 +242,9 @@ impl Spot {
             {
                 m = m * 800 / 1000;
             }
+        }
+        if src.tac.lead_until > tick {
+            m = m * wingmen::LED_DAMAGE / 1000;
         }
         let team = self.teams[src.owner];
         // Anything your side marked itself (scouts, snipers, scans) is
