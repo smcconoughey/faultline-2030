@@ -96,11 +96,11 @@ impl Gun {
         Self { face, aim: None, target: None, ready: 0, salvo: 0, fired_at: None, hush_until: 0, crew: None, order: None }
     }
 
-    /// Lay off. What is left of a salvo is lost with it.
+    /// Lay off. A salvo cut short only has the empty barrels to load.
     fn cease(&mut self) {
         if self.salvo > 0 {
+            self.ready = RELOAD / u16::from(BARRELS) * u16::from(self.salvo);
             self.salvo = 0;
-            self.ready = RELOAD;
         }
         self.aim = None;
         self.target = None;
