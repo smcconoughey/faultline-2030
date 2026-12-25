@@ -410,9 +410,11 @@ struct Desk {
     report: Option<Report>,
     /// By speaker (the announcer or a class of unit) and topic.
     told: HashMap<(&'static str, &'static str), Told>,
-    /// When the last answer ends, and the order the units now selected
-    /// answered last.
+    /// When the last answer ends.
     answered: Option<Instant>,
+    /// When the units now selected answered to being picked, and the order
+    /// they answered last.
+    hailed: Option<Instant>,
     obeyed: Option<&'static str>,
     /// When the last unit's line of any kind ends, and the last report began.
     talked: Option<Instant>,
@@ -445,6 +447,10 @@ const REPORT_WAIT: (f32, f32) = (0.5, 3.0);
 /// Seconds after an answer before a selection is answered again, or a further
 /// order to the units that gave it.
 const REST: f32 = 4.0;
+/// The same from one move to the next.
+const MARCH: f32 = 15.0;
+/// Units that answered to being picked this short a time ago go without a word.
+const HAIL: f32 = 3.0;
 /// The same units picked again within this time say nothing.
 const AGAIN: f32 = 40.0;
 
@@ -462,6 +468,7 @@ fn desk<R>(m: &Match, f: impl FnOnce(&mut Desk) -> R) -> R {
             report: None,
             told: HashMap::new(),
             answered: None,
+            hailed: None,
             obeyed: None,
             talked: None,
             reported: None,
@@ -608,18 +615,25 @@ impl Desk {
 
     /// One of `ids` answers, and whoever was answering is cut short. The first
     /// order to a selection is answered at once, and the first that is more than
-    /// a move; further orders, and the next selection, only after a rest.
+    /// a move; further orders, and the next selection, only after a rest. A move
+    /// right after "yes?" needs no second answer.
     /// False if none of them can be heard.
     fn answer(&mut self, m: &Match, ids: &[EntityId], when: &'static str) -> bool {
         if !prefs::get().replies || self.closed {
             return false;
         }
         let Some((id, key)) = spokesman(m, ids, when) else { return false };
-        let first = when != "select" && self.obeyed.is_none_or(|last| last != when && when != "move");
-        if !first && self.answered.is_some_and(|t| age(t) < REST) {
+        let rest = match (when, self.obeyed) {
+            ("move", None) if self.hailed.is_some_and(|t| age(t) < HAIL) => return true,
+            ("move", Some("move")) => MARCH,
+            ("select", _) | ("move" | "capture", Some(_)) => REST,
+            (_, Some(last)) if last == when => REST,
+            _ => 0.0,
+        };
+        if self.answered.is_some_and(|t| age(t) < rest) {
             return true;
         }
-        let replies = |t: &Talk| matches!(t.when, "select" | "move" | "attack" | "work");
+        let replies = |t: &Talk| matches!(t.when, "select" | "move" | "capture" | "attack" | "work");
         self.talk.retain(|t| {
             let cut = replies(t) || t.id == id;
             if cut {
@@ -629,7 +643,7 @@ impl Desk {
         });
         if self.call(m, id, &key, when) {
             self.answered = self.talk.last().map(|t| t.until);
-            self.obeyed = (when != "select").then_some(when);
+            (self.hailed, self.obeyed) = if when == "select" { (Some(Instant::now()), None) } else { (None, Some(when)) };
         }
         true
     }
@@ -770,12 +784,13 @@ pub fn ask(c: &Command) -> Option<(&'static str, Vec<EntityId>)> {
         Command::Move { ids, .. }
         | Command::AttackMove { ids, .. }
         | Command::Guard { ids, .. }
-        | Command::Capture { ids, .. }
         | Command::Haul { ids, .. }
         | Command::Enter { ids, .. }
         | Command::Mission { ids, .. }
         | Command::Convert { ids, .. }
         | Command::Aim { ids, .. } => ("move", ids),
+        // Has no wordings of its own: they say what they say to a move.
+        Command::Capture { ids, .. } => ("capture", ids),
         _ => return None,
     };
     Some((when, ids.clone()))
@@ -1093,7 +1108,7 @@ pub fn tend(m: Option<&Match>) {
             let fresh = m.sel.iter().any(|id| !d.sel.contains(id));
             d.sel.clone_from(&m.sel);
             if fresh && !m.spectate {
-                d.obeyed = None;
+                (d.hailed, d.obeyed) = (None, None);
                 let now = Instant::now();
                 d.picked.retain(|_, t| now.duration_since(*t).as_secs_f32() < AGAIN);
                 let again = m.sel.iter().filter(|id| d.picked.contains_key(id)).count();
