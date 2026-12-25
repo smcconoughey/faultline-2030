@@ -12,9 +12,15 @@ const N: usize = 96;
 
 /// Reach and dead ground from a spot, by angle, and the most height adds.
 struct Lay {
-    reach: Vec<(f32, bool)>,
+    reach: Vec<f32>,
     dead: Vec<f32>,
-    best: Option<(usize, f32)>,
+    base: f32,
+    best: Option<usize>,
+}
+
+/// The least or most of each value and those up to `k` steps either side.
+fn near(v: &[f32], k: usize, pick: fn(f32, f32) -> f32) -> Vec<f32> {
+    (0..v.len()).map(|i| (0..=2 * k).map(|d| v[(i + v.len() + d - k) % v.len()]).fold(v[i], pick)).collect()
 }
 
 fn turn(i: usize) -> (f32, f32) {
@@ -24,22 +30,23 @@ fn turn(i: usize) -> (f32, f32) {
 fn lay(g: &Game, spec: &UnitSpec, (x, z): (f32, f32)) -> Lay {
     let height = |x: f32, z: f32| g.terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32).unwrap_or(0.0).max(0.0);
     let (h0, base) = (height(x, z), spec.range_milli as f32 / 1000.0);
-    let mut out = Lay { reach: Vec::with_capacity(N), dead: Vec::with_capacity(N), best: None };
     let far = |from: f32, to: f32, ok: &dyn Fn(f32, f64) -> bool, (s, c): (f32, f32)| {
         let n = ((from - to) / 0.5).ceil() as i32;
         (0..n).map(|k| from - k as f32 * 0.5).find(|r| ok(*r, h0 - height(x + c * r, z + s * r))).unwrap_or(to)
     };
     let min = spec.min_range_milli as f32 / 1000.0;
-    for i in 0..N {
-        let r = far(base * hillguns::reach_mult(hillguns::TOP) as f32, base, &|r, dh| r <= base * hillguns::reach_mult(dh) as f32, turn(i));
-        out.reach.push((r, r > base * 1.02));
-        if r > out.best.map_or(base * 1.02, |b| b.1) {
-            out.best = Some((i, r));
-        }
-        let most = hillguns::dead_ground(spec, hillguns::TOP) as f32 / 1000.0;
-        out.dead.push(far(most, min, &|r, dh| r < hillguns::dead_ground(spec, dh) as f32 / 1000.0, turn(i)));
-    }
-    out
+    let (top, most) = (base * hillguns::reach_mult(hillguns::TOP) as f32, hillguns::dead_ground(spec, hillguns::TOP) as f32 / 1000.0);
+    let reach: Vec<f32> = (0..N).map(|i| far(top, base, &|r, dh| r <= base * hillguns::reach_mult(dh) as f32, turn(i))).collect();
+    let dead: Vec<f32> = (0..N).map(|i| far(most, min, &|r, dh| r < hillguns::dead_ground(spec, dh) as f32 / 1000.0, turn(i))).collect();
+    // Splinters of reach across a gully, and gaps in the dead ground, are left out.
+    let reach = near(&near(&reach, 2, f32::min), 2, f32::max);
+    let dead = near(&near(&dead, 1, f32::max), 1, f32::min);
+    let best = (0..N).filter(|i| reach[*i] > base * 1.02).max_by(|a, b| reach[*a].total_cmp(&reach[*b]));
+    Lay { reach, dead, base, best }
+}
+
+fn closed(v: &[Pos2]) -> Vec<Pos2> {
+    v.iter().chain(v.first()).copied().collect()
 }
 
 /// Draws both rings over the ground. `y` is the height the ground is drawn at.
@@ -65,16 +72,14 @@ pub fn draw(p: &egui::Painter, g: &Game, spec: &UnitSpec, at: (f32, f32), own: b
             mesh.add_triangle(0, 1 + i, 1 + (i + 1) % N as u32);
         }
         p.add(Shape::mesh(mesh));
-        for i in (0..N).step_by(2) {
-            p.line_segment([rim[i], rim[i + 1]], Stroke::new(3.0, theme::hexa(0x00000070)));
-            p.line_segment([rim[i], rim[i + 1]], Stroke::new(1.6, red));
-        }
+        p.extend(Shape::dashed_line(&closed(&rim), Stroke::new(3.0, theme::hexa(0x00000070)), 9.0, 6.0));
+        p.extend(Shape::dashed_line(&closed(&rim), Stroke::new(1.6, red), 9.0, 6.0));
         let low = rim.iter().copied().fold(rim[0], |a, q| if q.y > a.y { q } else { a });
         theme::paint_shadowed(p, &theme::txt("DEAD GROUND", theme::font(theme::W::Bold, 9.5), red).spaced(0.08), low + Vec2::new(0.0, 5.0), Align2::CENTER_TOP);
     }
-    let Some(rim) = (0..N).map(|i| on(i, l.reach[i].0)).collect::<Option<Vec<Pos2>>>() else { return };
+    let Some(rim) = (0..N).map(|i| on(i, l.reach[i])).collect::<Option<Vec<Pos2>>>() else { return };
     let plain = if own { theme::hexa(0xffffffa0) } else { theme::hexa(0xff8070a0) };
-    let seg = |i: usize| ([rim[i], rim[(i + 1) % N]], l.reach[i].1 || l.reach[(i + 1) % N].1);
+    let seg = |i: usize| ([rim[i], rim[(i + 1) % N]], l.reach[i].max(l.reach[(i + 1) % N]) > l.base * 1.02);
     for i in 0..N {
         p.line_segment(seg(i).0, Stroke::new(3.0, theme::hexa(0x00000070)));
     }
@@ -82,15 +87,14 @@ pub fn draw(p: &egui::Painter, g: &Game, spec: &UnitSpec, at: (f32, f32), own: b
         let (s, up) = seg(i);
         p.line_segment(s, if up { Stroke::new(2.2, theme::GOLD) } else { Stroke::new(1.4, plain) });
     }
-    if let Some((i, r)) = l.best {
+    if let Some(i) = l.best {
         // The reach it would have on level ground, to compare.
-        let base = spec.range_milli as f32 / 1000.0;
-        if let Some(flat) = (0..N).map(|i| on(i, base)).collect::<Option<Vec<Pos2>>>() {
-            for i in (0..N).step_by(2).filter(|i| l.reach[*i].1) {
-                p.line_segment([flat[i], flat[i + 1]], Stroke::new(1.2, theme::hexa(0xffffff70)));
+        for k in (0..N).filter(|k| l.reach[*k] > l.base * 1.02) {
+            if let (Some(a), Some(b)) = (on(k, l.base), on((k + 1) % N, l.base)) {
+                p.extend(Shape::dashed_line(&[a, b], Stroke::new(1.2, theme::hexa(0xffffff80)), 5.0, 7.0));
             }
         }
-        let t = format!("▲ +{:.0}% RANGE", (r / base - 1.0) * 100.0);
+        let t = format!("▲ +{:.0}% RANGE", (l.reach[i] / l.base - 1.0) * 100.0);
         theme::paint_shadowed(p, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), theme::GOLD).spaced(0.08), rim[i] + Vec2::new(0.0, -8.0), Align2::CENTER_BOTTOM);
     }
 }

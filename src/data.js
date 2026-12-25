@@ -455,7 +455,7 @@ const BINFO = {
   dropzone: ['Late economy', 'A cargo flight delivers $1,200 every 90 seconds. The aircraft can be shot down on the way in.'],
   relay: ['Network', 'Every enemy your team can see counts as marked for datalink. Enemy artillery that fires from the fog anywhere on the map is shown and marked for 15 seconds. General powers recharge 20% faster.'],
   fb_cram: ['Point defense', 'Shoots down rockets, artillery, mortar rounds and drones. Eight intercepts, then 8 seconds to reload: a salvo bigger than its magazine gets through. Cannot stop guided missiles or hit ground targets.'], fb_tow: ['Anti-armor', 'Long-range guided missiles against vehicles.'],
-  hillgun: ['Hill gun', ''],
+  hillgun: ['Artillery position', ''],
   fb_radar: ['Counter-battery radar', 'Shows and marks enemy artillery for 15 seconds the moment it fires. Idle Paladins and HIMARS in range fire back on their own. Detects hidden units.'],
   heavy: ['Macro commitment', 'Vehicles and aircraft cost 10% less and the Tank Works builds 20% faster. Cannot be combined with a Cyber Operations Hub.'],
   cyber: ['Economy and tech', 'Steady income. Unlocks Cyber Specialists, their Deep Cover upgrade and EMP shells for artillery. Cannot be combined with a Heavy Industry Complex.'],
