@@ -46,7 +46,7 @@ pub(super) fn ramp(e: &mut Entity, target: EntityId) -> i64 {
 
 impl Game {
     fn sees_unit(&self, team: u8, t: &Entity) -> bool {
-        (!self.fog || self.vision.visible(team, t.x, t.z)) && !self.hidden(team, t)
+        (!self.fog || self.vision.shows(team, t)) && !self.hidden(team, t)
     }
 
     /// Raider grenades: launched as a short lobbed round.
@@ -67,7 +67,11 @@ impl Game {
             let team = self.players[e.owner].team;
             let mut best: Option<(i64, EntityId)> = None;
             for t in self.entities.values() {
-                if t.hp <= 0 || t.inside.is_some() || self.players[t.owner].team == team {
+                if (t.x - e.x).abs().max((t.z - e.z).abs()) >= 10_000
+                    || t.hp <= 0
+                    || t.inside.is_some()
+                    || self.players[t.owner].team == team
+                {
                     continue;
                 }
                 let d = hypot(i64::from(t.x - e.x), i64::from(t.z - e.z));

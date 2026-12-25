@@ -265,6 +265,7 @@ impl Game {
                 let slot = if role == Role::Air {
                     (tx, tz)
                 } else {
+                    let (tx, tz) = self.same_side((x, z), (tx, tz));
                     self.free_slot(e, tx, tz)
                 };
                 out.insert(e.id, slot);
@@ -362,6 +363,19 @@ impl Game {
             e.path_retry = 0;
         }
         Ok(())
+    }
+
+    /// A slot over a cliff's edge comes back toward the goal, so a group
+    /// sent up a mountain does not leave half of itself at the foot.
+    fn same_side(&self, goal: (i32, i32), slot: (i32, i32)) -> (i32, i32) {
+        let Some(t) = self.terrain.as_ref() else {
+            return slot;
+        };
+        let level = elevation::ground(t, goal.0, goal.1);
+        (0..8)
+            .map(|k| (slot.0 + (goal.0 - slot.0) / 8 * k, slot.1 + (goal.1 - slot.1) / 8 * k))
+            .find(|p| (elevation::ground(t, p.0, p.1) - level).abs() <= elevation::EDGE_CAP)
+            .unwrap_or(goal)
     }
 
     /// The nearest walkable cell centre to (x, z) for this unit, outside

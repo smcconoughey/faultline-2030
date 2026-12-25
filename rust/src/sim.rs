@@ -2951,6 +2951,7 @@ impl Game {
         &self,
         snapshot: &BTreeMap<EntityId, Entity>,
         spot: &tactics::Spot,
+        blocked: &BuildingGrid,
     ) -> Vec<(EntityId, EntityId, Order, Option<(i32, i32, i32)>)> {
         let catalog = crate::data::GameCatalog::embedded();
         let spoken = self.spoken_for(snapshot);
@@ -3099,7 +3100,13 @@ impl Game {
                 if !spoken.is_empty() && spoken.get(&(e.owner, t.id)).is_some_and(|d| *d >= i64::from(t.hp)) {
                     score *= 2.0;
                 }
-                if best.is_none_or(|(s, _)| score < s) {
+                // Over a cliff only what it can hit from here or from the edge.
+                if best.is_none_or(|(s, _)| score < s)
+                    && (!elevation::across_cliff(terrain, e, t, range * link)
+                        || (!matches!(e.order, Order::Move { .. })
+                            && e.dig.trench.is_none()
+                            && over_the_edge(terrain, blocked, e, t, range * link, elevation::STEP_UP).is_some_and(|v| v.1)))
+                {
                     best = Some((score, t.id));
                 }
             }
@@ -3136,7 +3143,12 @@ impl Game {
             let can_hit = t.spec.damage > 0
                 && t.emp_ticks == 0
                 && t.spec.can_hit(src)
-                && naval::may_hit(t, src);
+                && naval::may_hit(t, src)
+                && (!elevation::across_cliff(self.terrain.as_ref(), t, src, f64::from(t.spec.range_milli))
+                    || self.terrain.as_ref().is_some_and(|m| {
+                        let inf = t.spec.class == UnitClass::Infantry;
+                        elevation::vantage(Some(m), t, src, f64::from(t.spec.range_milli), elevation::STEP_UP, |cx, cz| m.walkable_cell(cx, cz, inf)).is_some()
+                    }));
             let seen = self.sees(team, src);
             let (sx, sz, range) = (src.x, src.z, t.spec.range_milli);
             let order = t.order.clone();
@@ -3438,7 +3450,7 @@ impl Game {
         let civ_spots = self.civ_spots();
         let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
         let spot = self.spot();
-        for (id, target, resume, leash) in self.acquire_targets(&snapshot, &spot) {
+        for (id, target, resume, leash) in self.acquire_targets(&snapshot, &spot, &blocked) {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.tac.on_move = matches!(e.order, Order::Move { .. });
                 e.order = Order::Attack { target };
@@ -3838,7 +3850,7 @@ impl Game {
                     let team = self.players[entity.owner].team;
                     let unseen = entity.resume.is_some()
                         && self.fog
-                        && snapshot.get(&target).is_some_and(|t| !self.vision.visible(team, t.x, t.z));
+                        && snapshot.get(&target).is_some_and(|t| !self.vision.shows(team, t));
                     if leashed || unseen || !snapshot.contains_key(&target) {
                         entity.order = entity.resume.take().unwrap_or(Order::Idle);
                         entity.leash = None;
@@ -4255,9 +4267,28 @@ impl Game {
                                 }
                             }
                         } else if entity.inside.is_some()
-                            || (entity.kind == EntityKind::Building && elevation::barred(terrain, entity, other))
+                            || (entity.kind == EntityKind::Building
+                                && elevation::across_cliff(terrain, entity, other, f64::from(arm.range_milli)))
                         {
                             entity.order = Order::Idle;
+                        } else if elevation::across_cliff(terrain, entity, other, f64::from(arm.range_milli)) {
+                            // Up to the edge for the shot. Failing that, a unit
+                            // told to attack takes the ramp, others leave it.
+                            // From below it is the ramp at once.
+                            let own = entity.resume.is_some();
+                            let above = terrain.is_some_and(|t| elevation::height_edge(t, entity, other) > 0.0);
+                            let steps = if own { elevation::STEP_UP } else { elevation::STEP_UP_ORDERED };
+                            match over_the_edge(terrain, &blocked, entity, other, f64::from(arm.range_milli), steps) {
+                                // Already on its way: up to the edge, no dithering.
+                                Some(((x, z), shot)) if (own || shot && above) && entity.dig.trench.is_none() => move_unit(entity, x, z, terrain, &blocked),
+                                _ if own => {
+                                    entity.order = entity.resume.take().unwrap_or(Order::Idle);
+                                    entity.leash = None;
+                                    entity.path.clear();
+                                    entity.path_target = None;
+                                }
+                                _ => move_unit(entity, other.x, other.z, terrain, &blocked),
+                            }
                         } else {
                             move_unit(entity, other.x, other.z, terrain, &blocked);
                         }
@@ -4280,7 +4311,7 @@ impl Game {
                                     e.owner != entity.owner
                                         && e.inside.is_none()
                                         && self.players[e.owner].team != team
-                                        && (!self.fog || self.vision.visible(team, e.x, e.z))
+                                        && (!self.fog || self.vision.shows(team, e))
                                 })
                                 .filter(|e| {
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
@@ -4906,7 +4937,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 5;
+        const EDITION: u64 = 6;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5557,6 +5588,22 @@ fn move_unit(
     }
 }
 
+/// [`elevation::approach`] over ground this unit can walk.
+fn over_the_edge(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    blocked: &BuildingGrid,
+    e: &Entity,
+    target: &Entity,
+    base: f64,
+    reach: i32,
+) -> Option<((i32, i32), bool)> {
+    let t = terrain?;
+    let (need, inf) = (path_clearance(e), e.spec.class == UnitClass::Infantry);
+    elevation::approach(terrain, e, target, base, reach, |cx, cz| {
+        walkable_with_buildings(t, blocked, need, cx, cz, inf)
+    })
+}
+
 fn ground_line_clear(
     terrain: &crate::terrain::TerrainMap,
     entities: &BuildingGrid,
@@ -6017,14 +6064,13 @@ fn json_truthy(value: &serde_json::Value) -> bool {
 }
 
 fn isqrt(n: u64) -> u64 {
-    if n < 2 {
-        return n;
+    // IEEE square roots are the same everywhere; the steps after it settle the last unit.
+    let mut x = ((n as f64).sqrt() as u64).min(u64::from(u32::MAX));
+    while x * x > n {
+        x -= 1;
     }
-    let mut x = n;
-    let mut y = (x + 1) / 2;
-    while y < x {
-        x = y;
-        y = (x + n / x) / 2;
+    while x < u64::from(u32::MAX) && (x + 1) * (x + 1) <= n {
+        x += 1;
     }
     x
 }

@@ -278,9 +278,14 @@ pub(super) fn facing(t: &Entity, x: i32, z: i32) -> bool {
 impl Game {
     /// Teams with a powered Comms Relay.
     fn relay_teams(&self) -> u32 {
+        let catalog = crate::data::GameCatalog::embedded();
         let mut m = 0;
-        for (i, p) in self.players.iter().enumerate() {
-            if !p.defeated && !p.low_power && self.has_completed_role(i, "relay") {
+        for e in self.entities.values() {
+            if e.kind != EntityKind::Building || e.construction.is_some() {
+                continue;
+            }
+            let relay = e.catalog_id.as_deref().and_then(|id| catalog.building(id)).is_some_and(|b| b["role"] == "relay");
+            if let Some(p) = self.players.get(e.owner).filter(|p| relay && !p.defeated && !p.low_power) {
                 m |= bit(p.team);
             }
         }
@@ -334,10 +339,14 @@ impl Game {
         }
     }
 
-    /// Whether the Comms Relay of `team` reports long-range fire anywhere it
+    /// The teams whose Comms Relay reports long-range fire anywhere they
     /// cannot see.
-    pub(super) fn relay_hears(&self, team: u8) -> bool {
-        self.relay_teams() & bit(team) != 0
+    pub(super) fn relays_hearing(&self) -> Vec<u8> {
+        let on = self.relay_teams();
+        let mut t: Vec<u8> = self.players.iter().map(|p| p.team).filter(|&t| on & bit(t) != 0).collect();
+        t.sort_unstable();
+        t.dedup();
+        t
     }
 
     /// A disguised VBIED is not picked as a target from further than its
