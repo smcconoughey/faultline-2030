@@ -1532,6 +1532,11 @@ impl Game {
                     {
                         continue;
                     }
+                    // Three engineers or spotters do: a short roster must not
+                    // fill its queue with them.
+                    if (has_k("eng") || has_k("paint") && !def["w"].is_object()) && n >= 3 {
+                        continue;
+                    }
                     // Robot tanks need crewed ones to lead them, tank escorts
                     // something to escort.
                     let crewed = || all_units.iter().filter(|u| tagged(u.def, "tank") && !u.def["leash"].is_number()).count();
