@@ -1662,14 +1662,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // over half a second: below zero its number, then how far.
             let to = if own_team && unseen(g, e) { 1.0 } else { 0.0 };
             v.unseen += (to - v.unseen).clamp(-dt * 2.0, dt * 2.0);
-            if v.unseen > 0.01 {
-                // Of a soldier there is too little for that, and of a submarine
-                // the water hides enough.
-                let thin = match mk {
-                    "inf" => 0.2,
-                    "ship" => 0.25,
-                    _ => 1.0,
-                };
+            // Not a soldier, there is too little of him: he has the eye over him.
+            if v.unseen > 0.01 && mk != "inf" {
+                // Of a submarine the water hides enough.
+                let thin = if mk == "ship" { 0.25 } else { 1.0 };
                 inst.tint[3] = -1.0 - (e.id as u32 % 62) as f32 - v.unseen.min(1.0) * thin * 0.9;
             }
             // Team-coloured outline, and the hit flash (see fs_model).
