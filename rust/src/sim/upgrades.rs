@@ -145,15 +145,44 @@ impl Game {
     pub fn upgrade_open(&self, owner: usize, u: &serde_json::Value) -> bool {
         let f = self.force(owner);
         let shelved = f["noUp"].as_array().is_some_and(|a| a.contains(&u["id"]));
-        let fields = u["unit"].as_str().is_none_or(|unit| {
-            !json_truthy(&f["smart"])
-                || f["trains"]
-                    .as_object()
-                    .into_iter()
-                    .flat_map(|t| t.values())
-                    .any(|ids| ids.as_array().is_some_and(|a| a.iter().any(|v| v == unit)))
-        });
-        !shelved && fields && self.only_under(owner, u).is_none()
+        let trains = |unit: &str| {
+            f["trains"]
+                .as_object()
+                .into_iter()
+                .flat_map(|t| t.values())
+                .any(|ids| ids.as_array().is_some_and(|a| a.iter().any(|v| v == unit)))
+        };
+        let fields = u["unit"].as_str().is_none_or(|unit| !json_truthy(&f["smart"]) && !self.lean(owner) || trains(unit));
+        !shelved && fields && self.only_under(owner, u).is_none() && self.has_use(owner, u, trains)
+    }
+
+    /// Whether a general who goes without some units still has one that
+    /// upgrade `u` does something for: those it is `of`, else its tags.
+    fn has_use(&self, owner: usize, u: &serde_json::Value, trains: impl Fn(&str) -> bool) -> bool {
+        if !self.lean(owner) {
+            return true;
+        }
+        if let Some(of) = u["of"].as_array() {
+            return of.iter().filter_map(|v| v.as_str()).any(trains);
+        }
+        u["unit"].is_string() || u["tags"].as_array().is_none_or(|t| t.is_empty() || self.fields_any(owner, t, u, u["bld"] == "navalyard"))
+    }
+
+    /// Whether `owner`'s roster has a unit with one of these tags that `fx`
+    /// helps (more damage or range is nothing to an unarmed one), ashore or,
+    /// for `ships`, from the naval yard.
+    pub(crate) fn fields_any(&self, owner: usize, tags: &[serde_json::Value], fx: &serde_json::Value, ships: bool) -> bool {
+        let guns = ["dmg", "range", "rof", "ammo"].iter().any(|k| !fx[k].is_null()) && ["hp", "speed", "sight"].iter().all(|k| fx[k].is_null());
+        self.force(owner)["trains"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(role, _)| (*role == "navalyard") == ships)
+            .filter_map(|(_, ids)| ids.as_array())
+            .flatten()
+            .filter_map(|id| catalog().unit(id.as_str()?))
+            .filter(|d| !guns || d["w"].is_object())
+            .any(|d| d["tags"].as_array().is_some_and(|have| have.iter().any(|t| tags.contains(t))))
     }
 
     /// Why `owner` cannot start upgrade `u` yet, if a prerequisite is
@@ -162,6 +191,9 @@ impl Game {
         let pl = self.players.get(owner)?;
         if let Some(gen) = self.only_under(owner, u) {
             return Some(format!("Only under {gen}"));
+        }
+        if self.lean(owner) && !self.upgrade_open(owner, u) {
+            return Some("Your general has no use for it".into());
         }
         if let Some(need) = u["needs"].as_str() {
             if !pl.upgrades.contains(need) {

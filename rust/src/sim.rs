@@ -36,9 +36,11 @@ pub mod orders;
 mod rounds;
 pub mod battery;
 mod strongholds;
+mod walls;
 mod scrap;
 mod tow;
 mod weapons;
+mod wingmen;
 pub mod covert;
 mod airships;
 pub mod bridges;
@@ -1965,6 +1967,7 @@ impl Game {
                 game.objectives[i].guns = Some(gun);
             }
         }
+        game.raise_walls(map_id);
         game.grade_civ_sites();
         game.init_bridges();
         game.vision = Vision::new(
@@ -3122,6 +3125,7 @@ impl Game {
     ) -> Vec<(EntityId, EntityId, Order, Option<(i32, i32, i32)>)> {
         let catalog = crate::data::GameCatalog::embedded();
         let spoken = self.spoken_for(snapshot);
+        let spared = self.last_builders();
         let mut found = Vec::new();
         for e in snapshot.values() {
             if e.kind != EntityKind::Unit
@@ -3199,6 +3203,7 @@ impl Game {
             for t in snapshot.values() {
                 if t.hp <= 0
                     || (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t))
+                    || (bot && spared.contains(&t.id))
                     || t.inside.is_some()
                     || self.players[t.owner].team == team
                     || !self.sees(team, t)
@@ -3401,6 +3406,12 @@ impl Game {
     /// Scripted missions and armies without a general have the whole roster,
     /// signature units aside.
     pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
+        if self.lean(owner) {
+            let general = crate::data::GameCatalog::embedded().general(&self.players[owner].general);
+            if general.and_then(|g| g["without"].as_array()).is_some_and(|w| w.contains(&def["id"])) {
+                return false;
+            }
+        }
         let Some(g) = def["gen"].as_str() else { return true };
         // A general with a force of his own fields whatever it lists.
         if self.smart(owner) {
@@ -3593,6 +3604,7 @@ impl Game {
             return;
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
+        SEARCH_LEFT.set(SEARCH_BUDGET);
         // Last player to hit each entity this tick, for kill experience.
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
@@ -3606,6 +3618,7 @@ impl Game {
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
+            self.update_wingmen();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -5143,7 +5156,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 9;
+        const EDITION: u64 = 10;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5756,7 +5769,11 @@ fn move_unit(
         let (cx, cz) = terrain.world_cell(*wx, *wz);
         !walkable_with_buildings(terrain, snapshot, need, cx, cz, infantry)
     });
-    if entity.path_target != Some(goal_cell) || next_blocked {
+    let spent = SEARCH_LEFT.get() <= 0;
+    if spent && (next_blocked || entity.path.is_empty()) {
+        return;
+    }
+    if (entity.path_target != Some(goal_cell) && !spent) || next_blocked {
         entity.path = find_path(
             terrain,
             snapshot,
@@ -5858,9 +5875,9 @@ fn walkable_with_buildings(
     terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, need)
 }
 
-/// Cells whose centre lies inside a building footprint, so path searches do
-/// not rescan every building for every cell they visit. Kept until a building
-/// comes, goes or moves.
+/// Cells whose centre lies inside a building footprint or the walls of a
+/// site, so path searches do not rescan every building for every cell they
+/// visit. Kept until a building comes, goes or moves.
 pub(crate) struct BuildingGrid {
     /// Which grid this is: another number, another set of buildings.
     serial: u64,
@@ -5892,7 +5909,8 @@ impl BuildingGrid {
         entities: &BTreeMap<EntityId, Entity>,
     ) -> std::rc::Rc<Self> {
         let size = terrain.map_or((0, 0), |t| (t.n, t.half_extent_milli));
-        let prints: Vec<_> = entities.values().filter_map(footprint::of).collect();
+        let walls = terrain.map_or(&[][..], |t| &t.walls);
+        let prints: Vec<_> = entities.values().filter_map(footprint::of).chain(walls.iter().copied()).collect();
         LAST_GRID.with(|last| {
             let mut last = last.borrow_mut();
             if let Some((of, stood, grid)) = last.as_ref() {
@@ -5969,7 +5987,14 @@ thread_local! {
     #[allow(clippy::type_complexity)]
     static LAST_GRID: std::cell::RefCell<Option<((usize, i32), Vec<footprint::Footprint>, std::rc::Rc<BuildingGrid>)>> = const { std::cell::RefCell::new(None) };
     static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::default());
+    /// What this tick may still spend on looking for ways. Set anew at the
+    /// start of every step, so it is the same on every machine.
+    static SEARCH_LEFT: std::cell::Cell<i64> = const { std::cell::Cell::new(SEARCH_BUDGET) };
 }
+
+/// Cells looked at for ways in one tick. A big army sent off at once finds
+/// its ways over a few ticks instead of holding up one of them.
+const SEARCH_BUDGET: i64 = 25_000;
 
 fn find_path(
     terrain: &crate::terrain::TerrainMap,
@@ -6170,6 +6195,7 @@ fn search_path(
                 open.push(Reverse((next_cost + h, ni, next_cost)));
             }
         }
+        SEARCH_LEFT.set(SEARCH_LEFT.get() - expanded as i64 - 300);
         let mut cursor = if found { gi } else { best };
         let mut cells = vec![cursor];
         while cursor != si {

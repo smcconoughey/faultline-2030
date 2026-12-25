@@ -396,9 +396,13 @@ for (const [id, f, name, r, load] of [['c_stallion', 'coalition', 'King Stallion
   ['m_halo', 'meridian', 'Mi-26TS', 4.6, 'ZBD-03'], ['k_mi17', 'korea', 'Mi-17', 3.2, 'Kumsong Tractor'], ['a_mi17', 'ashfall', 'Mi-17', 3.2, 'Safir 106']])
   u(id, f, name, 'Transport helicopter', `Brings the ${load} to a Reinforcement Pad on a sling. Shoot it down on the way in and the vehicle is lost.`, { hp: 800, speed: 18, cost: 750, time: 1, fly: true, alt: 11, armor: 'air', r, sight: 20, turn: 2, auto: 1, mk: 'heli', mo: { type: id }, tags: ['air', 'heli'] });
 
+/* Flying or announced for about 2030, a further unit of its own for a general; the signature unit stays what it was. */
+const near = (id, gen, ...o) => { const s = GENERALS[gen].sig; sig(id, gen, ...o); GENERALS[gen].sig = s; };
+near('c_f47', 'c_air', 'airfield', .8, 'F-47', 'Air dominance fighter', 'Leads the air battle: two Furies on Escort take off with it and go for what it goes for, and every Fury within 40 of it shoots 25% farther and hits 25% harder. Alone, another jet\'s flares stop most of its missiles. Cannot attack ground targets. Stealth: shows for 4 s when it fires, or while a detector or radar tracks it. Needs a Comms Relay.', { req: 'relay', lead: { n: 2, r: 40 }, stealth: 1, show: 4, hp: 520, speed: 40, cost: 3400, time: 30, fly: true, fw: true, jet: true, alt: 17, ammo: 4, armor: 'air', r: 2.8, turn: 1.5, sight: 48, mk: 'jet', mo: { type: 'f47' }, tags: ['air', 'jet'], w: W('sam', 230, 42, .35, { aa: true, ag: false, proj: 'missile' }) });
+
 /* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
 const OWN = {
-  c_air: ['c_f35', 'c_cca'], c_armor: ['c_guardian'], c_ops: ['c_gunship', 'c_valor'],
+  c_air: ['c_f47', 'c_f35', 'c_cca'], c_armor: ['c_guardian'], c_ops: ['c_gunship', 'c_valor'],
   m_tank: ['m_armata'], m_arty: ['m_smerch'], m_air: ['m_j20', 'm_hive'],
   a_swarm: ['a_shahed'], a_demo: ['a_vbied', 'a_sapper'], a_ghost: ['a_van'],
   b_armour: ['b_ajax', 'b_mlrs'], b_air: ['b_f35b'], b_sf: ['b_sas'],
@@ -406,6 +410,43 @@ const OWN = {
   k_arty: ['k_kn25'], k_storm: ['k_storm', 'k_an2'], k_missile: ['k_hwasong'],
 };
 for (const g in OWN) { GENERALS[g].only = [GENERALS[g].sig, ...OWN[g]]; for (const id of OWN[g]) if (U[id]) U[id].gen = g; }
+
+/* What each general does another way and so goes without: shared units, and buildings (by role) that would stand
+   empty. Everything stays in the game; an empty list gives a general the nation's whole roster back. The campaign
+   and armies without a general never lose anything. `lacks` is what the lobby says about it. */
+const WITHOUT = {
+  c_air: ['c_medic', 'c_sniper', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas', 'c_altius'],
+  c_armor: ['c_sniper', 'c_avenger', 'c_himars', 'c_leonidas', 'c_raptor', 'c_reaper', 'c_altius'],
+  c_ops: ['c_abrams', 'c_paladin', 'c_jammer', 'c_leonidas', 'c_apache', 'c_raptor'],
+  m_tank: ['m_hacker', 'm_medic', 'm_sniper', 'm_phl', 'm_wingloong', 'm_flanker', 'm_wolf', 'wolfbay', 'cyber'],
+  m_arty: ['m_brem', 'm_phl', 'm_hind', 'm_flanker', 'm_balloon', 'm_wolf', 'wolfbay'],
+  m_air: ['m_hacker', 'm_sniper', 'm_brem', 'm_msta', 'm_phl', 'm_wingloong', 'cyber'],
+  a_swarm: ['a_saboteur', 'a_breacher', 'a_grad', 'a_scud'],
+  a_demo: ['a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'],
+  a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_scud'],
+  b_armour: ['b_sniper', 'b_jackal', 'b_archer', 'b_wildcat', 'b_typhoon', 'b_protector'],
+  b_air: ['b_medic', 'b_sniper', 'b_dragonfire', 'b_archer'],
+  b_sf: ['b_challenger', 'b_dragonfire', 'b_apache', 'b_typhoon'],
+  r_tank: ['r_shturm', 'r_sniper', 'r_tigr', 'r_btr', 'r_krasukha', 'r_tornado', 'r_lancet', 'r_su34', 'r_su57'],
+  r_arty: ['r_motor', 'r_sniper', 'r_tigr', 'r_bmp3', 'r_t90m', 'r_lancet', 'r_ka52', 'r_su57'],
+  r_vdv: ['r_shturm', 'r_btr', 'r_bmp3', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tornado', 'r_su34'],
+  k_arty: ['k_sniper', 'k_bulsae', 'k_chonma', 'k_kamikaze', 'k_mig29'],
+  k_storm: ['k_bulsae', 'k_koksan', 'k_chonma', 'k_saetbyol'],
+  k_missile: ['k_mortar', 'k_sniper', 'k_koksan', 'k_kamikaze'],
+};
+const LACKS = {
+  c_air: 'artillery, jammers, medics and snipers', c_armor: 'jets, drones and rocket launchers', c_ops: 'tanks except by airdrop, howitzers and fighters',
+  m_tank: 'jets, strike drones, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'artillery, hackers and recovery tanks',
+  a_swarm: 'rocket trucks, Scuds and saboteurs', a_demo: 'mortars, medics, saboteurs and snipers', a_ghost: 'tanks, mortars, Scuds and medics',
+  b_armour: 'jets, drones and scout cars', b_air: 'artillery, lasers, medics and snipers', b_sf: 'tanks, Apaches and jets',
+  r_tank: 'jets, attack drones and rocket launchers', r_arty: 'helicopters, stealth jets and heavy armor', r_vdv: 'tanks and artillery',
+  k_arty: 'jets, suicide drones and modern tanks', k_storm: 'heavy guns, strike drones and modern tanks', k_missile: 'howitzers, mortars and suicide drones',
+};
+for (const g in WITHOUT) Object.assign(GENERALS[g], { without: WITHOUT[g], lacks: LACKS[g] });
+/* Where the nation's opening hands out something a general goes without. */
+GENERALS.b_armour.opening = { units: [{ id: 'b_rifle' }, { id: 'b_nlaw' }, { id: 'b_sapper' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'A Rifle Section, an NLAW team and a Royal Engineer start with you, all Elite.') };
+GENERALS.r_arty.opening = { units: [{ id: 'r_orlan' }, { id: 'r_shturm' }, { id: 'r_shturm' }], plan: OPENING.russia.plan.replace('two motor riflemen', 'two assault teams') };
+GENERALS.k_missile.opening = { units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rpg' }], plan: OPENING.korea.plan.replace('a mortar team start', 'an RPG team start').replace('cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less', 'cost 25% less and Infiltration Tunnels 40% less') };
 
 const BR = {
   hq: { size: 6, hp: 12000, cost: 2500, time: 50, power: 5, sight: 40 },
@@ -461,7 +502,7 @@ const BINFO = {
   cyber: ['Economy and tech', 'Steady income. Unlocks Cyber Specialists, their Deep Cover upgrade and EMP shells for artillery. Cannot be combined with a Heavy Industry Complex.'],
   pillbox: ['Garrison', 'Holds four infantry teams. They fire from inside with extra range and cannot be hit until the pillbox falls.'],
   tunnel: ['Transport network', 'Units that enter one tunnel can leave from any other. Hidden from the enemy until detected.'],
-  market: ['Economy and tech', 'Steady income. Unlocks the Scud, Car Bomb, Saboteur, Sapper and Jammer Van, the Decoy Salvo, and sells one of three upgrades.'],
+  market: ['Economy and tech', 'Steady income and one of three upgrades. Opens the way to the strongest weapons and the Decoy Salvo.'],
   gas: ['Economy', 'Gas exports. Pays $16 every 2 seconds, and $12 more for every oil derrick and refinery you hold anywhere on the map.'],
   pit: ['Economy', 'Labour brigades. Up to six infantry go down the mine and each earns $6 every 2 seconds. Nobody fights from it, and if it is destroyed everyone inside is buried.'],
   uor: ['Economy', 'Urgent operational requirements. Pays $14 every 2 seconds, and while it stands the Treasury refunds 20% of the cost of every unit and building the enemy destroys.'],
@@ -696,7 +737,8 @@ export const CHOICE = {
     { id: 'barrage', bot: 3, name: 'Artillery Belt', desc: 'Artillery deals 20% more damage.', fx: [{ tags: ['arty'], dmg: 1.2 }] },
     { id: 'armor', bot: 0.7, name: 'Armored Fist', desc: 'Tanks and IFVs gain 15% health and move 10% faster.', fx: [{ tags: ['tank', 'ifv'], hp: 1.15, speed: 1.1 }] }] },
 };
-/* Unit upgrades, bought at a production building for money and time. Each applies to every unit carrying one of its tags, existing and future. */
+/* Unit upgrades, bought at a production building for money and time. Each applies to every unit carrying one of its tags, existing and future.
+   `of` names the units it is for when the tags don't say: a general with none of them is not offered it. */
 const up = (id, bld, name, cost, time, desc, tags, o) => ({ id, bld, name, cost, time, desc, tags, ...o });
 export const UPG = {
   coalition: [
@@ -706,8 +748,8 @@ export const UPG = {
     up('u_c_era', 'factory', 'Reactive Armor', 1500, 40, 'Ground vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_c_racks', 'airfield', 'Extended Racks', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_c_ecm', 'airfield', 'Towed Decoys', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
-    up('u_c_cram', 'factory', 'Expeditionary C-RAM', 1200, 35, 'Avengers shoot down incoming rockets, shells and drones within 20 m: five intercepts or one Scud, then a 15 s reload.', [], {}),
-    up('u_c_replicator', 'relay', 'Replicator', 1800, 45, 'Four more bandwidth for autonomous units, and every HIMARS salvo launches two Switchblade loitering munitions at its target.', [], {}),
+    up('u_c_cram', 'factory', 'Expeditionary C-RAM', 1200, 35, 'Avengers shoot down incoming rockets, shells and drones within 20 m: five intercepts or one Scud, then a 15 s reload.', [], { of: ['c_avenger'] }),
+    up('u_c_replicator', 'relay', 'Replicator', 1800, 45, 'Four more bandwidth for autonomous units, and every HIMARS salvo launches two Switchblade loitering munitions at its target.', [], { of: ['c_himars', 'c_cca', 'c_altius', 'c_f35'] }),
     up('u_c_persist', 'intel', 'Persistent Surveillance', 1500, 40, 'Satellite passes cover almost twice the ground around each enemy headquarters and last 6 seconds instead of 3.', [], {}),
     up('u_c_extract', 'depot', 'Enhanced Recovery', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_c_reactor', 'tech', 'Microreactors', 1200, 40, 'The Turbine Plant in your build menu becomes a Microreactor Plant: 8 power instead of 6 for $700 instead of $600. Plants already built are not changed.', [], {}),
@@ -740,7 +782,7 @@ export const UPG = {
     up('u_b_brimstone3', 'airfield', 'Brimstone 3', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_b_praetorian', 'airfield', 'Praetorian DASS', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
     up('u_b_extract', 'depot', 'North Sea Expertise', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
-    up('u_b_2040', 'relay', '20-40-40 Strike Drones', 1600, 45, 'Every M270 salvo launches two loitering munitions at its target, and drones see 25% farther.', ['drone'], { sight: 1.25 }),
+    up('u_b_2040', 'relay', '20-40-40 Strike Drones', 1600, 45, 'Every M270 salvo launches two loitering munitions at its target, and drones see 25% farther.', ['drone'], { sight: 1.25, of: ['b_mlrs', 'b_protector', 'b_shroud'] }),
   ],
   russia: [
     up('u_r_ratnik', 'barracks', 'Ratnik Armour', 700, 30, 'Infantry gain 25% health.', ['inf'], { hp: 1.25 }),

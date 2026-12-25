@@ -91,6 +91,7 @@ pub struct WorldCache {
     fittings: std::collections::HashMap<usize, Arc<crate::night::Fittings>>,
     /// Boats and buoys lying in a night map's bay.
     moorings: Vec<crate::moorings::Mooring>,
+    rotors: Vec<(glam::Vec3, f32, f32)>,
     /// How each building model goes up, those being taken down, those brought
     /// down, and what lies round the ruins of a town, by site.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
@@ -218,15 +219,6 @@ fn gap(g: &Game, x: f32, z: f32) -> bool {
         let (cx, cz) = t.world_cell((x * 1000.0) as i32, (z * 1000.0) as i32);
         t.blocker(cx as usize, cz as usize) == Some(faultline_core::terrain::BROKEN)
     })
-}
-
-/// Quarter turn that swings a port's crane out over the nearest water.
-fn seaward(g: &Game, x: f32, z: f32) -> f32 {
-    let q = std::f32::consts::FRAC_PI_2;
-    (5..30)
-        .flat_map(|r| (0..4).map(move |k| (r as f32 * 2.0, k as f32 * q)))
-        .find(|(r, a)| g.terrain_height_at(((x + a.sin() * r) * 1000.0) as i32, ((z + a.cos() * r) * 1000.0) as i32).is_some_and(|h| h < 0.0))
-        .map_or(0.0, |f| f.1)
 }
 
 /// Height under a point; over water this is the surface, not the seabed,
@@ -408,6 +400,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.digs = Arc::default();
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
+        m.world.rotors = m.world.map3d.as_ref().map(|(id, w)| crate::marks::rotors(id, w)).unwrap_or_default();
         m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
         m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
@@ -980,6 +973,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     _ if building => cat::n(d, "size") as f32,
                     "tank" | "spg" | "plane" | "ship" => 3.2,
                     _ if cat::n(d, "r") < 1.5 => 1.7,
+                    "heli" => 2.4 + (cat::n(d, "r") as f32 - 2.4).max(0.0) * 0.95,
                     _ => 2.4,
                 });
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -1184,6 +1178,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
             let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
+            if let Some(mi) = models.get("mark:rotor") {
+                for &(at, yaw, turn) in &m.world.rotors {
+                    let base = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_z(turn + time * 1.1), at);
+                    push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
+                }
+            }
             for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };
@@ -1542,7 +1542,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             scene.camps.push(crate::near::Camp { id: u64::from(e.id), at: base, fit: fit.clone() });
         }
         if building && e.construction.is_none() {
-            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top * 0.85);
+            let roof = m.world.veil.roof(models, mi) * scale;
+            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), roof);
         }
         // How far any of it moved since the last frame, in ground units.
         let now = [x + jx, y, z + jz, rot, turret];
@@ -1598,7 +1599,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hid = m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), Vec3::new(x + jx, y, z + jz), rot, size);
             v.shade.ease(hid, dt);
             inst.team[3] += v.shade.k * 1000.0;
-            inst.pc[3] = y;
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
@@ -1907,6 +1907,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
+            // Whoever holds it flies the flag; nobody's stands dark.
+            match holder.and_then(|p| flag_of(g.players.get(p)?.faction.key(), false)) {
+                Some(n) => inst.team[3] += 2000.0 * (n + 1) as f32,
+                None if holder.is_none() => inst.team[3] = view3d::IDLE,
+                None => {}
+            }
             if let Some(gun) = &o.guns {
                 let model = &models.list[mi];
                 let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z));
@@ -1920,34 +1926,31 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 if t.moves() {
                     inst.m[0][3] = 0.5;
                 }
-                // Whoever holds it flies the flag, and has the lamps on.
-                if let Some(n) = holder.and_then(|p| flag_of(g.players.get(p)?.faction.key(), false)) {
-                    inst.team[3] += 2000.0 * (n + 1) as f32;
-                }
                 push_model(&mut draws, model, base, inst, |name| match name {
                     "flag" | "mark" | "lamps" if holder.is_none() => Some(Mat4::from_scale(Vec3::ZERO)),
                     _ => t.pose(name),
                 });
                 continue;
             }
-            let turn = if o.kind == ObjectiveKind::Port { seaward(g, x, z) } else { 0.0 };
+            let turn = f32::from(g.site_facing(o)) * std::f32::consts::PI / 12.0;
             let lights = (o.kind == ObjectiveKind::Pad).then(|| {
                 inst.pc[3] = slab_of(&models.list[mi]);
-                if let Some(n) = holder.and_then(|p| flag_of(g.players[p].faction.key(), false)) {
-                    inst.team[3] += 2000.0 * (n + 1) as f32;
-                }
                 m.world.landing.lights(g, o.id, holder.is_some(), in_sight(o.x, o.z))
             });
+            let (held, earns) = (holder.is_some(), holder.is_some() && crate::sites::pay(o.kind) > 0);
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
                 _ if lights.is_some() => lights.as_ref().and_then(|l| l.part(name)),
-                "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
-                "spin" => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
+                "flag" | "side" | "sidebeam" if !held => Some(Mat4::from_scale(Vec3::ZERO)),
+                "crew" | "flame" if !earns => Some(Mat4::from_scale(Vec3::ZERO)),
+                "beam" if earns => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
+                "spin" if held => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
                 _ => None,
             });
         }
         // A fortress gun nobody has manned yet; once held it is a building.
         if let Some(mi) = models.get("b:fortgun").filter(|_| o.kind == ObjectiveKind::Battery && (o.gun.is_none() || !known)) {
-            let inst = mats.neutral();
+            let mut inst = mats.neutral();
+            inst.team[3] = view3d::IDLE;
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y((o.x as f32 * 0.37).sin() * 3.0), inst, |_| None);
         }
     }
@@ -2083,6 +2086,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         for w in m.world.fx.wrecks_mut() {
             let on = g.wrecks.iter().any(|s| near(w, s.x, s.z));
             w.spent |= w.scrap && !on;
+            // The next delivery needs the pad.
+            w.spent |= !on && w.age > 24.0 && g.objectives.iter().any(|o| o.kind == ObjectiveKind::Pad && (o.x as f32 / 1000.0 - w.p.x).hypot(o.z as f32 / 1000.0 - w.p.z) < 11.0);
             w.scrap = on;
         }
         let scrap = models.get("scrap");
@@ -2099,6 +2104,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hull = dead_hull(g, w.id, w.amount).filter(|k| models.get(k).is_some());
             m.world.fx.cold_wreck(w.id, Vec3::new(x, ground(g, x, z), z), (120.0 - left).max(30.0), hull);
         }
+        let mut discs = Vec::new();
         let scale = crate::prefs::unit_scale();
         for w in m.world.fx.wrecks().iter().filter(|w| w.sunk < 1.0) {
             let (mi, sc) = match w.model.as_deref().and_then(|k| models.get(k)) {
@@ -2124,12 +2130,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let (dive, roll) = w.tumble();
             let lies = w.afloat().unwrap_or_else(|| Mat4::from_translation(w.p + Vec3::Y * (w.fall - low)) * Mat4::from_euler(glam::EulerRot::YXZ, w.rot, 0.04 + dive, w.skew * 0.06 + roll));
             let base = lies * Mat4::from_scale(Vec3::splat(sc));
-            push_model(if w.fall > 0.1 { &mut units } else { &mut draws }, &models.list[mi], base, inst, |n| match n {
+            let falls = w.fall > 0.1;
+            let out = if falls { &mut units } else { &mut draws };
+            let from = out.len();
+            push_model(out, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
                 "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
+                _ if falls => crate::rotor::turn(n, w.age),
                 _ => None,
             });
+            if falls {
+                // Its rotors still turn on the way down, slower and slower.
+                let spin = crate::rotor::Spin { k: (1.0 - w.age * 0.12).max(0.6), turned: w.age % std::f32::consts::TAU };
+                crate::rotor::blur(models, &mut out[from..], spin, false, &mut discs);
+            } else {
+                crate::rotor::shatter(models, out, from, w.seed(), w.age, w.sunk, w.afloat().is_none().then_some(|x, z| ground(g, x, z)));
+            }
         }
+        m.world.fx.now.append(&mut discs);
     }
     if dark {
         // The bulbs of the bases' masts and gates; what they light is in night.rs.
@@ -3974,7 +3992,7 @@ pub struct View {
     sunk: f32,
     /// A building as last drawn.
     stood: Option<(usize, Mat4, view3d::Inst)>,
-    /// Its silhouette behind buildings and trees.
+    /// The line round it behind buildings and trees.
     shade: crate::veil::Shade,
 }
 

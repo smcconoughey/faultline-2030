@@ -11,7 +11,7 @@ pub const NEAR: usize = 0;
 pub const FAR: usize = 1;
 pub const REFL: usize = 2;
 pub const MAIN: usize = 3;
-/// Silhouettes of units out of sight behind something.
+/// Units out of sight behind something, for the line round them.
 pub const VEIL: usize = 4;
 
 /// One instanced draw: index range, base vertex, instances.
@@ -214,6 +214,12 @@ fn centre(m: &[[f32; 4]; 4], p: Vec3) -> Vec3 {
     Vec3::new(k(0), k(1), k(2))
 }
 
+/// A ball round what is drawn.
+pub fn bounds(models: &Models, d: &Draw) -> Bounds {
+    let (ball, r) = models.balls[d.part as usize];
+    Bounds { c: centre(&d.inst.m, ball), h: Vec3::ZERO, r: r * scale_of(&d.inst.m) }
+}
+
 /// Add an instance run of `part` to the passes in `mask`, at their levels.
 fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), start: u32, n: u32) {
     let far = if crate::meter::full() { 0 } else { 2 };
@@ -268,11 +274,10 @@ impl Memory {
         self.todo.clear();
         for d in draws {
             let p = d.part as usize;
-            let (ball, r) = models.balls[p];
             let nth = self.count[p] as usize;
             self.count[p] += 1;
             let s = scale_of(&d.inst.m);
-            let b = Bounds { c: centre(&d.inst.m, ball), h: Vec3::ZERO, r: r * s };
+            let b = bounds(models, d);
             // Scaled away: a part that is off for now.
             let mut mask = if s < 1e-5 { 0 } else { v.passes(&b, b.r * 2.0) };
             if d.veil() > 0.0 && mask & 1 << MAIN != 0 {

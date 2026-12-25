@@ -6,7 +6,7 @@ card_glass 38 44 452 174
 lip 16
 well 17 25 17 152
 pod_size 640 88
-pod_sink 18
+pod_sink 23
 pod_power 33 46 194 72
 pod_money 223 39 417 71
 pod_supply 446 46 607 72

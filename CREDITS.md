@@ -251,6 +251,21 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 
 Terrain, rock, road and concrete materials in `tex/` are packed from photo-scanned sets published by Poly Haven (polyhaven.com) under CC0. `tools/fetch_textures.py` lists the set ids and rebuilds the files.
 
+## Leaves and grass
+
+`rust/desktop/assets/tex/leaf.rgba.gz` (leaves, boughs, grass and corn on every map) is laid out by `tools/leaf_atlas.py` from photo-scanned twigs and plants published by Poly Haven under CC0. Palm frond, dry brush and paddle leaf are painted by `src/leaves.js`.
+
+| Set | Title | Author | Source | Licence |
+|---|---|---|---|---|
+| fir_tree_01 | Fir Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fir_tree_01 | CC0 |
+| pine_tree_01 | Pine Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_tree_01 | CC0 |
+| fern_02 | Fern 02 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fern_02 | CC0 |
+| shrub_04 | Shrub 04 | Rico Cilliers | https://polyhaven.com/a/shrub_04 | CC0 |
+| searsia_lucida | Searsia Lucida | James Ray Cock, Jenelle van Heerden | https://polyhaven.com/a/searsia_lucida | CC0 |
+| shrub_02 | Shrub 02 | Rico Cilliers | https://polyhaven.com/a/shrub_02 | CC0 |
+| island_tree_01 | Island Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/island_tree_01 | CC0 |
+| grass_medium_01 | Grass Medium 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/grass_medium_01 | CC0 |
+
 ## Map shorelines
 
 - Wake Island (`src/coasts/wake.js`): traced from "Wake Island from ISS" (ISS033-E-7873), NASA Expedition 33 crew, public domain, https://commons.wikimedia.org/wiki/File:Wake_Island_from_ISS.jpg

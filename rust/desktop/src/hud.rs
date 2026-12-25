@@ -920,7 +920,12 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         ..Default::default()
     };
     all.push(Gauge { id: "who", keep: 9, label: None, bar: None, text: vec![txt(cat::faction_name(pl.faction), font(W::Bold, 12.0), theme::tx()).spaced(0.1).upper()], tip: rank_tip.clone() });
-    all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Semi, 10.5), acc)], tip: rank_tip.clone() });
+    // The name tells what the general is good at and goes without.
+    let mut gen_tip = rank_tip.clone();
+    if let Some(g) = gen.filter(|_| m.game().lean(m.me)) {
+        gen_tip.desc = format!("{} {} {}", cat::s(g, "desc"), cat::gap_line(g).unwrap_or_default(), gen_tip.desc);
+    }
+    all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Semi, 10.5), acc)], tip: gen_tip });
     all.push(Gauge { id: "rank", keep: 4, label: None, bar: None, text: vec![txt(&format!("Rank {}", pl.rank), font(W::Semi, 11.0), theme::tx())], tip: rank_tip });
     // Cash, easing toward the real figure, and what comes in.
     let s = &mut m.hud.shown_cash;
@@ -2060,7 +2065,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 let swap = ch["swap"].as_f64().unwrap_or(0.0);
                 let cur = pl.choice.as_deref().or(if pl.faction.has_trait("grid") { Some("safe") } else { None });
                 for o in ch["opts"].as_array().into_iter().flatten() {
-                    if o["gen"].as_str().is_some_and(|gen| gen != pl.general) {
+                    if !g.choice_open(me, o) {
                         continue;
                     }
                     let id = cat::s(o, "id");
@@ -3346,6 +3351,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         }
         if o.burn_ticks > 0 {
             chips.push(("Burning".into(), format!("{}s", o.burn_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
+        }
+        if o.tac.lead_until > g.tick {
+            chips.push(("Led by F-47".into(), "+25%".into()));
         }
         if o.emp_ticks > 0 {
             chips.push(("Disabled".into(), format!("{}s", o.emp_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));

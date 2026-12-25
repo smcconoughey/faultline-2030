@@ -94,7 +94,7 @@ impl Style {
             lip: 14.0,
             well: [19.0, 25.0, 19.0, 152.0],
             pod: Vec2::new(640.0, 64.0),
-            pod_sink: 18.0,
+            pod_sink: 23.0,
             pod_at: 0.5,
             pod_power: [31.0, 22.0, 192.0, 48.0],
             pod_money: [220.0, 18.5, 420.0, 48.5],
@@ -348,12 +348,16 @@ impl Skin {
         let (a, b) = self.deck(screen);
         ((((b - a) / self.k - self.style.well[0] - self.style.well[2] - 4.0 + GAP) / (TILE.x + GAP)).floor() as usize).max(1)
     }
+    /// How much of the bare rim under the buttons hangs below the screen.
+    fn sunk(&self) -> f32 {
+        DECK - self.style.well[1] - 3.0 - 2.0 * TILE.y - GAP - 6.0
+    }
     /// How far down the tray and the card should stand for `rows` of buttons.
     pub fn depth(&self, rows: usize, away: bool) -> Vec2 {
         if away {
             Vec2::new(DECK - RAIL, self.style.card.y - 6.0 - RAIL)
         } else {
-            Vec2::new(if rows < 2 { TILE.y + GAP + 4.0 } else { 0.0 }, 0.0)
+            Vec2::new(self.sunk() + if rows < 2 { TILE.y + GAP } else { 0.0 }, self.sunk())
         }
     }
 
@@ -375,7 +379,7 @@ impl Skin {
         let tile = Vec2::new(s(TILE.x), s(TILE.y));
         let gap = s(GAP);
         // One column of powers, two where it would reach too far up.
-        let foot = screen.bottom() - s(st.card.y - 8.0);
+        let foot = screen.bottom() - s(st.card.y - 8.0 - self.sunk());
         let rows = (((foot - screen.top() - 60.0) / s(MOUNT.y)).floor() as usize).max(1);
         let racks = powers.div_ceil(rows).max(1);
         let rack = pos2(self.snap(screen.right()) - self.parts["mount"].size.x, foot - powers.div_ceil(racks) as f32 * s(MOUNT.y));

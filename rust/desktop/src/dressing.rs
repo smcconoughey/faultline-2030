@@ -597,6 +597,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             let up = w.height(x, z);
             put_xform(&mut out, "env:island", Vec3::new(x, up, z), Vec3::new(r, 1.0, r), Quat::IDENTITY, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
         }
+        for p in crate::marks::all(id, w) {
+            put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+        }
         for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
@@ -652,20 +655,26 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                             }
                             let (tx, tz) = (uz * turn, -ux * turn);
                             let y = w.height(x, z);
-                            put(&mut out, "env:lamp", x, y - 0.06, z, 1.0, 1.0, tx.atan2(tz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                            put(&mut out, "env:lamp_lit", x, y - 0.06, z, 1.0, 1.0, tx.atan2(tz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                             lamps.push([x + tx * 1.32, y + 5.25, z + tz * 1.32, look.night]);
                             road_fixtures.push((x, z, 0));
                             placed.push((x, z, 0.8));
                             break;
                         }
-                        // A young street tree across from it, off the busy roads.
-                        let (tx, tz) = (s[0][0] + ux * run + uz * side * (r.half + 1.5), s[0][1] + uz * run - ux * side * (r.half + 1.5));
-                        if !low && r.half < 4.2 && hash(tx, tz, 541) < 0.7 && in_bounds(tx, tz, 6.0) && !in_start(tx, tz, 48.0) && !hits_civ(w, tx, tz, 1.5) && !roads.iter().any(|q| q.edge(tx, tz) > -1.0)
+                        // A young street tree across from it, further back on the busy roads.
+                        let busy = r.half >= 4.2;
+                        let off = r.half + if busy { 2.3 } else { 1.5 };
+                        let (tx, tz) = (s[0][0] + ux * run + uz * side * off, s[0][1] + uz * run - ux * side * off);
+                        let pit = splat(w, tx, tz)[3] > 0.6;
+                        if !low && (!busy || pit) && hash(tx, tz, 541) < 0.7 && in_bounds(tx, tz, 6.0) && !in_start(tx, tz, 48.0) && !hits_civ(w, tx, tz, 1.5) && !roads.iter().any(|q| q.edge(tx, tz) > -1.0)
                             && !in_keepout(tx, tz, 2.0) && !on_deck(tx, tz) && !near_tree(tx, tz, 2.0) && w.height(tx, tz) > 0.8 && !placed.iter().any(|&(qx, qz, qr)| (tx - qx).hypot(tz - qz) < qr + 1.2) {
                             if let Some(tid) = pick_tree(hash(tx, tz, 542), tx, tz) {
                                 let y = w.height(tx, tz);
                                 placed.push((tx, tz, 1.2));
                                 let sc = 0.4 + hash(tx, tz, 543) * 0.16;
+                                if pit {
+                                    put(&mut out, "env:tree_pit", tx, y, tz, 1.0, 1.0, ux.atan2(uz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                                }
                                 put(&mut out, &format!("tree:{tid}"), tx, y - 0.08, tz, sc, 1.0, hash(tx, tz, 544) * TAU, [1.0; 4], crate::flora::leaf(look, tid, tx, tz));
                             }
                         }
@@ -838,7 +847,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     + vnoise(gx / 7.0, gz / 7.0, 602) * 0.35;
                 // Copses with open ground between them, not an even scatter.
                 let p = match biome {
-                    "desert" => 0.3 * sstep(0.26, 0.70, thicket),
+                    "desert" => 0.012 + 0.52 * sstep(0.55, 0.70, thicket),
                     "winter" => 0.02 + 0.62 * sstep(0.55, 0.68, thicket),
                     "tropical" => 0.05 + 0.72 * sstep(0.48, 0.66, thicket),
                     _ => 0.02 + 0.74 * sstep(0.54, 0.68, thicket),
@@ -897,7 +906,12 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     }
                 }
                 // Young spruce stand on the snow; the rest is bare brushwood.
-                let s = if biome == "winter" { 0.22 + hash(gx, gz, 606) * 0.2 } else { 0.78 + hash(gx, gz, 606) * 0.80 };
+                let s = match biome {
+                    "winter" => 0.22 + hash(gx, gz, 606) * 0.2,
+                    // Biggest in the middle of its clump.
+                    "desert" => 0.5 + hash(gx, gz, 606) * (0.45 + 0.9 * sstep(0.56, 0.76, thicket)),
+                    _ => 0.78 + hash(gx, gz, 606) * 0.80,
+                };
                 let v = 0.86 + hash(gx, gz, 607) * 0.28;
                 let id = if matches!(biome, "tropical" | "temperate") && r > 0.66 {
                     "env:fern_cluster"
@@ -979,7 +993,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         continue;
                     }
                     let pad_fade = 1.0 - sstep(0.55, 0.98, s4[3]) * 0.35;
-                    let dens = sstep(0.18, 0.62, drift) * 1.85 * verge_boost * pad_fade;
+                    // Desert tufts keep together and leave the sand between them bare.
+                    let grown = if biome == "desert" { sstep(0.48, 0.68, drift) * 1.25 } else { sstep(0.18, 0.62, drift) * 1.85 };
+                    let dens = grown * verge_boost * pad_fade;
                     if r0 > per_cell * dens {
                         continue;
                     }
@@ -1059,7 +1075,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 }
                 let s = 0.28 + hash(gx, gz, 645).powi(3) * 1.15;
                 let v = 0.84 + hash(gx, gz, 646) * 0.3;
-                let id = ["rock:0", "rock:1", "rock:2"][(hash(gx, gz, 647) * 3.0) as usize % 3];
+                let id = if s > 0.55 { crate::boulders::id(x, z) } else { ["rock:0", "rock:1", "rock:2"][(hash(gx, gz, 647) * 3.0) as usize % 3] };
                 put(&mut out, id, x, y - s * 0.32, z, s, 0.78, hash(gx, gz, 648) * TAU, [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
             }
         }

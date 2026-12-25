@@ -486,6 +486,12 @@ impl Game {
                 _ => {}
             }
         }
+        // A side that has long been left in peace gets a visit from whoever is
+        // free, and does not wait for this bot's next turn.
+        let lonely = self.bot_home(foe).is_some_and(|h| self.lonely(foe, base, h, t));
+        if lonely && a.raid_until > 0.0 {
+            a.raid_next = a.raid_next.min(a.raid_until + 20.0);
+        }
         if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) {
             return;
         }
@@ -494,13 +500,11 @@ impl Game {
             a.raid_next = first + self.bot_random() * 25.0;
             return;
         }
-        // The quickest there are: two or three at first, more later on. To a side
-        // that has long been left in peace goes whoever is free.
-        let lonely = self.quiet(foe, t) > super::threat::QUIET;
+        // The quickest there are: two or three at first, more later on.
         let mut fast: Vec<&Seen> = army
             .iter()
             .copied()
-            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
+            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || lonely && t > 600.0 || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
             .collect();
         fast.sort_by(|p, q| q.def["speed"].as_f64().unwrap_or(6.0).total_cmp(&p.def["speed"].as_f64().unwrap_or(6.0)).then(p.id.cmp(&q.id)));
         let most = if t > super::threat::late(level) { 6 } else if level < 2 || t < 330.0 { 3 } else { 4 };
@@ -508,6 +512,15 @@ impl Game {
             // As much as half of what they have, and most of the army stays.
             let free: f64 = army.iter().filter(|e| !a.stance.contains_key(&e.id)).map(|e| strength(e)).sum();
             let room = (self.bot_match(a, foe) * 0.5).max(2500.0).min(free * 0.4);
+            let mut sum = 0.0;
+            fast.retain(|e| {
+                let more = sum < room;
+                sum += strength(e);
+                more
+            });
+        } else if lonely && t > 600.0 {
+            // Enough to be taken seriously.
+            let room = (self.bot_match(a, foe) * 0.3).clamp(1800.0, 5000.0);
             let mut sum = 0.0;
             fast.retain(|e| {
                 let more = sum < room;
@@ -525,7 +538,12 @@ impl Game {
         let home = self.bot_home(foe).unwrap_or(base);
         // The second front is not where the first one is.
         let taken = |p: P| a.target.filter(|_| two).is_some_and(|w| gap(w, p) < 55.0);
-        let sites = self.objectives.iter().filter(|o| two && o.owner == Some(foe)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)).filter(|&p| !taken(p)).map(|p| {
+        // Until minute eight a raid hurts at the edges: a truck on its way, a
+        // site, a building away from the base. It leaves the headquarters alone.
+        let gentle = t < super::threat::GENTLE;
+        let outlying = |p: P| gap(p, home) > 45.0;
+        let trucks = self.entities.values().filter(|e| gentle && e.owner == foe && super::threat::truck(e)).map(at).filter(|&p| outlying(p)).map(|p| (gap(p, base) * 0.6 - 60.0, p));
+        let sites = self.objectives.iter().filter(|o| (two || gentle) && o.owner == Some(foe)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)).filter(|&p| !taken(p)).map(|p| {
             let cover = guns.iter().filter(|g| gap(**g, p) < 28.0).count() as f64;
             (cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - 15.0, p)
         });
@@ -536,16 +554,25 @@ impl Game {
             .filter_map(|e| {
                 let p = at(e);
                 let role = abilities::unit_def(e)?["role"].as_str()?;
+                if gentle && role == "hq" {
+                    return None;
+                }
                 let cover = guns.iter().filter(|g| gap(**g, p) < 28.0).count() as f64;
-                Some((cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - if role == "depot" { 30.0 } else { 0.0 } + if taken(p) { 80.0 } else { 0.0 }, p))
+                Some((if gentle && outlying(p) { -40.0 } else { 0.0 } + cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - if role == "depot" { 30.0 } else { 0.0 } + if taken(p) { 80.0 } else { 0.0 }, p))
             })
             .chain(sites)
+            .chain(trucks)
             .min_by(|p, q| p.0.total_cmp(&q.0));
         let Some((_, p)) = prize else {
             a.raid_next = t + 20.0;
             return;
         };
         let way = self.bot_march(base, p) / fast.iter().map(|e| e.def["speed"].as_f64().unwrap_or(6.0)).fold(20.0, f64::min).max(4.0);
+        // Nobody is raided during the opening.
+        if t + way < super::threat::OPENING {
+            a.raid_next = super::threat::OPENING + self.bot_random() * 35.0 - way;
+            return;
+        }
         a.raid_next = t + way + every * (0.8 + self.bot_random() * 0.4);
         a.raid_until = t + way + if two || t > super::threat::late(level) { 60.0 } else { 35.0 };
         a.raid_at = Some(p);

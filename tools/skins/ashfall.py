@@ -15,7 +15,7 @@ STYLE = dict(
     card_size=(466, 188), card_glass=(42, 46, 450, 176),
     lip=(LIP,), well=(19, 25, 19, 152),
     # This faction has no power to read. Its place is a point on the knob: the game takes clicks round all three.
-    pod_size=(470, 78), pod_sink=(18,), pod_at=(0.5,),
+    pod_size=(470, 78), pod_sink=(23,), pod_at=(0.5,),
     pod_power=(441, 41, 441, 41), pod_money=(38, 17, 238, 48), pod_supply=(267, 28, 415, 54),
     meter='strip', scan=(0,),
     text=0xf5ecd8, dim=0xc6b796, line=0x6e573c, gold=0xffc23c, good=0x9ccf5c, warn=0xeba13c, bad=0xee5a3c,
