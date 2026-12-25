@@ -166,7 +166,7 @@ fn meteor() -> Mesh {
     });
     let faces: Vec<(Vec3, f32)> = around(13, 71).map(|(d, r)| (d, 0.78 + 0.26 * r)).collect();
     let hollows: Vec<(Vec3, f32)> = around(58, 75).map(|(d, r)| (d, 0.2 + 0.2 * r)).collect();
-    let size = v(5.4, 4.0, 4.3);
+    let size = v(3.7, 2.8, 3.0);
     // How far out it reaches that way, and how deep in a hollow that is.
     let at = |d: Vec3| {
         let far = faces.iter().map(|(n, h)| (d.dot(*n) / h).max(0.0).powi(18)).sum::<f32>().powf(-1.0 / 18.0);
@@ -183,17 +183,20 @@ fn meteor() -> Mesh {
         let n = n * n.dot(d).signum();
         let (q, dent) = at(d);
         let rust = ((vnoise(d.x * 2.6 + 7.0, d.z * 2.6 + d.y * 2.0, 74) - 0.42) * 3.0 + (1.0 - dent) * 0.35 - n.y * 0.2).clamp(0.0, 1.0);
-        let k = (1.12 - 0.62 * dent.min(1.0)) * (0.62 + 0.38 * ((q.y + 2.4) / 4.0).clamp(0.0, 1.0));
+        let k = (1.12 - 0.62 * dent.min(1.0)) * (0.62 + 0.38 * ((q.y + 1.2) / 3.0).clamp(0.0, 1.0));
         let c = |a: f32, b: f32| ((a + (b - a) * rust) * k).clamp(0.0, 255.0) as u32;
-        (q + v(0.0, 1.9, 0.0), n, c(96.0, 156.0) << 16 | c(90.0, 98.0) << 8 | c(88.0, 62.0))
+        (q + v(0.0, 0.55, 0.0), n, c(58.0, 128.0) << 16 | c(48.0, 70.0) << 8 | c(43.0, 42.0))
     }).collect();
     m.shell(&verts, &tris, 95, crate::boulders::STONE);
-    for (k, (d, r)) in around(11, 79).enumerate() {
+    for (k, (dir, r)) in around(11, 79).enumerate() {
         let (s, c) = (k as f32 * 2.4 + r).sin_cos();
-        let (out, big) = (6.4 + 3.6 * hash(k as f32, 1.0, 80), 0.3 + 0.75 * r * r);
+        let (out, big) = (4.6 + 5.4 * hash(k as f32, 1.0, 80), 0.25 + 0.6 * r * r);
+        // Up the side of its crater (`craters` in maps.js).
+        let d = out / 7.5;
+        let up = 0.9 * (-((d - 1.12) / 0.24).powi(2)).exp() + 1.5 * (1.0 - (1.0 - d * d).max(0.0).powi(2));
         let cuts: Vec<(Vec3, f32)> = around(9, 90 + k as u32).map(|(n, h)| (n, big * (0.55 + 0.5 * h))).collect();
-        let tone = |_: Vec3, _: Vec3, edge: f32| if edge > 0.5 { 0x8a6a52 } else if k % 3 == 0 { 0x7c5440 } else { 0x54504e };
-        crate::boulders::block(&mut m, &cuts, 0.08, 110, Quat::from_rotation_arc(Vec3::Y, d), v(c * out, big * 0.2, s * out * 0.85), tone);
+        let tone = |_: Vec3, _: Vec3, edge: f32| if edge > 0.5 { 0x7a5238 } else if k % 3 == 0 { 0x6e4632 } else { 0x453c37 };
+        crate::boulders::block(&mut m, &cuts, 0.08, 110, Quat::from_rotation_arc(Vec3::Y, dir), v(c * out, up + big * 0.2, s * out), tone);
     }
     m
 }
