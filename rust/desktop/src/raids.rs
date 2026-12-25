@@ -173,15 +173,15 @@ impl Staging {
             if own {
                 // Between its blinks a chemlight marks the spot. Its glow lies on the
                 // ground: a wide sprite this low would be cut off in a straight line.
-                fx.dot(at + Vec3::Y * 0.4, [0.7, 1.7, 0.95], 0.6);
+                fx.dot(at + Vec3::Y * 0.4, [0.7, 1.7, 0.95], 0.34);
                 if night > 0.0 {
                     fx.shine.push(([at.x, at.y + 1.0, at.z, 6.0], [0.6 * night, 1.5 * night, 0.85 * night, 1.1 * night]));
                 }
             }
             if own && (beat < 0.07 || (0.16..0.23).contains(&beat)) {
                 let p = at + Vec3::Y * 0.75;
-                fx.dot(p, [1.5, 2.4, 1.7], 0.85);
-                fx.dot(p, [0.5, 1.1, 0.65], 1.3);
+                fx.dot(p, [1.5, 2.4, 1.7], 0.45);
+                fx.dot(p, [0.5, 1.1, 0.65], 0.9);
                 if night > 0.0 {
                     fx.shine.push(([p.x, p.y + 0.8, p.z, 9.0], [3.0 * night, 5.5 * night, 3.6 * night, 4.0 * night]));
                 }
@@ -227,8 +227,8 @@ impl Staging {
         let running = self.runners.iter().filter(|q| r.team.contains(&q.id)).filter_map(|q| Some((q.id, q.head?)));
         for (id, p) in afoot.chain(running) {
             if (v.now * 1.7 + turn(id)).fract() < 0.25 {
-                fx.dot(p, [1.2, 2.6, 1.4], 0.3);
-                fx.dot(p, [0.2, 0.55, 0.28], 1.0);
+                fx.dot(p, [1.2, 2.6, 1.4], 0.13);
+                fx.dot(p, [0.2, 0.55, 0.28], 0.36);
             }
         }
     }
@@ -306,8 +306,8 @@ impl Staging {
             r.rot = Some(rot);
             let (x, z) = r.gait.glide(at.x, at.y, time);
             let floor = ground(x, z);
-            // The last steps are up the ramp.
-            let y = floor + (to.y - floor).clamp(0.0, 1.2) * smooth(0.8, 1.0, k);
+            // The last steps are up the ramp; `to` is the edge the ropes hang from, far above it.
+            let y = floor + (to.y - floor).clamp(0.0, 0.3) * smooth(0.85, 1.0, k);
             let Some(rig) = gait::rig(mi) else { continue };
             let pose = r.gait.pose(rig, &gait::Doing::stroll(r.id as u32, rot, scale), time, dt);
             r.head = Some(Vec3::new(x, y + 1.85 * scale, z));
