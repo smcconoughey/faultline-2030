@@ -43,7 +43,7 @@ There are two kinds of speaker, and they do not wait for each other. The **comma
 | Units | Spoken when | By whom | Every | Wordings |
 | --- | --- | --- | --- | --- |
 | `select` | units are picked that were not picked in the last 40 s | whoever answers | 4 s after the last answer | 8 |
-| `move`, `attack`, `work` | an order: `attack` also for firing at a spot and sabotage, `work` for building, repairing and clearing, `move` for all others | whoever answers | as soon as the last answer is over | 8 each, `work` 6 |
+| `move`, `attack`, `work` | an order: `attack` also for firing at a spot and sabotage, `work` for building, repairing and clearing, `move` for all others | whoever answers | 1.5 s after the last answer to an order | 8 each, `work` 6 |
 | `lost` | a unit dies (not a drone) | a unit within 25 m, of the same class if there is one | 30 s + | 4, `inf` 5 |
 | `fire` | a unit loses a third of its health in four seconds | itself | 40 s + | 4 |
 | `taken` | you take an oil well or another site | a unit that took it | 20 s + | 4 |
@@ -62,11 +62,11 @@ The times for units count for each class by itself. Every class has every key, e
 
 - **Wording:** each situation is a shuffled pack of cards. Every wording is heard once before any comes again, the last one never twice in a row, and the packs carry on from match to match. The same words, whoever says them, are not heard twice within a minute if there are others.
 - **The commander** says one thing at a time. The lines wait in a queue, the most urgent first, and one that has waited too long is dropped. Strikes, `base_attack` and `super_enemy` cut in on whatever the commander is saying.
-- **Who answers:** the unit nearest to the middle of the view, of the classes that make up a fair part of the group by cost. An order cuts "yes?" short.
+- **Who answers:** the unit nearest to the middle of the view, of the classes that make up a fair part of the group by cost. An order cuts "yes?" short; quick clicks one after another get one answer.
 - **Reports** (everything a unit says that is not an answer) are given into silence only, one in six seconds at most, and within three seconds or not at all. If two come together the one higher up in the table is given. In a fierce fight, when the battle music is on, only `lost` and `fire` are left.
 - **Earshot:** a unit is heard from where it stands: panned, quieter and duller with distance, fainter the higher the camera, and it is followed while it speaks. If it is too far off to be made out the line is not said at all, by anyone; the message on screen has to do. That is a little beyond the edge of the screen, and at the farthest zoom just at its sides.
 - **Loudness:** the commander is in front, and effects, music and units go down under that voice. Units lower nothing but the music, and that by a tenth. At most two units speak at once.
-- **A missing clip** is silence. No nation borrows from another.
+- **A missing clip** is silence. No nation borrows from another, but France, the joke nation without voices, which gets the United States commander.
 - **Options:** Announcer (everything, warnings only, off), "Units speak", which turns off all of it, and the voice volume for both.
 
 How loud a unit is, in dB below the commander and below a rifle shot at the same place (loudest tenth of a second), measured from the clips and the mixer's sums at the default volumes:

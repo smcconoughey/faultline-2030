@@ -412,7 +412,7 @@ struct Desk {
     told: HashMap<(&'static str, &'static str), Told>,
     /// When the last answer and the last unit's line of any kind end, and
     /// when the last report began.
-    answered: Option<Instant>,
+    answered: Option<(Instant, &'static str)>,
     talked: Option<Instant>,
     reported: Option<Instant>,
     sel: Vec<EntityId>,
@@ -440,8 +440,10 @@ const REPORTS: f32 = 6.0;
 const BREATH: f32 = 1.0;
 /// A report comes after the chime for the same thing, or soon, or not at all.
 const REPORT_WAIT: (f32, f32) = (0.5, 3.0);
-/// Seconds after an answer before a selection is answered again.
+/// Seconds after an answer before a selection is answered again, and between
+/// answers to one order after another.
 const REST_PICK: f32 = 4.0;
+const REST_ORDER: f32 = 1.5;
 /// The same units picked again within this time say nothing.
 const AGAIN: f32 = 40.0;
 
@@ -475,8 +477,14 @@ fn desk<R>(m: &Match, f: impl FnOnce(&mut Desk) -> R) -> R {
 }
 
 /// Whose commander speaks: the player's nation's, or nobody's in particular.
+/// France has none of its own.
 fn announcer(m: &Match) -> String {
-    format!("{}-{COMMANDER}", if m.spectate { "neutral" } else { m.me_player().faction.key() })
+    let who = match m.me_player().faction {
+        _ if m.spectate => "neutral",
+        Faction::France => "coalition",
+        f => f.key(),
+    };
+    format!("{who}-{COMMANDER}")
 }
 
 fn age(t: Instant) -> f32 {
@@ -596,9 +604,9 @@ impl Desk {
         }
     }
 
-    /// One of `ids` answers. An order is answered unless the last answer is
-    /// still being spoken, and it cuts "yes?" short; a selection only after a
-    /// rest. False if none of them can be heard.
+    /// One of `ids` answers. An order cuts "yes?" short, but quick clicks one
+    /// after another get a single answer; a selection waits for a longer rest.
+    /// False if none of them can be heard.
     fn answer(&mut self, m: &Match, ids: &[EntityId], when: &'static str) -> bool {
         if !prefs::get().replies || self.closed {
             return false;
@@ -607,7 +615,11 @@ impl Desk {
         let now = Instant::now();
         let replies = |t: &Talk| matches!(t.when, "select" | "move" | "attack" | "work");
         let busy = self.talk.iter().any(|t| now < t.until && replies(t) && t.when != "select");
-        let rested = when != "select" || self.answered.is_none_or(|t| age(t) > REST_PICK);
+        let rested = self.answered.is_none_or(|(t, last)| match (when, last) {
+            ("select", _) => age(t) > REST_PICK,
+            (_, "select") => true,
+            _ => age(t) > REST_ORDER,
+        });
         if busy || !rested {
             return true;
         }
@@ -619,7 +631,7 @@ impl Desk {
             !cut
         });
         if self.call(m, id, &key, when) {
-            self.answered = self.talk.last().map(|t| t.until);
+            self.answered = self.talk.last().map(|t| (t.until, when));
         }
         true
     }
