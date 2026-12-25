@@ -60,6 +60,10 @@ pub(super) fn of(general: &str) -> Option<&'static Playbook> {
 }
 
 impl Playbook {
+    /// Fights from the air first of all.
+    pub(super) fn flies(&self) -> bool {
+        self.later[PLANE] + self.later[HELI] >= 35
+    }
     pub(super) fn signature(&self, def: &Value) -> bool {
         def["gen"] == self.general || def["id"].as_str().is_some_and(|id| self.sig.contains(&id))
     }
@@ -96,10 +100,17 @@ pub(super) struct Offer {
     pub free: bool,
 }
 
+/// Bought whatever is being saved for, so that nobody stands without an army:
+/// so many of each class.
+const FLOOR: [usize; CLASSES] = [0, 0, 0, 2, 2, 0, 2, 6, 2];
+
 /// How the army's money is spread, how it should be, and what is saved for.
 pub(super) struct Plan {
     have: [f64; CLASSES],
     want: [f64; CLASSES],
+    /// How many of each class there are.
+    count: [usize; CLASSES],
+    /// The class furthest under its share, and what to keep for it.
     wish: Option<(usize, i32)>,
     /// What the army and the queues are worth.
     pub worth: f64,
@@ -116,14 +127,18 @@ impl Plan {
     pub(super) fn wished(&self, class: usize) -> bool {
         self.wish.is_some_and(|w| w.0 == class)
     }
-    /// What has to stay in the bank after buying one of this class.
-    pub(super) fn leave(&self, class: usize) -> i32 {
+    /// What has to stay in the bank after buying one of this class. While what
+    /// he fights with is well short of its share, the rest stops at its floor:
+    /// twice that under attack.
+    pub(super) fn leave(&self, class: usize, hot: bool) -> i32 {
+        let few = self.count[class] < FLOOR[class] * if hot { 2 } else { 1 };
         let saved = match self.wish {
-            Some((c, cost)) if c != class && self.gap(class) < self.gap(c) * 0.6 => cost,
+            Some((c, cost)) if c != class && self.gap(class) < self.gap(c) * 0.6 && !few => cost,
             _ => 0,
         };
-        let over = self.have[class] > self.want[class] * 1.3 + 0.03;
-        saved.max(if over { 1_500 } else { 0 })
+        let (have, want) = (self.have[class], self.want[class]);
+        let over = if few { 0 } else if have > want * 1.7 + 0.06 { 6_000 } else if have > want * 1.3 + 0.03 { 1_500 } else { 0 };
+        saved.max(over)
     }
 }
 
@@ -136,16 +151,17 @@ fn share(v: f64, all: f64) -> f64 {
 }
 
 impl Game {
-    /// `save`: whether this is a moment to put money aside.
+    /// `flush`: with more money than it can spend.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn bot_plan(&self, owner: usize, a: &mut BotMemory, book: &Playbook, units: &[&Seen], buildings: &[&Seen], offers: &[Offer], enemy_air: bool, save: bool, t: f64) -> Plan {
+    pub(super) fn bot_plan(&self, owner: usize, a: &mut BotMemory, book: &Playbook, units: &[&Seen], buildings: &[&Seen], offers: &[Offer], enemy_air: bool, flush: bool, t: f64) -> Plan {
         let catalog = crate::data::GameCatalog::embedded();
         let f = self.force(owner);
         let fights = |d: &Value| d["role"].is_null() && !truthy(&d["naval"]) && !truthy(&d["auto"]);
-        let mut live = [0.0; CLASSES];
+        let (mut live, mut count) = ([0.0; CLASSES], [0; CLASSES]);
         let queued = buildings.iter().flat_map(|b| b.queue.iter()).filter_map(|id| catalog.unit(id));
         for d in units.iter().map(|u| u.def).chain(queued).filter(|d| fights(d)) {
             live[class_of(d)] += d["cost"].as_f64().unwrap_or(0.0);
+            count[class_of(d)] += 1;
         }
         // What lives and what was bought in the last minutes count alike: a
         // class that dies as fast as it is trained must not swallow everything.
@@ -160,6 +176,11 @@ impl Game {
         // Air defence for as much as the enemy flies, a fifth at most.
         let seen: f64 = a.seen_army.iter().sum();
         ideal[AA] = if enemy_air { (ideal[AA] + share(a.seen_army[3], seen) * 0.25).min(0.2) } else { ideal[AA] * 0.4 };
+        // Riflemen and jeeps are no way to spend a fortune.
+        if flush {
+            ideal[INF] *= 0.5;
+            ideal[LIGHT] *= 0.5;
+        }
         // Shares of what can be trained right now.
         let mut want = ideal;
         for (c, w) in want.iter_mut().enumerate() {
@@ -190,18 +211,21 @@ impl Game {
             _ => a.lack = lack.map(|role| (role.to_owned(), t)),
         }
 
-        let mut plan = Plan { have, want, wish: None, worth };
-        if save && t > a.save_since {
-            let best = offers.iter().filter(|o| o.free).map(|o| (class_of(o.def), o)).filter(|(c, _)| plan.gap(*c) > 0.05);
-            plan.wish = best
-                .max_by(|(c, o), (k, p)| plan.gap(*c).total_cmp(&plan.gap(*k)).then(o.liking.total_cmp(&p.liking)))
-                .map(|(c, o)| (c, o.cost));
+        let mut plan = Plan { have, want, count, wish: None, worth };
+        if !flush && t > a.save_since && worth > 1_500.0 {
+            plan.wish = offers
+                .iter()
+                .map(|o| (class_of(o.def), o))
+                .filter(|(c, _)| plan.gap(*c) > 0.05)
+                .max_by(|(c, o), (k, p)| plan.gap(*c).total_cmp(&plan.gap(*k)).then(o.free.cmp(&p.free)).then(o.liking.total_cmp(&p.liking)))
+                // Half of it while the works is still busy with the last one.
+                .map(|(c, o)| (c, if o.free { o.cost } else { o.cost / 2 }));
         }
-        // For a minute or so at a time.
+        // A minute and a half without one, and the rest gets its turn.
         if plan.wish.is_none() {
             a.save_since = a.save_since.max(t);
-        } else if t - a.save_since > 75.0 {
-            a.save_since = t + 30.0;
+        } else if t - a.save_since > 90.0 {
+            a.save_since = t + 20.0;
         }
         plan
     }

@@ -46,8 +46,42 @@ fn list() {
     }
 }
 
+/// Places for an airfield within 92 of each start of a map: by quarter turns, and turned any way.
+fn room(map: &str) {
+    let c = GameCatalog::embedded();
+    for f in ["coalition", "meridian", "uk", "russia", "korea"] {
+        let faction = Faction::from_key(f).expect("faction");
+        for n in (2..=8).rev() {
+            let players = (0..n).map(|i| PlayerConfig { faction, team: i as u8, starting_credits: 5000 }).collect();
+            let Ok(g) = Game::new_on_map_at(Config { seed: 1, half_extent_milli: 1, players }, map, &(0..n).map(Some).collect::<Vec<_>>()) else { continue };
+            for i in 0..n {
+                let Some(hq) = g.entities.values().find(|e| e.owner == i && e.kind == EntityKind::Building) else { continue };
+                let d = c.building(&format!("{f}_airfield")).expect("airfield");
+                let mut fits = [0; 4];
+                for x in (-92..=92).step_by(2) {
+                    for z in (-92i32..=92).step_by(2) {
+                        if x * x + z * z > 92 * 92 {
+                            continue;
+                        }
+                        let at = (hq.x + x * 1000, hq.z + z * 1000);
+                        let ok = |q: u8| g.placement_facing(d, at.0, at.1, q).is_some();
+                        let near = usize::from(x * x + z * z < 60 * 60);
+                        fits[near] += u32::from(ok(0) || ok(6));
+                        fits[2 + near] += u32::from((0..12).any(ok));
+                    }
+                }
+                println!("{map} {f} start {i}: quarter turns {} within 60, {} beyond; any turn {} and {}", fits[1], fits[0], fits[3], fits[2]);
+            }
+            break;
+        }
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a[0] == "room" {
+        return a[1..].iter().for_each(|m| room(m));
+    }
     if a[0] == "list" {
         return list();
     }
@@ -91,6 +125,8 @@ fn main() {
         // By minute: cash in hand, army and what came in.
         let mut rows: Vec<Vec<[i64; 3]>> = vec![Vec::new(); n];
         let mut last_in = vec![0i64; n];
+        // Every four minutes: buildings by job, and what the bot has no room for or misses.
+        let mut works: Vec<Vec<serde_json::Value>> = vec![Vec::new(); n];
         let mut poor: Vec<BTreeSet<String>> = vec![BTreeSet::new(); n];
         // Aircraft shot down, by what did it.
         let mut downed: Vec<BTreeMap<String, i64>> = vec![BTreeMap::new(); n];
@@ -169,6 +205,16 @@ fn main() {
                     }
                 }
             }
+            if g.tick % 7200 == 0 {
+                for i in 0..n {
+                    let mut roles: BTreeMap<&str, u32> = BTreeMap::new();
+                    for e in g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Building) {
+                        *roles.entry(def(e).and_then(|d| d["role"].as_str()).unwrap_or("?")).or_default() += 1;
+                    }
+                    let b = g.bots.get(&i);
+                    works[i].push(serde_json::json!([roles, b.map(|b| b.no_room.keys().cloned().collect::<Vec<_>>()), b.and_then(|b| b.lack.clone())]));
+                }
+            }
             if g.tick % 1800 == 0 {
                 for i in 0..n {
                     let army: f64 = g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Unit && e.spec.damage > 0).filter_map(|e| def(e)?["cost"].as_f64()).sum();
@@ -194,7 +240,7 @@ fn main() {
                     "map": map, "seed": seed, "seat": i, "gen": seats[i].1, "f": seats[i].0.key(), "level": seats[i].2,
                     "vs": (0..n).filter(|&q| seats[q].3 != seats[i].3).map(|q| seats[q].1.clone()).collect::<Vec<_>>(),
                     "mins": g.tick as f64 / 1800.0, "over": g.over, "share": share, "income": income[i], "spent": spent[i],
-                    "rows": rows[i], "kinds": k, "gifts": poor[i], "downed": downed[i],
+                    "rows": rows[i], "works": works[i], "kinds": k, "gifts": poor[i], "downed": downed[i],
                 })
             );
         }

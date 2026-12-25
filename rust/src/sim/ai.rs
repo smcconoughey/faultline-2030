@@ -744,6 +744,19 @@ impl Game {
                 build_order.insert(at.min(build_order.len()), role.to_owned());
             }
         }
+        // Whoever fights from the air has his airfield up fourth, whatever
+        // else has to wait for it.
+        if level >= 2 && playbook::of(&self.players[owner].general).is_some_and(|b| b.flies()) {
+            let after_factory = catalog.force_building(f, "airfield").is_some_and(|b| b["req"] == "factory");
+            let first = if after_factory { ["factory", "airfield", "barracks"] } else { ["barracks", "airfield", "factory"] };
+            for role in first {
+                if let Some(i) = build_order.iter().position(|r| r == role) {
+                    build_order.remove(i);
+                }
+            }
+            let at = build_order.iter().position(|r| r == "depot").map_or(0, |i| i + 1);
+            build_order.splice(at..at, first.map(str::to_owned));
+        }
         // One doctrine for the match, never the safe one (JS `A.pick`),
         // weighted by each option's `bot` value so a nation's bot leans on
         // its real-world doctrine (missing weight = 1).
@@ -1113,6 +1126,14 @@ impl Game {
             if want.is_none() && fits("navalyard") && self.bot_wants_yard(owner, level, t, base, foe_home) {
                 want = Some("navalyard".into());
             }
+            // More of the works his general's army comes from, once those there
+            // are busy: stands for an air general, gun works for a gunner.
+            if want.is_none() && sharp && t > 150.0 && has("factory") > 0 && bulk >= 6 {
+                want = a.lack.as_ref().filter(|(role, since)| {
+                    let most = match role.as_str() { "airfield" => 3, "factory" => 4, "barracks" => 3, _ => 1 };
+                    t - since > 15.0 && has(role) < most.min(1 + (t / 240.0) as usize) && fits(role) && !sites.iter().any(|s| s.role == role)
+                }).map(|l| l.0.clone());
+            }
             // More guns as time goes by, and one more after an attack.
             let guns = if sharp { (1 + (t / if level > 2 { 150.0 } else { 190.0 }) as usize + usize::from(t - a.danger_at < 90.0) + if credits > FLUSH { 3 } else { 0 }).min(11) } else { 0 };
             if want.is_none() && has("factory") > 0 && has("turret") < guns && fits("turret") && t > 150.0 && !sites.iter().any(|s| s.role == "turret") {
@@ -1121,14 +1142,6 @@ impl Game {
             // Whoever has nothing on wheels against aircraft digs it in.
             if want.is_none() && enemy_air && !robots && can_build_role(f, "aa") && has("factory") > 0 && has("aa") < 3.min(1 + (t / 240.0) as usize) && fits("aa") && !sites.iter().any(|s| s.role == "aa") && !self.bot_flak(owner) {
                 want = Some("aa".into());
-            }
-            // More of the works his general's army comes from, once those there
-            // are busy: stands for an air general, gun works for a gunner.
-            if want.is_none() && sharp && t > 150.0 && has("factory") > 0 && bulk >= 6 {
-                want = a.lack.as_ref().filter(|(role, since)| {
-                    let most = match role.as_str() { "airfield" => 3, "factory" => 4, "barracks" => 3, _ => 1 };
-                    t - since > 15.0 && has(role) < most.min(1 + (t / 240.0) as usize) && fits(role) && !sites.iter().any(|s| s.role == role)
-                }).map(|l| l.0.clone());
             }
             // Robots at the limit of their bandwidth: more of that before more of
             // anything else, and the power for it first.
@@ -1283,7 +1296,7 @@ impl Game {
                     let allowed = self.requirements_met(owner, dd.get("req"));
                     if allowed && credits < cost {
                         a.save = cost;
-                        a.save_core = has(&role) == 0 && matches!(role.as_str(), "barracks" | "factory" | "depot");
+                        a.save_core = has(&role) == 0 && matches!(role.as_str(), "barracks" | "factory" | "depot") || a.lack.as_ref().is_some_and(|l| l.0 == role);
                     }
                     if allowed && credits >= cost {
                         let mut spot = None;
@@ -1510,7 +1523,7 @@ impl Game {
             + (((credits - 4000).max(0) / 2500) as usize * 2).min(16);
         // Money nobody spends wins nothing: up to four tenths more.
         let flush = sharp && credits > FLUSH;
-        let cap = if flush { usual * (110 + ((credits - FLUSH) / 1000).min(30) as usize) / 100 } else { usual };
+        let cap = if flush { usual * (110 + ((credits - FLUSH) / 1000).min(if sharp { 60 } else { 30 }) as usize) / 100 } else { usual };
         let enemy_drones = enemies.iter().any(|&q| {
             self.players[q].faction.has_trait("drones") || self.has_completed_role(q, "wolfbay")
         });
@@ -1629,8 +1642,7 @@ impl Game {
                         }
                     }
                 }
-                let save = !flush && !hot && bulk + jets.len() >= 6;
-                (book, self.bot_plan(owner, a, book, &all_units, &buildings, &offers, enemy_air, save, t))
+                (book, self.bot_plan(owner, a, book, &all_units, &buildings, &offers, enemy_air, flush, t))
             });
             for b in &buildings {
                 if !b.done || b.queue.len() >= per_building || b.role == "hq" {
@@ -1698,7 +1710,7 @@ impl Game {
                         let class = playbook::class_of(def);
                         score *= plan.pull(class);
                         if !(a.men_short && has_k("capt") && list_cost < 400.0) {
-                            leave += plan.leave(class);
+                            leave += plan.leave(class, hot);
                         }
                     } else if list_cost < 250.0 && !has_k("capt") && n >= 4 || def["armor"] == "inf" && list_cost < 350.0 && n >= 6 + (t / 100.0) as usize {
                         continue;
@@ -1733,7 +1745,11 @@ impl Game {
                             },
                         );
                         if done.is_ok() {
-                            a.bought[playbook::class_of(def)] += def["cost"].as_f64().unwrap_or(0.0);
+                            let class = playbook::class_of(def);
+                            a.bought[class] += def["cost"].as_f64().unwrap_or(0.0);
+                            if plan.as_ref().is_some_and(|p| p.1.wished(class)) {
+                                a.save_since = t;
+                            }
                         }
                     }
                 }
