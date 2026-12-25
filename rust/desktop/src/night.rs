@@ -165,11 +165,10 @@ impl Lights {
             l.flood(c.x, c.y, c.z, c.w.max(c.d) * 0.5 + 2.0, col, 46.0);
         }
         let map = crate::cat::map(w.info["id"].as_str().unwrap_or("")).cloned().unwrap_or_default();
-        for (kind, col) in [("ports", WHITE), ("landmarks", FLOOD), ("depots", [0.74, 0.88, 1.0]), ("heavyguns", AMBER), ("refineries", AMBER), ("derricks", AMBER), ("piles", WHITE)] {
-            for p in map["sector"][kind].as_array().into_iter().flatten() {
-                let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
-                l.flood(x as f32, w.height(x as f32, z as f32).max(0.0), z as f32, if kind == "piles" { 3.0 } else { 9.0 }, col, match kind { "piles" => 14.0, "ports" => 62.0, _ => 34.0 });
-            }
+        // What can be held has its lights from whoever holds it (world.rs).
+        for p in map["sector"]["piles"].as_array().into_iter().flatten() {
+            let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
+            l.flood(x as f32, w.height(x as f32, z as f32).max(0.0), z as f32, 3.0, WHITE, 14.0);
         }
         for (x, z) in crate::view3d::bridge_towers(w) {
             l.flood(x, 0.0, z, 9.0, AMBER, 60.0);

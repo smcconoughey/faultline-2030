@@ -1906,9 +1906,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 None if holder.is_none() => inst.team[3] = view3d::IDLE,
                 None => {}
             }
+            let turn = f32::from(g.site_facing(o)) * std::f32::consts::PI / 12.0;
+            let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn);
+            if dark && holder.is_some() {
+                let half = cat::cat().building(o.kind.id()).map(cat::halves);
+                let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
+                scene.camps.push(crate::near::Camp { id: 1 << 62 | k as u64, at: base, fit: fit.clone() });
+            }
             if let Some(gun) = &o.guns {
                 let model = &models.list[mi];
-                let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z));
                 let look = in_sight(o.x, o.z);
                 let state = g.battery_state(k as u32).filter(|_| known).unwrap_or(faultline_core::BatteryState::Neutral);
                 let t = m.world.turrets.entry(k).or_insert_with(|| crate::fx::battery::Turret::new(gun));
@@ -1925,13 +1931,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 });
                 continue;
             }
-            let turn = f32::from(g.site_facing(o)) * std::f32::consts::PI / 12.0;
             let lights = (o.kind == ObjectiveKind::Pad).then(|| {
                 inst.pc[3] = slab_of(&models.list[mi]);
                 m.world.landing.lights(g, o.id, holder.is_some(), in_sight(o.x, o.z))
             });
             let (held, earns) = (holder.is_some(), holder.is_some() && crate::sites::pay(o.kind) > 0);
-            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
+            push_model(&mut draws, &models.list[mi], base, inst, |name| match name {
                 _ if lights.is_some() => lights.as_ref().and_then(|l| l.part(name)),
                 "flag" | "side" | "sidebeam" if !held => Some(Mat4::from_scale(Vec3::ZERO)),
                 "crew" | "flame" if !earns => Some(Mat4::from_scale(Vec3::ZERO)),
