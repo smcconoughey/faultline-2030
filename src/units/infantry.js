@@ -17,7 +17,7 @@ const SCRIM = [0x3a4526, 0x6b6a3c, 0x2a2f1c, 0x4f4428, 0x55632f], CLAY = 0xa0886
 const KIT = {
   ranger: { tex: 'ranger', nat: 'usa', boot: { hex: TAN, sole: 0x5c4c36, lace: 0x5a4a34 }, glove: 0x5f573f, belt: 0x6e6244, hel: ['high', { nvg: 2, rails: 1, box: 1, light: 1 }], eyes: 1, cups: 0x2b2c2a, vest: 1, knee: 1 },
   delta: { tex: 'ranger', tint: 0xb3bb9c, legs: 0xb3bb9c, tape: 1, body: SP.fatigues, boot: { hex: 0x84704e, cup: 0x625440, mid: 0x5a4f3c, sole: 0x241f19, lace: 0x4a3e2c }, glove: 0x3b3a31, lid: SP.lid, marks: SP.bands },
-  seal: { tex: 'sas', cloth: ['stormcorps', 'cloth'], trou: ['stormcorps', 'cloth'], tint: 0xd7baf4, legs: 0xd7baf4, rough: .5, suit: 1, boot: { hex: 0x1a1c1e, sole: 0x0c0d0e, shaft: .135, top: .047, rough: .62 }, glove: 0x2a2d32 },
+  seal: { tex: 'sas', cloth: ['stormcorps', 'cloth'], trou: ['stormcorps', 'cloth'], tint: 0x979fcc, legs: 0x979fcc, rough: .5, suit: 1, boot: { hex: 0x1a1c1e, sole: 0x0c0d0e, shaft: .135, top: .047, rough: .62 }, glove: 0x2a2d32 },
   tommy: { tex: 'tommy', nat: 'uk', boot: { hex: BRN, sole: 0x2a231c, lace: 0x3a2e20 }, glove: 0x2e2e26, belt: 0x3c402b, hel: ['mk7', { nvg: 1 }], net: SCRIM, vest: 1 },
   sas: { tex: 'sas', nat: 'uk', boot: { hex: 0x3a3226, sole: 0x1e1a16, lace: 0x2e2820 }, glove: 0x1f2022, belt: 0x25271f, beret: 0xb09764, ears: 0x23241f, vest: 1, knee: 1 },
   conscript: { tex: 'conscript', nat: 'china', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, glove: 0x2e3029, belt: 0x5d6748, hel: ['qgf', {}], vest: 1 },
@@ -147,8 +147,8 @@ export function infantry(b, o) {
   /* ---------- clothes ---------- */
   const baggy = K.civ || K.tunic, tint = K.tint || 0xffffff, cell = o.crew && o.crew.cell;   /* a crew drawn small needs no finer mesh */
   (!o.crew && K.body || body)(b, J, { h: cell, lite: !!cell, skin: K.skin, tile: CL, legTile: K.trou || T('legs'), top: tint, legs: K.legs || tint, seed: tex.length * 3 + (o.id ? o.id.length : 0), crease: K.gorka || K.sab ? .008 : K.suit ? .003 : .0055,
-    jacket: { girth: K.heavy ? 1.07 : 1, loose: K.suit ? .003 : baggy || K.sab ? .013 : .009, cut: !!K.work, hem: K.hem ?? (K.work ? .07 : K.civ ? .24 : K.tunic || K.gorka || K.sab || K.sapper ? .1 : .04), flare: K.flare || 1.1, cuff: .037 },
-    leg: { loose: K.suit ? .004 : K.civ ? .017 : .013, blouse: !K.suit && (K.boot.shaft ?? .17) > .1, cut: (K.boot.shaft ?? .17) > .1 ? .12 : .035, leg: K.civ ? .052 : .044, pocket: K.civ || K.tunic || K.work || K.suit ? 0 : 1 }, boot: cell ? { ...K.boot, h: cell } : K.boot, rough: K.rough });
+    jacket: { girth: K.heavy ? 1.07 : K.suit ? .94 : 1, loose: K.suit ? .003 : baggy || K.sab ? .013 : .009, cut: !!K.work, stub: K.suit ? 0 : 1, hem: K.suit ? null : K.hem ?? (K.work ? .07 : K.civ ? .24 : K.tunic || K.gorka || K.sab || K.sapper ? .1 : .04), flare: K.flare || 1.1, cuff: .037 },
+    leg: { girth: K.suit ? .95 : 1, loose: K.suit ? .003 : K.civ ? .017 : .013, blouse: !K.suit && (K.boot.shaft ?? .17) > .1, cut: (K.boot.shaft ?? .17) > .1 ? .12 : .035, leg: K.civ ? .052 : .044, pocket: K.civ || K.tunic || K.work || K.suit ? 0 : 1 }, boot: cell ? { ...K.boot, h: cell } : K.boot, rough: K.rough });
   const F = J.F, sk = J.skin; let on = sk; if (K.suit) SEAL.soak(b);
   if (!K.sab && !K.sapper && !K.shawl && !K.suit) collar(b, J, tint, { tile: CL, open: .35 });
   /* hands */
