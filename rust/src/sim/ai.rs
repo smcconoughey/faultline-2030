@@ -1957,7 +1957,7 @@ impl Game {
                 beaten |= theirs > ours * bad && value < a.launch_value * 0.8 || theirs > ours * bad * 1.7;
                 // Done what it came for.
                 let score = (self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0) - a.sent_score) as f64;
-                beaten |= limited && (a.broke >= if edge { 1 + u32::from(sharp) } else { 5 } || score > (a.launch_value * if edge { 0.7 } else { 2.0 }).max(1500.0));
+                beaten |= limited && (a.broke >= if edge { 1 + u32::from(sharp) } else { 5 } || score > (a.launch_value * if edge { 0.7 } else { 0.5 }).max(if edge { 1500.0 } else { 5000.0 }));
             }
             let back: Vec<EntityId> = attackers
                 .iter()
