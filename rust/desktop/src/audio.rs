@@ -402,27 +402,18 @@ pub enum Track {
     Calm,
     Tension,
     Battle,
-    /// A change of scene when a match stays quiet for long.
-    EarlyGame,
-    /// Comes in as a defeat gets closer, and stays for its report.
-    Losing,
-    /// Comes in as a victory gets closer, and stays for its report.
-    Winning,
     /// Stingers: played once by [`sting`], never part of a [`Mix`].
     Victory,
     Defeat,
 }
 
 impl Track {
-    pub const ALL: [Track; 10] = [
+    pub const ALL: [Track; 7] = [
         Track::Menu,
         Track::Ambient,
         Track::Calm,
         Track::Tension,
         Track::Battle,
-        Track::EarlyGame,
-        Track::Losing,
-        Track::Winning,
         Track::Victory,
         Track::Defeat,
     ];
@@ -454,9 +445,8 @@ impl Mix {
 
 /// How one track is played.
 struct Score {
-    /// Level trim. The bed sits at -22 LUFS and the early game theme is
-    /// mastered 3 dB above it, the other two and a full battle 3 dB above
-    /// that; one trim puts them all in line with the bed and keeps the steps.
+    /// Level trim: the bed sits at -22 LUFS, a full battle well above it;
+    /// one trim for all but the bed keeps the steps between them.
     gain: f32,
     /// Seconds to come all the way in, and to go all the way out.
     rise: f32,
@@ -474,8 +464,6 @@ fn score(t: Track) -> Score {
         Track::Calm => (THEME, 4.0, 5.0, None),
         Track::Tension => (THEME, 2.2, 9.0, None),
         Track::Battle => (THEME, 1.1, 7.0, None),
-        Track::EarlyGame => (THEME, 6.0, 3.0, None),
-        Track::Losing | Track::Winning => (THEME, 8.0, 8.0, None),
         Track::Victory | Track::Defeat => (0.85, 0.0, 0.0, None),
     };
     Score {
@@ -492,9 +480,6 @@ fn tune_file(t: Track, house: &str) -> &'static str {
     let layer = match t {
         Track::Menu => return "menu",
         Track::Ambient => return "faultline-ambient",
-        Track::EarlyGame => return "faultline-early-game",
-        Track::Losing => return "faultline-losing",
-        Track::Winning => return "faultline-winning",
         Track::Victory => return "victory",
         Track::Defeat => return "defeat",
         Track::Calm => "calm",
@@ -2266,12 +2251,10 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             }
         }
         GameEvent::BatteryFired { owner, from, to, flight, .. } => {
-            // So big a gun is heard wherever it stands: everybody knows where.
-            let (x, z) = (from.0 as f32 / 1000.0, from.1 as f32 / 1000.0);
-            play_at(Sfx::BigGun, x, z);
+            at(Sfx::BigGun, from.0, from.1);
             at(Sfx::Arty, from.0, from.1);
             if seen(from.0, from.1) {
-                play_at_later(Sfx::Reload, x, z, 1.5);
+                play_at_later(Sfx::Reload, from.0 as f32 / 1000.0, from.1 as f32 / 1000.0, 1.5);
             }
             let secs = *flight as f32 / 30.0;
             let ours = !m.spectate && g.players.get(*owner).is_some_and(|p| p.team == team);
