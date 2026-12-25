@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 16;
+pub const LAN_PROTOCOL: u32 = 17;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3844,6 +3844,7 @@ fn command_value(c: &Command) -> Value {
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
+        Command::RallyPad { pad, x, z } => json!({"k":"rallypad","pad":pad,"x":x,"z":z}),
         Command::Sell { building } => json!({"k":"sell","building":building}),
         Command::Dark { building } => json!({"k":"dark","building":building}),
         Command::Firebase { building, to } => json!({"k":"firebase","building":building,"to":to}),
@@ -3969,6 +3970,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         "enter" => Command::Enter {
             ids: ids()??,
             target: u32_value(&v["target"])?,
+        },
+        "rallypad" => Command::RallyPad {
+            pad: u32_value(&v["pad"])?,
+            x: x()?,
+            z: z()?,
         },
         "rally" => Command::Rally {
             building: u32_value(&v["building"])?,

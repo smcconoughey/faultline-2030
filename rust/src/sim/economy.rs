@@ -131,7 +131,7 @@ impl Game {
         for e in self.entities.values().filter(|e| e.owner == owner) {
             let d = unit_def(e);
             if e.kind == EntityKind::Unit {
-                if d.is_some_and(|d| !d["role"].is_null() || !d["auto"].is_null()) {
+                if d.is_some_and(|d| !d["role"].is_null() || !d["auto"].is_null()) || super::landpad::free_of_supply(d) {
                     continue;
                 }
                 value += d.and_then(|d| d["cost"].as_f64()).unwrap_or(0.0) as i64 + STRAIN_HEAD;

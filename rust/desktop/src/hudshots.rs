@@ -13,7 +13,8 @@
 //! bot in your seat while the frames run, `end:win` or `end:lose` calls the match.
 //! `over:<yours|free|theirs|contested>` looks at such a site with the mouse on it (a
 //! 1920x1080 window), `free`, `yours`, `theirs` there too but without the mouse, `hurt` at
-//! a damaged building and `foe` at the most enemies in sight; `zoom:<dist>`; `right` without a place clicks where the mouse is.
+//! a damaged building and `foe` at the most enemies in sight; `hold:<landpad|battery>` hands you
+//! the nearest one and looks there; `zoom:<dist>`; `right` without a place clicks where the mouse is.
 use crate::{cat, hud, Ended, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
@@ -154,6 +155,17 @@ pub fn show(m: &mut Match, k: usize) {
                     if w == "over" {
                         *MOUSE.lock().unwrap() = Some(egui::pos2(800.0, 450.0));
                     }
+                }
+            }
+            "hold" => {
+                let (me, cam) = (m.me, (m.cam.x, m.cam.z));
+                let near = |o: &faultline_core::Objective| (o.x as f32 / 1000.0 - cam.0).hypot(o.z as f32 / 1000.0 - cam.1) as i64;
+                let at = m.src.game_mut().objectives.iter_mut().filter(|o| o.kind.id() == arg).min_by_key(|o| near(o)).map(|o| {
+                    o.owner = Some(me);
+                    (o.x, o.z)
+                });
+                if let Some((x, z)) = at {
+                    look(m, x, z);
                 }
             }
             "mouse" | "click" | "twice" | "right" => {

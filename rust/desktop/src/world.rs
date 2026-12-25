@@ -49,6 +49,8 @@ pub struct WorldCache {
     fallen: crate::gait::Bodies,
     /// Commander powers on their way in and going off.
     strikes: crate::strikes::Strikes,
+    /// The heavy batteries' guns as they are drawn, by site.
+    turrets: std::collections::HashMap<usize, crate::fx::battery::Turret>,
     /// Last shot seen, for the FL_FOLLOW developer camera.
     follow: Option<(f32, f32)>,
     /// Combat camera (L): keeps the selected units' fight in frame, or for
@@ -366,7 +368,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Oil sites: a slab each and a road in from the start.
             for (k, o) in g.objectives.iter().enumerate() {
                 let r = match o.kind {
-                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Pad => 6.0,
+                    // Round, and set straight into the soil.
+                    ObjectiveKind::Battery => continue,
+                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad => 6.0,
                     ObjectiveKind::Derrick => 2.4,
                     _ => 4.0,
                 };
@@ -389,6 +393,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.plan = Arc::new(plan);
         m.world.sites_seen.clear();
         m.world.works.clear();
+        m.world.turrets.clear();
+        // Earth banked up against the foot of a battery.
+        for (k, o) in g.objectives.iter().enumerate().filter(|(_, o)| o.kind == ObjectiveKind::Battery) {
+            let id = k as u32 | 1 << 30;
+            let what = crate::digs::What::Works { hx: 5.75, hz: 5.75, yaw: 0.0, reach: 3.4, heap: 0.42 };
+            m.world.works.insert(id, Some(crate::digs::Dig { id, what, stage: 1, at: vec![(o.x as f32 / 1000.0, o.z as f32 / 1000.0)], front: (0.0, 1.0) }));
+        }
         m.world.digs = Arc::default();
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
@@ -930,6 +941,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 };
                 let (to, scar) = met.unwrap_or((to, None));
                 m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship, scar });
+            }
+            faultline_core::GameEvent::BatteryFired { site, barrel, from, to, flight, round, .. } => {
+                let dark = !in_sight(from.0, from.1);
+                let Some(o) = g.objectives.get(site as usize).filter(|_| !dark || in_sight(to.0, to.1)) else { continue };
+                let at = |x: i32, z: i32| Vec3::new(x as f32 / 1000.0, ground(g, x as f32 / 1000.0, z as f32 / 1000.0), z as f32 / 1000.0);
+                let (f, t) = (at(from.0, from.1), at(to.0, to.1));
+                let base = Mat4::from_translation(at(o.x, o.z));
+                let turret = m.world.turrets.get_mut(&(site as usize)).filter(|_| !dark);
+                let from = turret.and_then(|b| b.fires(&models.list[models.get("b:battery")?], base, usize::from(barrel))).unwrap_or(f + Vec3::Y * 6.0);
+                m.world.follow = Some((f.x, f.z));
+                if m.world.shots.len() < 600 {
+                    m.world.shots.extend([(f.x, f.z, time), (t.x, t.z, time)]);
+                }
+                if !dark {
+                    m.world.fx.bangs.push(from);
+                }
+                let feet = Vec3::new(from.x, ground(g, from.x, from.z), from.z);
+                let splash = faultline_core::battery::SPLASH as f32 / 1000.0;
+                m.world.fx.fired(crate::fx::Volley { from, feet, to: t + Vec3::Y * 0.1, kind: faultline_core::DamageKind::Arty, splash, inf: false, hit: crate::fx::Hit::Ground, tracer: [1.0; 3], flight: flight as f32 / 30.0, round, dark, ship: None, scar: None });
             }
             faultline_core::GameEvent::EntityDestroyed { id, owner, building, catalog_id, by, at } => {
                 if !in_sight(at.0, at.1) {
@@ -1829,16 +1859,40 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     m.world.views.retain(|id, _| seen.contains(id));
-    for o in &g.objectives {
+    for (k, o) in g.objectives.iter().enumerate() {
         // The map shows every site; whose it is takes a look.
         let known = !fogged || g.explored(team, o.x, o.z);
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         let id = &format!("b:{}", o.kind.id());
         if let Some(mi) = models.get(id) {
-            let inst = match o.owner.filter(|_| known) {
+            let holder = o.owner.filter(|_| known);
+            let mut inst = match holder {
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
+            if let Some(gun) = &o.gun {
+                let model = &models.list[mi];
+                let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z));
+                let look = in_sight(o.x, o.z);
+                let state = g.battery_state(k as u32).filter(|_| known).unwrap_or(faultline_core::BatteryState::Neutral);
+                let t = m.world.turrets.entry(k).or_insert_with(|| crate::fx::battery::Turret::new(gun));
+                t.step(Some(gun).filter(|_| look), state, (x, z), dt);
+                if look {
+                    t.breathe(&mut m.world.fx, model, base, dt);
+                }
+                if t.moves() {
+                    inst.m[0][3] = 0.5;
+                }
+                // Whoever holds it flies the flag, and has the lamps on.
+                if let Some(n) = holder.and_then(|p| flag_of(g.players.get(p)?.faction.key(), false)) {
+                    inst.team[3] += 2000.0 * (n + 1) as f32;
+                }
+                push_model(&mut draws, model, base, inst, |name| match name {
+                    "flag" | "mark" | "lamps" if holder.is_none() => Some(Mat4::from_scale(Vec3::ZERO)),
+                    _ => t.pose(name),
+                });
+                continue;
+            }
             let turn = if o.kind == ObjectiveKind::Port { seaward(g, x, z) } else { 0.0 };
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
                 "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
@@ -1872,9 +1926,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
-    // Rally flag of the one selected building.
-    if let (Some(mi), [id]) = (models.get("rally"), m.sel.iter().copied().collect::<Vec<_>>().as_slice()) {
-        if let Some((rx, rz)) = g.entities.get(id).filter(|e| e.owner == m.me && e.kind == EntityKind::Building).and_then(|e| e.rally) {
+    // Rally flag of the one selected building, or of the pad that was clicked.
+    if let Some(mi) = models.get("rally") {
+        let rally = match m.sel.as_slice() {
+            [id] => g.entities.get(id).filter(|e| e.owner == m.me && e.kind == EntityKind::Building).and_then(|e| e.rally),
+            _ => crate::pads::chosen(m).and_then(|id| g.pads.get(&id)?.rally),
+        };
+        if let Some((rx, rz)) = rally {
             let (x, z) = (rx as f32 / 1000.0, rz as f32 / 1000.0);
             let mut inst = mats.neutral();
             inst.tint = [1.0, 1.0, 1.0, 0.0];
@@ -2796,11 +2854,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let head = line(crate::sites::name(o.kind), theme::W::Bold, 13.0, Color32::WHITE);
             let owner = line(&who, theme::W::Semi, 11.5, col);
             let mut rows = vec![line(&crate::sites::worth_now(m, o), theme::W::Semi, 11.5, theme::GOLD)];
+            rows.extend(crate::pads::rows(m, o).iter().map(|(t, c)| line(t, theme::W::Semi, 11.5, *c)));
+            if crate::pads::chosen(m) == Some(o.id) {
+                rows.push(line("Right click to choose where they drive", theme::W::Regular, 11.0, theme::DIM));
+            }
             rows.extend(crate::guns::rows(m, o).iter().map(|(t, c)| line(t, theme::W::Regular, 11.0, *c)));
             if g.vp.contested.contains(&o.id) && !crate::sites::unseen(m, o) {
                 rows.push(line("Contested: no points for now", theme::W::Regular, 11.0, theme::hex(0xffb0a0)));
             } else if theirs && !m.spectate {
-                rows.push(line(if m.sel.iter().any(can) { "Right click to capture" } else { "Rifle infantry can capture it" }, theme::W::Regular, 11.0, theme::DIM));
+                let how = match (m.sel.iter().any(can), o.held_by_squad()) {
+                    (true, false) => "Right click to capture",
+                    (true, true) => "Right click to capture, with 3 infantry or more",
+                    (false, false) => "Rifle infantry can capture it",
+                    (false, true) => "3 or more rifle infantry can capture it",
+                };
+                rows.push(line(how, theme::W::Regular, 11.0, theme::DIM));
             }
             let ctx = ui.ctx();
             let (hs, os) = (head.size(ctx), owner.size(ctx));
@@ -2816,6 +2884,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             for t in rows {
                 y = t.paint(&painter, pos2(r.left() + 10.0, y + 1.0), Align2::LEFT_TOP).bottom();
             }
+        }
+    }
+    for o in g.objectives.iter().filter(|o| o.kind.takes_squad() && shown != Some(o.id)) {
+        let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
+        if let Some(at) = camera.project(Vec3::new(x, ground(g, x, z), z + o.radius as f32 / 1000.0 + 1.0)).filter(|p| rect.contains(*p)) {
+            crate::pads::clock(m, &painter, o, at);
         }
     }
     // Bridges: a health bar on any that is hurt, a rebuild bar on a fallen
@@ -3041,7 +3115,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let army: Vec<EntityId> = inside
                         .iter()
                         .copied()
-                        .filter(|id| g.entities.get(id).and_then(cat::def_of).is_none_or(|d| cat::s(d, "role").is_empty()))
+                        .filter(|id| g.entities.get(id).and_then(cat::def_of).is_none_or(|d| cat::s(d, "role").is_empty() && d["auto"].is_null()))
                         .collect();
                     if !army.is_empty() {
                         inside = army;
@@ -3211,6 +3285,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Ctrl + right click: force attack whatever is there.
             } else if ui.input(|i| i.modifiers.command) && !own_units(m).is_empty() {
                 force_attack(m, x, z, target);
+            } else if crate::pads::chosen(m).is_some() {
+                crate::pads::send_to(m, milli(x), milli(z));
             } else {
                 context(m, x, z, target);
             }

@@ -20,6 +20,7 @@ mod economy;
 mod autonomy;
 pub mod fleet;
 mod cargo;
+pub mod landpad;
 mod losses;
 mod civ;
 mod defense;
@@ -354,12 +355,19 @@ impl UnitSpec {
         self.main_hits(t) || self.second_hits(t)
     }
 
+    /// A gun beside a mortar covers what is too close for the mortar.
+    fn guards_close(&self) -> bool {
+        self.min_range_milli > 0 && self.secondary_damage > 0 && !self.secondary_hard
+    }
+
     /// The mount to use on `t`: the main weapon, unless only the second one
     /// can hurt it or reach it from here.
     pub(crate) fn armed_for(&self, t: &Entity, dist_sq: i64) -> Self {
         let main = self.main_hits(t);
+        // Out of the main weapon's reach, or too close for it.
         let beyond = dist_sq > i64::from(self.range_milli).pow(2)
-            && self.secondary_range_milli > self.range_milli;
+            && self.secondary_range_milli > self.range_milli
+            || self.guards_close() && dist_sq < i64::from(self.min_range_milli).pow(2);
         let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
         if !self.second_hits(t) || (main && !beyond && !hard) {
             return *self;
@@ -626,7 +634,17 @@ impl ObjectiveKind {
             Self::Pad => (6000, 8, 0),
         }
     }
+    /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
+    /// whoever holds it.
+    pub fn takes_squad(self) -> bool {
+        matches!(self, Self::Battery | Self::Pad)
+    }
 }
+
+/// Soldiers it takes to capture a held battery or pad, and the seconds they
+/// need. More are faster.
+pub const SQUAD: u32 = 3;
+const SQUAD_SECS: u32 = 20;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Objective {
@@ -646,6 +664,18 @@ pub struct Objective {
     /// A battery's guns (see `battery.rs`).
     #[serde(default)]
     pub gun: Option<Gun>,
+}
+
+impl Objective {
+    /// It takes a squad to capture this one now.
+    pub fn held_by_squad(&self) -> bool {
+        self.owner.is_some() && self.kind.takes_squad()
+    }
+    fn change_hands(&mut self, owner: Option<usize>) {
+        self.owner = owner;
+        self.capture_ticks = 0;
+        self.capture_ticks_required = TICKS_PER_SECOND * if self.held_by_squad() { SQUAD * SQUAD_SECS } else { self.kind.terms().1 };
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1049,6 +1079,12 @@ pub enum Command {
         x: i32,
         z: i32,
     },
+    /// Where the vehicles landed at a reinforcement pad drive to.
+    RallyPad {
+        pad: u32,
+        x: i32,
+        z: i32,
+    },
     /// Sell a building for half its price.
     Sell {
         building: EntityId,
@@ -1327,6 +1363,12 @@ pub struct Game {
     /// Strike plans of robotic forces, by seat (see `fleet.rs`).
     #[serde(default)]
     pub fleets: BTreeMap<usize, fleet::Fleet>,
+    /// Clocks of the reinforcement pads by site, and the helicopters out for
+    /// them (see `landpad.rs`).
+    #[serde(default)]
+    pub pads: BTreeMap<u32, landpad::Pad>,
+    #[serde(default)]
+    pub lifts: Vec<landpad::Lift>,
     next_id: EntityId,
 }
 
@@ -1492,6 +1534,14 @@ pub enum GameEvent {
         amount: i32,
         at: (i32, i32),
     },
+    /// A helicopter set out for a reinforcement pad.
+    LiftInbound { owner: usize, pad: u32 },
+    /// It set its vehicle down.
+    LiftLanded { owner: usize, pad: u32, id: EntityId, unit_id: String, at: (i32, i32) },
+    /// It was shot down with the vehicle still on the sling.
+    LiftLost { owner: usize, pad: u32, unit_id: String, at: (i32, i32) },
+    /// The pad was lost before it got there: it turned back.
+    LiftTurned { owner: usize, pad: u32 },
     /// A unit left the map (supply flights).
     Departed {
         id: EntityId,
@@ -1744,6 +1794,8 @@ impl Game {
             bridge_falls: Vec::new(),
             no_openings: false,
             fleets: BTreeMap::new(),
+            pads: BTreeMap::new(),
+            lifts: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -2178,6 +2230,7 @@ impl Game {
             Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
+            Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
             Command::Choose { id } => self.choose(owner, &id),
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
@@ -2243,6 +2296,7 @@ impl Game {
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
+                    | Command::RallyPad { .. }
                     | Command::Sell { .. }
                     | Command::Choose { .. }
                     | Command::Kit { .. }
@@ -2957,8 +3011,7 @@ impl Game {
             }
             for objective in &mut self.objectives {
                 if objective.owner == Some(owner) {
-                    objective.owner = None;
-                    objective.capture_ticks = 0;
+                    objective.change_hands(None);
                 }
             }
         }
@@ -3088,7 +3141,7 @@ impl Game {
                     continue;
                 }
                 let dd = (distance_sq(e.x, e.z, t.x, t.z) as f64).sqrt();
-                if dd < f64::from(e.spec.min_range_milli) {
+                if dd < f64::from(e.spec.min_range_milli) && !(e.spec.guards_close() && e.spec.second_hits(t)) {
                     continue;
                 }
                 // High ground: a garrison can only take shots it has, in
@@ -4526,20 +4579,28 @@ impl Game {
                 }
             }
         }
-        // Each site: the best rate per team. Two teams on it hold it contested.
-        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize)>> = BTreeMap::new();
+        // Each site: the best rate per team, and all of them together. Two
+        // teams on it hold it contested.
+        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize, u32)>> = BTreeMap::new();
         for (objective, owner, k) in captures {
             let team = self.players[owner].team;
-            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner));
+            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner, 0));
             if k > r.0 || (k == r.0 && owner < r.1) {
-                *r = (k, owner);
+                (r.0, r.1) = (k, owner);
+            }
+            r.2 += k;
+        }
+        // A squad that gives up starts over: attempts don't add up.
+        for site in self.objectives.iter_mut().filter(|o| o.held_by_squad()) {
+            if rate.get(&site.id).is_none_or(|t| t.len() != 1 || t.values().any(|r| r.2 < SQUAD)) {
+                site.capture_ticks = site.capture_ticks.saturating_sub(SQUAD);
             }
         }
         for (objective, teams) in rate {
             if teams.len() != 1 {
                 continue;
             }
-            let (&team, &(k, owner)) = teams.iter().next().expect("one");
+            let (&team, &(mut k, owner, all)) = teams.iter().next().expect("one");
             let held = self.objectives[objective as usize]
                 .owner
                 .is_some_and(|o| self.players[o].team == team);
@@ -4550,6 +4611,13 @@ impl Game {
                 .capture_by
                 .is_some_and(|o| self.players[o].team == team);
             let site = &mut self.objectives[objective as usize];
+            if site.held_by_squad() {
+                if all < SQUAD {
+                    continue;
+                }
+                // Never faster than taking a free one.
+                k = all.min(SQUAD * SQUAD_SECS / site.kind.terms().1);
+            }
             if !by_team {
                 site.capture_by = Some(owner);
                 site.capture_ticks = 0;
@@ -4557,8 +4625,7 @@ impl Game {
             site.capture_ticks = site.capture_ticks.saturating_add(k);
             if site.capture_ticks >= site.capture_ticks_required {
                 let owner = site.capture_by.unwrap_or(owner);
-                site.owner = Some(owner);
-                site.capture_ticks = 0;
+                site.change_hands(Some(owner));
                 self.players[owner].xp += 300_000;
                 self.events.push(GameEvent::ObjectiveCaptured {
                     id: objective,
@@ -4799,6 +4866,7 @@ impl Game {
         self.update_bonus();
         if self.map.is_some() {
             self.update_cargo();
+            self.update_pads();
         }
         self.update_doctrines();
         self.update_economy();
@@ -4907,6 +4975,9 @@ impl Game {
     /// stands, the Treasury pays back a share (`refund`, thousandths) of
     /// whatever the enemy destroys.
     fn refund_loss(&mut self, dead: &Entity) {
+        if landpad::free_of_supply(abilities::unit_def(dead)) {
+            return;
+        }
         let catalog = crate::data::GameCatalog::embedded();
         let share = self
             .entities
@@ -4972,7 +5043,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 6;
+        const EDITION: u64 = 7;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5325,6 +5396,9 @@ impl Game {
             if let Some(gun) = &site.gun {
                 mix_text(&mut h, &format!("{gun:?}"));
             }
+        }
+        if !self.pads.is_empty() {
+            mix_text(&mut h, &format!("{:?}{:?}", self.pads, self.lifts));
         }
         mix(&mut h, self.piles.len() as u64);
         for pile in &self.piles {

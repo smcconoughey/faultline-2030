@@ -373,6 +373,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         // The money rises from the spot where it landed.
         GameEvent::CargoInbound { .. } | GameEvent::Departed { .. } | GameEvent::CargoDropped { .. } => {}
+        GameEvent::LiftInbound { .. } | GameEvent::LiftLanded { .. } | GameEvent::LiftLost { .. } | GameEvent::LiftTurned { .. } => crate::pads::on_event(m, &ev),
         GameEvent::Strain { owner, band } => {
             if mine(owner) {
                 let depot = m.game().force(owner)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
@@ -3597,16 +3598,16 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             let desc = match o.kind {
                 ObjectiveKind::Port => "Repairs its holder's ships close by.",
                 ObjectiveKind::Battery => "Shells its holder's enemies inside the ring.",
-                ObjectiveKind::Pad => "A heavy vehicle lands here for its holder every so often.",
                 _ => "",
             };
+            let desc = crate::pads::rows(m, o).pop().map_or(desc.to_owned(), |r| r.0 + ".");
             let stats = if o.gun.is_some() {
                 p.with_clip_rect(r).circle_stroke(c, faultline_core::battery::REACH as f32 / 1000.0 * k, Stroke::new(1.0, theme::alpha(col, 0.9)));
                 crate::guns::terms()
             } else {
                 String::new()
             };
-            tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc: desc.into(), stats, ..Default::default() }));
+            tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc, stats, ..Default::default() }));
         }
     }
     let pulse = (ui.input(|i| i.time) as f32 * 1000.0 / 160.0).sin() * 1.5;

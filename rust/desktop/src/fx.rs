@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
+pub mod battery;
 mod fall;
 mod sea;
 mod walls;
@@ -648,7 +649,7 @@ impl Fx {
             };
             // Artillery and rockets fly for as long as the simulation says.
             let (dur, arc) = if v.round > 0 {
-                (v.flight.max(0.1), if v.kind == D::Arty { 0.3 } else { 0.16 })
+                (v.flight.max(0.1), if battery::ours(&v) { battery::arc(dist) } else if v.kind == D::Arty { 0.3 } else { 0.16 })
             } else {
                 ((dist / speed).max(0.03), match v.kind {
                     D::Arty => 0.25,
@@ -682,6 +683,9 @@ impl Fx {
         use DamageKind as D;
         if v.dark {
             return;
+        }
+        if battery::ours(&v) {
+            return self.heavy_shot(&v);
         }
         let (p, d) = (v.from, (v.to - v.from).normalize_or(Vec3::Z));
         let near = p.y - v.feet.y < 4.5;
@@ -881,6 +885,7 @@ impl Fx {
                 self.skirt(p, 1.0, 4.6, 1.1, 0.6, dust);
                 self.scorch(p, 4.2);
             }
+            D::Arty if battery::ours(&v) => self.heavy_hit(p, land, dust),
             D::Arty if v.hit == Hit::Masonry => self.he(p, v.splash.max(2.4), 0),
             D::Arty => self.fountain(p, v.splash.max(2.4), 1.0, land, dust),
             D::Bomb => self.he(p, v.splash.max(3.0) * 1.35, 0),
@@ -1733,11 +1738,13 @@ impl Fx {
                 D::Arty | D::Bomb => {
                     // A shell shows all the way over, with a thin thread of
                     // vapour behind it that leads back to the gun.
-                    let q = at - d * 1.5;
-                    self.now.push(Sprite { pos: [q.x, q.y, q.z, 0.26], col: [1.0, 0.62, 0.3, 0.6], axis: [d.x * 3.0, d.y * 3.0, d.z * 3.0, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
+                    let big = battery::ours(&s.v);
+                    let (w, len) = if big { (0.5, 4.0) } else { (0.26, 3.0) };
+                    let (q, l) = (at - d * len * 0.5, d * len);
+                    self.now.push(Sprite { pos: [q.x, q.y, q.z, w], col: [1.0, 0.62, 0.3, 0.6], axis: [l.x, l.y, l.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
                     let steps = if s.v.kind == D::Arty { ((at - was).length() / 3.0).clamp(1.0, 6.0) as usize } else { 0 };
                     for i in 1..=steps {
-                        self.lay(s.trail, s.at(s.t - dt * (1.0 - i as f32 / steps as f32)) - d, SHELL);
+                        self.lay(s.trail, s.at(s.t - dt * (1.0 - i as f32 / steps as f32)) - d, if big { battery::TRAIL } else { SHELL });
                     }
                 }
                 _ => {}
