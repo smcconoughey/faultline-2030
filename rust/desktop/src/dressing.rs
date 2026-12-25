@@ -781,7 +781,13 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 if look.night > 0.0 {
                     continue;
                 }
-                if near_town && !near_fixture(&road_fixtures, fx, fz, 0, 21.0) {
+                // Lamps stand in a town or at works, by a house or a crossing. Tracks and
+                // country roads have none: alone out there one reads as a stray line.
+                let paved = roads.iter().filter(|r| (0.0..1.5).contains(&r.kind)).map(|r| r.edge(fx, fz)).filter(|e| *e > -13.0).collect::<Vec<_>>();
+                let street = paved.iter().any(|e| *e > -2.6);
+                let by = |c: &crate::assets3d::Civ, r: f32| (fx - c.x).hypot(fz - c.z) < c.w.max(c.d) * 0.5 + r;
+                let lamp = street && w.civ.iter().filter(|c| by(c, 26.0)).count() > 2 && (paved.len() > 1 || w.civ.iter().any(|c| by(c, 9.0)));
+                if lamp && !near_fixture(&road_fixtures, fx, fz, 0, 21.0) {
                     put(&mut out, "env:lamp", fx, y - 0.06, fz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                     // Register warm luminaire bulb position directly over road edge for dynamic lighting.
                     if lit > 0.02 {
@@ -806,8 +812,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                             placed.push((bx, bz, 0.9));
                         }
                     }
-                } else if !near_town && !near_fixture(&road_fixtures, fx, fz, 0, 28.0) {
-                    put(&mut out, "env:pole", fx, y - 0.08, fz, 1.0, 1.0, yaw_to_road + FRAC_PI_2, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                } else if street && !near_town && !near_fixture(&road_fixtures, fx, fz, 0, 28.0) {
                     poles.push((Vec3::new(fx, y + 5.72, fz), Vec3::new(tx, 0.0, tz)));
                     road_fixtures.push((fx, fz, 0));
                     placed.push((fx, fz, 1.1));
@@ -818,7 +823,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             }
         }
         // Connect adjacent roadside utility poles with sagging catenary power lines!
-        if !low && poles.len() >= 2 {
+        let mut wired = vec![false; poles.len()];
+        if poles.len() >= 2 {
             for i in 0..poles.len() {
                 let (pa, na) = poles[i];
                 let mut best: Option<(usize, f32)> = None;
@@ -848,6 +854,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     }
                 }
                 if let Some((j, horiz)) = best {
+                    (wired[i], wired[j]) = (true, true);
                     let pb = poles[j].0;
                     let d = pb - pa;
                     let yaw = d.x.atan2(d.z);
@@ -865,6 +872,10 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     );
                 }
             }
+        }
+        // None stands alone without a wire.
+        for ((p, n), _) in poles.iter().zip(&wired).filter(|(_, k)| **k) {
+            put(&mut out, "env:pole", p.x, p.y - 5.8, p.z, 1.0, 1.0, n.x.atan2(n.z) + FRAC_PI_2, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
         }
     }
 
