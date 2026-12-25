@@ -271,8 +271,8 @@ impl Booth {
         }
         let slew = |now: f32, to: f32| now + (to - now) / (if to < now { 0.05 } else { 0.35 } * rate);
         self.dip = (slew(self.dip.0, want.0), slew(self.dip.1, want.1));
-        // Units make way for the commander like every other sound out there.
-        (field.map(|f| (out + f * self.dip.0) * self.cur), self.dip.0, self.dip.1)
+        // Units make way for the commander, more than any other sound out there.
+        (field.map(|f| (out + f * self.dip.0 * self.dip.0) * self.cur), self.dip.0, self.dip.1)
     }
 }
 
@@ -587,7 +587,9 @@ impl Desk {
                 Some(s) => age(s.until) > if rank < 2 { 4.0 } else { 0.3 },
                 None => true,
             };
-            if go {
+            // Whoever is answering finishes, unless it can't wait.
+            let free = rank >= 3 || self.talked.is_none_or(|t| Instant::now() >= t);
+            if go && free {
                 let l = self.queue.remove(i);
                 self.speak(m, l.when, l.rank);
             }
