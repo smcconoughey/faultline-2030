@@ -17,6 +17,9 @@ pub const DARK: u32 = 15;
 pub const GROUND: u64 = 45 * TPS;
 /// It waits this long for stragglers.
 pub const WAIT: u64 = 7 * TPS;
+/// Men without an order head back this long before it lands, this close.
+const GATHER: u64 = 10 * TPS;
+const CLOSE: i64 = 6000;
 /// One man every so many ticks up the ladder, from this far round it.
 const CLIMB: u64 = 6;
 pub const REACH: i64 = 9000;
@@ -98,6 +101,10 @@ pub struct Raid {
     pub birds: Vec<EntityId>,
     /// The men it brought.
     pub team: Vec<EntityId>,
+    /// Men called back to the pickup point, and whether the player has given
+    /// them another order since.
+    #[serde(default)]
+    pub sent: Vec<(EntityId, bool)>,
     /// When the last man got aboard.
     pub climbed: u64,
     /// The Chinook's health while it is off the map.
@@ -219,6 +226,7 @@ impl Game {
             chinook: None,
             birds: Vec::new(),
             team: Vec::new(),
+            sent: Vec::new(),
             climbed: 0,
             hp,
             held: None,
@@ -280,6 +288,7 @@ impl Game {
             r.last = (e.x, e.z);
         }
         self.hold_headquarters(r);
+        self.gather(r);
         if r.stage != Stage::Over && r.chinook.is_some_and(|c| !here(self, c)) {
             // Shot down. Whoever is on the ground stays there.
             self.next_stage(r, Stage::Over);
@@ -431,6 +440,34 @@ impl Game {
         if e.order != order {
             e.order = order;
             e.resume = None;
+        }
+    }
+
+    /// Shortly before the Chinook is back, everyone without an order goes to
+    /// the pickup point and stays there. Those holding a headquarters finish.
+    fn gather(&mut self, r: &mut Raid) {
+        if !matches!(r.stage, Stage::Ground | Stage::Return | Stage::Boarding) || self.tick % 8 != 0 || r.pickup.is_none_or(|p| self.tick + GATHER < p) {
+            return;
+        }
+        let (at, held) = (r.at, r.held.and_then(|h| self.entities.get(&h.0)));
+        let there = |x, z| sq((x, z), at) < CLOSE * CLOSE;
+        let mut back = Vec::new();
+        for e in r.team.iter().filter_map(|id| self.entities.get(id)).filter(|e| e.inside.is_none()) {
+            let coming = matches!(e.order, Order::Move { x, z } if there(x, z));
+            // A target he found by himself comes with a leash.
+            let free = coming || e.order == Order::Idle || matches!(e.order, Order::Attack { .. }) && e.leash.is_some() && !matches!(e.resume, Some(Order::Guard { .. }));
+            match r.sent.iter().position(|s| s.0 == e.id) {
+                Some(i) => r.sent[i].1 |= !free,
+                None if free && held.is_none_or(|b| !footprint::beside(b, e.x, e.z, WALLS)) => r.sent.push((e.id, false)),
+                None => {}
+            }
+            if !coming && !there(e.x, e.z) && r.sent.contains(&(e.id, false)) {
+                back.push(e.id);
+            }
+        }
+        // One by one: a group would line up over more ground than the ladder reaches.
+        for id in back {
+            self.command(r.owner, Command::Move { ids: vec![id], x: at.0, z: at.1 }).ok();
         }
     }
 
