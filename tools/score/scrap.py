@@ -6,6 +6,7 @@ from scipy.signal import butter, resample_poly, sosfilt
 
 import band
 import engine as E
+import front
 import players as P
 import samples
 from engine import BEAT, SR, eq, hash_, hz, midi
@@ -252,6 +253,9 @@ class Thrown(P.Made):
 
 
 P.DRUMS.update({
+    "palm": lambda: P.Made(*[front.skin("low", 86, i + 1, 1.5 + 0.15 * i) for i in range(5)]),
+    "slap": lambda: P.Made(*[front.skin("slap", 92, i + 11, 1.8 + 0.15 * i) for i in range(5)]),
+    "fingers": lambda: P.Made(*[front.skin("rim", 92, i + 21, 1.4) for i in range(6)]),
     # Same pitch and fall for both kicks, so that they add up.
     "can": lambda: P.Stack(("can dry", 1.0, 1.0), heavy=0.8),
     # Short enough to leave the holes between the riff's notes open.
