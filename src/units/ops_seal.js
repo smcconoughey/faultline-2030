@@ -145,9 +145,9 @@ function fin(b, swim) {
 export function slung(b, J, f) {
   const F = J.F.chest, e = F.clone().invert(), y0 = .225, k = .9, Z = backZ(J, f) - .036, seat = at(e, ...leave(f, at(F, 0, -.12, 0), dirOf(F, 0, 0, -1), .4).p)[2] - .036, up = [0, 1, (Z - seat) / (y0 + .12)]; b.part('slung', [0, 0, 0], 'body');
   const hang = (x, z, a) => { const M = aim(at(F, x, y0, Z + z), dirOf(F, 0, up[2], -1), dirOf(F, a, up[1], up[2])); return M.scale(new THREE.Vector3(k, k, k)); };
-  for (const s of [-1, 1]) carry(b, hang(s * .056, s > 0 ? 0 : -.016, -s * .1), () => fin(b));
-  carry(b, hang(0, -.008, 0), () => { for (const y of [-.2, -.075]) box(b, y < -.1 ? .218 : .186, .026, .004, 0, y, y < -.1 ? .03 : .049, BK); box(b, .034, .034, .006, 0, -.2, .037, STEEL); });
-  carry(b, spot(J, f, J.F.pelvis, .03, 1.95, .035), () => { pillow(b, .14, .15, .062, 0, 0, 0, 0x34372e, { e: 5 }); pillow(b, .146, .062, .068, 0, .048, .002, 0x2b2e26, { e: 5 }); for (const x of [-.038, .038]) { box(b, .018, .13, .006, x, -.005, .034, BK); box(b, .024, .014, .01, x, .012, .037, STEEL); } });
+  for (const s of [-1, 1]) carry(b, hang(s * .056, s > 0 ? 0 : -.016, -s * .1), () => { fin(b); box(b, .108, .026, .004, 0, -.07, .043, BK); box(b, .134, .026, .004, 0, -.2, .025, BK); });
+  carry(b, hang(0, -.008, 0), () => box(b, .034, .034, .006, 0, -.2, .03, STEEL));
+  carry(b, spot(J, f, J.F.pelvis, .03, 1.66, .035), () => { pillow(b, .14, .15, .062, 0, 0, 0, 0x34372e, { e: 5 }); pillow(b, .146, .062, .068, 0, .048, .002, 0x2b2e26, { e: 5 }); for (const x of [-.038, .038]) { box(b, .018, .13, .006, x, -.005, .034, BK); box(b, .024, .014, .01, x, .012, .037, STEEL); } });
   b.part('body');
 }
 
