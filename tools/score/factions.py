@@ -541,7 +541,7 @@ def ashfall():
 
     The break starts from the boots alone and gathers scrap as it goes."""
     s = Song(40, "Ashfall Front")
-    s.top = {"calm": 0.4, "tension": 0.5, "battle": 0.55}
+    s.top = {"calm": 0.55, "tension": 0.5, "battle": 0.55}
     limp = "D' = d F'/ = . D! . C! . C#! . | D' = d F'/ = d D! . A! . C! . | D' = d F'/ = . D! . C! . C#! . |"
     A = limp + " D' = d G'/ = = F' = d D d d | " + limp + " F! . F! . G! . G! . A^! . C#! ."
     H = ("D' = d F'/ = . D! . C! . C#! . | D' = d F'/ = d D! . C! . C#! . | D' = d F'/ = . D! . C! . C#! . | D' = d F'/ = d D! . Eb! . E! . |"
