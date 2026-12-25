@@ -125,7 +125,7 @@ impl Human {
             "turret", "turret", "aa", "factory", "turret", "turret",
         ];
         let earner = ["market", "dropzone", "datacenter", "cyber", "gas", "pit", "uor"].into_iter().find(|r| builds(r));
-        let mut save = 0;
+        let mut save = if haulers.len() < 5 && army.len() >= 4 && has("depot") > 0 { f["hauler"].as_str().and_then(|h| c.unit(h)).map_or(0, |d| g.cost_for(me, d)) } else { 0 };
         for b in builders.iter().filter(|b| b.order == Order::Idle) {
             let taken = |id: EntityId| builders.iter().any(|o| o.order == (Order::Build { target: id }));
             let job = blds.iter().find(|s| s.construction.is_some() && !taken(s.id)).or_else(|| blds.iter().find(|s| s.construction.is_none() && s.hp * 10 < s.spec.hp * 7 && !taken(s.id)));
@@ -149,7 +149,7 @@ impl Human {
             let Some(d) = want.and_then(|r| c.force_building(f, r)) else { continue };
             if p.credits < g.cost_for(me, d) || !g.requirements_met(me, d.get("req")) {
                 // Puts money by for it once there is something to defend with.
-                save = if army.len() as f64 >= (t / 45.0).min(12.0) { g.cost_for(me, d) } else { 0 };
+                save = save.max(if army.len() as f64 >= (t / 45.0).min(12.0) { g.cost_for(me, d) } else { 0 });
                 continue;
             }
             let spot = match want.unwrap_or("") {

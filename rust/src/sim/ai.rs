@@ -1801,7 +1801,7 @@ impl Game {
             false
         } else if waited > 0.0 && defenders.len() >= wave_size && ready || late && waited > -gap / 2.0 && beaten(a, foe) && strike.len() >= 4 {
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-            let at = self.bot_objective(team, &enemies, Some(foe), gather, limited.then(|| homes[&foe])).map_or(homes[&foe], |o| (o.0, o.1));
+            let at = self.bot_objective(team, &enemies, Some(foe), gather, limited.then(|| homes[&foe]), late).map_or(homes[&foe], |o| (o.0, o.1));
             let need = self.bot_need(team, a, foe, at);
             // The longer it has waited, the worse the odds it takes, and with a
             // full army there is no point in waiting for more.
@@ -1912,8 +1912,8 @@ impl Game {
                 self.nearest_enemy_building(&enemies, Some(foe), cx, cz)
                     .or_else(|| self.nearest_enemy_building(&enemies, None, cx, cz))
             } else {
-                self.bot_objective(team, &enemies, Some(foe), (cx, cz), limited.then(|| homes[&foe]))
-                    .or_else(|| self.bot_objective(team, &enemies, None, (cx, cz), None))
+                self.bot_objective(team, &enemies, Some(foe), (cx, cz), limited.then(|| homes[&foe]), late)
+                    .or_else(|| self.bot_objective(team, &enemies, None, (cx, cz), None, late))
             };
             a.goal = target.map(|t| t.2).filter(|_| smart);
             if let Some((tx, tz, _)) = target.filter(|_| launched && smart) {
