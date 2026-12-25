@@ -886,10 +886,11 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
   o.uv = ensign(v);
   // Its panel (wear.rs), then two random numbers of six bits: the thing's own,
   // from its place or its number, and this panel's.
-  // What moves brings its own along in its mode: a unit, the traffic of a city
+  // What moves brings its own along in its mode: a unit (below zero one the
+  // enemy cannot see, with how far that has gone behind the point), the traffic of a city
   // (2.6 to 2.9), a player's building (3.001 to 3.019), one coming down (rubble.rs).
   let piece = (v.tint.w - 3.42) * 200.0;
-  var own = select(h31(vec3(floor(m[3].x * 2.0), 5.0, floor(m[3].z * 2.0))), v.tint.w * 2.5, v.tint.w < 0.5);
+  var own = select(h31(vec3(floor(m[3].x * 2.0), 5.0, floor(m[3].z * 2.0))), select(v.tint.w * 2.5, floor(-1.0 - v.tint.w) / 62.0, v.tint.w < 0.0), v.tint.w < 0.5);
   own = select(own, (v.tint.w - 2.6) / 0.3, v.tint.w > 2.5 && v.tint.w < 2.95);
   own = select(own, (v.tint.w - 3.001) / 0.018, v.tint.w > 3.0005 && v.tint.w < 3.02);
   own = clamp(select(own, (piece - round(piece)) * 2.5, coming_down(v.tint.w)), 0.0, 1.0);
@@ -1858,6 +1859,15 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   c = min(c, vec3(24.0));
   // Mode 5: a power's own aircraft and weapons, clear of the fog of war.
   let fw = select(fow_at(i.w.xz), 1.0, mode > 4.5);
+  // Below zero: a unit of ours the enemy cannot see, half there at the most and
+  // more of it from afar. A little paler, or it would be lost in its own shadow,
+  // but not the paint that says whose it is.
+  if (mode < 0.0) {
+    let gone = fract(-mode) / 0.9 * (1.0 - 0.45 * smoothstep(55.0, 125.0, i.w.w));
+    let turn = f32((u32(i.p.x) + 2u * (u32(i.p.y) & 1u)) & 3u) / 4.0 - 0.375;
+    out_alpha *= 1.0 - 0.5 * gone + turn * 0.25;
+    c = mix(c, lumi(c) * vec3(1.4, 1.62, 1.85), min(gone * 2.0, 1.0) * 0.55 * (1.0 - 0.8 * clamp(i.mat.x, 0.0, 1.0)));
+  }
   return ModelOut(vec4(finish(c, i.w.w, fw, i.w.xyz), select(1.0 - i.tz.w, 1.0, g.heat_n.w > -1000.0)), covered(out_alpha, i.p));
 }
 
