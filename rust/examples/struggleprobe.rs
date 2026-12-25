@@ -2,7 +2,7 @@
 //! `cargo run --release --example struggleprobe -- <map> <seats> <seed> [minutes]`
 //! Seats by start: `faction[.general]:who[@team]`, who is a bot level 0-3, `b` for a
 //! stand-in that builds and defends and attacks late, or `m` for one that also
-//! attacks from minute 7. e.g. `crossroads2 uk:b,russia:3,korea:3,coalition:3 1 30`.
+//! attacks from minute 7, `s` for that one with squads out for sites. e.g. `crossroads2 uk:b,russia:3,korea:3,coalition:3 1 30`.
 //! The stand-ins know nothing the bots know: they are scripted here, on purpose,
 //! so that two builds of the bots can be compared against the same opponent.
 use faultline_core::*;
@@ -47,12 +47,19 @@ struct Human {
     rng: u32,
     step: usize,
     capture: f64,
+    /// Sends squads for sites, one and from minute eight two: site, who, since.
+    squads: bool,
+    parties: Vec<(u32, BTreeSet<EntityId>, f64)>,
 }
 
 impl Human {
-    fn new(late: bool, seed: u32) -> Self {
+    fn new(late: bool, squads: bool, seed: u32) -> Self {
         let first = if late { 840.0 } else { 420.0 };
-        Self { first, every: 180.0, least: if late { 18 } else { 12 }, next: first, out: BTreeSet::new(), launch: 0, rng: seed * 77 + 5, step: 0, capture: 40.0 }
+        Self { first, every: 180.0, least: if late { 18 } else { 12 }, next: first, out: BTreeSet::new(), launch: 0, rng: seed * 77 + 5, step: 0, capture: 40.0, squads, parties: Vec::new() }
+    }
+    /// Out with the attack or with a squad.
+    fn away(&self, id: EntityId) -> bool {
+        self.out.contains(&id) || self.parties.iter().any(|p| p.1.contains(&id))
     }
     fn roll(&mut self) -> f64 {
         self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -211,13 +218,13 @@ impl Human {
         self.out.retain(|id| g.entities.contains_key(id));
         let free = |e: &&&Entity| matches!(e.order, Order::Idle | Order::Move { .. } | Order::AttackMove { .. });
         if let Some(p) = danger {
-            let ids: Vec<EntityId> = army.iter().filter(free).filter(|e| !self.out.contains(&e.id) && gap(at(e), p) > 12.0 && gap(at(e), base) < 140.0).map(|e| e.id).collect();
+            let ids: Vec<EntityId> = army.iter().filter(free).filter(|e| !self.away(e.id) && gap(at(e), p) > 12.0 && gap(at(e), base) < 140.0).map(|e| e.id).collect();
             if !ids.is_empty() && self.step % 4 == 0 {
                 let (x, z) = milli(p);
                 g.command(me, Command::AttackMove { ids, x, z }).ok();
             }
         } else if self.step % 10 == 0 {
-            let ids: Vec<EntityId> = army.iter().filter(|e| e.order == Order::Idle && !self.out.contains(&e.id) && gap(at(e), rally) > 24.0).map(|e| e.id).collect();
+            let ids: Vec<EntityId> = army.iter().filter(|e| e.order == Order::Idle && !self.away(e.id) && gap(at(e), rally) > 24.0).map(|e| e.id).collect();
             if !ids.is_empty() {
                 let (x, z) = milli(rally);
                 g.command(me, Command::AttackMove { ids, x, z }).ok();
@@ -236,15 +243,57 @@ impl Human {
                 .map(|o| (gap(base, (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)), o.id))
                 .filter(|o| o.0 < near * 0.5)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
-            let who = army.iter().find(|e| e.order == Order::Idle && !self.out.contains(&e.id) && def(e).is_some_and(|d| on(&d["capt"])));
+            let who = army.iter().find(|e| e.order == Order::Idle && !self.away(e.id) && def(e).is_some_and(|d| on(&d["capt"])));
             if let (Some((_, objective)), Some(e), true) = (site, who, busy.len() < 2) {
                 g.command(me, Command::Capture { ids: vec![e.id], objective }).ok();
+            }
+        }
+        if self.squads && self.step % 6 == 0 && t > 100.0 {
+            let spot = |o: &Objective| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0);
+            let ours = |o: &Objective| o.owner.is_some_and(|p| g.players[p].team == team);
+            for p in &mut self.parties {
+                p.1.retain(|id| g.entities.contains_key(id));
+            }
+            self.parties.retain(|p| p.1.len() >= 2 && t - p.2 < 150.0 && g.objectives.iter().any(|o| o.id == p.0 && !ours(o)));
+            if self.parties.len() < if t > 480.0 { 2 } else { 1 } && danger.is_none() {
+                let near = foe_starts(g, team).map(|p| gap(start, p)).fold(f64::MAX, f64::min);
+                let site = g
+                    .objectives
+                    .iter()
+                    .filter(|o| !ours(o) && !self.parties.iter().any(|p| p.0 == o.id))
+                    .map(|o| (gap(base, spot(o)) - if o.owner.is_some() { 30.0 } else { 0.0 }, o.id, spot(o)))
+                    .filter(|o| gap(base, o.2) < near * 0.8)
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                let mut idle: Vec<&&Entity> = army.iter().filter(|e| e.order == Order::Idle && !self.away(e.id)).collect();
+                idle.sort_by_key(|e| (!def(e).is_some_and(|d| on(&d["capt"])), e.id));
+                if let (Some(site), true) = (site, idle.len() >= 5 && idle.first().is_some_and(|e| def(e).is_some_and(|d| on(&d["capt"])))) {
+                    // Two men for the site and three to look after them.
+                    let ids: BTreeSet<EntityId> = idle.iter().take(2).chain(idle.iter().rev().take(3)).map(|e| e.id).collect();
+                    self.parties.push((site.1, ids, t));
+                }
+            }
+            let mut orders = Vec::new();
+            for p in &self.parties {
+                let Some(to) = g.objectives.iter().find(|o| o.id == p.0).map(spot) else { continue };
+                for e in army.iter().filter(|e| p.1.contains(&e.id)) {
+                    let man = def(e).is_some_and(|d| on(&d["capt"]));
+                    let there = gap(at(e), to) < 22.0;
+                    if man && there && !matches!(e.order, Order::Capture { .. }) {
+                        orders.push(Command::Capture { ids: vec![e.id], objective: p.0 });
+                    } else if !there && e.order == Order::Idle {
+                        let (x, z) = milli(to);
+                        orders.push(Command::AttackMove { ids: vec![e.id], x, z });
+                    }
+                }
+            }
+            for o in orders {
+                g.command(me, o).ok();
             }
         }
         // Attacks: at the nearest enemy still playing, home again when it goes badly.
         let foes: Vec<usize> = (0..g.players.len()).filter(|&q| g.players[q].team != team && !g.players[q].defeated).collect();
         if t > self.next && army.len() >= self.least && danger.is_none() && self.out.is_empty() {
-            self.out = army.iter().filter(free).skip(4).map(|e| e.id).collect();
+            self.out = army.iter().filter(free).filter(|e| !self.away(e.id)).skip(4).map(|e| e.id).collect();
             self.launch = army.iter().filter(|e| self.out.contains(&e.id)).map(|e| cost(e)).sum();
             self.next = t + self.every;
         }
@@ -267,6 +316,10 @@ impl Human {
             }
         }
     }
+}
+
+fn foe_starts(g: &Game, team: u8) -> impl Iterator<Item = P> + '_ {
+    (0..g.players.len()).filter(move |&q| g.players[q].team != team).map(|q| (f64::from(g.starts[q].0) / 1000.0, f64::from(g.starts[q].1) / 1000.0))
 }
 
 /// An enemy army at somebody's base.
@@ -413,7 +466,7 @@ fn main() {
     }
     g.set_drops(true, seed);
     g.set_strategic_points(true);
-    let mut humans: BTreeMap<usize, Human> = seats.iter().enumerate().filter(|(_, s)| s.2 == "b" || s.2 == "m").map(|(i, s)| (i, Human::new(s.2 == "b", seed + i as u32))).collect();
+    let mut humans: BTreeMap<usize, Human> = seats.iter().enumerate().filter(|(_, s)| matches!(s.2.as_str(), "b" | "m" | "s")).map(|(i, s)| (i, Human::new(s.2 == "b", s.2 == "s", seed + i as u32))).collect();
     let teams: Vec<u8> = seats.iter().map(|s| s.3).collect();
 
     let mut lost = vec![0i64; n];
