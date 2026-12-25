@@ -1300,7 +1300,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let kind = if r.kind < 0.0 {
             // A track peters out where it leads nowhere.
             let end = lengths.get(r.road as usize).map_or(0.0, |l| r.along.min(l - r.along));
-            (r.kind * sstep(0.0, 11.0, end).max(sstep(-7.0, -2.0, b.max(r.hard)))).min(-0.02)
+            // Halfway between two tracks the side changes, and no rut runs there.
+            let turn = if r.other_dirt { sstep(0.2, -0.5, a) * sstep(2.6, 1.5, (a - b).abs()) } else { 0.0 };
+            (r.kind * sstep(0.0, 11.0, end).max(sstep(-7.0, -2.0, b.max(r.hard))) * (1.0 - turn)).min(-0.02)
         } else if r.kind > 1.5 {
             // Slabs and lines are gone before a side road comes in.
             1.6 + (r.kind - 1.6) * marks
