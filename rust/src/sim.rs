@@ -4286,7 +4286,7 @@ impl Game {
                                         let (r1, r2) = (self.rng.next_u32(), self.rng.next_u32());
                                         let marked = spot.marked(tgt.id, self.players[entity.owner].team);
                                         aim_at = rounds::aim(entity, tgt, guided, marked, tick, r1, r2);
-                                        let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at);
+                                        let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at) + hillguns::hang(entity, tick);
                                         let my_team = self.players[entity.owner].team;
                                         let link_arty = sdef.is_some_and(|d| {
                                             tactics::has(&d["link"])
@@ -4441,9 +4441,10 @@ impl Game {
                                             }
                                         }
                                     }
-                                    entity.cooldown = if arm.burst > 1 && entity.tac.salvo + 1 < arm.burst {
+                                    let (burst, gap) = hillguns::opening(entity, tick).unwrap_or((arm.burst, arm.burst_gap_ticks));
+                                    entity.cooldown = if burst > 1 && entity.tac.salvo + 1 < burst {
                                         entity.tac.salvo += 1;
-                                        arm.burst_gap_ticks.max(1)
+                                        gap.max(1)
                                     } else {
                                         entity.tac.salvo = 0;
                                         hillguns::reload(entity, &snapshot, arm.reload_ticks)
