@@ -60,6 +60,7 @@ mod sites;
 mod soil;
 mod skin;
 mod observe;
+mod raids;
 mod replays;
 mod rotor;
 mod rubble;
@@ -956,6 +957,7 @@ impl Match {
                     | faultline_core::GameEvent::BatteryFired { .. }
                     | faultline_core::GameEvent::EntityDestroyed { .. }
                     | faultline_core::GameEvent::Exited { .. }
+                    | faultline_core::GameEvent::ChargeSet { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
                     | faultline_core::GameEvent::CrateOpened { .. }

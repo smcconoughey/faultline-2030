@@ -23,6 +23,7 @@
 //! Civilian buildings (`civ_*`, see `civ.rs`) can be entered while empty
 //! or held by the same player.
 use super::*;
+use crate::terrain::Foot;
 
 /// `inside` value for units in their owner's tunnel network. Entity ids
 /// start at 1, so 0 never names a real carrier.
@@ -321,10 +322,7 @@ impl Game {
     /// Put a unit back on the map at the nearest free cell to (x, z) (JS
     /// `placeOut`); `hurt` costs it 40% of its health.
     fn place_out(&mut self, id: EntityId, x: i32, z: i32, hurt: bool) {
-        let infantry = self
-            .entities
-            .get(&id)
-            .is_some_and(|u| u.spec.class == UnitClass::Infantry);
+        let foot = self.entities.get(&id).map_or(Foot::Wheels, commandos::foot_of);
         let h = self.half_extent_milli;
         let (mut x, mut z) = (x.clamp(-h, h), z.clamp(-h, h));
         if let Some(t) = self.terrain.as_ref() {
@@ -342,7 +340,7 @@ impl Game {
                         if gx < 0 || gz < 0 || gx >= t.n as i32 || gz >= t.n as i32 {
                             continue;
                         }
-                        if !walkable_with_buildings(t, &grid, need, gx, gz, infantry) {
+                        if !walkable_with_buildings(t, &grid, need, gx, gz, foot) {
                             continue;
                         }
                         let (wx, wz) = t.cell_center(gx, gz);
@@ -368,6 +366,7 @@ impl Game {
             u.fire_from = 0;
             u.tac.door = 0;
             u.tac.rope_at = 0;
+            u.tac.swimming = false;
             u.order = Order::Idle;
             u.resume = None;
             u.leash = None;
@@ -448,6 +447,7 @@ impl Game {
     pub(crate) fn update_occupants(&mut self) {
         let heal = self.tick % u64::from(TICKS_PER_SECOND) == 0;
         let mut taken: BTreeMap<EntityId, i32> = BTreeMap::new();
+        let mut laden: BTreeSet<EntityId> = BTreeSet::new();
         let mut roping = Vec::new();
         let positions: Vec<(EntityId, i32, i32, Option<u8>)> = self
             .entities
@@ -460,6 +460,9 @@ impl Game {
                 let c = self.entities.get(&c)?;
                 if u.tac.rope_at > 0 && self.tick >= u.tac.rope_at {
                     roping.push((u.id, c.id, c.x, c.z));
+                }
+                if num(def(c), "benches") > 0 {
+                    laden.insert(c.id);
                 }
                 let doors = num(def(c), "doors");
                 let door = (doors > 0).then(|| {
@@ -474,6 +477,9 @@ impl Game {
                 Some((u.id, c.x, c.z, door))
             })
             .collect();
+        for u in self.entities.values_mut().filter(|u| u.tac.laden || laden.contains(&u.id)) {
+            u.tac.laden = laden.contains(&u.id);
+        }
         for (id, x, z, door) in positions {
             let u = self.entities.get_mut(&id).expect("listed");
             u.x = x;

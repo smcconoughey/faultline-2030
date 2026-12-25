@@ -374,6 +374,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         // The money rises from the spot where it landed.
         GameEvent::CargoInbound { .. } | GameEvent::Departed { .. } | GameEvent::CargoDropped { .. } => {}
         GameEvent::LiftInbound { .. } | GameEvent::LiftLanded { .. } | GameEvent::LiftLost { .. } | GameEvent::LiftTurned { .. } => crate::pads::on_event(m, &ev),
+        GameEvent::RaidPickup { .. } | GameEvent::RaidHolding { .. } | GameEvent::RaidPrisoner { .. } | GameEvent::RaidCaptive { .. } | GameEvent::RaidHome { .. } => crate::raids::on_event(m, &ev),
         GameEvent::Strain { owner, band } => {
             if mine(owner) {
                 let depot = m.game().force(owner)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
@@ -477,7 +478,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         GameEvent::PowerActivated { owner, id, x, z } => {
             let p = cat::power(&id);
             let team = m.game().players.get(owner).map_or(0, |p| p.team);
-            if !mine(owner) && team != m.team() && p.is_some_and(|p| p.get("dmg").is_some()) {
+            if !mine(owner) && team != m.team() && p.is_some_and(|p| p.get("dmg").is_some() || p.get("warn").is_some()) {
                 let name = p.map_or("", |p| cat::s(p, "name")).to_owned();
                 m.msg(&format!("Enemy {name} inbound!"), MsgKind::Warn, None);
                 m.alert_ping(x, z, theme::GOLD);
@@ -689,6 +690,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::Dropping { .. }
         | GameEvent::Smoke { .. }
         | GameEvent::Spoofed { .. }
+        | GameEvent::ChargeSet { .. }
         | GameEvent::Boosted { .. } => {}
     }
 }
@@ -1685,6 +1687,9 @@ fn lock_text(m: &Match, s: &faultline_core::PowerSlot) -> String {
         return format!("Build a {bn} (${}). It charges for {mins} minutes once built.", theme::thousands(cost as i64));
     }
     let res = p.map_or(0.0, |p| cat::n(p, "res")) as i64;
+    if pl.captive_until > g.tick {
+        return format!("Your commander is a prisoner. No powers for {} s.", crate::raids::captive_secs(m));
+    }
     if s.tier > pl.rank {
         return format!(
             "Needs command rank {}, then research at the {bn} (${}). Earn rank by destroying enemy units and buildings and capturing sites.",
@@ -2691,7 +2696,9 @@ fn power_state(m: &mut Match, s: &faultline_core::PowerSlot) -> (String, skin::P
     let has_tech = g.has_completed_role(m.me, "tech");
     let researched = m.me_player().researched_powers.get(&s.id).copied().unwrap_or(false);
     let label = if locked {
-        if cat::power(&s.id).is_some_and(|d| d.get("gate").is_some()) {
+        if m.me_player().captive_until > g.tick {
+            theme::clock(crate::raids::captive_secs(m) as f64)
+        } else if cat::power(&s.id).is_some_and(|d| d.get("gate").is_some()) {
             "Build".to_string()
         } else if s.tier > m.me_player().rank {
             format!("Rank {}", s.tier)

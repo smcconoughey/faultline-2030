@@ -411,6 +411,10 @@ impl Game {
 
     /// Whether a power cannot be used yet (JS `pl.locked`).
     pub fn power_locked(&self, owner: usize, slot: &PowerSlot) -> bool {
+        // Nobody to give the order while the commander is a prisoner.
+        if self.players[owner].captive_until > self.tick {
+            return true;
+        }
         // No base, no fire support.
         let based = self.entities.values().any(|e| {
             e.owner == owner && e.kind == EntityKind::Building && e.construction.is_none() && !civ::is_civ(e)
@@ -1527,32 +1531,10 @@ impl Game {
                 Some((x, z)),
                 false,
             )),
+            "nightraid" => self.start_raid(owner, (x, z), r, mk)?,
             "blackout" | "heist" => {
-                let (secs, extra) = if id == "blackout" {
-                    (25, true)
-                } else {
-                    (10, false)
-                };
-                self.hush_batteries(team, x, z, r, secs);
-                let hit: Vec<(EntityId, usize)> = self
-                    .entities
-                    .values()
-                    .filter(|t| {
-                        t.kind == EntityKind::Building
-                            && self.players[t.owner].team != team
-                            && (extra
-                                || abilities::unit_def(t).is_none_or(|d| d["role"] != "derrick"))
-                            && hypot(i64::from(t.x - x), i64::from(t.z - z))
-                                < i64::from(r + radius_of(t))
-                    })
-                    .map(|t| (t.id, t.owner))
-                    .collect();
-                let mut robbed = BTreeSet::new();
-                for (t, victim) in hit {
-                    let e = self.entities.get_mut(&t).expect("listed");
-                    e.emp_ticks = e.emp_ticks.max(secs * TICKS_PER_SECOND);
-                    robbed.insert(victim);
-                }
+                let grid = id == "blackout";
+                let robbed = self.lights_out(team, x, z, r, if grid { 25 } else { 10 }, grid);
                 if id == "heist" {
                     let mut got = 0;
                     for q in robbed {
@@ -1747,6 +1729,30 @@ impl Game {
             z,
         });
         Ok(())
+    }
+
+    /// Shut down the enemy buildings within `r` of (x, z), and the oil
+    /// derricks too if asked; returns whose they were.
+    pub(super) fn lights_out(&mut self, team: u8, x: i32, z: i32, r: i32, secs: u32, derricks: bool) -> BTreeSet<usize> {
+        self.hush_batteries(team, x, z, r, secs);
+        let hit: Vec<(EntityId, usize)> = self
+            .entities
+            .values()
+            .filter(|t| {
+                t.kind == EntityKind::Building
+                    && self.players[t.owner].team != team
+                    && (derricks || abilities::unit_def(t).is_none_or(|d| d["role"] != "derrick"))
+                    && hypot(i64::from(t.x - x), i64::from(t.z - z)) < i64::from(r + radius_of(t))
+            })
+            .map(|t| (t.id, t.owner))
+            .collect();
+        let mut owners = BTreeSet::new();
+        for (t, victim) in hit {
+            let e = self.entities.get_mut(&t).expect("listed");
+            e.emp_ticks = e.emp_ticks.max(secs * TICKS_PER_SECOND);
+            owners.insert(victim);
+        }
+        owners
     }
 
     /// Whether `team` may turn building `t` with the terror power.

@@ -27,6 +27,9 @@ mod cargo;
 pub mod landpad;
 mod losses;
 mod civ;
+mod commandos;
+pub mod raid;
+pub mod sorties;
 mod defense;
 mod motion;
 pub mod naval;
@@ -71,7 +74,8 @@ fn fog_default() -> bool {
     true
 }
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use crate::terrain::Foot;
 
 /// Most units one order may move: a whole late-game army fits.
 pub const MAX_ORDER_IDS: usize = 400;
@@ -1018,6 +1022,9 @@ pub struct Player {
     pub door_at: u64,
     #[serde(default)]
     pub called_at: u64,
+    /// A night raid took the commander: no powers until then.
+    #[serde(default)]
+    pub captive_until: u64,
     #[serde(default)]
     pub calls: u32,
     /// Supply trucks bots have shot lately, the tick of the last one, and
@@ -1445,6 +1452,9 @@ pub struct Game {
     pub pads: BTreeMap<u32, landpad::Pad>,
     #[serde(default)]
     pub lifts: Vec<landpad::Lift>,
+    /// Night raids under way (see `raid.rs`).
+    #[serde(default)]
+    pub raids: Vec<raid::Raid>,
     next_id: EntityId,
 }
 
@@ -1486,6 +1496,8 @@ pub enum GameEvent {
     BridgeRebuilt { bridge: u32, at: (i32, i32), owner: Option<usize> },
     /// An empty civilian building was shelled into a ruin (see `fireat.rs`).
     CivRuined { id: EntityId, at: (i32, i32), catalog_id: Option<String> },
+    /// Someone put a charge on `target`; it goes off in so many ticks.
+    ChargeSet { target: EntityId, at: (i32, i32), ticks: u32 },
     /// A power's bomb or charge went off.
     Blast { at: (i32, i32), r: i32, kind: DamageKind },
     /// A civilian was won over and became `agent`.
@@ -1618,6 +1630,15 @@ pub enum GameEvent {
     LiftLost { owner: usize, pad: u32, unit_id: String, at: (i32, i32) },
     /// The pad was lost before it got there: it turned back.
     LiftTurned { owner: usize, pad: u32 },
+    /// Night raid: the Chinook is on its way back to `at`.
+    RaidPickup { owner: usize, at: (i32, i32) },
+    /// Raiders have an enemy headquarters surrounded; then they have its
+    /// commander; then he is off the map, and `victim`'s powers with him.
+    RaidHolding { owner: usize, victim: usize, at: (i32, i32) },
+    RaidPrisoner { owner: usize, victim: usize, at: (i32, i32) },
+    RaidCaptive { owner: usize, victim: usize },
+    /// So many came home.
+    RaidHome { owner: usize, men: u32 },
     /// A unit left the map (supply flights).
     Departed {
         id: EntityId,
@@ -1853,6 +1874,7 @@ impl Game {
                     hunted: 0,
                     door_at: 0,
                     called_at: 0,
+                    captive_until: 0,
                     calls: 0,
                     trucks_shot: (0, 0),
                     trucks_safe: 0,
@@ -1893,6 +1915,7 @@ impl Game {
             fleets: BTreeMap::new(),
             pads: BTreeMap::new(),
             lifts: Vec::new(),
+            raids: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -3707,6 +3730,8 @@ impl Game {
         let handicap: Vec<(i64, i64)> = self.players.iter().map(|p| p.bot.map_or((1000, 1000), ai::handicap)).collect();
         let mut burn_events = Vec::new();
         let mut arrivals: Vec<(EntityId, EntityId)> = Vec::new();
+        let held: BTreeSet<EntityId> = snapshot.values().filter_map(|e| e.inside).collect();
+        let (mut jobs, mut flashed) = (Vec::new(), BTreeSet::new());
         // Switchblades to launch, sniper marks and pins, from this tick's fire.
         let mut swb_spawns: Vec<(usize, i32, i32, EntityId, String, u32)> = Vec::new();
         let mut paint_events: Vec<(EntityId, u8, u64)> = Vec::new();
@@ -4091,6 +4116,18 @@ impl Game {
                         entity.path_target = None;
                         continue;
                     }
+                    if let Some(job) = snapshot.get(&target).and_then(|t| commandos::job(entity, t, entity.resume.is_none(), &held, tick)) {
+                        let other = &snapshot[&target];
+                        if job == commandos::Job::Storm && commandos::flashed(entity, other) {
+                            flashed.insert(target);
+                        }
+                        if commandos::at_hand(entity, other) {
+                            jobs.push((entity.id, target, job));
+                        } else {
+                            move_unit(entity, other.x, other.z, terrain, &blocked);
+                        }
+                        continue;
+                    }
                     if let Some(other) = snapshot.get(&target) {
                         let dx = i64::from(entity.x) - i64::from(other.x);
                         let dz = i64::from(entity.z) - i64::from(other.z);
@@ -4110,6 +4147,11 @@ impl Game {
                             range = range * i64::from(entity.fire_from) / 1000;
                         }
                         range = range * spot.link_range(entity, other) / 1000;
+                        if entity.tac.laden {
+                            // Close enough for the men on the benches, who do the shooting.
+                            entity.cooldown = entity.cooldown.max(5);
+                            range = range.min(14_000);
+                        }
                         let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
                         let range = range.max(i64::from(arm.min_range_milli));
                         let close = hillguns::too_close(terrain, entity, other);
@@ -4565,6 +4607,7 @@ impl Game {
                                         && (!self.fog || self.vision.shows(team, e))
                                 })
                                 .filter(|e| {
+                                    let range = range * spot.low_reach(entity, e) / 1000;
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
                                         || elevation::commands(terrain, entity, e, arm)
                                 })
@@ -4613,6 +4656,7 @@ impl Game {
                 }
             }
         }
+        self.step_jobs(jobs, flashed);
         self.board(arrivals);
         self.update_occupants();
         self.separate(&snapshot, &blocked);
@@ -5035,6 +5079,7 @@ impl Game {
             self.update_cargo();
             self.update_pads();
         }
+        self.update_raids();
         self.update_doctrines();
         self.update_economy();
         self.update_losses();
@@ -5334,6 +5379,7 @@ impl Game {
             mix(&mut h, p.power_use as u64);
             mix(&mut h, u64::from(p.low_power));
             mix_text(&mut h, &p.general);
+            mix(&mut h, p.captive_until);
             mix(&mut h, p.xp as u64);
             mix(&mut h, u64::from(p.rank));
             for s in &p.powers {
@@ -5362,6 +5408,9 @@ impl Game {
         }
         if !self.fleets.is_empty() {
             mix_text(&mut h, &format!("{:?}", self.fleets));
+        }
+        for r in &self.raids {
+            mix_text(&mut h, &format!("{r:?}"));
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);
@@ -5745,6 +5794,9 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     if e.tac.scooting {
         speed = speed * 7 / 5;
     }
+    if e.tac.swimming {
+        speed = speed * 13 / 20;
+    }
     if e.tac.covert.disguised {
         speed = speed.min(covert::disguise_speed());
     }
@@ -5806,10 +5858,14 @@ fn move_unit(
         naval::move_ship(entity, x, z, terrain);
         return;
     }
-    let infantry = entity.spec.class == UnitClass::Infantry;
+    let foot = commandos::foot_of(entity);
+    if foot == Foot::Fins {
+        let (cx, cz) = terrain.world_cell(entity.x, entity.z);
+        entity.tac.swimming = terrain.water_cell(cx, cz);
+    }
     let need = path_clearance(entity);
     if ground_line_clear(
-        terrain, snapshot, need, entity.x, entity.z, x, z, infantry,
+        terrain, snapshot, need, entity.x, entity.z, x, z, foot,
     ) {
         entity.path.clear();
         entity.path_index = 0;
@@ -5823,7 +5879,7 @@ fn move_unit(
     let goal_cell = terrain.world_cell(x, z);
     let next_blocked = entity.path.get(entity.path_index).is_some_and(|(wx, wz)| {
         let (cx, cz) = terrain.world_cell(*wx, *wz);
-        !walkable_with_buildings(terrain, snapshot, need, cx, cz, infantry)
+        !walkable_with_buildings(terrain, snapshot, need, cx, cz, foot)
     });
     let spent = SEARCH_LEFT.get() <= 0;
     if spent && (next_blocked || entity.path.is_empty()) {
@@ -5836,7 +5892,7 @@ fn move_unit(
             need,
             (entity.x, entity.z),
             (x, z),
-            infantry,
+            foot,
         );
         entity.path_index = 0;
         entity.path_target = Some(goal_cell);
@@ -5852,7 +5908,7 @@ fn move_unit(
             need,
             (entity.x, entity.z),
             (x, z),
-            infantry,
+            foot,
         );
         entity.path_index = 0;
         entity.path_retry = if entity.path.is_empty() { 30 } else { 0 };
@@ -5886,9 +5942,9 @@ fn over_the_edge(
     reach: i32,
 ) -> Option<((i32, i32), bool)> {
     let t = terrain?;
-    let (need, inf) = (path_clearance(e), e.spec.class == UnitClass::Infantry);
+    let (need, foot) = (path_clearance(e), commandos::foot_of(e));
     elevation::approach(terrain, e, target, base, reach, |cx, cz| {
-        walkable_with_buildings(t, blocked, need, cx, cz, inf)
+        walkable_with_buildings(t, blocked, need, cx, cz, foot)
     })
 }
 
@@ -5900,9 +5956,9 @@ fn ground_line_clear(
     z0: i32,
     x1: i32,
     z1: i32,
-    infantry: bool,
+    foot: Foot,
 ) -> bool {
-    if !terrain.line_clear(x0, z0, x1, z1, infantry) {
+    if !terrain.line_clear(x0, z0, x1, z1, foot) {
         return false;
     }
     let dx = i64::from(x1) - i64::from(x0);
@@ -5913,7 +5969,7 @@ fn ground_line_clear(
         let x = (i64::from(x0) + dx * i / samples) as i32;
         let z = (i64::from(z0) + dz * i / samples) as i32;
         let (cx, cz) = terrain.world_cell(x, z);
-        if !walkable_with_buildings(terrain, entities, need, cx, cz, infantry) {
+        if !walkable_with_buildings(terrain, entities, need, cx, cz, foot) {
             return false;
         }
     }
@@ -5926,9 +5982,9 @@ fn walkable_with_buildings(
     need: i64,
     cx: i32,
     cz: i32,
-    infantry: bool,
+    foot: Foot,
 ) -> bool {
-    terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, need)
+    terrain.walkable_cell(cx, cz, foot) && !buildings.blocked_for(cx, cz, need)
 }
 
 /// Cells whose centre lies inside a building footprint or the walls of a
@@ -6058,23 +6114,23 @@ fn find_path(
     need: i64,
     start: (i32, i32),
     target: (i32, i32),
-    infantry: bool,
+    foot: Foot,
 ) -> Vec<(i32, i32)> {
     let (a, b) = (terrain.world_cell(start.0, start.1), terrain.world_cell(target.0, target.1));
     // Across water or behind walls: as near as the ground allows.
-    let (b, target) = match ways::ashore(terrain, entities, a, b, infantry) {
+    let (b, target) = match ways::ashore(terrain, entities, a, b, foot) {
         Some(q) => (q, terrain.cell_center(q.0, q.1)),
         None => (b, target),
     };
     if path_heuristic(a, b) <= ways::FAR {
-        let (path, whole) = search_path(terrain, entities, need, start, target, infantry, None);
+        let (path, whole) = search_path(terrain, entities, need, start, target, foot, None);
         if whole {
             return path;
         }
     }
     // A long way round water or through a city: let the lie of the land lead.
-    let way = ways::to(terrain, entities, a, b, infantry);
-    search_path(terrain, entities, need, start, target, infantry, way.as_ref()).0
+    let way = ways::to(terrain, entities, a, b, foot);
+    search_path(terrain, entities, need, start, target, foot, way.as_ref()).0
 }
 
 /// The search itself, and whether it came to an end: reached the goal, or
@@ -6085,13 +6141,13 @@ fn search_path(
     need: i64,
     start: (i32, i32),
     target: (i32, i32),
-    infantry: bool,
+    foot: Foot,
     way: Option<&ways::Lead>,
 ) -> (Vec<(i32, i32)>, bool) {
     let (scx, scz) = terrain.world_cell(start.0, start.1);
     let (tcx, tcz) = terrain.world_cell(target.0, target.1);
     let nearest = |cx: i32, cz: i32, radius: i32| -> Option<(i32, i32)> {
-        if walkable_with_buildings(terrain, entities, need, cx, cz, infantry) {
+        if walkable_with_buildings(terrain, entities, need, cx, cz, foot) {
             return Some((cx, cz));
         }
         for r in 1..=radius {
@@ -6102,7 +6158,7 @@ fn search_path(
                         continue;
                     }
                     let q = (cx + dx, cz + dz);
-                    if walkable_with_buildings(terrain, entities, need, q.0, q.1, infantry) {
+                    if walkable_with_buildings(terrain, entities, need, q.0, q.1, foot) {
                         // Closest by straight-line distance, not scan order.
                         let d = i64::from(dx * dx + dz * dz);
                         if best.is_none_or(|(bd, _)| d < bd) {
@@ -6170,7 +6226,7 @@ fn search_path(
                 1 => true,
                 2 => false,
                 _ => {
-                    let ok = walkable_with_buildings(terrain, entities, need, x, z, infantry);
+                    let ok = walkable_with_buildings(terrain, entities, need, x, z, foot);
                     open_mask[i] = if ok { 1 } else { 2 };
                     ok
                 }
@@ -6276,13 +6332,13 @@ fn search_path(
     if found {
         if let Some(&(lx, lz)) = points.last() {
             if ground_line_clear(
-                terrain, entities, need, lx, lz, target.0, target.1, infantry,
+                terrain, entities, need, lx, lz, target.0, target.1, foot,
             ) {
                 points.push(target);
             }
         }
     }
-    (smooth_path(terrain, entities, need, start_point(terrain, start), points, infantry), whole)
+    (smooth_path(terrain, entities, need, start_point(terrain, start), points, foot), whole)
 }
 
 fn start_point(terrain: &crate::terrain::TerrainMap, cell: (i32, i32)) -> (i32, i32) {
@@ -6299,7 +6355,7 @@ fn smooth_path(
     need: i64,
     from: (i32, i32),
     points: Vec<(i32, i32)>,
-    infantry: bool,
+    foot: Foot,
 ) -> Vec<(i32, i32)> {
     if points.len() < 3 {
         return points;
@@ -6320,7 +6376,7 @@ fn smooth_path(
                 anchor.1,
                 points[k].0,
                 points[k].1,
-                infantry,
+                foot,
             ) {
                 j = k;
                 break;
