@@ -39,8 +39,9 @@ pub use sim::{
     Stance, TeamVision, UnitClass, UnitSpec, Vision, TICKS_PER_SECOND, VISION_CELL, VISION_TICKS,
     Crate, CrateKind, Drops, RANKS, Strain, StrategicPoints, Mission,
     Round, Tactics, Wreck, MARK_AFTER_SECS, MARK_COST, Reveal, Perks, Dig, DigStage, Trench, BUILD_QUEUE, PlaceBlock,
-    Covert, Person, Role,
+    Covert, Person, Role, BatteryState, Gun,
 };
+pub use sim::battery;
 pub use sim::covert;
 pub use sim::landpad;
 pub use sim::orders;

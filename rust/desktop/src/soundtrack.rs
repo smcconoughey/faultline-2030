@@ -204,6 +204,7 @@ fn weight(ev: &GameEvent) -> Option<(f32, (i32, i32))> {
             };
             (w, *from)
         }
+        GameEvent::BatteryFired { from, .. } => (1.5, *from),
         GameEvent::RoundLanded { at, .. } => (0.7, *at),
         GameEvent::MineBlast { at, .. } => (1.5, *at),
         GameEvent::Blast { at, .. } => (4.0, *at),

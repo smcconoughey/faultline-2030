@@ -6,7 +6,7 @@ const both = f => [f(-1), f(1)];
 
 export const VALLEY = {
   id: 'deathvalley', name: 'Death Valley', players: 8, N: 352, biome: 'desert', sym: 2, seed: 173, table: DESERT, desktop: true,
-  desc: 'Eight bases on high ground around a deep basin. A river runs through the bottom and parts around an island: four bridges, and most of the oil on the map lies on its banks.',
+  desc: 'Eight bases on high ground around a deep basin. A river runs through the bottom and parts around an island with a heavy battery on it. Two short bridges lead there, two long ones past it, and most of the oil on the map lies within its reach.',
   sector: {
     starts: [[-118, -264], [118, -264], [-274, -104], [274, -104]],
     plateaus: [
@@ -64,6 +64,8 @@ export const VALLEY = {
       { pts: [[372, 14], [300, 4], [230, -8], [160, -4], [104, 0], [70, 12], [34, 36], [0, 41], [-34, 36], [-70, 12], [-104, 0]], w: 22 },
     ],
     refineries: [[-32, 0], [32, 0]],
+    /* a heavy battery on the island, as far from every base as it gets */
+    batteries: [[0, 0]],
     /* the two long bridges */
     roads: [{ pts: [[-134, -62], [-132, 0], [-134, 62]], w: 6 }, { pts: [[134, -62], [132, 0], [134, 62]], w: 6 }],
   },

@@ -1909,6 +1909,9 @@ impl Game {
         // Ships: naval yard, fleet and sorties (naval.rs).
         self.bot_navy(owner, level, a, base, foe_home, t);
 
+        // Heavy batteries: take them, guard them, keep out of their reach.
+        self.bot_battery(owner, level, a, &army, base, gather, t);
+
         // Sites: send capture infantry to the nearest one not yet ours
         // (three at a time when strategic points count).
         if t > a.capture_at {

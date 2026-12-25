@@ -385,6 +385,8 @@ MAPS.push({
     forts: [[-104, -64], [-104, 64], [-290, -8], [-150, 0]],
   },
   center: {
+    /* coast guns on the ring's north and south shores, over the two bridges to the refinery */
+    batteries: [[0, -116], [0, 116]],
     strips: [{ pts: FI_RING, w: 62 }],
     isles: [[0, -112, 46, 24], [0, 112, 46, 24], [0, 0, 34, 24], [-26, 8, 14, 12], [26, -8, 14, 12]],
     roads: [{ pts: FI_RING.map(([x, z]) => [Math.round(x * .97), Math.round(z * .97)]), w: 5 }],

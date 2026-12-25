@@ -2789,6 +2789,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         })
         .map(|o| o.id);
     let shown = site_at.or(m.world.site.filter(|_| m.sel.is_empty()));
+    crate::guns::rings(m, &painter, shown, |x, z| camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z)));
     if let Some(o) = shown.and_then(|id| g.objectives.iter().find(|o| o.id == id)) {
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         if let Some(at) = camera.project(Vec3::new(x, ground(g, x, z), z + o.radius as f32 / 1000.0 + 1.0)) {
@@ -2803,6 +2804,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if crate::pads::chosen(m) == Some(o.id) {
                 rows.push(line("Right click to choose where they drive", theme::W::Regular, 11.0, theme::DIM));
             }
+            rows.extend(crate::guns::rows(m, o).iter().map(|(t, c)| line(t, theme::W::Regular, 11.0, *c)));
             if g.vp.contested.contains(&o.id) && !crate::sites::unseen(m, o) {
                 rows.push(line("Contested: no points for now", theme::W::Regular, 11.0, theme::hex(0xffb0a0)));
             } else if theirs && !m.spectate {
@@ -3218,8 +3220,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if m.mode.is_some() {
             m.mode = None;
         } else if let Some((x, z, target)) = order {
+            // A battery of ours is chosen: its target.
+            if crate::guns::order(m, x, z, target) {
             // Ctrl + right click: force attack whatever is there.
-            if ui.input(|i| i.modifiers.command) && !own_units(m).is_empty() {
+            } else if ui.input(|i| i.modifiers.command) && !own_units(m).is_empty() {
                 force_attack(m, x, z, target);
             } else if crate::pads::chosen(m).is_some() {
                 crate::pads::send_to(m, milli(x), milli(z));
@@ -3235,7 +3239,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     } else if m.world.mdrag.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::AllScroll);
     } else if m.mode.is_some()
-        || (enemy_hover && armed_sel)
+        || (enemy_hover && (armed_sel || crate::guns::chosen(m).is_some()))
     {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     } else if (hover_id.is_some() || site_at.is_some()) && !over_hud {
