@@ -2266,12 +2266,10 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             }
         }
         GameEvent::BatteryFired { owner, from, to, flight, .. } => {
-            // So big a gun is heard wherever it stands: everybody knows where.
-            let (x, z) = (from.0 as f32 / 1000.0, from.1 as f32 / 1000.0);
-            play_at(Sfx::BigGun, x, z);
+            at(Sfx::BigGun, from.0, from.1);
             at(Sfx::Arty, from.0, from.1);
             if seen(from.0, from.1) {
-                play_at_later(Sfx::Reload, x, z, 1.5);
+                play_at_later(Sfx::Reload, from.0 as f32 / 1000.0, from.1 as f32 / 1000.0, 1.5);
             }
             let secs = *flight as f32 / 30.0;
             let ours = !m.spectate && g.players.get(*owner).is_some_and(|p| p.team == team);
