@@ -4592,8 +4592,11 @@ impl Game {
                         if !powered_off && entity.emp_ticks == 0 {
                             let range = i64::from(entity.spec.range_milli);
                             let arm = f64::from(entity.spec.range_milli);
+                            // Not even a cliff stretches it further than this.
+                            let most = range * 3 / 2;
                             if let Some(target) = snapshot
                                 .values()
+                                .filter(|e| distance_sq(entity.x, entity.z, e.x, e.z) <= most * most)
                                 .filter(|e| {
                                     let team = self.players[entity.owner].team;
                                     e.owner != entity.owner
