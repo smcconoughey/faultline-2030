@@ -4,7 +4,8 @@
 //! `src/units/figure.js`): body, thighs `legL`/`legR`, shins with the boots
 //! `shinL`/`shinR`, then `arms` (both, with the weapon) and `head`, or `armL`
 //! and `armR` with the head left on the body. Crew weapons add `gear`, set up
-//! on the ground, and `slung`, the same thing on someone's back.
+//! on the ground, and `slung`, the same thing on someone's back (or a
+//! swimmer's fins, until they are needed).
 //!
 //! A pose says where the hips and ankles are and which way the pieces face;
 //! the knees follow. Only for show: this reads the simulation and never
@@ -223,6 +224,26 @@ impl Stance {
     }
 }
 
+impl Stance {
+    /// In deep water, its surface at 0: head and weapon above it. Upright
+    /// treading water, flat with the fins going when under way (`go`).
+    fn afloat(r: &Rig, go: f32, time: f32, seed: f32) -> Stance {
+        let beat = (time * (2.4 + 3.2 * go) + seed).sin();
+        let spine = Quat::from_rotation_x(0.12 + 1.05 * go);
+        let mut s = Stance::rest(r);
+        s.body = spine * Quat::from_rotation_x(-r.lean);
+        // The neck stays where it is, whatever the body does under it.
+        let neck = s.body * (r.neck - r.hip);
+        s.hip = Vec3::new(0.0, -0.05 + 0.03 * (time * 1.7 + seed).sin(), 0.0) - neck;
+        s.lift = Vec3::new(0.0, 0.2, 0.04);
+        for (k, x) in [(0, 1.0f32), (1, -1.0)] {
+            let at = Vec3::new(0.11 * x, -0.8, 0.2 * beat * x + 0.05);
+            s.foot[k] = Foot { at: s.hip + spine * at, plant: 0.0, turn: spine * Quat::from_rotation_x(0.9), knee: spine * Vec3::new(0.15 * x, 0.0, 1.0) };
+        }
+        s
+    }
+}
+
 /// Two bones from the hip to `to`, the knee toward `hint`: knee and ankle.
 fn bend(hip: Vec3, to: Vec3, l: &Leg, hint: Vec3) -> (Vec3, Vec3) {
     let d = to - hip;
@@ -339,6 +360,8 @@ pub struct Doing {
     /// In a trench: on its feet, whatever happens.
     pub dug: bool,
     pub sniper: bool,
+    /// In deep water.
+    pub swim: bool,
     /// Digging, building or mending something.
     pub busy: bool,
     pub scale: f32,
@@ -347,7 +370,7 @@ pub struct Doing {
 impl Doing {
     /// Someone unarmed, going about their day.
     pub fn stroll(id: u32, rot: f32, scale: f32) -> Doing {
-        Doing { id, rot, aim: None, fired: 1e3, hit: 1e3, pinned: false, dug: false, sniper: false, busy: false, scale }
+        Doing { id, rot, aim: None, fired: 1e3, hit: 1e3, pinned: false, dug: false, sniper: false, swim: false, busy: false, scale }
     }
 }
 
@@ -372,6 +395,7 @@ pub struct Gait {
     step: f32,
     kneel: f32,
     prone: f32,
+    swim: f32,
     raise: f32,
     low: f32,
     /// Turn of the shoulders toward the target.
@@ -385,7 +409,7 @@ pub struct Gait {
 
 impl Default for Gait {
     fn default() -> Self {
-        Gait { from: (0.0, 0.0), to: (0.0, 0.0), at: -9.0, gap: 0.0, shown: None, gone: 0.0, speed: 0.0, phase: 0.0, go: 0.0, step: 0.0, kneel: 0.0, prone: 0.0, raise: 0.0, low: 0.0, twist: 0.0, rot: 0.0, stance: None, model: usize::MAX, muzzle: Vec3::ZERO }
+        Gait { from: (0.0, 0.0), to: (0.0, 0.0), at: -9.0, gap: 0.0, shown: None, gone: 0.0, speed: 0.0, phase: 0.0, go: 0.0, step: 0.0, kneel: 0.0, prone: 0.0, swim: 0.0, raise: 0.0, low: 0.0, twist: 0.0, rot: 0.0, stance: None, model: usize::MAX, muzzle: Vec3::ZERO }
     }
 }
 
@@ -465,13 +489,14 @@ impl Gait {
         let shooting = d.fired < 2.4;
         let ready = aim.is_some_and(|a| a.abs() < 1.5) && (shooting || !moving);
         let armed = !matches!(r.hold, Hold::Tool | Hold::Pair);
-        let prone = !moving && !d.dug && armed && (d.pinned || d.sniper && (ready || d.fired < 7.0));
+        let prone = !moving && !d.dug && !d.swim && armed && (d.pinned || d.sniper && (ready || d.fired < 7.0));
         let duck = d.hit < 3.0 || d.pinned;
-        let kneel = !moving && !d.dug && !prone && !d.busy && (d.pinned || duck || armed && ready && (d.id % 5) < 3);
+        let kneel = !moving && !d.dug && !d.swim && !prone && !d.busy && (d.pinned || duck || armed && ready && (d.id % 5) < 3);
         let k = |s: f32| (dt * s).min(1.0);
         ease(&mut self.go, if moving { smooth(0.2, 1.0, v) } else { 0.0 }, k(9.0));
         ease(&mut self.kneel, f32::from(u8::from(if r.crew { !moving } else { kneel })), k(if r.crew { 5.0 } else { 7.0 }));
         ease(&mut self.prone, f32::from(u8::from(prone)), k(if moving { 7.0 } else { 4.5 }));
+        ease(&mut self.swim, f32::from(u8::from(d.swim)), k(3.5));
         ease(&mut self.raise, f32::from(u8::from(ready)), k(9.0));
         ease(&mut self.low, if d.busy || r.crew { 0.0 } else if duck { 1.0 } else if ready { 0.4 } else { 0.0 }, k(5.0));
         let limit = if self.prone > 0.3 { 0.14 } else if moving { 0.75 } else { 0.95 };
@@ -580,6 +605,12 @@ impl Gait {
             }
             s = s.mix(p, smooth(0.0, 1.0, self.prone));
         }
+        if self.swim > 0.002 {
+            let mut w = Stance::afloat(r, self.go, time, seed);
+            w.head = ypr(self.twist + look * 0.5 * calm, 0.02, 0.0);
+            w.arms = ypr(self.twist, -0.1, 0.0);
+            s = s.mix(w, smooth(0.0, 1.0, self.swim));
+        }
 
         // Recoil.
         if d.fired < 0.7 && !r.crew {
@@ -597,7 +628,7 @@ impl Gait {
             s.body = Quat::from_rotation_x(-0.022 * q * (1.0 - self.prone)) * s.body;
         }
         self.stance = Some(s);
-        Pose::solve(r, &s, r.crew && self.kneel > 0.45)
+        Pose::solve(r, &s, r.crew && self.kneel > 0.45 || self.swim > 0.5)
     }
 
     /// One moment of the walk or the run.

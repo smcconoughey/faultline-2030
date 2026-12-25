@@ -32,10 +32,13 @@ export function rebreather(b, J, f) {
 /* pair of long fins strapped to the back, blades up, a band of the side's colour round each */
 export function fins(b, J, f) {
   signal(b, J, f); const F = J.F.chest, z = backZ(J, f) - .07;
+  /* a part of their own: gone from the back once he swims */
+  b.part('slung', [0, 0, 0], 'body');
   for (const s of [-1, 1]) carry(b, aim(at(F, s * .075, .02, z), dirOf(F, 0, 0, 1), dirOf(F, s * .16, 1, 0)), () => {
     stack(b, [[-.17, .06, .05, -.025], [-.14, .105, .07, -.035], [0, .11, .075, -.038], [.05, .115, .035, -.018], [.12, .14, .02, -.01], [.5, .2, .014, -.007], [.56, .17, .01, -.005]], 0, RUB, 5);
     for (const q of [-1, 1]) b.box(.014, .46, .034, q * .078, .27, 0, BK, { bevel: 0, rz: -q * .065 }); b.box(.19, .06, .03, 0, .4, 0, TEAM, { bevel: 0 });
   });
+  b.part('body');
 }
 /* dive mask over the eyes */
 export function mask(b, J) {
