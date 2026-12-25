@@ -384,6 +384,8 @@ pub struct Fx {
     pub world: Option<Arc<crate::assets3d::World>>,
     pub soil: Option<[f32; 3]>,
     pub cover: Option<(Cover, [f32; 3])>,
+    /// Rotors that have stirred up the ground this frame.
+    washes: u8,
 }
 
 const MAX: usize = 3600;
@@ -1462,59 +1464,30 @@ impl Fx {
         }
     }
 
-    /// Air beaten down by a rotor `h` over the ground at `p`: dust, snow or
-    /// spray driven out in a ring.
-    pub fn downwash(&mut self, p: Vec3, h: f32, r: f32, vel: Vec2, dt: f32) {
-        // A big one blows as hard from higher up.
-        let near = (1.15 - (h - 1.0) / (8.0 + r * 1.8)).clamp(0.0, 1.0);
-        if near < 0.05 {
+    /// Air beaten down by a rotor of radius `r` close over the ground at `p`:
+    /// flat rings of dust, snow or foam running out from under it. `k` 0-1 how
+    /// hard. Nothing stands up in it, so that it hides nobody.
+    pub fn downwash(&mut self, p: Vec3, r: f32, k: f32, dt: f32) {
+        // Three at once are enough.
+        if k < 0.05 || self.washes >= 3 {
             return;
         }
+        self.washes += 1;
         let (land, dust) = self.land(p);
-        // Under way it falls behind and gets no time to build up.
-        let fast = (vel.length() / 16.0).min(1.0);
-        let p = p - Vec3::new(vel.x, 0.0, vel.y) * 0.22;
-        let k = near * (1.0 - 0.55 * fast);
-        let round = |a: f32| Vec3::new(a.cos(), 0.0, a.sin());
-        if land == Land::Water {
-            // Rings running out over the water, torn white under the rotor, and
-            // spray curling up round the edge of it.
-            for _ in 0..self.few(p, dt * 3.2) {
-                let (l, s) = (self.rnd(1.5, 2.2), r * self.rnd(3.4, 4.8));
-                self.put(Kind::Skirt, p + Vec3::Y * 0.14, Vec3::ZERO, l, r * 0.9, s, dust, 0.55 * k, 0.0, 0.0, -1.0);
-            }
-            for _ in 0..self.few(p, dt * 5.0) {
-                let (o, l) = (self.out() * r * self.rnd(0.2, 0.9), self.rnd(0.8, 1.4));
-                self.put(Kind::Skirt, p + o + Vec3::Y * 0.12, Vec3::ZERO, l, r * 0.5, r * 1.3, dust, 0.6 * k, 0.0, 0.0, -0.5);
-            }
-            for _ in 0..self.few(p, dt * 30.0 * k) {
-                let o = round(self.rnd(0.0, TAU));
-                let (v, l) = (o * self.rnd(2.5, 6.0) + Vec3::Y * self.rnd(1.2, 3.0), self.rnd(0.7, 1.3));
-                self.smoke(p + o * r * self.rnd(1.0, 1.5) + Vec3::Y * 0.3, v, l, r * 0.14, r * self.rnd(0.45, 0.8), dust, 0.34 * k, -2.0, 1.6);
-            }
-            return;
-        }
-        let k = k * match land {
-            Land::Paved => 0.3,
+        let water = land == Land::Water;
+        let a = match land {
+            Land::Water => 0.24,
+            Land::Paved => 0.08,
+            Land::Snow => 0.28,
             // Grass holds on to its soil.
-            Land::Soil if !matches!(self.cover, Some((Cover::Sand | Cover::Ash, _))) => 0.6,
-            _ => 1.0,
+            Land::Soil if !matches!(self.cover, Some((Cover::Sand | Cover::Ash, _))) => 0.17,
+            Land::Soil => 0.26,
         };
-        // Dust in the air is a good deal paler than the ground it came from.
-        let pale = |k: f32| mix(dust, [0.95, 0.89, 0.79], k);
-        for _ in 0..self.few(p, dt * 4.5) {
-            let l = self.rnd(1.0, 1.6);
-            let o = self.out() * r * 0.3;
-            let swirl = self.rnd(1.2, 2.4);
-            self.put(Kind::Skirt, p + o + Vec3::Y * 0.15, Vec3::ZERO, l, r * 1.6, r * self.rnd(4.2, 5.4), pale(0.4), 0.8 * k, 0.0, 0.0, swirl);
-        }
-        // The ring: it rolls out along the ground and turns up at the edge.
-        for _ in 0..self.few(p, dt * 32.0 * k) {
-            let o = round(self.rnd(0.0, TAU));
-            let side = Vec3::new(-o.z, 0.0, o.x);
-            let (v, l) = (o * self.rnd(4.0, 8.0) + side * self.rnd(0.6, 2.4) + Vec3::Y * self.rnd(0.3, 1.1), self.rnd(1.1, 2.1));
-            let c = pale(self.rnd(0.3, 0.75));
-            self.smoke(p + o * r * self.rnd(1.05, 1.5) + Vec3::Y * 0.35, v, l, r * 0.32, r * self.rnd(0.9, 1.6), c, 0.62 * k, 0.1, 1.5);
+        let c = if water { dust } else { mix(dust, [0.95, 0.89, 0.79], 0.45) };
+        for _ in 0..self.few(p, dt * 2.6) {
+            let (l, s) = (self.rnd(1.4, 1.9), r * self.rnd(2.9, 3.7));
+            let x = if water { -1.0 } else { self.rnd(0.4, 1.0) };
+            self.put(Kind::Skirt, p + Vec3::Y * 0.13, Vec3::ZERO, l, r, s, c, a * k, 0.0, 0.0, x);
         }
     }
 
@@ -1748,6 +1721,7 @@ impl Fx {
     /// Advance everything by `dt`; `ground` gives the height of the surface under a point.
     pub fn update(&mut self, dt: f32, ground: impl Fn(Vec3) -> f32) {
         self.time += dt;
+        self.washes = 0;
         let mut due = Vec::new();
         self.later.retain_mut(|(t, c)| {
             *t -= dt;
@@ -2458,7 +2432,7 @@ pub mod dev {
                         "hurt1" => fx.limp(9001, p + Vec3::Y * 1.6, 0.4, 1.8, false, dt),
                         "hurt2" => fx.limp(9002, p + Vec3::Y * 1.6, 0.1, 1.8, false, dt),
                         "burn" => fx.hurt(0, p + Vec3::Y * s, 0.15, dt),
-                        "wash" => fx.downwash(p, s, 3.0, glam::Vec2::ZERO, dt),
+                        "wash" => fx.downwash(p, 3.0, 1.0, dt),
                         _ => {}
                     }
                 }

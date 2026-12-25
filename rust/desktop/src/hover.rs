@@ -35,10 +35,6 @@ impl Hover {
         *self = Self::default();
     }
 
-    pub fn speed(&self) -> Vec2 {
-        self.vel
-    }
-
     /// Where to draw it: `to` is where the simulation has it, moving at `vel`;
     /// `goal` where it is going to stop, if that is known.
     pub fn follow(&mut self, to: Vec2, vel: Vec2, goal: Option<Vec2>, heft: f32, dt: f32) -> Vec2 {
