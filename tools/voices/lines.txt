@@ -94,7 +94,7 @@ enemy_out = One enemy down. | That army's finished. | Enemy commander's out.
 upkeep = Army's too big. | We need more supply. | Upkeep's eating our cash.
 
 [coalition-inf]
-select = Squad is up. | Infantry here. | Go ahead. | We hear you. | Tell us where. | On your order. | Ready to move. | Loud and clear.
+select = Squad is up. | Infantry here. | Go ahead. | We hear you. | Tell us where. | On your order. | Ready to move. | Loud and clear. | What's up? | Packs are light. | Need some boots? | Headcount is right. | Still breathing. | Bored already. | Could use coffee. | Something come up?
 move = Heading out. | Up and moving. | Moving on foot. | Let's go. | On it. | Got it. | Stepping off. | Okay, walking. | Grab your gear. | Spread out. | Sounds good. | Double time. | Hustle up. | Covering ground. | Eyes up, people. | Nobody lags behind.
 attack = Take them down. | Light them up. | Contact, firing. | Hit them. | Engaging. | Weapons free. | Going in. | Squad, open up. | Pin them down. | Pour it on. | Drop them. | Fire team, push. | Not letting up. | Clear them out. | Run them off. | Everybody shoot.
 fire = They're everywhere! | People down! | We're pinned! | Heads down!
@@ -146,8 +146,8 @@ lost = There goes one. | That was ours. | Lost one here. | Somebody's gone.
 rank = Crew moved up. | We'll take it. | Promotion? Nice. | Good crew, this.
 
 [coalition-tank]
-select = Heavy armor here. | Loaded up. | Turret is manned. | Where's the fight? | Point us somewhere. | Say when. | Tank here. | Crew's set.
-move = Tracks turning. | Tank moving up. | Heavy, but moving. | Pushing forward. | Driver, punch it. | Rolling heavy. | Clear the way. | Going through. | Roger that. | Plowing ahead. | Wide load. | Shifting gears. | Nothing's stopping us. | Right away. | Grab a handle. | Ground is shaking.
+select = Heavy armor here. | Loaded up. | Turret is manned. | Where's the fight? | Point us somewhere. | Say when. | Tank here. | Crew's set. | What's the job? | Idling here. | Need some muscle? | Driver's awake. | We're all ears. | Sitting tight. | Racks are full. | Radio's good.
+move = Tracks turning. | Tank moving up. | Heavy, but moving. | Pushing forward. | Driver, punch it. | Rolling heavy. | Clear the way. | Going through. | Roger that. | Plowing ahead. | Wide load. | Shifting gears. | Nothing's stopping us. | Right away. | Grab a handle. | Ground is shaking. | Watch your toes. | Next stop, there. | Hear that engine? | Flattening a path. | Easy on corners. | Kicking up dirt. | Closing the distance. | Lumbering on.
 attack = Knock it out. | Gunner, fire. | On the way. | Big gun's up. | Punch through. | Steel on target. | Loaded, firing. | Turret's on it. | Put one downrange. | Crack it. | Take it apart. | Keep them coming. | One more round. | Safety's off. | Reload, go again. | Crosshairs on.
 fire = Armor's holding, barely! | It got through! | Turret's smoking! | We're taking hits!
 low = Armor's about gone. | Can't take more. | Need a mechanic. | Tank's a mess.
@@ -237,7 +237,7 @@ enemy_out = One opponent is defeated. | Enemy commander out. | An enemy army has
 upkeep = Supply cannot keep pace. | The army is too large. | More depots are needed.
 
 [meridian-inf]
-select = Squad present. | In formation. | Rifles loaded. | Everyone accounted for. | Infantry, standing by. | Awaiting your signal. | We are ready. | Orders, please.
+select = Squad present. | In formation. | Rifles loaded. | Everyone accounted for. | Infantry, standing by. | Awaiting your signal. | We are ready. | Orders, please. | Helmets fastened. | Equipment complete. | At full strength. | Transmit, please. | Section leader here. | Is something required? | Fully rested. | Here and attentive.
 move = Advancing together. | Squad, forward. | Keep your spacing. | Understood, moving. | Marching there. | We are going. | On foot. | Route confirmed. | Assembling there. | Maintain the pace. | Orderly and quick. | Two by two. | Equipment secured. | Step lightly. | Stay in contact. | Crossing the area.
 attack = Concentrate your fire. | Pressing the attack. | Squad, open fire. | Target understood. | Fire together. | Attack as one. | Enemy sighted. | Strike now. | Encircle them. | Both flanks, shoot. | Rifles, begin. | Cut them off. | Cover each other. | Overrun them. | Drive them back. | Secure that ground.
 fire = Casualties! | We are pinned! | Send support! | Heavy fire here!
@@ -287,8 +287,8 @@ lost = They hit another. | One destroyed. | Loss confirmed. | We drive on.
 rank = Crew commended. | We drive better. | Commendation received. | Promotion confirmed.
 
 [meridian-tank]
-select = Tank company here. | Gunner in position. | Turret is ready. | Gun loaded. | Armor in line. | Commander ready. | Ready to advance. | Name the objective.
-move = Tanks, forward. | Advancing in line. | Steady speed. | Driver, begin. | No gaps. | Armor moving. | Holding formation. | Straight ahead. | Platoon, follow. | Keep the interval. | Terrain is passable. | Gears engaged. | Heavy column, proceed. | Engine output normal. | Toward the objective. | Instruction understood.
+select = Tank company here. | Gunner in position. | Turret is ready. | Gun loaded. | Armor in line. | Commander ready. | Ready to advance. | Name the objective. | Engine at temperature. | All positions manned. | Idle and waiting. | Please instruct. | Systems checked. | Radio link stable. | Specify the direction. | Ammunition counted.
+move = Tanks, forward. | Advancing in line. | Steady speed. | Driver, begin. | No gaps. | Armor moving. | Holding formation. | Straight ahead. | Platoon, follow. | Keep the interval. | Terrain is passable. | Gears engaged. | Heavy column, proceed. | Engine output normal. | Toward the objective. | Instruction understood. | Arriving in sequence. | Follow the lane. | Route calculated. | Leaving this position. | Smooth progress. | Obstacles cleared. | As planned. | Convoy, start.
 attack = Main gun, fire. | Shell loaded, firing. | Tanks, fire together. | Gunner, take aim. | Crush that position. | Range set. | Fire at will. | Load again. | Turret aligned. | Break their line. | Destroy that one. | Keep it suppressed. | Calculation complete. | Platoon, volley. | Recoil normal. | Overpower them.
 fire = Turret hit! | Armor is cracking! | Track is damaged! | Crew, stay calm!
 low = Armor nearly gone. | Gun still works. | Heavy damage aboard. | Tank needs repair.
@@ -376,7 +376,7 @@ enemy_out = One enemy is finished. | Enemy army gone. | We broke one of them.
 upkeep = Supply is short. | Army is too big. | Too many mouths to feed.
 
 [ashfall-inf]
-select = We are here. | Who needs us? | Ready to go. | Yes, tell us. | Boots are on. | Weapons in hand. | Just say where. | Up and waiting.
+select = We are here. | Who needs us? | Ready to go. | Yes, tell us. | Boots are on. | Weapons in hand. | Just say where. | Up and waiting. | Hungry, but here. | Something wrong? | Barely slept. | Few bullets left. | Speak up. | Friends, not soldiers. | Heard you. Talk. | Behind this wall.
 move = On foot, quickly. | Eyes open. | Quick and quiet. | Go, go. | Keep low. | Come on. | Stay together. | Run now. | This way. | Bags up. | Light feet. | Don't bunch up. | Through the back. | Scatter, then meet. | Everyone with me. | One by one.
 attack = Going in shooting. | Hit and run. | Get closer. | Rush in. | Shoot, shoot. | All together. | From both sides. | That one, quick. | Jump them. | Make them run. | Fast and ugly. | Throw everything. | Surprise them. | Watch my back. | Don't let go. | Empty the magazine.
 fire = We are trapped! | Too much fire! | Get back! | Stay down!
@@ -425,8 +425,8 @@ lost = They hit another. | Keep driving. | Somebody got hit. | Look ahead.
 rank = Better driver now. | Good run, that. | Not bad for scrap. | Fast crew.
 
 [ashfall-tank]
-select = Crew is inside. | Still listening. | Gun is loaded. | Tracks are holding. | Enough shells. | Old, but ready. | Hatch open. | Tell the driver.
-move = Mind the tracks. | Grinding forward. | Coming through. | Make room. | Slowly, slowly. | Push it. | It still moves. | Here we go. | Kick it. Go. | Don't stall. | Smoke is normal. | Climb on. | Big and loud. | Rattling over. | Duck your heads. | She'll make it.
+select = Crew is inside. | Still listening. | Gun is loaded. | Tracks are holding. | Enough shells. | Old, but ready. | Hatch open. | Tell the driver. | She's awake. | Boiling inside. | You want us? | Nearly all working. | Who's asking? | What now? | Smells like oil. | Coughing, but alive.
+move = Mind the tracks. | Grinding forward. | Coming through. | Make room. | Slowly, slowly. | Push it. | It still moves. | Here we go. | Kick it. Go. | Don't stall. | Smoke is normal. | Climb on. | Big and loud. | Rattling over. | Duck your heads. | She'll make it. | Good girl, go. | Noisy, sorry. | Off we clank. | Pray it holds. | Over the rubble. | Nobody lean out. | Old bones, up. | Give it diesel.
 attack = Load. Fire. | One good shot. | Turning the turret. | Wait. Now. | Big gun, go. | Shell in. | Hit the side. | Knock it over. | Make it smoke. | Hurry, reload. | Through that gap. | Don't waste it. | Shoot, then hide. | Lower. There. | Noise coming. | Nice angle.
 fire = We are burning! | Go back! | Steel is cracking! | Tracks are hit!
 low = Holes everywhere. | Need a welder. | Engine is dying. | Leaking oil.
@@ -496,7 +496,7 @@ enemy_out = One enemy fewer. | Enemy commander defeated. | That one is beaten.
 upkeep = Supplies are stretched. | Too many troops to supply. | Our army is too large.
 
 [uk-inf]
-select = Rifle team here. | Go ahead. | All present. | Yes, listening. | Standing by. | Your orders, please. | Right here. | Ready when you are.
+select = Rifle team here. | Go ahead. | All present. | Yes, listening. | Standing by. | Your orders, please. | Right here. | Ready when you are. | What's next, then? | Laces tied. | Kettle's empty. | Do tell. | Ears open. | In good spirits. | Point the way. | Here if needed.
 move = Off we go. | On our way. | Moving up now. | Packs on. | Everybody up. | Will do. | Walking over. | Very well. | Come along, then. | Fair enough. | Stretching our legs. | Single file. | At the double. | No dawdling. | Keep up, please. | Jogging over.
 attack = Rapid fire. | Pick your targets. | We are engaging. | In we go. | Open up. | At them. | Enemy seen. | Give them some. | Keep them busy. | Section, attack. | Get stuck in. | Watch your shots. | Crack on. | Make it count. | Short rushes. | Fix them there.
 fire = Rather exposed here! | Man down! | They've ranged us! | Get into cover!
@@ -548,8 +548,8 @@ lost = That's them gone. | Lost our neighbour. | They hit someone. | Bad news.
 rank = Crew promoted. | How very nice. | Nicely driven. | Thanks. Carrying on.
 
 [uk-tank]
-select = Tank crew here. | Commander listening. | Loaded and waiting. | Gunner ready. | Armour ready. | Engine warm. | Say the word. | Yours to command.
-move = Driver, advance. | Steady ahead. | Tracks are moving. | Hold on, moving. | Straight through. | Gun forward. | Forward we go. | Plodding on. | Right you are. | Trundling over. | Mind your heads. | On we roll. | No rush, then. | Heavy going. | Bringing her up. | Of course.
+select = Tank crew here. | Commander listening. | Loaded and waiting. | Gunner ready. | Armour ready. | Engine warm. | Say the word. | Yours to command. | Where to, then? | What's needed? | Snug in here. | Go on, then. | Tracks look fine. | Decent view, this. | Sitting comfortably. | Polished and parked.
+move = Driver, advance. | Steady ahead. | Tracks are moving. | Hold on, moving. | Straight through. | Gun forward. | Forward we go. | Plodding on. | Right you are. | Trundling over. | Mind your heads. | On we roll. | No rush, then. | Heavy going. | Bringing her up. | Of course. | Round we go. | Making a start. | Gently does it. | Shifting this lump. | Nice and steady. | Crunching over it. | Excuse us. | Engine's willing.
 attack = Target. Firing. | Main gun, now. | Up. Shooting. | Hit them hard. | Gunner, on. | Right on it. | Traverse, and fire. | Loader, another. | Have that. | Same again. | See them off. | Bang on. | Put it there. | Clean hit, please. | Won't miss. | Sort them out.
 fire = Taking heavy hits! | Armour is cracking! | Smoke in here! | That went through!
 low = Had worse. | Needs the workshop. | Armour is thin. | Mostly dents now.
@@ -638,7 +638,7 @@ enemy_out = Enemy commander is beaten. | One enemy less. | That enemy is finishe
 upkeep = Supply cannot keep up. | The army is too large. | Too many to feed.
 
 [russia-inf]
-select = Squad is ready. | Riflemen here. | Rifles are loaded. | Give the order. | On our feet. | Everyone is here. | Ready to march. | Yes. Speak.
+select = Squad is ready. | Riflemen here. | Rifles are loaded. | Give the order. | On our feet. | Everyone is here. | Ready to march. | Yes. Speak. | Where this time? | Boots are dry. | Not tired yet. | Belts are heavy. | What is needed? | Explain, we listen. | Here, all alive. | Choose a street.
 move = Up, and forward. | Moving out. | Good. We walk. | Heads down, moving. | Understood. Going. | We advance. | On foot again. | All right. Forward. | After me. | Far, but fine. | Step by step. | Keep distance. | Yes. Running. | Faster, everyone. | Short dash. | Straps tight.
 attack = Assault group, go. | Grenades first. | Clearing that position. | Fire, all rifles. | Attacking now. | Push them out. | Finish them. | Forward, shooting. | Storming it. | Throw smoke. | Press harder. | Second group, follow. | Closer, closer. | No stopping. | New belt. Again. | They will run.
 fire = Under heavy fire! | Men are down! | Send help, now! | We need armor!
@@ -688,8 +688,8 @@ lost = Do not look. | They hit one. | We are fewer. | Our neighbor. Gone.
 rank = Good crew. | Experience. Good. | We are pleased. | Real drivers now.
 
 [russia-tank]
-select = Tank is ready. | Commander here. | Turret is clear. | Tracks are good. | Full ammunition. | Send us forward. | Crew in place. | Armor here.
-move = Tank, forward. | Forward, low gear. | Rolling over there. | Straight ahead. | Engine up. Go. | We push through. | Slow and heavy. | Steel is moving. | No road needed. | Driver, more gas. | Order accepted. | Let it roar. | Watch the barrel. | Crossing there. | Good. Further. | The ground holds.
+select = Tank is ready. | Commander here. | Turret is clear. | Tracks are good. | Full ammunition. | Send us forward. | Crew in place. | Armor here. | Give a bearing. | Heater works today. | Not asleep here. | Snow is cleared. | Long wait already. | Topped with diesel. | Who is first? | Hearing you well.
+move = Tank, forward. | Forward, low gear. | Rolling over there. | Straight ahead. | Engine up. Go. | We push through. | Slow and heavy. | Steel is moving. | No road needed. | Driver, more gas. | Order accepted. | Let it roar. | Watch the barrel. | Crossing there. | Good. Further. | The ground holds. | Iron never hurries. | Everyone aside. | Bumps are nothing. | Crawling, but going. | Column starts. | By compass. | Patience, driver. | Exactly there.
 attack = Armor piercing. | Break it open. | Loaded. Shooting. | Stop, aim, fire. | Gun, fire. | Again. Fire. | Crush them. | Seen. Fire. | High explosive. | Do not miss. | Send another. | Turret, around. | Into the middle. | Heavy shell, go. | It will burn. | Nothing left standing.
 fire = Side armor gone! | Turret hit! | Smoke inside! | It went through!
 low = Turret stuck. | Thin armor now. | Still standing. | Repair us. Quickly.
@@ -778,7 +778,7 @@ enemy_out = One enemy is removed. | An enemy army has fallen. | The enemy comman
 upkeep = Supply is too small. | The army is too large. | More depots are needed.
 
 [korea-inf]
-select = Rifle squad, present. | Standing ready. | Awaiting orders. | Squad in formation. | Weapons checked. | Packs are on. | Give the command. | At attention.
+select = Rifle squad, present. | Standing ready. | Awaiting orders. | Squad in formation. | Weapons checked. | Packs are on. | Give the command. | At attention. | No one missing. | Helmets are straight. | State the task. | Bayonets fixed. | All are listening. | Always awake. | Ranks are full. | Speak, we obey.
 move = Quick march. | Together, forward. | Going at once. | Marching there now. | Keep in step. | Squad, follow me. | Order received. | Advance in file. | Running there. | No one rests. | Shoulder your rifles. | Everyone, hurry. | As one body. | Shortest path. | Without delay. | Through any ground.
 attack = All rifles, fire. | Rush them. | Attack at once. | Squad, charge. | Take that position. | Fire by squads. | Strike the enemy. | Advance and fire. | Surround them. | Throw grenades. | Nobody retreats. | Shoot straight. | Break through them. | Machine gun, begin. | From every side. | Do not scatter.
 fire = Many are hit! | Pinned down here! | Squad taking losses! | Hold your ground!
@@ -829,8 +829,8 @@ lost = Do not halt. | Pass around, continue. | One destroyed. | No reply.
 rank = Crew is promoted. | Rank advanced. | Good driving. | With gratitude.
 
 [korea-tank]
-select = Tank crew present. | Tracks are tight. | Armor standing by. | Shell is loaded. | Name the enemy. | Gunner, present. | Hatches shut. | In battle order.
-move = Tanks, advance. | Driver, forward. | Tracks are rolling. | Straight through. | We go first. | Armor, march. | Keep the line. | Full speed forward. | Without question. | Over every ditch. | Follow behind me. | Open the road. | Not turning back. | Gears, faster. | To that place. | Hands on levers.
+select = Tank crew present. | Tracks are tight. | Armor standing by. | Shell is loaded. | Name the enemy. | Gunner, present. | Hatches shut. | In battle order. | Motor is hot. | Mark the front. | Steel is polished. | Crew sits upright. | Cannon awaits. | All seats filled. | Treads are clean. | Where to strike?
+move = Tanks, advance. | Driver, forward. | Tracks are rolling. | Straight through. | We go first. | Armor, march. | Keep the line. | Full speed forward. | Without question. | Over every ditch. | Follow behind me. | Open the road. | Not turning back. | Gears, faster. | To that place. | Hands on levers. | Shake the earth. | Onward, steadily. | Leave deep ruts. | Cross it quickly. | Where you point. | Same distance apart. | Rumble ahead. | Make the path.
 attack = Load and fire. | Shell away. | Roll over them. | On target, firing. | Crush the enemy. | One shell. | Fire again. | Turret, fire. | Smash that armor. | Shoot until silent. | Blast it. | Quick reload. | Hit the front. | No second chance. | Destroy it first. | Lower the barrel.
 fire = Armor broken! | Still fighting! | Turret hit! | Hold fast, crew!
 low = Hull is cracked. | Tank requires repair. | Armor is failing. | Cannon still works.
