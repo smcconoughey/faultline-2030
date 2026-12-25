@@ -363,7 +363,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.strewn.clear();
         let mut plan = crate::bases::Plan::new(&m.map_id, m.world.map3d.as_ref().map(|m| &*m.1));
         if let Some((_, w)) = &m.world.map3d {
-            // Oil sites: a slab each and a road in from the start.
+            // Oil sites: a slab each and a road in from the start. A pump in a
+            // works stands on its cinder, tracks run past it already.
+            let pit = crate::land::works(&m.map_id);
             for (k, o) in g.objectives.iter().enumerate() {
                 let r = match o.kind {
                     // Round, and set straight into the soil.
@@ -381,7 +383,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     owner: crate::bases::OIL + k,
                     cover: if o.kind == ObjectiveKind::Pad { crate::bases::Cover::Earth } else { crate::bases::Cover::Slabs },
                     tan: false,
-                    yard: true,
+                    yard: o.kind != ObjectiveKind::Derrick || !pit.at(w, o.x as f32 / 1000.0, o.z as f32 / 1000.0),
                     back: false,
                     done: true,
                 };
