@@ -219,15 +219,6 @@ fn gap(g: &Game, x: f32, z: f32) -> bool {
     })
 }
 
-/// Quarter turn that swings a port's crane out over the nearest water.
-fn seaward(g: &Game, x: f32, z: f32) -> f32 {
-    let q = std::f32::consts::FRAC_PI_2;
-    (5..30)
-        .flat_map(|r| (0..4).map(move |k| (r as f32 * 2.0, k as f32 * q)))
-        .find(|(r, a)| g.terrain_height_at(((x + a.sin() * r) * 1000.0) as i32, ((z + a.cos() * r) * 1000.0) as i32).is_some_and(|h| h < 0.0))
-        .map_or(0.0, |f| f.1)
-}
-
 /// Height under a point; over water this is the surface, not the seabed,
 /// and on a bridge the deck (unless it has fallen).
 pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
@@ -1925,7 +1916,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 });
                 continue;
             }
-            let turn = if o.kind == ObjectiveKind::Port { seaward(g, x, z) } else { 0.0 };
+            let turn = f32::from(g.site_facing(o)) * std::f32::consts::PI / 12.0;
             let lights = (o.kind == ObjectiveKind::Pad).then(|| {
                 inst.pc[3] = slab_of(&models.list[mi]);
                 if let Some(n) = holder.and_then(|p| flag_of(g.players[p].faction.key(), false)) {
