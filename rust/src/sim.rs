@@ -3125,6 +3125,7 @@ impl Game {
     ) -> Vec<(EntityId, EntityId, Order, Option<(i32, i32, i32)>)> {
         let catalog = crate::data::GameCatalog::embedded();
         let spoken = self.spoken_for(snapshot);
+        let spared = self.last_builders();
         let mut found = Vec::new();
         for e in snapshot.values() {
             if e.kind != EntityKind::Unit
@@ -3202,6 +3203,7 @@ impl Game {
             for t in snapshot.values() {
                 if t.hp <= 0
                     || (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t))
+                    || (bot && spared.contains(&t.id))
                     || t.inside.is_some()
                     || self.players[t.owner].team == team
                     || !self.sees(team, t)

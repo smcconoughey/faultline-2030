@@ -333,6 +333,8 @@ fn main() {
     let mut rows: Vec<String> = Vec::new();
     let t0 = Instant::now();
     let (mut worst, mut worst_at) = (0f64, 0u64);
+    let mut first_hit: Vec<Option<u64>> = vec![None; n];
+    let mut whole: BTreeMap<EntityId, i32> = BTreeMap::new();
     let mut slow: Vec<(f64, u64, f64, usize, f64)> = Vec::new();
     let sent = std::env::var("SENT").is_ok();
     let mut errands = BTreeMap::new();
@@ -410,6 +412,16 @@ fn main() {
                     if let Some(p) = *was { gone[p] += 1; }
                 }
                 *was = o.owner;
+            }
+        }
+        if g.tick < 30 * 600 && g.tick % 6 == 0 {
+            // What gets hurt in the first ten minutes at home, and when a builder dies.
+            for e in g.entities.values().filter(|e| e.owner < n) {
+                let was = whole.insert(e.id, e.hp).unwrap_or(e.hp);
+                if e.hp < was && first_hit[e.owner].is_none() && e.kind == EntityKind::Building || e.hp < was && matches!(role(e), "builder" | "hauler") && sent {
+                    first_hit[e.owner] = first_hit[e.owner].or(Some(g.tick));
+                    println!("  {:.2} seat {}: {} hit, {} of {} left", g.tick as f64 / 1800.0, e.owner, e.catalog_id.as_deref().unwrap_or("?"), e.hp, e.spec.hp);
+                }
             }
         }
         if g.tick % 60 == 0 {
