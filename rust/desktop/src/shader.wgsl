@@ -626,8 +626,10 @@ fn fog_tongue(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let puff = textureSampleLevel(t_noise, s_rep, p * vec2(0.008, 0.015) - vec2(t * 0.007, t * 0.0011), 0.0).g;
   let b = (p.y - g.bank.y - 16.0 - 9.0 * sin(p.x * 0.031 + t * 0.012)) / mix(38.0, 15.0, a);
   let thick = exp(-b * b * 1.6) * smoothstep(0.0, 0.3, a) * smoothstep(1.0, 0.45, a) * smoothstep(0.15, 0.7, puff);
+  let k = min(1.0 - exp(-run * thick * 0.28), 1.0) * 0.2;
+  if (k <= 0.0) { return c; }
   let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.8, 1.1, puff) + lamp_light(vec3(p.x, 2.0, p.y), vec3(0.0, 1.0, 0.0), -view, vec3(0.4), vec3(0.0), 1.0);
-  return mix(c, col, min(1.0 - exp(-run * thick * 0.28), 1.0) * 0.2);
+  return mix(c, col, k);
 }
 fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let top = 10.0;
@@ -1398,7 +1400,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var soil = 0.0;
   var slab = 0.0;
-  if (over < 1.15 && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
+  if (over < select(0.8625, 1.15, building || site) && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
     // Ragged with the ground where it stands, with the hull on what drives.
     let rq = select(i.w.xyz, i.obj + own * 37.0, unit || (mode > 2.5 && mode < 2.95));
     let rag = fb3(vec3(rq.x, rq.y * 0.5, rq.z) * 1.7);
@@ -1431,7 +1433,14 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     sh_in = pit_sun(i.w.xyz, i.p.xy);
   }
   if (!fol && !card && !pit && i.mat.w < 0.01) {
-    sh_in = shadow(i.w.xyz, wn, i.p.xy);
+    // Turned from the sun a wall gets none, whatever stands between. Glints on
+    // glass and the outline of a unit still ask.
+    if (mode > 0.5 && i.dust.w > -0.5 && !fine && i.mat.z < 0.65 && dot(wn, g.sun.xyz) <= 0.0) {
+      p_open = openness(i.w.xyz);
+      sh_in = 0.0;
+    } else {
+      sh_in = shadow(i.w.xyz, wn, i.p.xy);
+    }
     let built = f32(mode > 2.5 && mode < 3.5);
     let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
     let run = dirt.r * mix(0.55, 1.0, odd) * mix(0.5, 1.0, built);
@@ -1480,7 +1489,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let amt = select(g.cover.y, 0.55, high > 0.5);
     let flat_up = smoothstep(0.32, 0.82, wn.y);
     var lying = 0.5;
-    if (flat_up > 0.0) {
+    if (flat_up > 0.0 && kind < 4.5) {
       lying = fb3(i.w.xyz * 0.55 + 3.0);
     }
     if (kind < 1.5) {
