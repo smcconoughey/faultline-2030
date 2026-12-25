@@ -1734,7 +1734,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let tube = model.part("tube").is_some();
         // Of two guns side by side, only the one that fired runs back.
         let idle = model.part("tube2").map(|_| if v.shots % 2 == 0 { "tube" } else { "tube2" });
-        if def.is_some_and(|d| cat::n(d, "doors") > 0.0) {
+        if def.is_some_and(|d| cat::n(d, "doors") > 0.0 || cat::n(d, "ropes") > 0.0) {
             let d = &model.meta["doors"];
             let d = if d.is_array() { [point(&d[0]), point(&d[1])] } else { [Vec3::new(0.95, 0.1, 0.0), Vec3::new(-0.95, 0.1, 0.0)] };
             v.doors = Some(d.map(|p| base.transform_point3(p)));
