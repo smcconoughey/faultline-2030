@@ -9,6 +9,7 @@ import { yars, krona, YARS_MID, KRONA_MID } from './yars.js';
 import { don2n } from './don2n.js';
 import { ndmc } from './ndmc.js';
 import { carry, t55 } from './guns.js';
+import { ruGiatsint } from './hillguns.js';
 
 /* raw concrete, bitumen, dull riveted steel, rust */
 const RC = 0x8d918f, RC2 = 0x6d7274, RC3 = 0x4d5356, RP = 0xa6a89c, BIT = 0x363a3c, STL = 0x59656a, STL2 = 0x3f484c, RUS = 0x84492a, RUS2 = 0x5c3522, RSH = 0x6b4631, YARD = 0x55585a, OLV4 = 0x6a7257, HOT = [0xe83a04, 0, 0, 0, .75, .6];
@@ -140,6 +141,7 @@ export const RUSSIA = {
   aa: Object.assign(b => {
     s400(b, .06, .48, PI / 4); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 7; i++) b.box(.66, .06, .98, s * .54, .03, -3.04 + i * 1.0, i % 2 ? RC3 : RC2, { bevel: .012, rough: .95 }); });
   }, { bare: true }),
+  hillgun: Object.assign(ruGiatsint, { bare: true }),
   turret: Object.assign(b => {
     /* T-55 turret firing point from the Soviet photo: 3.4 m wide slab standing .35 m out of the earth, its rear end sloped off, turret straight on the ring */
     b.at(0, .01 - G, 0, 0, () => hill(b, -2.02, -2.02, 2.02, 2.02, (x, z) => .3 * smooth(2.0, 1.45, Math.abs(x)) * smooth(2.0, 1.75, Math.abs(z)) * (.8 + .4 * vn(x * 1.6 + 5, z * 1.6)), { st: .2, rug: .1, cols: [0x5d5039, 0x6e6247, 0x59603a] }));

@@ -74,7 +74,7 @@ fn building_def_by_id(id: &str) -> Option<&'static Value> {
 }
 
 const GUN: &[&str] = &[
-    "turret", "aa", "pillbox", "fb_cram", "fb_tow", "fb_radar", "bunker", "tower", "traps",
+    "turret", "aa", "pillbox", "fb_cram", "fb_tow", "fb_radar", "bunker", "tower", "traps", "hillgun",
 ];
 
 /// What the bot has asked a unit to do, as `e.aiS` in `src/ai.js`.
@@ -1158,6 +1158,7 @@ impl Game {
                     "tower",
                     "traps",
                     "navalyard",
+                    "hillgun",
                 ];
                 let late: Vec<String> = f["builds"]
                     .as_array()
@@ -1334,6 +1335,15 @@ impl Game {
                         building: b.id,
                     },
                 );
+            }
+        }
+
+        // A gun on the rim over the way up. `bot_misc` has the builders when
+        // its turn comes.
+        if let (true, Some(gate)) = (smart && t <= a.misc_at, gate) {
+            let free = |b: &&&Seen| !assigned.contains(&b.id) && self.entities.get(&b.id).is_some_and(|e| matches!(e.order, Order::Idle));
+            if let Some(b) = builders.iter().find(free).map(|b| b.id) {
+                self.bot_hill_guns(owner, b, base, foe_home, &gate, t);
             }
         }
 
@@ -2258,7 +2268,8 @@ impl Game {
             }
         }
 
-        // Firebases older than 20 s become TOW, radar or C-RAM firebases.
+        // Firebases older than 20 s become TOW, radar or C-RAM firebases,
+        // those that command the way up howitzers.
         if self.players[owner].credits > 700 {
             let role_of = |e: &Entity| abilities::unit_def(e).and_then(|d| d["role"].as_str());
             let mine: Vec<&Entity> = self
@@ -2268,13 +2279,20 @@ impl Game {
                     e.owner == owner && e.kind == EntityKind::Building && e.construction.is_none()
                 })
                 .collect();
-            let fb = mine.iter().find(|b| {
+            let gate = gate.filter(|_| level > 0);
+            let howitzer = |b: &Entity| gate.as_ref().is_some_and(|g| self.bot_hill_gun_here(owner, b, base, foe_home, g));
+            let ready = mine.iter().filter(|b| {
                 abilities::unit_def(b).is_some_and(|d| d["ups"].is_array() && d["role"] == "turret")
                     && self.tick.saturating_sub(b.still_since) > 20 * u64::from(TICKS_PER_SECOND)
             });
-            if let Some(fb) = fb {
+            let fb = ready
+                .map(|b| (b, howitzer(b)))
+                .find(|(b, gun)| *gun || abilities::unit_def(b).is_some_and(|d| d["ups"].as_array().is_some_and(|u| u.iter().any(|r| r == "fb_tow"))));
+            if let Some((fb, gun)) = fb {
                 let n = |k: &str| mine.iter().filter(|b| role_of(b) == Some(k)).count();
-                let to = if n("fb_tow") <= n("fb_cram") {
+                let to = if gun {
+                    "hillgun"
+                } else if n("fb_tow") <= n("fb_cram") {
                     "fb_tow"
                 } else if n("fb_radar") < 1 {
                     "fb_radar"

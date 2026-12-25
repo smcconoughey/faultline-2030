@@ -30,6 +30,7 @@ mod motion;
 pub mod naval;
 mod logistics;
 pub mod elevation;
+pub mod hillguns;
 mod tactics;
 pub mod orders;
 mod rounds;
@@ -244,6 +245,10 @@ pub struct UnitSpec {
     pub secondary_hard: bool,
     pub splash_milli: i32,
     pub min_range_milli: i32,
+    /// Dug in to fire downhill (see `hillguns.rs`): how far the dead ground
+    /// grows for each unit of height. 0 for everything else.
+    #[serde(default)]
+    pub hill_milli: i32,
     pub burst: u16,
     pub burst_gap_ticks: u32,
     pub aa: bool,
@@ -282,6 +287,7 @@ impl UnitSpec {
             secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
+            hill_milli: 0,
             burst: 1,
             burst_gap_ticks: 0,
             aa: true,
@@ -317,6 +323,7 @@ impl UnitSpec {
             secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
+            hill_milli: 0,
             burst: 1,
             burst_gap_ticks: 0,
             aa: false,
@@ -472,6 +479,7 @@ impl UnitSpec {
             damage_kind,
             splash_milli,
             min_range_milli: (weapon["minRange"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
+            hill_milli: (weapon["hill"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
             burst: weapon["burst"].as_u64().unwrap_or(1).clamp(1, 255) as u16,
             burst_gap_ticks: (weapon["burstGap"].as_f64().unwrap_or(0.0)
                 * f64::from(TICKS_PER_SECOND))
@@ -2671,12 +2679,7 @@ impl Game {
                 .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
         let buildable = buildable && !field_work;
         if let Some(max) = def["max"].as_u64() {
-            let n = self
-                .entities
-                .values()
-                .filter(|e| e.owner == owner && e.catalog_id.as_deref() == Some(building_id))
-                .count();
-            if n as u64 >= max {
+            if self.owned_count(owner, building_id) >= max {
                 return Err(GameError::InvalidBuilding);
             }
         }
@@ -3629,6 +3632,12 @@ impl Game {
                 e.leash = leash;
             }
         }
+        for (id, target) in self.hill_targets(&snapshot, &spot) {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.order = Order::Attack { target };
+                e.resume = Some(Order::Idle);
+            }
+        }
         self.refresh_power();
         let terrain = self.terrain.as_ref();
         let power_snapshot: Vec<_> = self
@@ -4050,6 +4059,12 @@ impl Game {
                         range = range * spot.link_range(entity, other) / 1000;
                         let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
                         let range = range.max(i64::from(arm.min_range_milli));
+                        let close = hillguns::too_close(terrain, entity, other);
+                        if hillguns::is_hill_gun(entity) && !(close * close..=range * range).contains(&(dx * dx + dz * dz)) {
+                            entity.order = Order::Idle;
+                            entity.resume = None;
+                            continue;
+                        }
                         if (entity.dig.trench.is_some()
                             || (entity.spec.min_range_milli > 0
                                 && matches!(entity.resume, Some(Order::Move { .. }))))
@@ -4093,7 +4108,7 @@ impl Game {
                                     damage_multiplier_milli(weapon.damage_kind, target_class);
                                 if valid_class
                                     && scale > 0
-                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).pow(2)
+                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).max(close).pow(2)
                                 {
                                     let mut amount =
                                         i64::from(weapon.damage) * i64::from(scale) / 1000;
@@ -4422,7 +4437,7 @@ impl Game {
                                         arm.burst_gap_ticks.max(1)
                                     } else {
                                         entity.tac.salvo = 0;
-                                        arm.reload_ticks
+                                        hillguns::reload(entity, &snapshot, arm.reload_ticks)
                                     };
                                     entity.fired_at = Some(tick);
                                     shot_events.push(GameEvent::Fired {
@@ -4468,7 +4483,7 @@ impl Game {
                     }
                 }
                 Order::Idle => {
-                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building {
+                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building && !hillguns::is_hill_gun(entity) {
                         let powered_off = power_snapshot
                             .get(entity.owner)
                             .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
@@ -5161,6 +5176,7 @@ impl Game {
                 u64::from(spec.secondary_ag),
                 spec.splash_milli as u64,
                 spec.min_range_milli as u64,
+                spec.hill_milli as u64,
                 u64::from(spec.burst),
                 u64::from(spec.burst_gap_ticks),
                 u64::from(spec.aa),

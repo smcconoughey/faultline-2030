@@ -41,6 +41,7 @@ mod fx;
 mod glyph;
 mod guns;
 mod gait;
+mod hillring;
 mod hosting;
 mod hud;
 mod hudshots;

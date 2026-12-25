@@ -1,6 +1,6 @@
 # Photo credits
 
-Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release. Alpha stand-ins from press pictures are listed separately in `rust/desktop/assets/portraits/PLACEHOLDERS.md`. The portraits of the six reinforcement pad vehicles (LAV-25, Viking, Sprut-SD, ZBD-03, Kumsong tractor, Safir 106) are not photographs: `tools/portraits.cjs` rendered them from the game's own models.
+Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK, and the two howitzer portraits, which come from DVIDS. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release. Alpha stand-ins from press pictures are listed separately in `rust/desktop/assets/portraits/PLACEHOLDERS.md`. The portraits of the six reinforcement pad vehicles (LAV-25, Viking, Sprut-SD, ZBD-03, Kumsong tractor, Safir 106) and of the British, Russian and Chinese howitzer positions are not photographs: `tools/portraits.cjs` rendered them from the game's own models.
 
 | Portrait | File on Commons | License | Credit |
 |---|---|---|---|
@@ -244,6 +244,8 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | b_gas | [Kanchurinsko-Musinsky underground gas storage complex in Bashkortostan, Russia.jpg](https://commons.wikimedia.org/wiki/File%3AKanchurinsko-Musinsky_underground_gas_storage_complex_in_Bashkortostan%2C_Russia.jpg) | CC BY 4.0 | Централизованный информационный портал Республики Башкортостан |
 | b_pit | [Coal mine in Inner Mongolia 002.jpg](https://commons.wikimedia.org/wiki/File%3ACoal_mine_in_Inner_Mongolia_002.jpg) | CC BY 2.0 | Herry Lawford |
 | b_uor | [British Lance Cpl helps keep Army rolling along (6635149).jpg](https://commons.wikimedia.org/wiki/File%3ABritish_Lance_Cpl_helps_keep_Army_rolling_along_%286635149%29.jpg) | Public domain | U.S. Army photo by Sgt. Alexandra Shea |
+| b_hillgun_coalition | [M777 Howitzer](https://www.dvidshub.net/image/7443925/m777-howitzer) on DVIDS | Public domain | Photo by Laura Buchta, U.S. Army Contracting Command |
+| b_hillgun_ashfall | [ANA soldiers provide safety through delivery of artillery fires](https://www.dvidshub.net/image/983106/ana-soldiers-provide-safety-through-delivery-artillery-fires) on DVIDS | Public domain | U.S. Army photo by Sgt. Mark VanGerpen, 2nd Brigade Combat Team, 10th Mountain Division Public Affairs |
 
 ## Ground and surface textures
 

@@ -2022,6 +2022,11 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                         Act::Cmd(Command::Firebase { building: b.id, to: to.into() }),
                     );
                     btn.off = g.players[me].credits < cost;
+                    if let Some(max) = d["max"].as_u64() {
+                        let n = g.owned_count(me, cat::s(d, "id"));
+                        btn.tip.cls += &format!(" · {n} / {max} built");
+                        btn.off |= n >= max;
+                    }
                     out.push(btn);
                 }
             }
@@ -2140,6 +2145,11 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 Act::Mode(Mode::Place { def: cat::s(d, "id").into(), builders: builders.clone() }),
             );
             btn.off = !ok || has_excl || uniq;
+            if let Some(max) = d["max"].as_u64() {
+                let n = g.owned_count(me, cat::s(d, "id"));
+                btn.tip.cls += &format!(" · {n} / {max} built");
+                btn.off |= n >= max;
+            }
             out.push(btn);
         }
         let mut b = Btn::txt(
@@ -2617,6 +2627,9 @@ fn clicked(ui: &egui::Ui, m: &mut Match, pressed: &mut Pressed, i: usize, b: &Bt
             bb.off = false;
             press(m, &bb, false);
         }
+    }
+    if let (true, Act::Cmd(Command::Firebase { building, to })) = (resp.hovered(), &b.act) {
+        m.world.eyed_up = Some((*building, format!("{}_{to}", m.me_player().faction.key())));
     }
     resp.hovered().then(|| {
         let mut t = b.tip.clone();
@@ -3240,7 +3253,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     }
     // High ground: a ground unit up on a hill sees further and has the edge
     // in direct-fire fights with anything below it.
-    if let Some(o) = one.filter(|o| o.kind == faultline_core::EntityKind::Unit && !faultline_core::airborne(o) && o.inside.is_none()) {
+    if let Some(o) = one {
         if let Some(h) = g.terrain_height_at(o.x, o.z) {
             if let Some(edge) = crate::world::high_ground(o, h, g.table_level()) {
                 let t = edge.chip_text();
@@ -3310,6 +3323,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                 let burst = w["burst"].as_f64().map_or(String::new(), |b| format!(" ×{b}"));
                 chips.push((cat::weapon_type(cat::s(w, "type")).into(), format!("{}{}", cat::n(w, "dmg"), burst)));
                 chips.push(("Range".into(), format!("{}", cat::n(w, "range"))));
+                if cat::n(w, "hill") > 0.0 {
+                    chips.push(("Dead ground".into(), format!("{}", cat::n(w, "minRange"))));
+                }
             }
         }
         if o.max_ammo > 0 {
