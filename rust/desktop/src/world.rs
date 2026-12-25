@@ -1526,7 +1526,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let work = e.construction.as_ref().map(|c| c.ticks_done as f32 / c.ticks_required.max(1) as f32);
         if let Some(k) = work {
             let plan = m.world.plans.entry(mi).or_insert_with(|| crate::scaffold::Plan::of(models, mi));
-            crate::scaffold::rising(&mut inst, y, plan.reached(k));
+            crate::scaffold::begun(&mut inst, y, plan.reached(k), k);
             plan.draw(models, &base, view3d::Inst { team: inst.team, ..mats.neutral() }, k, &mut units);
             if !fogged || g.sees(team, e) {
                 if dark {

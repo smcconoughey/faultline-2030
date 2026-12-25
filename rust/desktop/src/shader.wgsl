@@ -1011,13 +1011,15 @@ fn pit_sun(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
 fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   let under = max(i.team.w - i.w.y, 0.0);
   let q = vec2(dot(i.w.xyz, normalize(i.tx)), dot(i.w.xyz, normalize(i.tz.xyz)));
-  var c = vec3(0.40, 0.385, 0.355) * (0.86 + 0.28 * wr);
+  // Not begun, it is a bed of dug earth, not a bright slab in the grass.
+  let raw = smoothstep(3.24, 3.14, i.tint.w);
+  var c = mix(vec3(0.36, 0.345, 0.315), vec3(0.15, 0.118, 0.085), raw) * (0.86 + 0.28 * wr);
   if (deck) {
     // Panels, their joints fading out before they get finer than a pixel.
     let w = max(length(fwidth(q)), 1e-4);
     let d = (0.5 - abs(fract(q / 1.5) - 0.5)) * 1.5;
     let joint = 1.0 - smoothstep(0.02, 0.06 + w, min(d.x, d.y));
-    c = vec3(0.41, 0.39, 0.355) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w));
+    c = mix(vec3(0.31, 0.293, 0.262), vec3(0.135, 0.105, 0.075), raw) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w) * (1.0 - raw));
     return vec4(c, 1.0);
   }
   let px = length(vec2(dpdx(i.w.y), dpdy(i.w.y)));
