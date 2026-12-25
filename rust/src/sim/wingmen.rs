@@ -58,11 +58,14 @@ impl Game {
             if !fit || matches!(e.order, Order::Attack { .. }) {
                 continue;
             }
-            let side = if seat % 2 == 0 { 8000 } else { -8000 };
+            // Eight metres out to either side of the lead and six behind.
+            let (fx, fz) = (i32::from(lead.tac.face.0), i32::from(lead.tac.face.1));
+            let side = if seat % 2 == 0 { 8 } else { -8 };
+            let (ox, oz) = (fz * side - fx * 6, -fx * side - fz * 6);
             let order = match lead.order {
                 Order::Attack { target } if self.entities.get(&target).is_some_and(|t| e.spec.can_hit(t)) => Order::Attack { target },
-                Order::Move { x, z } => Order::Move { x: x + side, z: z - 6000 },
-                Order::AttackMove { x, z } => Order::AttackMove { x: x + side, z: z - 6000 },
+                Order::Move { x, z } => Order::Move { x: x + ox, z: z + oz },
+                Order::AttackMove { x, z } => Order::AttackMove { x: x + ox, z: z + oz },
                 _ => continue,
             };
             if e.order != order {
