@@ -42,8 +42,8 @@ There are two kinds of speaker, and they do not wait for each other. The **comma
 
 | Units | Spoken when | By whom | Every | Wordings |
 | --- | --- | --- | --- | --- |
-| `select` | units are picked that were not picked in the last 40 s | whoever answers | 4 s after the last answer | 8 |
-| `move`, `attack`, `work` | an order: `attack` also for firing at a spot and sabotage, `work` for building, repairing and clearing, `move` for all others | whoever answers | 4 s after the last answer; the first order to a selection at once, and the first `attack` or `work` after a `move` | 8 each, `work` 12; those heard most, all of `tank` and `inf` and `move` of `veh`, 16 |
+| `select` | units are picked that were not picked in the last 40 s | whoever answers | 4 s after the last answer | 8, `tank` and `inf` 16 |
+| `move`, `attack`, `work` | an order: `attack` also for firing at a spot and sabotage, `work` for building, repairing and clearing, `move` for all others | whoever answers | 4 s after the last answer; the first order to a selection at once, and the first `attack` or `work` after a `move` | 8 each, `work` 12; those heard most, all of `tank` and `inf` and `move` of `veh`, 16, and `move` of `tank` 24 |
 | `lost` | a unit dies (not a drone) | a unit within 25 m, of the same class if there is one | 30 s + | 4, `inf` 5 |
 | `fire` | a unit loses a third of its health in four seconds | itself | 40 s + | 4 |
 | `taken` | you take an oil well or another site | a unit that took it | 20 s + | 4 |
@@ -83,7 +83,7 @@ How loud a unit is, in dB below the commander and below a rifle shot at the same
 
 A player hears these lines thousands of times.
 
-1. **A unit says one to three words, four only now and then**: never more, and 2.6 on average at most. **The commander says two to four, five at the very most**; `start`, `victory` and `defeat` six. Commander 3 to 5 wordings for each key; units 8 to 16 for `select`, `move` and `attack`, the more the oftener they are heard, 4 to 6 for the others.
+1. **A unit says one to three words, four only now and then**: never more, and 2.6 on average at most. **The commander says two to four, five at the very most**; `start`, `victory` and `defeat` six. Commander 3 to 5 wordings for each key; units 8 to 24 for `select`, `move` and `attack`, the more the oftener they are heard, 4 to 6 for the others.
 2. Say it aloud a hundred times in a row. If it annoys, cut it. Plain survives, clever does not. At most one dry line in ten, none in `base_attack`.
 3. The commander's first words are the news: what and where. "Base under attack." "Oil well lost." It must be clear whose: "Enemy missiles.", "Our swarm is away."
 4. No names of the player's own force, no callsigns, no persons. Nobody should ask "who is that?". Say "oil well", not "derrick".
