@@ -1446,9 +1446,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   // Fire has blackened a building in patches, the higher up the more.
   let hurt = select(0.0, wounds(i.pb.w), building);
-  if (hurt > 0.0 && i.mat.w < 0.01) {
+  let flag = i.kind == 1u && i.uv.x >= 0.75 && i.uv.y <= 0.25;
+  if (hurt > 0.0 && i.mat.w < 0.01 && !flag) {
     let at = fb3(i.obj * vec3(0.55, 0.38, 0.55) + own * 31.0) + 0.02 * min(i.obj.y, 6.0);
-    let soot = smoothstep(0.76 - 0.36 * hurt, 0.90 - 0.30 * hurt, at) * (1.0 - 0.45 * i.mat.x) * (1.0 - 0.7 * slab);
+    let soot = smoothstep(0.70 - 0.32 * hurt, 0.84 - 0.30 * hurt, at) * (1.0 - 0.45 * i.mat.x) * (1.0 - 0.7 * slab);
     albedo = mix(albedo, albedo * 0.16 + vec3(0.010, 0.009, 0.008), soot * 0.9);
     rough = mix(rough, 0.95, soot);
   }
@@ -2339,9 +2340,9 @@ fn struck_wall(i: FxV) -> vec4<f32> {
   }
   let ndl = max(dot(i.cells.xyz, g.sun.xyz), 0.0);
   var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, i.cells.y * 0.5 + 0.5) / PI + i.glow * 0.35) * mix(1.0, 0.12, pit);
-  // The edge of the break glows for a moment.
+  // The edge of the break glows for a moment, never the dark in it.
   let hot = fract(i.fxm.z);
-  lit += burning(min(hot * hot * (n.b * n.g * 2.4 + 0.1), 0.45) * smoothstep(0.55, 0.2, r)) * 0.4;
+  lit += burning(min(hot * hot * (n.b * n.g * 2.0 + 0.05), 0.32) * smoothstep(0.5, 0.25, r)) * 0.3 * (1.0 - 0.9 * pit);
   return vec4((lit * i.fog_k + i.fog_c) * a, a);
 }
 

@@ -4141,9 +4141,9 @@ fn slab_of(m: &crate::assets3d::Model) -> f32 {
 }
 
 /// How hurt a building with a share `hp` of its health looks, in fifteenths:
-/// blackened from half on (`wounds` in the shader).
+/// from four fifths of it down (`wounds` in the shader).
 fn worn(hp: f32) -> f32 {
-    ((0.62 - hp) / 0.55 * 15.0).clamp(0.0, 15.0).round()
+    ((0.8 - hp) / 0.68 * 15.0).clamp(0.0, 15.0).round()
 }
 
 /// Every part of a model, placed under `base`, with optional per-part

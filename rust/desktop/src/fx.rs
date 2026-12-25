@@ -207,8 +207,9 @@ struct Burn {
     fire: f32,
     smoke: f32,
     seed: f32,
-    /// A damaged building's: kept going by `hurt`, 0-1 how far it is up.
-    kept: Option<(f32, f32)>,
+    /// A damaged building's: kept going by `hurt`, 0-1 how far it is up, how
+    /// long since, and which fire of which building.
+    kept: Option<(f32, f32, u64)>,
 }
 
 /// A damaged vehicle's smoke, which goes where it goes.
@@ -1165,18 +1166,20 @@ impl Fx {
         let holes = self.holes(id);
         // It stands still, so its smoke can be one tall column.
         let (fire, smoke, r) = if hp < 0.25 { (1.0, 0.86, 1.8) } else { (0.0, 0.62, 1.4) };
-        self.keep_burning(holes[0].unwrap_or(p), fire, smoke, r, dt);
+        let whose = u64::from(id) * 2;
+        self.keep_burning(whose, holes[0].unwrap_or(p), fire, smoke, r, dt);
         if let Some(q) = holes[1].filter(|_| hp < 0.14) {
-            self.keep_burning(q, 1.0, 0.0, 1.3, dt);
+            self.keep_burning(whose + 1, q, 1.0, 0.0, 1.3, dt);
         }
     }
-    fn keep_burning(&mut self, p: Vec3, fire: f32, smoke: f32, r: f32, dt: f32) {
-        if let Some(b) = self.burns.iter_mut().find(|b| b.kept.is_some() && (b.p - p).length_squared() < 0.5) {
+    fn keep_burning(&mut self, whose: u64, p: Vec3, fire: f32, smoke: f32, r: f32, dt: f32) {
+        // Where it once took hold it stays.
+        if let Some(b) = self.burns.iter_mut().find(|b| b.kept.is_some_and(|k| k.2 == whose)) {
             let k = (dt * 1.5).min(1.0);
             (b.fire, b.smoke, b.r) = (b.fire + (fire - b.fire) * k, b.smoke + (smoke - b.smoke) * k, b.r + (r - b.r) * k);
-            b.kept = b.kept.map(|k| (k.0, 0.0));
+            b.kept = b.kept.map(|k| (k.0, 0.0, whose));
         } else {
-            self.burns.push(Burn { p, r, age: 0.0, life: 1e9, fire, smoke, seed: self.rnd(0.0, 0.99), kept: Some((0.0, 0.0)) });
+            self.burns.push(Burn { p, r, age: 0.0, life: 1e9, fire, smoke, seed: self.rnd(0.0, 0.99), kept: Some((0.0, 0.0, whose)) });
         }
     }
 
@@ -1666,7 +1669,7 @@ impl Fx {
         self.trails.retain(|t| !t.knots.is_empty());
         for b in &mut self.burns {
             b.age += dt;
-            if let Some((up, idle)) = &mut b.kept {
+            if let Some((up, idle, _)) = &mut b.kept {
                 *idle += dt;
                 *up = (*up + if *idle < 0.4 { dt * 0.7 } else { -dt * 0.5 }).clamp(0.0, 1.0);
             }
@@ -2122,7 +2125,7 @@ impl Burn {
     /// How far it is up, 0-1.
     fn level(&self) -> f32 {
         match self.kept {
-            Some((k, _)) => k,
+            Some((k, ..)) => k,
             None => (self.age * 0.8).clamp(0.0, 1.0) * ((self.life - self.age) / (self.life * 0.4)).clamp(0.0, 1.0),
         }
     }
