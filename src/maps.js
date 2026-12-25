@@ -717,6 +717,7 @@ export function buildMap(def, opts = {}) {
     for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
     for (const s of sites) if (hyp(x - s[0], z - s[1]) < r + s[3]) return false;
     for (const s of X.marks) if (hyp(x - s[0], z - s[1]) < r + MARKS[s[3]][1]) return false;
+    for (const s of X.heavyguns) if (hyp(x - s[0], z - s[1]) < r + 11) return false;
     if (onBridgeLine(x, z, r)) return false;
     return Math.abs(x) < HALF - 8 && Math.abs(z) < HALF - 8;
   };
