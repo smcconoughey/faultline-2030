@@ -198,7 +198,6 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             + (w.height(x, z + 1.0) - w.height(x, z - 1.0)).abs()
     };
 
-    let snow = crate::view3d::snowline(w);
     let living_trees: Vec<&str> = w
         .tree_types
         .iter()
@@ -1010,8 +1009,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     {
                         continue;
                     }
-                    // Above the snow line only the odd tussock looks out.
-                    if snow > 0.0 && y > snow - 3.0 && hash(gx, gz, 22) < 0.88 {
+                    // Above the snow line it grows where the snow has thawed.
+                    if land.snow(w, x, z) > 0.12 {
                         continue;
                     }
                     let bare = s4[0] > 0.62;

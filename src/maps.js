@@ -120,7 +120,7 @@ export const MAPS = [
       piles: [[-182, -92], [-178, -44], [-182, 92], [-178, 44], [-112, -22], [-112, 22]],
       derricks: [[-128, 0], [-32, -26], [-32, 80]],
     },
-    center: { mesas: [[0, -112, 12, 38, 10], [0, 112, 12, 38, 10], [0, 0, 10, 24, 9]] },
+    center: { mesas: [[0, -112, 12, 38, 10], [0, 112, 12, 38, 10], [0, 0, 10, 24, 9]], marks: [[1, 0, 0, 'radome']] },
   },
   {
     id: 'circuit', name: 'Iron Circuit', players: 8, N: 256, biome: 'temperate', sym: 8, seed: 71,
@@ -134,6 +134,7 @@ export const MAPS = [
       towns: [[20, -134, 10, 3]],
       piles: [[-26, -230], [26, -230], [-30, -150], [0, -84]],
       derricks: [[40, -164], [-18, -100]],
+      marks: [[36, -104, 0, 'cooler']],
     },
     center: { towns: [[0, 0, 46, 26]], derricks: [[0, 0]] },
   },
@@ -325,7 +326,8 @@ MAPS.push(SF);
 /* `marks` ([x, z, way it faces, kind]): what a map is known by, drawn by marks.rs. How much of it stands on the ground:
    [along, across, forward of the middle], and how far trees and houses keep away. */
 const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]], 17], meteor: [[[7, 6, 0]], 14], ship: [[[50, 10, 0]], 5],
-  dish: [[[6, 6, 0]], 10], headframe: [[[6, 6, 0], [8, 9, -16.5], [15, 11, 14]], 13], memorial: [[[9, 15, 0]], 10], wreck: [[[52, 12, 0]], 3] };
+  dish: [[[6, 6, 0]], 10], headframe: [[[6, 6, 0], [8, 9, -16.5], [15, 11, 14]], 13], memorial: [[[9, 15, 0]], 10], wreck: [[[52, 12, 0]], 3], cooler: [[[12, 12, 0]], 9],
+  radome: [[[8, 20, 0]], 12] };
 const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads'];
 function expand(def) {
   const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], craters: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };

@@ -92,6 +92,7 @@ pub struct WorldCache {
     /// Boats and buoys lying in a night map's bay.
     moorings: Vec<crate::moorings::Mooring>,
     rotors: Vec<(glam::Vec3, f32, f32)>,
+    vents: Vec<glam::Vec3>,
     /// How each building model goes up, those being taken down, those brought
     /// down, and what lies round the ruins of a town, by site.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
@@ -401,6 +402,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
         m.world.rotors = m.world.map3d.as_ref().map(|(id, w)| crate::marks::rotors(id, w)).unwrap_or_default();
+        m.world.vents = m.world.map3d.as_ref().map(|(id, w)| crate::marks::vents(id, w)).unwrap_or_default();
         m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
         m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
@@ -1183,6 +1185,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let base = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_z(turn + time * 1.1), at);
                     push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
                 }
+            }
+            // Steam, thinner up close so that it never hangs before the eye.
+            let near = ((m.cam.dist - 55.0) / 40.0).clamp(0.0, 1.0);
+            for (k, &at) in m.world.vents.iter().enumerate().filter(|_| near > 0.0) {
+                m.world.fx.chimney(at, 6.0, 9.0, 0.9, 0.26 * near, (k as f32 * 0.37).fract());
             }
             for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
                 let Some(mi) = models.get(p.model) else { continue };
