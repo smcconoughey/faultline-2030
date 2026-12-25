@@ -295,7 +295,7 @@ fn nz(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, k: f32) -> vec4<f32> {
 // Height of the drawn ground.
 fn relief_h(xz: vec2<f32>) -> f32 {
   let uv = clamp(xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
-  return textureSampleLevel(t_h, s_clamp, uv, 0.0).g * 24.0 - 6.0;
+  return textureSampleLevel(t_h, s_clamp, uv, 0.0).g * 40.0 - 6.0;
 }
 
 struct Rock { a: vec3<f32>, p: vec3<f32>, r: f32, shelf: f32 };
@@ -1034,7 +1034,7 @@ struct GrassV {
   let suv = clamp(vec2(wx, wz) * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0);
   let h4 = textureSampleLevel(t_h, s_clamp, suv, 0.0);
-  let wy = h4.g * 24.0 - 6.0;
+  let wy = h4.g * 40.0 - 6.0;
   let ao = h4.b;
   let dist_c = length(vec2(wx - g.grass_cfg.x, wz - g.grass_cfg.y));
   let ring_fade = 1.0 - smoothstep(42.0, 56.0, dist_c);

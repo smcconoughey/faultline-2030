@@ -510,8 +510,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let lim = half * 1.0;
         c.x = c.x.clamp(-lim, lim);
         c.z = c.z.clamp(-lim, lim + c.dist * 0.25);
-        let gy = ground(g, c.x, c.z);
-        c.y += (gy - c.y) * (dt * 4.0).min(1.0);
+        // Over the level of the land round about, so that it rides up a cliff
+        // gently, and never with the eye close to a mountainside.
+        let r = c.dist * 0.13;
+        let round = (0..8).map(|k| (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos()).map(|(s, co)| ground(g, c.x + s * r, c.z + co * r)).sum::<f32>();
+        let level = (ground(g, c.x, c.z) * 4.0 + round) / 12.0;
+        let tilt = if demo { m.world.shot.pitch } else { 0.98f32 };
+        let back = tilt.cos() * c.dist;
+        let behind = ground(g, c.x + c.yaw.sin() * back, c.z + c.yaw.cos() * back);
+        let gy = level.max(behind + 9.0 - tilt.sin() * c.dist);
+        c.y += (gy - c.y) * (1.0 - (-dt * 3.5).exp());
     }
     if !demo {
         crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
@@ -675,7 +683,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             team,
             sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32),
             ground: &|x, z| ground(g, x, z),
-            drawn: &|id| views.get(&id).map(|v| Vec3::new(v.x, ground(g, v.x, v.z) + v.alt, v.z)),
+            drawn: &|id| views.get(&id).map(|v| Vec3::new(v.x, v.over(ground(g, v.x, v.z)) + v.alt, v.z)),
         };
         m.world.strikes.frame(&mut m.world.fx, &view, &events);
     }
@@ -928,7 +936,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let rot = v.map_or(0.0, |v| v.rot);
                 let alt = v.map_or(0.0, |v| v.alt);
                 let ship = d.is_some_and(|d| cat::s(d, "mk") == "ship");
-                let gy = if ship { 0.0 } else { ground(g, x, z) };
+                let gy = if ship { 0.0 } else { v.map_or(ground(g, x, z), |v| v.over(ground(g, x, z))) };
                 let model = catalog_id.as_deref().map(|c| format!("u:{c}")).filter(|k| !building && !inf && models.get(k).is_some());
                 if let Some(v) = v.filter(|_| inf) {
                     // Which way it was hit: by a blast close by, else from
@@ -1369,9 +1377,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let want_t = aim.map_or(if building { v.turret } else { 0.0 }, |a| if building { a } else { a - v.rot });
         v.turret = turn(v.turret, want_t, (dt * 5.0).min(1.0));
         let air_pitch = pitch;
+        let under = ground(g, x, z);
         let gy = if flies {
-            let gr = ground(g, x, z);
-            if v.alt > 0.5 { v.fl.ground(gr, dt) } else { *v.fl.floor.insert(gr) }
+            // It climbs before it comes to a cliff, and keeps its wings clear of one beside it.
+            let vel = v.fl.vel;
+            let ahead = |t: f32| ground(g, x + vel.0 * t, z + vel.1 * t);
+            let gr = if airborne && alt_goal >= fly_alt {
+                let beside = [(4.5, 0.0), (-4.5, 0.0), (0.0, 4.5), (0.0, -4.5)].map(|(a, b)| ground(g, x + a, z + b));
+                beside.into_iter().chain([0.3, 0.6, 0.9, 1.2, 1.5].map(ahead)).fold(under, f32::max)
+            } else {
+                under
+            };
+            if v.alt > 0.5 { v.fl.ground(gr, under, dt) } else { *v.fl.floor.insert(under) }
         } else if walks {
             ground(g, x, z)
         } else {
@@ -1543,7 +1560,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         v.muzzle = muzzle_of(model, base, turret, elev, v.shots);
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
-                m.world.fx.downwash(Vec3::new(x, gy, z), alt, model.radius * scale * 0.75, dt);
+                m.world.fx.downwash(Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.75, dt);
             }
             let back = base.transform_vector3(-Vec3::Z).normalize_or(-Vec3::Z);
             let push = (0.45 + v.fl.accel.max(0.0) * 0.06 + v.bank.abs() * 0.4).min(1.0);
@@ -1560,7 +1577,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if !ship && (!building || work.is_none()) && (building || !on_bridge(g, x, z)) {
             let foot = if mk == "inf" { [0.3, -0.3, 0.3] } else { model.foot };
             let k = if building { 0.2 } else if mk == "inf" { 0.3 } else { 0.5 };
-            m.world.fx.contact(Vec3::new(x + jx, gy, z + jz), if building { building_yaw(e) } else { rot }, foot.map(|f| f * scale), if building { 0.0 } else { alt }, k);
+            m.world.fx.contact(Vec3::new(x + jx, if flies { under } else { gy }, z + jz), if building { building_yaw(e) } else { rot }, foot.map(|f| f * scale), if building { 0.0 } else if flies { alt + gy - under } else { alt }, k);
         }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let bay = m.world.strikes.bay(e.id);
@@ -3774,6 +3791,10 @@ impl View {
         self.rot
     }
     /// Under way; for an aircraft, in the air.
+    /// The level it flies over; on the ground, the ground.
+    fn over(&self, gy: f32) -> f32 {
+        if self.alt > 0.5 { self.fl.floor.unwrap_or(gy) } else { gy }
+    }
     pub fn going(&self, air: bool) -> bool {
         if air { self.alt > 4.0 } else { self.moving > 0.5 }
     }
@@ -3831,10 +3852,10 @@ impl Flight {
     }
 
     /// Ground height to fly over: eased, and never below the real ground.
-    fn ground(&mut self, gy: f32, dt: f32) -> f32 {
-        let f = self.floor.get_or_insert(gy);
-        *f += (gy - *f) * (dt * 1.5).min(1.0);
-        *f = f.max(gy - 2.0);
+    fn ground(&mut self, to: f32, under: f32, dt: f32) -> f32 {
+        let f = self.floor.get_or_insert(under);
+        *f += (to - *f) * (dt * if to > *f { 2.6 } else { 1.5 }).min(1.0);
+        *f = f.max(under - 2.0);
         *f
     }
 
