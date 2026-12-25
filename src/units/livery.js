@@ -87,7 +87,7 @@ export function livery(b, def) {
   const D = DOOR[id]; if (D) for (const s of [1, -1]) { const L = facing(b, 'body', 0, s), q = fit(L, B.min.z + len * (.5 + D[0] / 2), B.min.y + H * D[1], D[2], D[2] / aspect(n), len * .09, H * .14); if (q) painted(b, 'body', L, s, q[0], q[1], D[2] * q[2], n); }
   if (!def.fly) return;
   if (FIN[id]) for (const s of [1, -1]) { const L = facing(b, 'body', 0, s), q = fit(L, B.min.z + len * .09, B.min.y + H * .84, FIN[id], FIN[id] / aspect(n), len * .08, H * .1); if (q) painted(b, 'body', L, s, q[0], q[1], FIN[id] * q[2], n); }
-  const M = MARKS[def.f]; if (!M || (def.hp || 0) < 100) return;
+  const M = MARKS[def.f]; if (!M || b.bare || (def.hp || 0) < 100) return;
   if (def.fw) {
     const L = facing(b, 'body', 1, 1), half = (B.max.x - B.min.x) / 2, [wx, wr] = WING[id] || [.6, .16];
     for (const s of def.f === 'coalition' ? [1] : [1, -1]) {
