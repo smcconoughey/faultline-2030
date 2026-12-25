@@ -1,0 +1,454 @@
+//! What do bots do to each other, and to somebody who plays like a person?
+//! `cargo run --release --example struggleprobe -- <map> <seats> <seed> [minutes]`
+//! Seats by start: `faction[.general]:who[@team]`, who is a bot level 0-3, `b` for a
+//! stand-in that builds and defends and attacks late, or `m` for one that also
+//! attacks from minute 7. e.g. `crossroads2 uk:b,russia:3,korea:3,coalition:3 1 30`.
+//! The stand-ins know nothing the bots know: they are scripted here, on purpose,
+//! so that two builds of the bots can be compared against the same opponent.
+use faultline_core::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
+
+type P = (f64, f64);
+
+fn at(e: &Entity) -> P {
+    (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0)
+}
+fn gap(a: P, b: P) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+fn milli(p: P) -> (i32, i32) {
+    ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32)
+}
+fn def(e: &Entity) -> Option<&'static serde_json::Value> {
+    let (c, id) = (GameCatalog::embedded(), e.catalog_id.as_deref()?);
+    if e.kind == EntityKind::Building { c.building(id) } else { c.unit(id) }
+}
+fn role(e: &Entity) -> &'static str {
+    def(e).and_then(|d| d["role"].as_str()).unwrap_or("")
+}
+fn cost(e: &Entity) -> i64 {
+    def(e).and_then(|d| d["cost"].as_f64()).unwrap_or(0.0) as i64
+}
+fn fights(e: &Entity) -> bool {
+    e.kind == EntityKind::Unit && e.spec.damage > 0
+}
+fn on(v: &serde_json::Value) -> bool {
+    v.as_bool() == Some(true) || v.as_f64().is_some_and(|n| n != 0.0)
+}
+
+struct Human {
+    first: f64,
+    every: f64,
+    least: usize,
+    next: f64,
+    out: BTreeSet<EntityId>,
+    launch: i64,
+    rng: u32,
+    step: usize,
+    capture: f64,
+}
+
+impl Human {
+    fn new(late: bool, seed: u32) -> Self {
+        let first = if late { 840.0 } else { 420.0 };
+        Self { first, every: 180.0, least: if late { 18 } else { 12 }, next: first, out: BTreeSet::new(), launch: 0, rng: seed * 77 + 5, step: 0, capture: 40.0 }
+    }
+    fn roll(&mut self) -> f64 {
+        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f64::from(self.rng >> 8) / f64::from(1u32 << 24)
+    }
+
+    fn place(&mut self, g: &Game, me: usize, d: &serde_json::Value, c: P, r0: f64, r1: f64, clear: f64) -> Option<(i32, i32)> {
+        let own: Vec<(P, f64)> = g.entities.values().filter(|e| e.owner == me && e.kind == EntityKind::Building).map(|e| (at(e), def(e).and_then(|d| d["r"].as_f64()).unwrap_or(3.0))).collect();
+        let size = d["r"].as_f64().unwrap_or(3.0);
+        let mut r = r0;
+        while r <= r1 {
+            let turn = self.roll() * 6.28;
+            for k in 0..16 {
+                let a = turn + f64::from(k) * 0.3927;
+                let p = (c.0 + a.cos() * r, c.1 + a.sin() * r);
+                let (x, z) = milli(p);
+                let (x, z) = (x / 2000 * 2000, z / 2000 * 2000);
+                if g.placement_facing(d, x, z, 0).is_some() && own.iter().all(|(q, s)| gap(p, *q) > s + size + clear) {
+                    return Some((x, z));
+                }
+            }
+            r += 4.0;
+        }
+        None
+    }
+
+    fn play(&mut self, g: &mut Game, me: usize) {
+        if g.players[me].defeated || g.tick % 15 != 3 {
+            return;
+        }
+        let t = g.tick as f64 / 30.0;
+        let c = GameCatalog::embedded();
+        let f = c.force(g.players[me].faction.key(), &g.players[me].general).expect("force");
+        let team = g.players[me].team;
+        let start = (f64::from(g.starts[me].0) / 1000.0, f64::from(g.starts[me].1) / 1000.0);
+        let mine: Vec<Entity> = g.entities.values().filter(|e| e.owner == me).cloned().collect();
+        let blds: Vec<&Entity> = mine.iter().filter(|e| e.kind == EntityKind::Building).collect();
+        let base = blds.iter().find(|b| role(b) == "hq").map_or(start, |b| at(b));
+        let len = gap(base, (0.0, 0.0)).max(1.0);
+        let front = (-base.0 / len, -base.1 / len);
+        let rally = (base.0 + front.0 * 24.0, base.1 + front.1 * 24.0);
+        let units = |r: &str| mine.iter().filter(|e| e.kind == EntityKind::Unit && role(e) == r).collect::<Vec<_>>();
+        let (builders, haulers) = (units("builder"), units("hauler"));
+        let army: Vec<&Entity> = mine.iter().filter(|e| fights(e) && e.inside.is_none() && role(e) == "").collect();
+        let has = |r: &str| blds.iter().filter(|b| role(b) == r || r == "turret" && role(b).starts_with("fb_")).count();
+        let builds = |r: &str| f["builds"].as_array().is_some_and(|b| b.iter().any(|v| v == r));
+
+        // Economy.
+        if let Some(hq) = blds.iter().find(|b| role(b) == "hq" && b.construction.is_none() && b.production.len() < 2) {
+            let queued = |id: &str| hq.production.iter().filter(|p| p.unit_id == id).count();
+            let (b, h) = (f["builder"].as_str().unwrap_or(""), f["hauler"].as_str().unwrap_or(""));
+            let want = if builders.len() + queued(b) < if t > 60.0 { 2 } else { 1 } {
+                Some(b)
+            } else if haulers.len() + queued(h) < (5 * has("depot")).min(13) && army.len() >= 2 || haulers.len() + queued(h) < 4 {
+                Some(h)
+            } else {
+                None
+            };
+            if let Some(id) = want {
+                g.command(me, Command::Train { building: hq.id, unit_id: id.into() }).ok();
+            }
+        }
+        let idle: Vec<EntityId> = haulers.iter().filter(|h| h.order == Order::Idle).map(|h| h.id).collect();
+        if !idle.is_empty() {
+            g.command(me, Command::Haul { ids: idle, pile: None }).ok();
+        }
+        // Building: unfinished sites, then repairs, then the next thing on the list.
+        const LIST: [&str; 27] = [
+            "power", "depot", "barracks", "factory", "income", "depot", "turret", "tech", "turret", "factory", "aa", "turret", "turret", "depot", "aa", "factory", "turret", "airfield", "turret", "aa", "barracks",
+            "turret", "turret", "aa", "factory", "turret", "turret",
+        ];
+        let earner = ["market", "dropzone", "datacenter", "cyber", "gas", "pit", "uor"].into_iter().find(|r| builds(r));
+        let mut save = if (haulers.len() < 5 && army.len() >= 4 || haulers.len() < 3 && t > 90.0) && has("depot") > 0 { f["hauler"].as_str().and_then(|h| c.unit(h)).map_or(0, |d| g.cost_for(me, d)) } else { 0 };
+        for b in builders.iter().filter(|b| b.order == Order::Idle) {
+            let taken = |id: EntityId| builders.iter().any(|o| o.order == (Order::Build { target: id }));
+            let job = blds.iter().find(|s| s.construction.is_some() && !taken(s.id)).or_else(|| blds.iter().find(|s| s.construction.is_none() && s.hp * 10 < s.spec.hp * 7 && !taken(s.id)));
+            if let Some(s) = job {
+                g.command(me, Command::Work { builders: vec![b.id], building: s.id }).ok();
+                continue;
+            }
+            let p = &g.players[me];
+            let mut need: BTreeMap<&str, usize> = BTreeMap::new();
+            let mut want = LIST.iter().map(|r| if *r == "income" { earner.unwrap_or("depot") } else { r }).filter(|r| builds(r)).find(|r| {
+                let n = need.entry(r).or_default();
+                *n += 1;
+                has(r) < *n
+            });
+            if on(&f["usesPower"]) && p.power_use + 2 > p.power {
+                want = Some("power");
+            }
+            if has("hq") == 0 {
+                want = Some("hq");
+            }
+            let Some(d) = want.and_then(|r| c.force_building(f, r)) else { continue };
+            if p.credits < g.cost_for(me, d) || !g.requirements_met(me, d.get("req")) {
+                // Puts money by for it once there is something to defend with.
+                save = save.max(if army.len() as f64 >= (t / 45.0).min(12.0) { g.cost_for(me, d) } else { 0 });
+                continue;
+            }
+            let spot = match want.unwrap_or("") {
+                "depot" => {
+                    let depots: Vec<P> = blds.iter().filter(|b| role(b) == "depot").map(|b| at(b)).collect();
+                    let pile = g
+                        .piles
+                        .iter()
+                        .filter(|p| p.amount > 1500)
+                        .map(|p| (f64::from(p.x) / 1000.0, f64::from(p.z) / 1000.0))
+                        .filter(|p| depots.iter().all(|d| gap(*d, *p) > 26.0))
+                        .min_by(|p, q| gap(*p, base).total_cmp(&gap(*q, base)));
+                    pile.and_then(|p| self.place(g, me, d, p, 10.0, 26.0, 1.0))
+                }
+                "turret" => {
+                    let side = (self.roll() - 0.5) * 44.0;
+                    self.place(g, me, d, (base.0 + front.0 * 27.0 - front.1 * side, base.1 + front.1 * 27.0 + front.0 * side), 0.0, 14.0, 2.0)
+                }
+                _ => None,
+            };
+            let spot = spot.or_else(|| self.place(g, me, d, base, 15.0, 80.0, 5.0));
+            if let Some((x, z)) = spot {
+                g.command(me, Command::Construct { builders: vec![b.id], building_id: d["id"].as_str().unwrap_or("").into(), x, z, rot: 0 }).ok();
+                break;
+            }
+        }
+        // Units.
+        for b in blds.iter().filter(|b| b.construction.is_none() && b.production.len() < 2 && matches!(role(b), "barracks" | "factory")) {
+            if b.rally.is_none() {
+                let (x, z) = milli(rally);
+                g.command(me, Command::Rally { building: b.id, x, z }).ok();
+            }
+            let mut best: Option<(f64, &str)> = None;
+            for id in f["trains"][role(b)].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
+                let (Some(d), Some(w)) = (c.unit(id), f["armyW"][id].as_f64()) else { continue };
+                if !d["w"].is_object() || !g.may_field(me, d) || !g.requirements_met(me, d.get("req")) || g.players[me].credits < g.cost_for(me, d) + 150 + save {
+                    continue;
+                }
+                let n = army.iter().filter(|e| e.catalog_id.as_deref() == Some(id)).count();
+                let s = w * (0.6 + self.roll()) / (n as f64 + 1.0);
+                if best.is_none_or(|b| s > b.0) {
+                    best = Some((s, id));
+                }
+            }
+            if let Some((_, id)) = best.filter(|_| army.len() < 34) {
+                g.command(me, Command::Train { building: b.id, unit_id: id.into() }).ok();
+            }
+        }
+        // Defence: everybody at home meets whoever comes near a building.
+        let foe = |e: &Entity| e.owner < g.players.len() && g.players[e.owner].team != team;
+        let danger = g
+            .entities
+            .values()
+            .filter(|e| fights(e) && foe(e) && g.sees(team, e))
+            .filter(|e| blds.iter().any(|b| role(b) != "derrick" && gap(at(b), at(e)) < 42.0))
+            .min_by(|a, b| gap(at(a), base).total_cmp(&gap(at(b), base)))
+            .map(at);
+        self.out.retain(|id| g.entities.contains_key(id));
+        let free = |e: &&&Entity| matches!(e.order, Order::Idle | Order::Move { .. } | Order::AttackMove { .. });
+        if let Some(p) = danger {
+            let ids: Vec<EntityId> = army.iter().filter(free).filter(|e| !self.out.contains(&e.id) && gap(at(e), p) > 12.0 && gap(at(e), base) < 140.0).map(|e| e.id).collect();
+            if !ids.is_empty() && self.step % 4 == 0 {
+                let (x, z) = milli(p);
+                g.command(me, Command::AttackMove { ids, x, z }).ok();
+            }
+        } else if self.step % 10 == 0 {
+            let ids: Vec<EntityId> = army.iter().filter(|e| e.order == Order::Idle && !self.out.contains(&e.id) && gap(at(e), rally) > 24.0).map(|e| e.id).collect();
+            if !ids.is_empty() {
+                let (x, z) = milli(rally);
+                g.command(me, Command::AttackMove { ids, x, z }).ok();
+            }
+        }
+        self.step += 1;
+        // Sites nearby.
+        if t > self.capture {
+            self.capture = t + 15.0;
+            let busy: Vec<u32> = army.iter().filter_map(|e| if let Order::Capture { objective } = e.order { Some(objective) } else { None }).collect();
+            let near = (0..g.players.len()).filter(|&q| g.players[q].team != team).map(|q| gap(start, (f64::from(g.starts[q].0) / 1000.0, f64::from(g.starts[q].1) / 1000.0))).fold(f64::MAX, f64::min);
+            let site = g
+                .objectives
+                .iter()
+                .filter(|o| !busy.contains(&o.id) && o.owner.is_none_or(|p| g.players[p].team != team))
+                .map(|o| (gap(base, (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)), o.id))
+                .filter(|o| o.0 < near * 0.5)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let who = army.iter().find(|e| e.order == Order::Idle && !self.out.contains(&e.id) && def(e).is_some_and(|d| on(&d["capt"])));
+            if let (Some((_, objective)), Some(e), true) = (site, who, busy.len() < 2) {
+                g.command(me, Command::Capture { ids: vec![e.id], objective }).ok();
+            }
+        }
+        // Attacks: at the nearest enemy still playing, home again when it goes badly.
+        let foes: Vec<usize> = (0..g.players.len()).filter(|&q| g.players[q].team != team && !g.players[q].defeated).collect();
+        if t > self.next && army.len() >= self.least && danger.is_none() && self.out.is_empty() {
+            self.out = army.iter().filter(free).skip(4).map(|e| e.id).collect();
+            self.launch = army.iter().filter(|e| self.out.contains(&e.id)).map(|e| cost(e)).sum();
+            self.next = t + self.every;
+        }
+        let wave: Vec<&&Entity> = army.iter().filter(|e| self.out.contains(&e.id)).collect();
+        if !wave.is_empty() && self.step % 6 == 0 {
+            let left: i64 = wave.iter().map(|e| cost(e) * i64::from(e.hp) / i64::from(e.spec.hp.max(1))).sum();
+            let n = wave.len() as f64;
+            let mid = wave.iter().fold((0.0, 0.0), |s, e| (s.0 + at(e).0 / n, s.1 + at(e).1 / n));
+            if left * 100 < self.launch * 40 {
+                let (x, z) = milli(rally);
+                g.command(me, Command::Move { ids: wave.iter().map(|e| e.id).collect(), x, z }).ok();
+                self.out.clear();
+                self.next = self.next.max(t + 90.0);
+            } else {
+                let to = g.entities.values().filter(|e| e.kind == EntityKind::Building && foes.contains(&e.owner) && role(e) != "derrick").min_by(|a, b| gap(at(a), mid).total_cmp(&gap(at(b), mid))).map(at);
+                let ids: Vec<EntityId> = wave.iter().filter(|e| e.order == Order::Idle).map(|e| e.id).collect();
+                if let Some((x, z)) = to.map(milli).filter(|_| !ids.is_empty()) {
+                    g.command(me, Command::AttackMove { ids, x, z }).ok();
+                }
+            }
+        }
+    }
+}
+
+/// An enemy army at somebody's base.
+#[derive(Default, Clone)]
+struct Assault {
+    from: u64,
+    last: u64,
+    peak: i64,
+    by: BTreeMap<usize, i64>,
+    lost_blds: u32,
+    lost_army: i64,
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let (map, seed) = (&a[0], a[2].parse::<u32>().unwrap());
+    let mins: u64 = a.get(3).and_then(|m| m.parse().ok()).unwrap_or(30);
+    let trace: Option<usize> = std::env::var("TRACE").ok().and_then(|v| v.parse().ok());
+    let verbose = std::env::var("ROWS").is_ok();
+    let mut seats: Vec<(Faction, String, String, u8)> = Vec::new();
+    for (i, s) in a[1].split(',').enumerate() {
+        let (s, team) = s.split_once('@').map_or((s, 100 + i as u8), |(s, t)| (s, t.parse().unwrap()));
+        let (f, who) = s.split_once(':').expect("faction:who");
+        let (f, gen) = f.split_once('.').unwrap_or((f, ""));
+        seats.push((Faction::from_key(f).expect("faction"), gen.into(), who.into(), team));
+    }
+    let n = seats.len();
+    let players = seats.iter().map(|s| PlayerConfig { faction: s.0, team: s.3, starting_credits: 5000 }).collect();
+    let mut g = Game::new_on_map_at(Config { seed, half_extent_milli: 1, players }, map, &(0..n).map(Some).collect::<Vec<_>>()).unwrap();
+    for (i, s) in seats.iter().enumerate() {
+        let gens = Game::generals_of(s.0);
+        let gen = if s.1.is_empty() && !gens.is_empty() { gens[(seed as usize + i) % gens.len()].clone() } else { s.1.clone() };
+        g.set_general(i, &gen).ok();
+    }
+    g.set_drops(true, seed);
+    g.set_strategic_points(true);
+    let mut humans: BTreeMap<usize, Human> = seats.iter().enumerate().filter(|(_, s)| s.2 == "b" || s.2 == "m").map(|(i, s)| (i, Human::new(s.2 == "b", seed + i as u32))).collect();
+    let teams: Vec<u8> = seats.iter().map(|s| s.3).collect();
+
+    let mut lost = vec![0i64; n];
+    let mut hurt = vec![vec![0i64; n]; n]; // [victim][by] value destroyed
+    let mut first_bld = vec![0u64; n];
+    let mut bank = vec![0i32; n];
+    let mut now = vec![5000i32; n];
+    let (mut income, mut spent, mut lowest) = (vec![0i64; n], vec![0i64; n], vec![100i32; n]);
+    let mut army = vec![0i64; n];
+    let mut peak = vec![(0i64, 0u64); n];
+    let mut raids: Vec<Vec<Assault>> = vec![Vec::new(); n];
+    let mut flag: Vec<Option<usize>> = g.objectives.iter().map(|o| o.owner).collect();
+    let (mut took, mut gone, mut held) = (vec![0u32; n], vec![0u32; n], vec![0u32; n]); // sites taken, lost to others, seconds held
+    let mut on_whom = vec![0u32; n]; // seconds bots spent with each player as their target
+    // [seconds under pressure, last tick of it, longest quiet stretch, site-seconds, by whom]
+    let mut press = vec![(0u64, 7200u64, 0u64, 0u64); n];
+    let mut rows: Vec<String> = Vec::new();
+    let t0 = Instant::now();
+    let mut worst = 0f64;
+    while !g.over && g.tick < mins * 1800 {
+        let t1 = Instant::now();
+        for i in 0..n {
+            if let Ok(level) = seats[i].2.parse::<u8>() {
+                g.ai_step(i, level).ok();
+            }
+        }
+        if !humans.is_empty() {
+            for (i, h) in &mut humans {
+                h.play(&mut g, *i);
+            }
+        }
+        g.step();
+        worst = worst.max(t1.elapsed().as_secs_f64() * 1000.0);
+        for i in 0..n {
+            let d = g.players[i].credits - now[i];
+            if d > 0 { income[i] += i64::from(d) } else { spent[i] -= i64::from(d) }
+            now[i] = g.players[i].credits;
+            if !g.players[i].defeated {
+                bank[i] = now[i];
+            }
+        }
+        for e in g.drain_events() {
+            if let GameEvent::EntityDestroyed { owner, catalog_id, building, by, at: spot, .. } = e {
+                if owner >= n || g.players[owner].out_at == Some(g.tick) { continue; }
+                let c = GameCatalog::embedded();
+                let d = catalog_id.as_deref().and_then(|id| if building { c.building(id) } else { c.unit(id) });
+                let v = d.and_then(|d| d["cost"].as_i64()).unwrap_or(0);
+                lost[owner] += v;
+                if let Some((q, _)) = by.filter(|b| b.0 < n) { hurt[owner][q] += v; }
+                if trace == Some(owner) {
+                    let home = (f64::from(g.starts[owner].0) / 1000.0, f64::from(g.starts[owner].1) / 1000.0);
+                    // On what errand the bot had sent the killer out.
+                    let errand = by.and_then(|(q, id)| g.bots.get(&q)?.stance.get(&id).map(|s| format!("{s:?}")));
+                    println!("  {:.2} {} by {:?} {} at {:.0} m", g.tick as f64 / 1800.0, catalog_id.as_deref().unwrap_or("?"), by, errand.as_deref().unwrap_or("home"), gap(home, (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0)));
+                }
+                let real = building && d.is_some_and(|d| d["mine"].is_null() && d["obst"].is_null() && v >= 300);
+                if real && first_bld[owner] == 0 { first_bld[owner] = g.tick; }
+                if let Some(r) = raids[owner].last_mut().filter(|r| g.tick - r.last < 300) {
+                    r.lost_blds += u32::from(real);
+                    if !building { r.lost_army += v; }
+                }
+            }
+        }
+        for (o, was) in g.objectives.iter().zip(&mut flag) {
+            if o.owner != *was {
+                if let Some(q) = o.owner {
+                    took[q] += 1;
+                    if let Some(p) = *was { gone[p] += 1; }
+                }
+                *was = o.owner;
+            }
+        }
+        if g.tick % 60 == 0 {
+            for q in flag.iter().flatten() { held[*q] += 2; }
+            army.iter_mut().for_each(|v| *v = 0);
+            for e in g.entities.values().filter(|e| e.owner < n && fights(e)) { army[e.owner] += cost(e); }
+            for i in 0..n {
+                if army[i] > peak[i].0 { peak[i] = (army[i], g.tick); }
+                if g.players[i].defeated { continue; }
+                let mut spots: Vec<P> = g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Building && cost(e) >= 300).map(at).collect();
+                let sites: Vec<P> = g.objectives.iter().filter(|o| o.owner == Some(i)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)).collect();
+                press[i].3 += 2 * sites.len() as u64;
+                spots.extend(sites);
+                let near: i64 = g.entities.values().filter(|e| e.owner < n && teams[e.owner] != teams[i] && fights(e) && spots.iter().any(|s| gap(*s, at(e)) < 40.0)).map(cost).sum();
+                if near >= 700 {
+                    press[i].0 += 2;
+                    press[i].1 = press[i].1.max(g.tick);
+                } else if g.tick > 7200 {
+                    press[i].2 = press[i].2.max(g.tick - press[i].1);
+                }
+                if let Some(q) = g.bots.get(&i).and_then(|b| b.foe) { on_whom[q] += 2; }
+                let hq = g.entities.values().find(|e| e.owner == i && role(e) == "hq" && e.construction.is_none());
+                lowest[i] = lowest[i].min(hq.map_or(0, |e| e.hp * 100 / e.spec.hp.max(1)));
+                let home = hq.map_or((f64::from(g.starts[i].0) / 1000.0, f64::from(g.starts[i].1) / 1000.0), at);
+                let mut by: BTreeMap<usize, i64> = BTreeMap::new();
+                for e in g.entities.values().filter(|e| e.owner < n && teams[e.owner] != teams[i] && fights(e) && gap(at(e), home) < 60.0) { *by.entry(e.owner).or_default() += cost(e); }
+                let v: i64 = by.values().sum();
+                if v >= 1500 {
+                    if raids[i].last().is_none_or(|r| g.tick - r.last > 900) {
+                        raids[i].push(Assault { from: g.tick, ..Default::default() });
+                    }
+                    let r = raids[i].last_mut().unwrap();
+                    r.last = g.tick;
+                    r.peak = r.peak.max(v);
+                    for (q, v) in by { let k = r.by.entry(q).or_default(); *k = (*k).max(v); }
+                }
+            }
+        }
+        if g.tick % 1800 == 0 {
+            let row: Vec<String> = (0..n)
+                .map(|i| if g.players[i].defeated { "out".into() } else {
+                    let b = g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Building).count();
+                    let s = g.objectives.iter().filter(|o| o.owner == Some(i)).count();
+                    let foe = g.bots.get(&i).and_then(|b| b.foe).map_or(String::new(), |q| format!(" >{q}"));
+                    format!("a{:.1}k {b}b {s}s ${:.1}k in{:.1}k out{:.1}k{foe}", army[i] as f64 / 1e3, now[i] as f64 / 1e3, income[i] as f64 / 1e3, spent[i] as f64 / 1e3)
+                })
+                .collect();
+            rows.push(format!("  {:>2} | {}", g.tick / 1800, row.join(" | ")));
+            income.iter_mut().chain(&mut spent).for_each(|v| *v = 0);
+        }
+    }
+    let m = |t: u64| t as f64 / 1800.0;
+    let alive = (0..n).filter(|&i| !g.players[i].defeated).map(|i| teams[i]).collect::<BTreeSet<_>>().len();
+    let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
+    println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
+    for i in 0..n {
+        let p = &g.players[i];
+        let by = (0..n).max_by_key(|&q| hurt[i][q]).unwrap_or(0);
+        println!(
+            "  {i} {:<9} {} {:<8} out {:<5} first bld lost {:<5} hq low {:>3}% | lost {:>4.0}k (most to {by}) | army peak {:.0}k at {:.0}, now {:.0}k | cash {:.0}k | targeted {:.1} bot-min | pressed {:.1} min, longest quiet {:.1}, sites {:.1}",
+            seats[i].0.key(), seats[i].2, p.general, p.out_at.map_or("-".into(), |t| format!("{:.1}", m(t))), if first_bld[i] > 0 { format!("{:.1}", m(first_bld[i])) } else { "-".into() }, lowest[i],
+            lost[i] as f64 / 1e3, peak[i].0 as f64 / 1e3, m(peak[i].1), army[i] as f64 / 1e3, f64::from(bank[i]) / 1e3, f64::from(on_whom[i]) / 60.0,
+            press[i].0 as f64 / 60.0, m(press[i].2), press[i].3 as f64 * 30.0 / p.out_at.unwrap_or(g.tick) as f64
+        );
+        let secs = p.out_at.unwrap_or(g.tick) as f64 / 30.0;
+        println!("      sites: took {}, lost {} to others, held {:.1} on average, {} at the end", took[i], gone[i], f64::from(held[i]) / secs, flag.iter().filter(|f| **f == Some(i)).count());
+        if humans.contains_key(&i) || verbose {
+            for r in &raids[i] {
+                println!("      attack {:.1}-{:.1} min: {:.1}k at the base from {:?}, took {} buildings and {:.1}k of army", m(r.from), m(r.last), r.peak as f64 / 1e3, r.by.iter().map(|(q, v)| format!("{q}:{:.1}k", *v as f64 / 1e3)).collect::<Vec<_>>(), r.lost_blds, r.lost_army as f64 / 1e3);
+            }
+        } else {
+            let l: Vec<String> = raids[i].iter().map(|r| format!("{:.1}m {:.0}k -{}b", m(r.from), r.peak as f64 / 1e3, r.lost_blds)).collect();
+            println!("      attacks: {}", l.join(", "));
+        }
+    }
+    if verbose {
+        println!("{}", rows.join("\n"));
+    }
+}

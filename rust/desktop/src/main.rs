@@ -956,6 +956,8 @@ impl Match {
                     | faultline_core::GameEvent::RoundLanded { .. }
                     | faultline_core::GameEvent::Blast { .. }
                     | faultline_core::GameEvent::PowerActivated { .. }
+                    | faultline_core::GameEvent::Airlanding { .. }
+                    | faultline_core::GameEvent::Dropping { .. }
                     | faultline_core::GameEvent::Smoke { .. }
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }

@@ -1011,13 +1011,15 @@ fn pit_sun(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
 fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   let under = max(i.team.w - i.w.y, 0.0);
   let q = vec2(dot(i.w.xyz, normalize(i.tx)), dot(i.w.xyz, normalize(i.tz.xyz)));
-  var c = vec3(0.40, 0.385, 0.355) * (0.86 + 0.28 * wr);
+  // Not begun, it is a bed of dug earth, not a bright slab in the grass.
+  let raw = smoothstep(3.24, 3.14, i.tint.w);
+  var c = mix(vec3(0.36, 0.345, 0.315), vec3(0.15, 0.118, 0.085), raw) * (0.86 + 0.28 * wr);
   if (deck) {
     // Panels, their joints fading out before they get finer than a pixel.
     let w = max(length(fwidth(q)), 1e-4);
     let d = (0.5 - abs(fract(q / 1.5) - 0.5)) * 1.5;
     let joint = 1.0 - smoothstep(0.02, 0.06 + w, min(d.x, d.y));
-    c = vec3(0.41, 0.39, 0.355) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w));
+    c = mix(vec3(0.31, 0.293, 0.262), vec3(0.135, 0.105, 0.075), raw) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w) * (1.0 - raw));
     return vec4(c, 1.0);
   }
   let px = length(vec2(dpdx(i.w.y), dpdy(i.w.y)));
@@ -1471,16 +1473,19 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
   // On the ground itself what lies there is in `bed` already.
-  if (building && slab < 0.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
-    let kind = g.cover.x;
-    let amt = g.cover.y;
+  // Above a green map's snow line (cover.z) roofs are white too.
+  let high = step(0.01, g.cover.z) * step(g.cover.z, i.w.y);
+  if (building && slab < 0.5 && g.cover.x + high > 0.5 && i.mat.w < 0.01) {
+    let kind = select(g.cover.x, 1.0, high > 0.5);
+    let amt = select(g.cover.y, 0.55, high > 0.5);
     let flat_up = smoothstep(0.32, 0.82, wn.y);
     var lying = 0.5;
     if (flat_up > 0.0) {
       lying = fb3(i.w.xyz * 0.55 + 3.0);
     }
     if (kind < 1.5) {
-      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt), 0.0, 1.0) * (0.55 + 0.4 * amt);
+      // On a green map yards and flat roofs are cleared.
+      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt), 0.0, 1.0) * (0.55 + 0.4 * amt) * (1.0 - high * smoothstep(0.93, 0.985, wn.y));
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
       albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * i.mat.x));
       rough = mix(rough, 0.78, k);

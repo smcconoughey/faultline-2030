@@ -63,6 +63,12 @@ impl Game {
                 }
             }
         }
+        // A captured command bunker does the same.
+        for o in self.objectives.iter().filter(|o| o.kind == ObjectiveKind::Bunker) {
+            if let Some(v) = o.owner.and_then(|p| out.get_mut(p)) {
+                *v = (*v).max(2);
+            }
+        }
         out
     }
 

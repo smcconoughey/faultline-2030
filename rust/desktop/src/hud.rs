@@ -7,7 +7,7 @@ use crate::skin::{self, Lay, Skin};
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, cat, sites, world, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent, ObjectiveKind};
+use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -455,9 +455,24 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             if mine(owner) {
                 let site = m.src.game().objectives.get(id as usize).map_or("derrick", |o| o.kind.id());
                 let name = cat::cat().building(site).map_or("Site", |d| cat::s(d, "name")).to_owned();
-                m.msg(&format!("{name} captured."), MsgKind::Good, None);
+                let does = m.src.game().objectives.get(id as usize).map_or("", |o| sites::does(o.kind));
+                let does = if does.is_empty() { String::new() } else { format!(" {does}.") };
+                m.msg(&format!("{name} captured.{does}"), MsgKind::Good, None);
             }
             m.captures.push(owner);
+        }
+        GameEvent::Airlanding { owner, at } => {
+            if mine(owner) {
+                m.msg("Reinforcements landing at your mountain airfield.", MsgKind::Good, None);
+                m.alert_ping(at.0, at.1, theme::sig(0x66ff99));
+            }
+        }
+        GameEvent::RolledOut { owner, unit_id, at } => {
+            if mine(owner) {
+                let name = cat::cat().unit(&unit_id).map_or("Tank", |d| cat::s(d, "name")).to_owned();
+                m.msg(&format!("{name} rolled out of your tank works."), MsgKind::Good, None);
+                m.alert_ping(at.0, at.1, theme::sig(0x66ff99));
+            }
         }
         GameEvent::PowerActivated { owner, id, x, z } => {
             let p = cat::power(&id);
@@ -3595,13 +3610,12 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         sites::mark(p, o.kind, c, size, col);
         if let Some(d) = ptr.map(|q| q.distance(c)).filter(|d| *d < near) {
             near = d;
-            let desc = match o.kind {
-                ObjectiveKind::Port => "Repairs its holder's ships close by.",
-                ObjectiveKind::Battery => "Shells its holder's enemies inside the ring.",
-                _ => "",
+            let desc = match sites::does(o.kind) {
+                "" => String::new(),
+                d => format!("{d}."),
             };
-            let desc = crate::pads::rows(m, o).pop().map_or(desc.to_owned(), |r| r.0 + ".");
-            let stats = if o.gun.is_some() {
+            let desc = crate::pads::rows(m, o).pop().map_or(desc, |r| r.0 + ".");
+            let stats = if o.guns.is_some() {
                 p.with_clip_rect(r).circle_stroke(c, faultline_core::battery::REACH as f32 / 1000.0 * k, Stroke::new(1.0, theme::alpha(col, 0.9)));
                 crate::guns::terms()
             } else {
