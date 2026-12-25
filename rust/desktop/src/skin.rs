@@ -809,7 +809,9 @@ impl Skin {
         if st.locked {
             self.tag(p, r.right_top() + sunk, true, &theme::fit_line(txt(st.label, font(W::Semi, 9.5), theme::dim()), r.width() * 0.62, &ctx));
         } else if !st.label.is_empty() {
-            let t = theme::fit_line(txt(st.label, font(W::Heavy, 16.0), Color32::WHITE), r.width() * 0.6, &ctx);
+            // Under a name of two lines there is less room for the clock.
+            let size = ((top - r.top()) * 0.8).clamp(9.0, 16.0);
+            let t = theme::fit_line(txt(st.label, font(W::Heavy, size), Color32::WHITE), r.width() * 0.6, &ctx);
             let (at, sz) = (pos2(r.right() - 4.0, (r.top() + top) / 2.0), t.size(&ctx));
             let back = Rect::from_min_max(pos2(at.x - sz.x - 4.0, at.y - sz.y * 0.42), pos2(r.right(), at.y + sz.y * 0.42));
             p.rect_filled(back.intersect(r), 2.0, theme::alpha(self.style.glass, 0.7));

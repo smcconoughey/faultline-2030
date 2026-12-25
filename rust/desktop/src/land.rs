@@ -627,6 +627,27 @@ pub fn half_float(x: f32) -> u16 {
 
 const WIND: [f32; 2] = [-0.872, -0.49];
 
+/// Yards of heavy industry (`works` in src/maps.js: [x, z, radius]), and the
+/// height their ground ends at: the rim of the pit they lie in.
+pub struct Works {
+    spots: Vec<[f32; 3]>,
+    top: f32,
+}
+
+pub fn works(id: &str) -> Works {
+    let m = crate::cat::map(id);
+    Works {
+        spots: m.and_then(|m| m["works"].as_array()).into_iter().flatten().map(|v| [0, 1, 2].map(|i| v[i].as_f64().unwrap_or(0.0) as f32)).collect(),
+        top: m.and_then(|m| m["table"].as_f64()).unwrap_or(0.0) as f32 + 1.4,
+    }
+}
+
+impl Works {
+    pub fn at(&self, w: &World, x: f32, z: f32) -> bool {
+        self.spots.iter().any(|k| (x - k[0]).hypot(z - k[1]) < k[2] + 12.0) && w.height(x, z) < self.top - 0.8
+    }
+}
+
 pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let t0 = std::time::Instant::now();
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
@@ -695,6 +716,21 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let rim = (no.fbm(x / 34.0, z / 34.0, 171) - 0.5) * 4.2 + (no.fbm(x / 8.0, z / 8.0, 175) - 0.5) * 1.6;
         sstep(4.4, 2.6, h + rim) * sstep(0.8, 1.7, h + rim * 0.2)
     };
+    // The floor of a works: cinder and trodden slag up to the rim of its pit,
+    // and no street on it as a town would have one.
+    let pit = works(id);
+    // How much cinder, and how black with soot and oil.
+    let cinder = |x: f32, z: f32| -> (f32, f32) {
+        pit.spots.iter().fold((0.0f32, 0.0f32), |a, k| {
+            let d = (x - k[0]).hypot(z - k[1]);
+            if d > k[2] + 22.0 {
+                return a;
+            }
+            let wob = (no.fbm(x / 19.0, z / 19.0, 181) - 0.5) * 2.0;
+            let low = sstep(pit.top, pit.top - 2.2, w.height(x, z) + wob * 1.2);
+            (a.0.max(low * sstep(k[2] + 20.0, k[2] + 8.0, d + wob * 9.0)), a.1.max(sstep(k[2] * 0.62, 9.0, d + wob * 9.0)))
+        })
+    };
     // Tilled ground: how much, and which way along and across its rows.
     let tilled = |x: f32, z: f32| {
         fields.iter().map(|f| (sstep(-0.2, 2.4, f.at(x, z).2), f)).find(|k| k.0 > 0.0)
@@ -712,7 +748,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
         // Bars at a slant would come out ragged.
         let square = (c.way[0] * c.other_way[1] - c.way[1] * c.other_way[0]).abs() > 0.88;
-        c.cross = square && w.civ.iter().filter(|k| (k.x - x).hypot(k.z - z) < 34.0).count() > 1;
+        c.cross = square && !pit.at(w, x, z) && w.civ.iter().filter(|k| (k.x - x).hypot(k.z - z) < 34.0).count() > 1;
     }
     // A road that leads nowhere loses its paint, then fades into the ground.
     let far = |p: [f32; 2]| p[0].abs().max(p[1].abs());
@@ -847,7 +883,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let town = sstep(0.25, 0.5, pad);
                 let kept = if works { sstep(8.0, 5.0, wall) * 0.95 } else { sstep(2.6, 0.7, wall) * if desert { 0.5 } else { 0.85 } };
                 let yard = sstep(9.0, 2.5, wall + (n0 - 0.5) * 5.0) * town * (1.0 - kept);
-                let pave = sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85));
+                let (slag, _) = cinder(x, z);
+                let pave = (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85));
                 let open = (1.0 - sstep(0.3, 0.55, road)) * (1.0 - pave);
                 let (wx, wz) = (x + (no.at(x / 4.3, z / 4.3, 26) - 0.5) * 5.0, z + (no.at(x / 4.3, z / 4.3, 27) - 0.5) * 5.0);
                 let h = w.height(x, z);
@@ -877,7 +914,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     let k = sstep(0.2, 5.0, p.edge + (n0 - 0.5) * 2.0);
                     patchy *= 1.0 - k * 0.9;
                 }
-                let patchy = patchy.max(salt(x, z) * 0.9);
+                let patchy = patchy.max(salt(x, z) * 0.9).max(slag);
                 let a = patchy.max(till).max(trodden(x, z) * if winter { 0.4 } else { 0.7 }).max(foot * 0.95 * earth).max(mud).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
                 [a * (1.0 - r), r, road, pave]
             })
@@ -1085,6 +1122,15 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let k = (1.0 + pr * 0.072).clamp(0.74, 1.13) * lit;
         let turf = turf.clamp(0.0, 1.0) * turf_k * (1.0 - tilled(x, z).map_or(0.0, |k| k.0));
         let snow = white(u, t, h);
+        let (slag, soot) = cinder(u, t);
+        let (c, turf) = if slag > 0.0 {
+            // Drifts of ash and rust in it, black where the works stand.
+            let l = lum(c) * mix(0.62, 0.3, soot) * (0.8 + 0.4 * m3);
+            let rust = sstep(0.52, 0.74, m2) * (1.0 - soot * 0.6);
+            (mix3(c, mix3([l * 1.0, l * 0.98, l * 0.96], [l * 1.3, l * 0.95, l * 0.72], rust), slag), turf * (1.0 - slag))
+        } else {
+            (c, turf)
+        };
         [c[0] * k, c[1] * k, c[2] * k, if snow > 0.0 { turf * sstep(0.3, 0.0, snow) - snow } else { turf }]
     };
     let tints = rows(size, &|iz| (0..size).map(|ix| tint(ix, iz)).collect());
