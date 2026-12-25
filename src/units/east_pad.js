@@ -4,6 +4,7 @@ import { HP, PI } from '../util.js';
 import { TANK, IFV } from './armor.js';
 import { TAU, PD, PDD, IRON, LENS, LAMP, S2, side, flash, flat, chunk, blk, bx, trk, lid, eye, beam, tail, hook, whip, cable, cannon, pane, onq, grow, rod } from './east_kit.js';
 import { S } from '../kit.js';
+import { bands } from './bands.js';
 
 const K = .79, RG = flat(0x5d6a4f, .5, .3), TARP = [0x8d8064, 0, 0, 0, 0, .98], BOOT = [0x2b2e29, 0, 0, 0, 0, .95], MESH = [0x1b1d1c, 0, 0, .3, 0, .85];
 /* sling eyes at the hull corners, both sides; scaled with the model */
@@ -11,7 +12,7 @@ export const lifts = (b, k, pts) => { b.meta.lift = pts.flatMap(([x, y, z]) => [
 /* move everything fn draws by dz */
 const shift = (b, dz, fn) => { const l = b.parts.get(b.cur), n = l.length; fn(); for (let i = n; i < l.length; i++) l[i].translate(0, 0, dz); };
 /* rolled tarpaulin along X, strapped down */
-const tarp = (b, x, y, z, l, r, col = TARP) => { const n = 17, st = []; for (let i = 0; i <= n; i++) { const e = Math.min(1, Math.sin(PI * i / n) * 2.2 + .45), j = Math.sin(i * 2.7) * .16, q = Math.sin(i * 1.9 + 1) * .12; st.push({ at: -l / 2 + l * i / n, pts: S.sup(r * 2.5 * e * (1 + j), r * 1.7 * e * (1 + q), 2.8, r * q * .6, r * j, 10) }); } b.loft(st, x, y, z, col, { axis: 'x', crease: .45, rough: 1 }); for (const k of [-.34, 0, .34]) b.lathe([[r * 1.0, -.03], [r * 1.24, -.02], [r * 1.24, .02], [r * 1.0, .03]], x + k * l, y, z, 'd', { axis: 'x', seg: 12 }); };
+const tarp = (b, x, y, z, l, r, col = TARP) => { const n = 17, st = []; for (let i = 0; i <= n; i++) { const e = Math.min(1, Math.sin(PI * i / n) * 2.2 + .45), j = Math.sin(i * 1.7) * .06, q = Math.sin(i * 1.3 + 1) * .05; st.push({ at: -l / 2 + l * i / n, pts: S.sup(r * 2.5 * e * (1 + j), r * 1.7 * e * (1 + q), 2.8, r * q * .6, r * j, 10) }); } b.loft(st, x, y, z, col, { axis: 'x', crease: .45, rough: 1 }); for (const k of [-.34, 0, .34]) b.lathe([[r * 1.0, -.03], [r * 1.24, -.02], [r * 1.24, .02], [r * 1.0, .03]], x + k * l, y, z, 'd', { axis: 'x', seg: 12 }); };
 
 Object.assign(TANK, {
   /* 2S25 Sprut-SD: 7.07 m boat hull on seven small wheels, its bow running out between the tracks; low wedge of a turret in the
@@ -30,7 +31,7 @@ Object.assign(TANK, {
     S2(s => {
       lid(b, s * .8, 1.6, 1.62, .27); b.box(.17, .08, .07, s * .8, 1.65, 1.98, 'g', { bevel: 0 });
       /* lamps in the shoulders, side seams, grab rails, tail */
-      beam(b, s * 1.31, f(2.62) + .07, 2.62, .095); b.box(.05, .1, .06, s * 1.31, f(2.62), 2.56, 'd', { bevel: 0 });
+      beam(b, s * 1.31, f(2.62) + .07, 2.62, .08); b.box(.05, .1, .06, s * 1.31, f(2.62), 2.56, 'd', { bevel: 0 });
       for (const z of [1.2, -.35, -1.85]) b.box(.012, .5, .022, s * 1.563, 1.32, z, 'k', { bevel: 0 }); for (const z of [.4, -2.5]) for (const y of [1.18, 1.46]) b.box(.03, .05, .1, s * 1.575, y, z, 'd', { bevel: 0 }); b.box(.02, .05, 5.3, s * 1.565, 1.06, -.55, PD, { bevel: 0 });
       /* stern: outlet of the exhaust over each track, mudguard box, water jet with its flap, lamps */
       chunk(b, side(s, [[.74, .98, -3.34], [1.52, .98, -3.34], [.74, 1.24, -3.34], [1.52, 1.24, -3.34], [.74, .98, -3.5], [1.52, .98, -3.5], [.74, 1.24, -3.44], [1.52, 1.24, -3.44]]), 'p', .015); b.box(.66, .15, .03, s * 1.13, 1.13, -3.475, 'k', { rx: -.23, bevel: 0 }); for (const k of [-.17, .17]) b.box(.03, .16, .035, s * 1.13 + k, 1.13, -3.478, 'p', { rx: -.23, bevel: 0 });
@@ -63,6 +64,16 @@ Object.assign(TANK, {
     b.cyl(.05, .3, .02, Y + .83, -.72, 'd', { seg: 8 }); b.cyl(.03, .3, .02, Y + 1.1, -.72, 'd', { seg: 6 }); S2(s => whip(b, s * .66, Y + .69, -1.12, 2.1));
     /* gun: canvas boot, fume extractor two thirds out, muzzle 6.3 m ahead of the ring */
     cannon(b, .078, 5.4, Y + .28, .92, { m: [.46, .42, .5], mc: BOOT, col: RG, ev: [.52, .665], sl: [[.13, .518], [.667, .84], [.86, .985]], rc: .4 }); b.lathe([[.17, .42], [.2, .52], [.17, .6], [.19, .68], [.15, .76], [.12, .78]], 0, Y + .28, .92, BOOT, { seg: 16, crease: .9, rough: .95 });
+    /* airborne paint as on the parade machines: sand over bow, turret front and a rear corner, crossed by near-black slashes */
+    const { sin, abs, min, max } = Math;
+    bands(b, 0x4d5b41, [
+      [0xa39565, (x, y, z) => max((z - 1.75 + .3 * sin(x * 1.9 + .6)) * .9, min(-1.5 - z + .25 * sin(x * 2.3), x + .2 + .2 * sin(z * 3)) * .9)],
+      [0x26292a, (x, y, z) => max(.3 - abs(x * .62 + (z - 2.75) * .72 - .1 + .12 * sin(z * 3 + y * 2)), .52 - abs(z * .85 + x * .35 - .25 + .15 * sin(x * 3)), .22 - abs(z * .6 - x * .7 + 2.3 + .1 * sin(y * 5)))],
+    ], ['body']);
+    bands(b, 0x4d5b41, [
+      [0xa39565, (x, y, z) => max((z - .42 + .16 * sin(x * 4 + 1)) * .9, min(-.35 - z, -.12 - x + .15 * sin(z * 4)) * .9)],
+      [0x26292a, (x, y, z) => .24 - abs(z * .75 - x * .5 - .05 + .1 * sin(y * 6 + x * 2))],
+    ], ['turret']); b.part('barrel'); b.lathe([[.1, 0], [.135, .01], [.135, .34], [.1, .35]], 0, Y + .28, 3.94, flat(0xa39565, .1, .7), { seg: 14, crease: .9 });
     b.meta.mh = 2.75; lifts(b, K, [[1.45, 1.66, 2.0], [1.45, 1.66, -3.2]]); grow(b, K);
   },
 });
