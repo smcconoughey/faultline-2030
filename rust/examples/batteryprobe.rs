@@ -1,6 +1,6 @@
 //! What heavy batteries do in bot matches: who takes them, what they fire at
 //! and what it costs, and whether the same seed ends the same way.
-//! `cargo run --release --example batteryprobe -- <map> <level> <seeds> [minutes]`,
+//! `cargo run --release --example batteryprobe -- <map> <level> <seeds> [minutes] [once]`,
 //! or `-- salvo` for what one salvo does to a group, standing and moving.
 use faultline_core::*;
 use std::collections::BTreeMap;
@@ -32,7 +32,7 @@ fn play(map: &str, level: u8, seed: u32, mins: u64, talk: bool) -> (u64, u64) {
         }
     }
     g.set_strategic_points(true);
-    let mut t: BTreeMap<u32, Tally> = g.objectives.iter().filter(|o| o.gun.is_some()).map(|o| (o.id, Tally::default())).collect();
+    let mut t: BTreeMap<u32, Tally> = g.objectives.iter().filter(|o| o.guns.is_some()).map(|o| (o.id, Tally::default())).collect();
     let mut shells: BTreeMap<u32, u32> = BTreeMap::new();
     let (mut lost, mut all) = (0i64, 0u32);
     let mut near_base = i64::MAX;
@@ -173,10 +173,10 @@ fn salvo(name: &str, unit: &str, n: i32, gap: i32, off: i32, moving: bool) {
         // The bases stay, or everybody would be out of the game.
         g.entities.retain(|_, e| e.kind == EntityKind::Building);
         let bases: Vec<EntityId> = g.entities.keys().copied().collect();
-        let o = g.objectives.iter_mut().find(|o| o.gun.is_some()).unwrap();
+        let o = g.objectives.iter_mut().find(|o| o.guns.is_some()).unwrap();
         o.owner = Some(0);
         let (site, x, z) = (o.id, o.x, o.z);
-        o.gun.as_mut().unwrap().face = (0, 1000);
+        o.guns.as_mut().unwrap().face = (0, 1000);
         // Loaded and settled first, then the group turns up.
         for _ in 0..330 { g.step(); }
         g.drain_events();
@@ -225,7 +225,7 @@ fn siege() {
     let cfg = Config { seed: 1, half_extent_milli: 1, players: (0..8).map(|i| PlayerConfig { faction: Faction::PLAYABLE[i % 6], team: i as u8 % 2, starting_credits: 5000 }).collect() };
     let mut g = Game::new_on_map_at(cfg, "frozenisles", &(0..8).map(Some).collect::<Vec<_>>()).unwrap();
     g.set_fog(false);
-    let (x, z) = g.objectives.iter_mut().find(|o| o.gun.is_some()).map(|o| { o.owner = Some(0); (o.x, o.z) }).unwrap();
+    let (x, z) = g.objectives.iter_mut().find(|o| o.guns.is_some()).map(|o| { o.owner = Some(0); (o.x, o.z) }).unwrap();
     let hq = g.entities.values().find(|e| e.owner == 1 && e.kind == EntityKind::Building).map(|e| e.id).unwrap();
     g.entities.retain(|_, e| e.kind == EntityKind::Building);
     let e = g.entities.get_mut(&hq).unwrap();
@@ -259,7 +259,7 @@ fn main() {
     let mins: u64 = a.get(3).and_then(|m| m.parse().ok()).unwrap_or(15);
     for seed in 1..=seeds {
         let one = play(map, level, seed, mins, true);
-        if seed == 1 {
+        if seed == 1 && a.get(4).is_none() {
             let two = play(map, level, seed, mins, false);
             println!("  same seed again: {}", if one == two { "identical" } else { "DIFFERENT" });
         }

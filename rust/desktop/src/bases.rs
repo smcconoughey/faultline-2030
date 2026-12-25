@@ -590,7 +590,9 @@ impl Base {
         let road = |x: f32, z: f32| self.ways().flat_map(|r| r.windows(2)).map(|s| seg(x, z, s[0], s[1])).fold(99.0, f32::min);
         let walls = |x: f32, z: f32| sites.iter().map(|s| s.inside(x, z, 0.0)).fold(-99.0, f32::max);
         let tan = sites.first().is_some_and(|s| s.tan);
-        for s in sites.iter().filter(|s| s.done && !s.back) {
+        // Nothing in the way on the sides of a landing pad.
+        let clear = self.owner >= OIL && self.cover == Cover::Earth;
+        for s in sites.iter().filter(|s| s.done && !s.back && !clear) {
             let (sn, c) = s.yaw.sin_cos();
             for (side, (ux, uz, half, out)) in [(-1.0f32, 0.0f32, s.hz, s.hx), (1.0, 0.0, s.hz, s.hx), (0.0, -1.0, s.hx, s.hz)].into_iter().enumerate() {
                 let n = (half * 2.0 / 3.6) as i32;

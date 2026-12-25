@@ -1153,6 +1153,15 @@ impl Fx {
         self.wrecks.push(Wreck { r: size * 0.65, p: Vec3::new(p.x, p.y - alt, p.z), rot, age: 0.0, model, skew: self.rnd(-0.9, 0.9), sea: None, scrap: false, fall: alt, vy: 0.0, way, spin, toss: None, seed, spent: false, sunk: 0.0 });
     }
 
+    /// What hung under one, let go `alt` over the ground.
+    pub fn dropped(&mut self, p: Vec3, alt: f32, way: Vec3, rot: f32, model: String) {
+        if self.wrecks.len() >= MAX_WRECKS {
+            self.wrecks.remove(0);
+        }
+        let (skew, seed) = (self.rnd(-0.5, 0.5), self.rnd(0.0, 0.99));
+        self.wrecks.push(Wreck { r: 1.5, p: p - Vec3::Y * alt, rot, age: 0.0, model: Some(model), skew, sea: None, scrap: false, fall: alt, vy: 0.0, way, spin: 0.6 * (seed - 0.5).signum(), toss: None, seed, spent: false, sunk: 0.0 });
+    }
+
     /// A body hits the ground.
     pub fn thud(&mut self, p: Vec3, hard: bool) {
         let (_, dust) = self.land(p);

@@ -30,6 +30,7 @@ mod flora;
 mod launch;
 mod liftoff;
 mod land;
+mod landing;
 mod lawn;
 mod life;
 mod roadside;
@@ -955,6 +956,8 @@ impl Match {
                     | faultline_core::GameEvent::RoundLanded { .. }
                     | faultline_core::GameEvent::Blast { .. }
                     | faultline_core::GameEvent::PowerActivated { .. }
+                    | faultline_core::GameEvent::Airlanding { .. }
+                    | faultline_core::GameEvent::Dropping { .. }
                     | faultline_core::GameEvent::Smoke { .. }
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }
@@ -1449,6 +1452,9 @@ impl App {
                                 }
                             }
                         }
+                    }
+                    if let Source::Local(g) = &mut m.src {
+                        landing::dev(g);
                     }
                     // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre
                     // (or near FL_DUEL_AT=<x>,<z>), FL_DUEL_GAP metres either side of it.
