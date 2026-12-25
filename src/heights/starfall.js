@@ -9,6 +9,7 @@ const ring = [0, 12, 24, 36, 48, 60, 72].map(d => at(80, d));
 
 export const STARFALL = {
   id: 'starfall', name: 'Starfall Basin', players: 5, N: 240, biome: 'desert', sym: 5, seed: 59, table: RIM, rows: 12, joints: true,
+  homes: { at: [[18, -209, 2.1]], kinds: ['ksar', 'dish', 'plane', 'watertower', 'furnace'] },
   desc: 'Five armies on the rim of an impact crater, with a ruined oil city on its floor. Every base has a wide ramp down to the city and a narrow way into the breach beside it, where its own oil lies. Terraces half way down the wall are made for artillery.',
   sector: {
     starts: [[0, -178]],

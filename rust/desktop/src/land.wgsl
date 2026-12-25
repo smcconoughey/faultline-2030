@@ -209,9 +209,10 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     o.col = mix(o.col, o.col * vec3(0.76, 0.72, 0.67), pressed * (1.0 - paved * 0.75) * dry * (0.75 + 0.5 * n_hi));
     o.col = o.col + o.col * 0.12 * lip * dry;
   } else if (kind < 4.5) {
-    let fall = smoothstep(0.35, 0.75, n_lo) * 0.5 * amt * dry * (1.0 - pressed);
+    // Ash sifts down between the blades; roads and yards are swept.
+    let fall = smoothstep(0.4, 0.72, n_lo * 0.55 + n_hi * 0.45) * 0.36 * amt * dry * (1.0 - pressed) * (1.0 - paved);
     o.col = mix(o.col, vec3(0.18, 0.18, 0.19), fall);
-    let veins = blown(p, dx, dy) * amt * dry;
+    let veins = blown(p, dx, dy) * amt * dry * (1.0 - paved * 0.8);
     o.col = mix(o.col, vec3(0.09, 0.09, 0.1), veins * 0.4);
     o.col = furrow(o.col, rut, loose);
   } else {
@@ -314,17 +315,15 @@ fn drift(d: f32, wide: f32, p: vec2<f32>, grain: f32) -> f32 {
   let s = k * k * (3.0 - 2.0 * k);
   return clamp(s + (grain - 0.5) * 7.0 * s * (1.0 - s), 0.0, 1.0);
 }
-// Here and there the wind has laid a tongue across: streaks that lean its own
-// way, thinning out as they go.
-fn tongue(d: f32, half: f32, p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, grain: f32) -> f32 {
-  let side = vec2(-WIND.y, WIND.x);
-  let q = vec2(dot(p, WIND), dot(p, side));
-  let far = smoothstep(0.1, 0.95, sin(q.y * 0.34 + 1.4 * sin(q.x * 0.12 + 0.7)) * sin(q.x * 0.14 + 1.8 * sin(q.y * 0.09 + 2.0)));
-  let k = vec2(0.009, 0.075);
-  let streak = textureSampleGrad(t_noise, s_rep, q * k, vec2(dot(dx, WIND), dot(dx, side)) * k, vec2(dot(dy, WIND), dot(dy, side)) * k).g;
-  let out = d / half;
-  let lie = far * 1.15 - out + (streak - 0.5) * 2.6 * smoothstep(0.02, 0.3, out);
-  return smoothstep(-0.1, 0.75, lie + (grain - 0.5) * 0.25) * smoothstep(0.0, 0.3, far);
+// About every 64 m the wind has blown a shallow drift in over the edge it comes
+// from: 6 to 15 m long there, thinner grain by grain towards the middle.
+// `away`: from the middle of the road to this side of it.
+fn blown_in(along: f32, d: f32, half: f32, away: vec2<f32>, p: vec2<f32>, grain: f32) -> f32 {
+  let size = 0.5 + 0.5 * sin(dot(p, vec2(0.031, -0.023)) + 1.0);
+  let off = abs(along - 32.0 - 9.0 * sin(dot(p, vec2(0.021, 0.017)))) / mix(3.0, 7.5, size);
+  let heap = smoothstep(1.0, 0.15, off) * smoothstep(0.1, 0.4, -dot(away, WIND)) * smoothstep(0.05, 0.3, size);
+  let k = min(1.7 * heap * pow(1.0 - clamp(d / (half * (0.45 + 0.85 * heap)), 0.0, 1.0), 1.4), 1.0);
+  return clamp(k + (grain - 0.5) * 3.2 * k * (1.0 - k), 0.0, 1.0);
 }
 // Asphalt in the desert: bleached by the sun and filmed with dust, never
 // blue-black.
@@ -605,7 +604,7 @@ fn mirrored(i: TV) -> vec4<f32> {
       c = mix(c, l0.a * 0.96, 0.4);
     }
     // Chipped at the edge, with grit about it.
-    let to = pave + (na.b - 0.5) * 0.3 + (nb.g - 0.5) * 0.25;
+    let to = pave + (na.b - 0.5) * 0.14 + (nb.g - 0.5) * 0.16;
     let w = max(smoothstep(0.44, 0.54, to), smoothstep(0.12, 0.45, pave) * smoothstep(0.5, 0.75, nb.b * 0.7 + pave * 0.5) * 0.5);
     col = mix(col, c, w);
     pert = mix(pert, vec3(q.n.x * 0.35, 0.0, q.n.y * 0.35), w);
@@ -629,7 +628,8 @@ fn mirrored(i: TV) -> vec4<f32> {
   let hw = e0 + lat;
   let px = max(abs(dlx) + abs(dly), 0.01);
   let aa = clamp(px, 0.02, 0.6);
-  let town = smoothstep(0.35, 0.6, pave);
+  // What the road itself takes of the paving beside it counts too.
+  let town = smoothstep(0.35, 0.6, pave / clamp(smoothstep(-0.3, 0.3, 0.5 - sp.b), 0.3, 1.0));
   // Where asphalt gives way to a base's dirt drive (bases.rs) both lie here.
   let worn = rd.w < 0.0 && rd.y < 0.0;
   if (built && e0 > -4.2 && rd.w < 0.0) {
@@ -724,7 +724,7 @@ fn mirrored(i: TV) -> vec4<f32> {
       let qr = lay(4, p, gx.xz, gy.xz, near);
       let tar = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;
       // The same asphalt as the map's own roads.
-      var s = mix(qr.a, tar, 0.45) * (0.9 + 0.2 * na.g) * (1.0 - 0.12 * smoothstep(0.55, 0.15, abs(yd.x - 1.2 + (nb.g - 0.5) * 0.2))) * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
+      var s = mix(qr.a, tar, 0.45) * (0.9 + 0.2 * na.g) * (1.0 - 0.12 * smoothstep(0.55, 0.15, abs(yd.x - 1.2 + (nb.g - 0.5) * 0.2))) * select(select(vec3(1.18, 1.08, 0.94), vec3(1.36, 1.12, 0.86), is_sand), vec3(1.1, 1.04, 0.96), is_snow);
       if (is_sand) {
         s = sunned(s, l0.a);
       }
@@ -807,7 +807,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     let along = abs(lat - 0.45 - hw * 0.3 * na.b + (nb.a - 0.5) * 0.5) + step(na.g, 0.5) * 9.0;
     c *= 1.0 - 0.4 * smoothstep(0.05 + aa * 0.35, 0.01, min(across, along)) * sharp * (1.0 - patched);
     // Aged asphalt is a warm grey; the open sky would turn it navy.
-    c = c * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
+    c = c * select(select(vec3(1.18, 1.08, 0.94), vec3(1.36, 1.12, 0.86), is_sand), vec3(1.1, 1.04, 0.96), is_snow);
     var r = mix(q.r, 0.66, 0.4) - 0.06 * wheel;
     let kind = rd.w;
     let slabs = smoothstep(1.62, 1.92, kind) * step(1.55, least);
@@ -843,12 +843,11 @@ fn mirrored(i: TV) -> vec4<f32> {
       // Sand lies on it from either side, and thinly where no wheel sweeps
       // it off.
       let edge = max(drift(e1 + 0.12, min(hw * 0.45, 1.7) + (1.0 - left) * hw, p, nb.b) * 0.95, (0.1 + 0.14 * na.g) * (1.0 - 0.6 * wheel));
-      let creep = max(edge, tongue(e1, hw * 1.2, p, gx.xz, gy.xz, nb.b) * (0.94 - 0.3 * wheel));
+      let creep = max(edge, blown_in(rd.y, e1, hw, ax, p, nb.b) * (0.95 - 0.25 * wheel));
       c = mix(c, mix(l0.a * land.rgb, col, smoothstep(0.6, 0.0, e1)), creep);
       r = mix(r, 0.85, creep);
     } else {
-      let edge = drift(e1 + 0.05, mix(0.9, 0.35, white) + (1.0 - left) * hw, p, nb.b);
-      let creep = max(edge, 0.8 * tongue(e1, hw * 0.6, p, gx.xz, gy.xz, nb.b) * (1.0 - white)) * (1.0 - town) * 0.85;
+      let creep = drift(e1 + 0.05, mix(0.9, 0.35, white) + (1.0 - left) * hw, p, nb.b) * (1.0 - town) * 0.85;
       c = mix(c, col, creep);
       r = mix(r, rg, creep);
     }

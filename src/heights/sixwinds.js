@@ -8,6 +8,7 @@ const round = (r, n) => Array.from({ length: n + 1 }, (_, i) => at(r, i * 360 / 
 
 export const SIXWINDS = {
   id: 'sixwinds', name: 'Six Winds', players: 6, N: 240, biome: 'steppe', sym: 6, seed: 67, table: STEPPE, dry: 1.1, rows: 9, joints: true,
+  homes: { at: [[31, -170, 2.4]], kinds: ['elevator', 'watertower', 'plane', 'cooler', 'memorial', 'dish'] },
   desc: 'Six camps on the open steppe round a sunken ring. The table mountain in the middle carries a radar that sees all of the low ground. In a wooded ravine between every two neighbours lies a refinery that both can reach.',
   sector: {
     starts: [[0, -188]],

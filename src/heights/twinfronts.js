@@ -6,6 +6,7 @@ const both = f => [f(-1), f(1)];
 
 export const TWINFRONTS = {
   id: 'twinfronts', name: 'Twin Fronts', players: 8, N: 256, biome: 'steppe', sym: 2, seed: 83, teams: [1, 1, 1, 1, 2, 2, 2, 2], table: BLUFF, dry: 1.1, banks: 12, rows: 26, joints: true,
+  homes: { at: [[-231, -180, 0], [-216, -98, .9], [-216, 98, -.9], [-231, 180, 0]], kinds: ['elevator', 'furnace', 'watertower', 'dish', 'plane', 'elevator', 'cooler', 'memorial'] },
   desc: 'Two bluffs face each other across a river, four bases on each. Four roads lead down to four bridges, with the refineries and most of the oil on the low ground between them. Strongpoints on the bluffs command the crossings. Built for 4 v 4.',
   sector: {
     starts: [[-196, -186], [-204, -64], [-204, 64], [-196, 186]],
