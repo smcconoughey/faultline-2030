@@ -3,9 +3,10 @@
 //! The menu has its own theme and lobbies the ambient bed. A match plays the
 //! score of the player's faction, three layers in step: calm always, tension
 //! over it when there is fighting about, battle over both when it is fierce
-//! ([`Heat`]). A long quiet spell hands over to the early game theme for a
-//! while. As the end gets close the losing or the winning theme takes over,
-//! and after the stinger for the result it stays on through the report.
+//! ([`Heat`]). In a long quiet spell the rhythm section joins in for every
+//! other round, lower than in a fight. As the end gets close the tension
+//! stays on whatever happens. After the stinger for the result the winner's
+//! report has calm and tension, the loser's calm alone.
 //!
 //! How close the end is, each way:
 //! - losing: the share of our side's buildings lost, by cost, against the
@@ -14,10 +15,8 @@
 //!   against the most they have had (this reads through the fog of war);
 //! - either way: how full that side's strategic points meter is.
 //!
-//! That counts from [`NEAR`] (nothing) to [`DONE`] (all but over). An end
-//! theme comes in at [`END_IN`] of the way and leaves again under
-//! [`END_OUT`]; it is in another harmony than the faction scores, so the two
-//! never play side by side for longer than the crossfade.
+//! That counts from [`NEAR`] (nothing) to [`DONE`] (all but over). The end
+//! is close from [`END_IN`] of the way until it is back under [`END_OUT`].
 
 use crate::audio::{self, Mix, Scene, Track};
 use crate::{cat, Match};
@@ -29,10 +28,8 @@ const NEAR: f32 = 0.5;
 const DONE: f32 = 0.9;
 const END_IN: f32 = 0.3;
 const END_OUT: f32 = 0.1;
-/// Seconds of calm before the early game theme, and how long it stays: a
-/// little over one round of the calm layer, then once through the theme.
-const QUIET: f32 = 98.0;
-const INTERLUDE: f32 = 172.0;
+/// Seconds in one round of a faction's score.
+const ROUND: f32 = 40.0 * 98_000.0 / 44_100.0;
 
 /// Names of the faction scores in `audio/music/`.
 pub const HOUSES: [&str; 6] = ["us", "china", "ashfall", "uk", "russia", "nkorea"];
@@ -159,8 +156,8 @@ struct Follow {
     second: u64,
     peaks: Peaks,
     lean: f32,
-    /// The end theme that is on.
-    end: Option<Track>,
+    /// The end is close, one way or the other.
+    closing: bool,
     heat: Heat,
     /// Seconds of music since the last fighting.
     quiet: f32,
@@ -181,7 +178,7 @@ fn follow<R>(m: &Match, f: impl FnOnce(&mut Follow) -> R) -> R {
             second: 0,
             peaks: Peaks::default(),
             lean: 0.0,
-            end: None,
+            closing: false,
             heat: Heat::default(),
             quiet: 0.0,
             at: Instant::now(),
@@ -290,35 +287,22 @@ fn scene(m: &Match) -> Scene {
             audio::sting(e.win);
         }
         f.over = m.ended.is_some();
-        let way = if f.lean < 0.0 { Track::Losing } else { Track::Winning };
-        f.end = match &m.ended {
-            Some(e) if e.win => Some(Track::Winning),
-            Some(_) => Some(Track::Losing),
-            None if f.lean.abs() >= END_IN => Some(way),
-            None => f.end.filter(|t| *t == way && f.lean.abs() > END_OUT),
+        f.closing = f.lean.abs() >= if f.closing { END_OUT } else { END_IN };
+        f.quiet = if f.heat.level > 0 { 0.0 } else { (f.quiet + real) % (2.0 * ROUND) };
+        let level = match &m.ended {
+            Some(e) => usize::from(e.win),
+            None => f.heat.level.max(usize::from(f.closing)),
         };
-
-        f.quiet = if f.heat.level > 0 || f.end.is_some() { 0.0 } else { f.quiet + real };
-        if f.quiet > QUIET + INTERLUDE {
-            f.quiet = 0.0;
-        }
-        let mix = match (f.end, f.heat.level) {
-            (Some(t), _) => Mix::only(t),
-            (None, 0) if f.quiet > QUIET => Mix::only(Track::EarlyGame),
-            (None, 0) => Mix::only(Track::Calm),
-            (None, 1) => Mix::of(&[(Track::Calm, 0.8), (Track::Tension, 1.0)]),
-            (None, _) => Mix::of(&[(Track::Calm, 0.65), (Track::Tension, 1.0), (Track::Battle, 1.0)]),
+        let mix = match level {
+            0 if m.ended.is_none() && f.quiet > ROUND => Mix::of(&[(Track::Calm, 0.9), (Track::Tension, 0.5)]),
+            0 => Mix::only(Track::Calm),
+            1 => Mix::of(&[(Track::Calm, 0.8), (Track::Tension, 1.0)]),
+            _ => Mix::of(&[(Track::Calm, 0.65), (Track::Tension, 1.0), (Track::Battle, 1.0)]),
         };
         // What could be next has to be decoded by then.
-        let mut ready = vec![Track::Victory, Track::Defeat];
+        let mut ready = vec![Track::Victory, Track::Defeat, Track::Calm, Track::Tension];
         if m.ended.is_none() {
-            ready.extend([Track::Calm, Track::Tension, Track::Battle]);
-        }
-        if f.quiet > QUIET - 20.0 {
-            ready.push(Track::EarlyGame);
-        }
-        if f.lean != 0.0 {
-            ready.push(way);
+            ready.push(Track::Battle);
         }
         Scene {
             mix,

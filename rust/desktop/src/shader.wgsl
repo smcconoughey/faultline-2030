@@ -2286,9 +2286,9 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
     // As big as a house: the sweep shows for itself over sand and snow, with
     // the blades darker in it and a line where their tips run.
     let edge = smoothstep(0.93 - soft, 0.96, r);
-    a = max(0.17 + 0.42 * blade * smoothstep(1.1, 0.5, r), 0.5 * edge) * smoothstep(0.05, 0.16, r) * rim * i.cells.w * mix(1.0, 0.6, night);
+    a = max(0.17 + 0.42 * blade * smoothstep(1.1, 0.5, r), 0.3 * edge) * smoothstep(0.05, 0.16, r) * rim * i.cells.w * mix(1.0, 0.6, night);
     let own = srgb_dec(i.col.rgb);
-    alb = mix(mix(vec3(0.16, 0.165, 0.17), own * 0.7, blade), alb, edge);
+    alb = mix(mix(vec3(0.16, 0.165, 0.17), own * 0.7, blade), mix(alb, vec3(lumi(alb)), 0.4), edge);
   }
   if (a < 0.003) {
     discard;
@@ -2303,7 +2303,7 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   let along = dot(i.uv / max(length(i.uv), 1e-3), i.book.zw);
   let glint = pow(max(1.0 - along * along, 0.0), 28.0) * smoothstep(0.08, 0.4, r);
   let lit = (alb * (g.sun_col.rgb * (0.35 + 0.65 * ndl) * i.lit_sh + g.hemi_sky.rgb) + vec3(lumi(sky)) * 0.25) / PI
-    + g.sun_col.rgb * i.lit_sh * glint * 0.3 + alb * i.glow * 0.5;
+    + g.sun_col.rgb * i.lit_sh * glint * select(0.3, 0.05, wide) + alb * i.glow * 0.5;
   // In the dark it only adds light: there is none to spare below it.
   return vec4((lit * i.fog_k + i.fog_c) * a, a * mix(1.0, 0.3, night));
 }

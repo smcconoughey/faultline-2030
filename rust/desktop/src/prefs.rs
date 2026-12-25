@@ -577,22 +577,39 @@ pub const REPORT: &str = "crash.txt";
 pub fn report_crashes() {
     let old = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if let Some(dir) = crate::career::data_dir() {
-            let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let thread = std::thread::current();
-            let text = format!(
-                "build {}\n{} {}\nunix time {when}\nthread {}\n\n{info}\n\n{}\n",
-                crate::update::BUILD,
-                std::env::consts::OS,
-                std::env::consts::ARCH,
-                thread.name().unwrap_or("?"),
-                std::backtrace::Backtrace::force_capture()
-            );
-            let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::write(dir.join(REPORT), text);
-        }
+        report("error", &format!("{info}\n\n{}", std::backtrace::Backtrace::force_capture()));
         old(info);
     }));
+}
+
+/// Add an entry to the crash report. The first of a run starts the file anew,
+/// and after a few there is nothing more to learn.
+pub fn report(what: &str, text: &str) {
+    use std::io::Write;
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let Some(dir) = crate::career::data_dir().filter(|_| n < 8) else { return };
+    let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let thread = std::thread::current();
+    let text = format!(
+        "{what}\nbuild {}\n{} {}\nunix time {when}\nthread {}\n\n{text}\n\n",
+        crate::update::BUILD,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        thread.name().unwrap_or("?"),
+    );
+    let _ = std::fs::create_dir_all(&dir);
+    let mut how = std::fs::OpenOptions::new();
+    how.create(true).write(true).append(n > 0).truncate(n == 0);
+    if let Ok(mut f) = how.open(dir.join(REPORT)) {
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
+/// Run something that must not take the game down with it: None if it failed
+/// (the report is written by then).
+pub fn guarded<T>(f: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
 }
 
 /// Crash guard (the browser game's `fl_gfx` fallback): a marker file exists
