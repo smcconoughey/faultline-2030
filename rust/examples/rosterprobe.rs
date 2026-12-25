@@ -2,7 +2,8 @@
 //! `cargo run --release --example rosterprobe -- <minutes> <map>/<seats>/<seed> ...`
 //! Seats by start: `general[:level][@team]`, `-` for the nation's whole roster under no general at all
 //! (`uk-:2`). e.g. `25 dustdevil2/b_sf:2,r_tank:2/1`.
-//! `FL_REC=<file>` also writes the match down as a replay; `rosterprobe replay <file>` plays one back.
+//! `general+air` gets $5000 of aircraft a minute from minute 8 on, and the other seats the same in cash:
+//! a player who flies, which bots hardly do. `FL_REC=<file>` also writes the match down as a replay; `rosterprobe replay <file>` plays one back.
 //! `rosterprobe list` prints what every general trains, builds and can buy.
 use faultline_core::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,11 +63,15 @@ fn main() {
         let p: Vec<&str> = spec.split('/').collect();
         let (map, seed) = (p[0], p[2].parse::<u32>().expect("seed"));
         let mut seats: Vec<(Faction, String, u8, u8)> = Vec::new();
+        let mut flies: Vec<bool> = Vec::new();
         for (i, s) in p[1].split(',').enumerate() {
             let (s, team) = s.split_once('@').map_or((s, 100 + i as u8), |(s, t)| (s, t.parse().unwrap()));
-            let (gen, level) = s.split_once(':').map_or((s, 2), |(g, l)| (g, l.parse().unwrap()));
+            let (s, air) = s.split_once("+air").map_or((s.to_owned(), false), |(a, b)| (format!("{a}{b}"), true));
+            flies.push(air);
+            let (gen, level) = s.split_once(':').map_or((s.as_str(), 2), |(g, l)| (g, l.parse().unwrap()));
             let f = gen.strip_suffix('-').or_else(|| c.general(gen)?["f"].as_str()).expect("general");
-            seats.push((Faction::from_key(f).expect("faction"), gen.trim_end_matches('-').to_owned(), level, team));
+            let f = Faction::from_key(f).expect("faction");
+            seats.push((f, gen.trim_end_matches('-').to_owned(), level, team));
         }
         let n = seats.len();
         let players = seats.iter().map(|s| PlayerConfig { faction: s.0, team: s.3, starting_credits: 5000 }).collect();
@@ -85,6 +90,8 @@ fn main() {
         let mut rows: Vec<Vec<[i64; 3]>> = vec![Vec::new(); n];
         let mut last_in = vec![0i64; n];
         let mut poor: Vec<BTreeSet<String>> = vec![BTreeSet::new(); n];
+        // Aircraft shot down, by what did it.
+        let mut downed: Vec<BTreeMap<String, i64>> = vec![BTreeMap::new(); n];
         let mut rec = std::env::var_os("FL_REC").map(|f| (f, Recorder::start(&g, true)));
         while !g.over && g.tick < mins * 1800 {
             if let Some((_, r)) = &mut rec {
@@ -119,14 +126,43 @@ fn main() {
                     continue;
                 }
                 let id = catalog_id.unwrap_or_default();
+                let flew = !building && c.unit(&id).is_some_and(|d| d["fly"] == true);
                 let v = if building { c.building(&id) } else { c.unit(&id) }.and_then(|d| d["cost"].as_i64()).unwrap_or(0);
                 if !building {
                     kinds[owner].entry(id).or_default().lost += 1;
                 }
                 if let Some((q, k)) = by.filter(|b| b.0 < n && seats[b.0].3 != seats[owner].3) {
                     let who = seen.get(&k).map_or_else(|| "base".to_owned(), |s| s.1.clone());
+                    if flew {
+                        *downed[q].entry(who.clone()).or_default() += v;
+                    }
                     let k = kinds[q].entry(who).or_default();
                     if building { k.razed += v } else { k.kills += v }
+                }
+            }
+            if g.tick % 1800 == 0 && g.tick >= 8 * 1800 {
+                for i in (0..n).filter(|&i| flies[i]) {
+                    let fields: Vec<(i32, i32)> = g.entities.values().filter(|e| e.owner == i && e.construction.is_none() && def(e).is_some_and(|d| d["role"] == "airfield")).map(|e| (e.x, e.z)).collect();
+                    let Some(&(x, z)) = fields.first() else { continue };
+                    let list: Vec<&serde_json::Value> = g.force(i)["trains"]["airfield"].as_array().into_iter().flatten().filter_map(|u| c.unit(u.as_str()?)).filter(|d| d["w"].is_object() && d["limit"].is_null()).collect();
+                    let (mut purse, mut k) = (5000i64, g.tick as usize / 1800);
+                    for _ in 0..12 {
+                        let d = list[k % list.len()];
+                        k += 1;
+                        let jets = g.entities.values().filter(|e| e.owner == i && def(e).is_some_and(|d| d["jet"] == true)).count();
+                        let price = d["cost"].as_i64().unwrap_or(0);
+                        if price > purse || d["jet"] == true && jets >= fields.len() * 4 {
+                            continue;
+                        }
+                        let id = d["id"].as_str().unwrap_or("").to_owned();
+                        if g.command(i, Command::SpawnCatalogUnit { unit_id: id, x: x + 6000, z: z + 6000 }).is_ok() {
+                            purse -= price;
+                        }
+                    }
+                    for q in (0..n).filter(|&q| seats[q].3 != seats[i].3) {
+                        g.players[q].credits += (5000 - purse) as i32;
+                        now[q] += 5000 - purse;
+                    }
                 }
             }
             if g.tick % 1800 == 0 {
@@ -154,7 +190,7 @@ fn main() {
                     "map": map, "seed": seed, "seat": i, "gen": seats[i].1, "f": seats[i].0.key(), "level": seats[i].2,
                     "vs": (0..n).filter(|&q| seats[q].3 != seats[i].3).map(|q| seats[q].1.clone()).collect::<Vec<_>>(),
                     "mins": g.tick as f64 / 1800.0, "over": g.over, "share": share, "income": income[i], "spent": spent[i],
-                    "rows": rows[i], "kinds": k, "gifts": poor[i],
+                    "rows": rows[i], "kinds": k, "gifts": poor[i], "downed": downed[i],
                 })
             );
         }
