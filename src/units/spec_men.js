@@ -66,11 +66,11 @@ function tape(b, f, a, c, cap = .09) {
   const d = unit(sub(c, a)), u = unit(cross(Math.abs(d[1]) > .9 ? [0, 0, 1] : [0, 1, 0], d)), v = cross(d, u), n = 16, P = [], N = [], I = [];
   for (const [t, e] of [[0, -.003], [.08, .005], [.92, .005], [1, -.003]]) for (let i = 0; i < n; i++) { const g = i / n * TAU, m = add([u[0] * Math.cos(g), u[1] * Math.cos(g), u[2] * Math.cos(g)], v, Math.sin(g)), q = mid(a, c, t + .12 * Math.sin(g * 2 + 1)), h = leave(f, q, m, cap); P.push(add(h.p, m, e)); N.push(unit(add(m, d, t ? (t === 1 ? .7 : 0) : -.7))); }
   for (let k = 0; k < 3; k++) for (let i = 0; i < n; i++) { const A = k * n + i, B = k * n + (i + 1) % n; I.push(A, B, B + n, A, B + n, A + n); }
-  put(b, { P, N, I }, wear, { mat: () => SIDE, rough: .95 });
+  put(b, { P, N, I }, p => wear(p), { mat: () => SIDE, rough: .95 });
 }
-/* strips fn() lays down, worn like the rest */
-const worn = (b, fn) => { const l = b.parts.get(b.cur), n = l.length; fn(); for (const g of l.slice(n)) { const { position: p, color: c } = g.attributes; for (let i = 0; i < c.count; i++) c.setXYZ(i, ...wear([p.getX(i), p.getY(i), p.getZ(i)])); } };
-const wear = p => { const q = .36 + .58 * noise(p[0] * 48, p[1] * 48, p[2] * 48); return [q, q, q]; };
+/* strips fn() lays down, less faded than the rest: they are read from high up */
+const worn = (b, fn) => { const l = b.parts.get(b.cur), n = l.length; fn(); for (const g of l.slice(n)) { const { position: p, color: c } = g.attributes; for (let i = 0; i < c.count; i++) c.setXYZ(i, ...wear([p.getX(i), p.getY(i), p.getZ(i)], .88, .12)); } };
+const wear = (p, lo = .36, by = .58) => { const q = lo + by * noise(p[0] * 48, p[1] * 48, p[2] * 48); return [q, q, q]; };
 
 /* plate with rounded edges and cut upper corners: rows [y, width, depth, z of the face against the body], stacked upwards */
 const plate = (b, rows, col, bow, e = 5) => b.loft(rows.map(([y, w, d, z]) => ({ at: y, pts: Array.from({ length: 14 }, (_, i) => { const a = -(i + .5) / 14 * TAU, q = v => Math.sign(v) * Math.abs(v) ** (2 / e), x = q(Math.cos(a)) * w / 2; return [x, z + d / 2 + q(Math.sin(a)) * Math.abs(d) / 2 - Math.sign(d) * x * x * bow]; }) })), 0, 0, 0, col, { axis: 'y', crease: .9 });
