@@ -252,7 +252,7 @@ impl Game {
         }
 
         let grid = BuildingGrid::new(Some(t), &self.entities);
-        let roads = |q: P| ways::to(t, &grid, cell(q), cell(q), false);
+        let roads = |q: P| ways::to(t, &grid, cell(q), cell(q), false.into());
         let (mine, theirs) = (roads(home), roads(foe));
         let walk = |w: &Option<ways::Lead>, p: P| w.as_ref().and_then(|w| w.left(cell(p))).map(|k| k as f64 / 500.0);
         let mut ranked: Vec<(f64, Perch)> = found

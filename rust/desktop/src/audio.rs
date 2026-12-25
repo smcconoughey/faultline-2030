@@ -106,10 +106,29 @@ pub enum Sfx {
     Foghorn,
     /// The weight behind a heavy battery's shot; the crack is a howitzer's.
     BigGun,
+    /// A radio keyed: an order taken without a word.
+    Key,
+    // Special operations.
+    Suppressed,
+    /// The barrels running out after a burst (the burst is `Loop::Minigun`).
+    MinigunDown,
+    RocketPod,
+    ChargeBeep,
+    ChargeBlast,
+    /// One man down a rope, whirr and boots.
+    Rope,
+    /// A big rotor braking into a hover.
+    RotorFlare,
+    PowerDown,
+    PowerUp,
+    NightBomb,
+    NightJet,
+    /// A commander taken: a door falls shut.
+    Locked,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 51] = [
+    pub const ALL: [Sfx; 64] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -161,6 +180,19 @@ impl Sfx {
         Sfx::StepSnow,
         Sfx::Foghorn,
         Sfx::BigGun,
+        Sfx::Key,
+        Sfx::Suppressed,
+        Sfx::MinigunDown,
+        Sfx::RocketPod,
+        Sfx::ChargeBeep,
+        Sfx::ChargeBlast,
+        Sfx::Rope,
+        Sfx::RotorFlare,
+        Sfx::PowerDown,
+        Sfx::PowerUp,
+        Sfx::NightBomb,
+        Sfx::NightJet,
+        Sfx::Locked,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
@@ -246,7 +278,20 @@ fn spec(s: Sfx) -> Spec {
         Sfx::StepSoft => ("step-soft", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepStone => ("step-stone", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepSnow => ("step-snow", None, 0.07, 0.08, 4, 0.3, false),
+        Sfx::Suppressed => ("suppressed", None, 0.05, 0.07, 6, 0.45, false),
+        Sfx::MinigunDown => ("minigun-down", None, 0.7, 0.05, 3, 0.8, false),
+        Sfx::RocketPod => ("rocket-pod", ROCKET, 0.07, 0.06, 5, 1.0, false),
+        Sfx::ChargeBeep => ("charge-beep", None, 0.04, 0.0, 4, 0.4, false),
+        Sfx::ChargeBlast => ("charge-blast", HEAVY, 0.1, 0.04, 3, 1.4, true),
+        Sfx::Rope => ("rope", None, 0.08, 0.08, 6, 0.45, false),
+        Sfx::RotorFlare => ("rotor-flare", None, 2.0, 0.03, 2, 1.5, false),
+        Sfx::PowerDown => ("power-down", None, 1.0, 0.03, 2, 1.3, true),
+        Sfx::PowerUp => ("power-up", None, 1.0, 0.03, 2, 1.0, false),
+        Sfx::NightBomb => ("night-bomb", HEAVY, 0.1, 0.05, 3, 1.6, true),
+        Sfx::NightJet => ("night-jet", None, 2.0, 0.05, 2, 1.8, false),
+        Sfx::Locked => ("locked", None, 2.0, 0.0, 1, 0.0, true),
         Sfx::Click => ("ui-click", None, 0.025, 0.02, 2, 0.0, false),
+        Sfx::Key => ("ui-click", None, 0.3, 0.04, 1, 0.0, false),
         Sfx::Deny => ("ui-deny", None, 0.15, 0.0, 1, 0.0, false),
         Sfx::Built => ("construction", None, 3.0, 0.03, 1, 0.0, false),
         Sfx::Ready => ("ui-ready", None, 8.0, 0.03, 1, 0.0, false),
@@ -291,8 +336,13 @@ pub enum Loop {
     Tracks,
     Wheeled,
     Heli,
+    /// Six short blades, four long ones, and two rotors in each other's air.
+    LittleBird,
+    BlackHawk,
+    Chinook,
     /// The transports of the reinforcement pads.
     Heavy,
+    Minigun,
     Jet,
     Drone,
     Ship,
@@ -310,12 +360,16 @@ pub enum Loop {
 }
 
 impl Loop {
-    pub const ALL: [Loop; 18] = [
+    pub const ALL: [Loop; 22] = [
         Loop::Tank,
         Loop::Tracks,
         Loop::Wheeled,
         Loop::Heli,
+        Loop::LittleBird,
+        Loop::BlackHawk,
+        Loop::Chinook,
         Loop::Heavy,
+        Loop::Minigun,
         Loop::Jet,
         Loop::Drone,
         Loop::Ship,
@@ -337,6 +391,10 @@ impl Loop {
             Loop::Tracks => "loop-tracks",
             Loop::Wheeled => "loop-wheeled",
             Loop::Heli | Loop::Heavy => "loop-heli",
+            Loop::LittleBird => "loop-littlebird",
+            Loop::BlackHawk => "loop-blackhawk",
+            Loop::Chinook => "loop-chinook",
+            Loop::Minigun => "loop-minigun",
             Loop::Jet => "loop-jet",
             Loop::Drone => "loop-drone",
             Loop::Ship => "loop-ship",
@@ -1714,7 +1772,7 @@ fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: I
     let soon = |last: (Option<Instant>, f32), gap: f32, gain: f32| {
         last.0.is_some_and(|t| now.duration_since(t).as_secs_f32() < gap) && gain < last.1 * 1.6
     };
-    let (mut near, mut far, mut pan, mut dull) = (1.0, 0.0, 0.0, 0.0);
+    let (mut near, mut far, mut pan, mut dull) = (if s == Sfx::Key { 0.08 } else { 1.0 }, 0.0, 0.0, 0.0);
     if let Some(p) = at {
         dull = (p.d / (p.reach * sp.carry)).min(1.0);
         near = (1.0 - dull).powi(2) * p.high * if sp.carry < 0.7 { p.low } else { 1.0 };
@@ -1727,7 +1785,11 @@ fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: I
             far = (1.0 - p.d / (p.reach * sp.carry * 1.9)).max(0.0).powf(1.5) * x.sin() * p.high;
         }
     }
-    let pitch = (1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch) * if s == Sfx::BigGun { 0.8 } else { 1.0 };
+    let pitch = (1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch) * match s {
+        Sfx::BigGun => 0.8,
+        Sfx::Key => 0.7,
+        _ => 1.0,
+    };
     let jitter = if sp.pitch > 0.0 { 1.0 - st.rand() * 0.18 } else { 1.0 };
     let mut out = [None, None];
     if near >= 0.025 && !soon(st.last[i], sp.gap, near) {
@@ -1774,6 +1836,9 @@ fn start(s: Sfx, at: Option<Spot>) {
     drop(st);
     if voices.iter().all(Option::is_none) {
         return;
+    }
+    if logged() {
+        eprintln!("SFX {s:?} {:?}", voices.iter().flatten().map(|v| (v.gain * 100.0) as i32).collect::<Vec<_>>());
     }
     if let Ok(mut m) = a.mixer.lock() {
         m.put(s, voices);
@@ -1846,10 +1911,20 @@ pub fn voice_at(dx: f32, dz: f32, dist: f32, yaw: f32) -> Heard {
     Heard { gain: (1.0 - dull).powi(2) * p.high * (0.3 + 0.7 * p.low), pan: p.pan, dull }
 }
 
+/// Developer hook: FL_SFX_LOG=1 prints what is played, and how loud.
+fn logged() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("FL_SFX_LOG").is_some())
+}
+
 /// Steer every loop, in [`Loop::ALL`] order. Left alone for half a second
 /// they all fade out.
 pub fn set_loops(want: &[Steer; Loop::N]) {
     let Some(Some(a)) = AUDIO.get() else { return };
+    if logged() {
+        let on: Vec<String> = Loop::ALL.iter().zip(want).filter(|(_, w)| w.gain > 0.01).map(|(l, w)| format!("{l:?} {:.2} x{:.2}", w.gain, w.pitch)).collect();
+        eprintln!("LOOPS {}", on.join(", "));
+    }
     if let Ok(mut m) = a.mixer.lock() {
         m.idle = 0.0;
         for (l, w) in m.loops.iter_mut().zip(want) {
@@ -2229,7 +2304,7 @@ mod tests {
 
 /* ---------- game events -> sounds (render.js / ui.js call sites) ---------- */
 
-use faultline_core::{DamageKind, GameEvent};
+use faultline_core::{DamageKind, Entity, GameEvent};
 
 /// Shot sound by weapon, and by who carries it: a rifleman, a gun truck's
 /// machine gun and a marksman all fire `Bullet`, but they must not sound
@@ -2243,8 +2318,12 @@ fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
     let ws = |k: &str| w.and_then(|w| w[k].as_str()).unwrap_or("");
     Some(match kind {
         D::Bullet | D::None => {
-            if wn("dmg") >= 60.0 {
+            if minigun(shooter) {
+                return None;
+            } else if wn("dmg") >= 60.0 {
                 Sfx::Sniper
+            } else if shooter.is_some_and(|d| matches!(d["mo"]["kit"].as_str(), Some("delta" | "seal" | "spetsnaz"))) {
+                Sfx::Suppressed
             } else if mk == "inf" || mk.is_empty() {
                 Sfx::Gun
             } else {
@@ -2273,10 +2352,10 @@ fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
             _ => Sfx::Arty,
         },
         D::Rocket => {
-            if mk == "inf" {
-                Sfx::Atgm
-            } else {
-                Sfx::Rocket
+            match mk {
+                "inf" => Sfx::Atgm,
+                "heli" => Sfx::RocketPod,
+                _ => Sfx::Rocket,
             }
         }
         D::Missile => {
@@ -2295,6 +2374,11 @@ fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
     })
 }
 
+/// Fires too fast for one sound a shot.
+fn minigun(shooter: Option<&serde_json::Value>) -> bool {
+    shooter.is_some_and(|d| crate::cat::s(d, "mk") == "heli" && d["w"]["reload"].as_f64().is_some_and(|r| r <= 0.12))
+}
+
 /// What a hit sounds like on what it struck: bullets ping off armour, a
 /// shell or missile rings the whole hull. Soldiers and buildings have no
 /// hit sound of their own (the impact's blast covers them).
@@ -2310,6 +2394,9 @@ fn hit(kind: DamageKind, target: Option<&serde_json::Value>) -> Option<Sfx> {
         _ => None,
     }
 }
+
+/// Seconds between the flash of a night raid's bomb and its sound.
+const NIGHT_LAG: f32 = 0.35;
 
 /// Sounds waiting for their moment: a hit when the shot gets there, the
 /// whistle just before a shell comes down.
@@ -2381,6 +2468,8 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 if matches!(s, Sfx::TankGun | Sfx::Arty) && seen(from.0, from.1) {
                     play_at_later(Sfx::Reload, from.0 as f32 / 1000.0, from.1 as f32 / 1000.0, 0.9);
                 }
+            } else if *kind == DamageKind::Bullet && seen(from.0, from.1) {
+                crate::soundscape::burst(*by, from.0 as f32 / 1000.0, from.1 as f32 / 1000.0);
             }
             // A jet making its attack run roars over the spot.
             if shooter.is_some_and(|d| crate::cat::s(d, "mk") == "jet") {
@@ -2437,6 +2526,9 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
         GameEvent::BridgeDown { at: p, .. } | GameEvent::CivRuined { at: p, .. } => at(Sfx::Collapse, p.0, p.1),
         GameEvent::Blast { at: p, .. } => {
             let s = crate::soundscape::impact(g.tick, p.0, p.1).unwrap_or(Sfx::Boom);
+            if s == Sfx::NightBomb {
+                return;
+            }
             at(s, p.0, p.1);
             if s != Sfx::Boom && seen(p.0, p.1) {
                 play_at_later(Sfx::Debris, p.0 as f32 / 1000.0, p.1 as f32 / 1000.0, 1.1);
@@ -2479,6 +2571,10 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             } else {
                 Sfx::Kill
             };
+            if crate::soundscape::impact(g.tick, p.0, p.1) == Some(Sfx::NightBomb) && seen(p.0, p.1) {
+                play_at_later(s, p.0 as f32 / 1000.0, p.1 as f32 / 1000.0, NIGHT_LAG + 0.2);
+                return;
+            }
             at(s, p.0, p.1);
         }
         GameEvent::CargoDropped { owner, .. } => {
@@ -2553,6 +2649,41 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
         GameEvent::ObjectiveCaptured { owner, .. } => {
             if mine(*owner) {
                 play(Sfx::Built);
+            }
+        }
+        GameEvent::ChargeSet { at: p, ticks, .. } if seen(p.0, p.1) => crate::soundscape::charge(g.tick, *ticks, p.0, p.1),
+        GameEvent::Exited { id, carrier } => {
+            let roped = |c: &Entity| faultline_core::airborne(c) && crate::cat::def_of(c).is_some_and(|d| d["ropes"].as_i64().unwrap_or(0) > 0);
+            let down = g.entities.get(id).filter(|_| g.entities.get(carrier).is_some_and(roped));
+            if let Some(e) = down {
+                at(Sfx::Rope, e.x, e.z);
+            }
+        }
+        GameEvent::Raid { owner, at: p, beat } => {
+            use faultline_core::sim::raid::Beat;
+            let (x, z) = (p.0 as f32 / 1000.0, p.1 as f32 / 1000.0);
+            // Who called it knows; anybody else has to see the place.
+            let known = mine(*owner) || seen(p.0, p.1);
+            match beat {
+                Beat::Dark { .. } if known => play_at(Sfx::PowerDown, x, z),
+                Beat::Light if known => play_at(Sfx::PowerUp, x, z),
+                Beat::Jet { ticks, .. } => crate::soundscape::night_bomb(g.tick, *ticks, p.0, p.1),
+                // The flash is there at once, the sound has a way to go.
+                Beat::Struck { .. } if known => {
+                    let late = NIGHT_LAG + (p.0.unsigned_abs() % 7) as f32 * 0.04;
+                    play_at_later(Sfx::NightBomb, x, z, late);
+                    play_at_later(Sfx::NightJet, x, z, late + 0.9);
+                }
+                Beat::Ropes { .. } | Beat::Boarding { .. } => at(Sfx::RotorFlare, p.0, p.1),
+                Beat::Aboard { .. } => at(Sfx::StepStone, p.0, p.1),
+                Beat::Captive { victim, .. } => {
+                    if mine(*victim) {
+                        play(Sfx::Locked);
+                    } else if mine(*owner) {
+                        play(Sfx::Medal);
+                    }
+                }
+                _ => {}
             }
         }
         GameEvent::PowerActivated { id, x, z, .. } => crate::soundscape::strike(id, g.tick, *x, *z, m.speed as f32),

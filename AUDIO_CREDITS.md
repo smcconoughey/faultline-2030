@@ -5,7 +5,11 @@ from the recordings below: cut, cleaned of background, pitched, layered with
 each other and with synthesis, and levelled. Every one has been changed from
 its original. The music is credited elsewhere.
 
-Made entirely by synthesis, no recording: `ui-deny`, `ui-ready`, `rank-up`, `medal`, `multi`, `alert`, `incoming`, `foghorn`, `loop-base`, `cruise-pass`, `bomb-fall`, `drone-wave`.
+Made entirely by synthesis, no recording: `ui-deny`, `ui-ready`, `rank-up`, `medal`, `multi`, `alert`, `incoming`, `foghorn`, `loop-base`, `cruise-pass`, `bomb-fall`, `drone-wave`,
+`suppressed`, `minigun-down`, `rocket-pod`, `charge-beep`, `power-down`, `power-up`, `locked`.
+
+Built from effects of this list: `charge-blast` and `night-bomb` from `heavy-explosion`, `rope` from `step-stone`, `night-jet` from
+`loop-jet`, `loop-minigun` from `rifle`.
 
 ## US military footage (public domain)
 
@@ -31,11 +35,11 @@ imply or constitute DoW endorsement.**
 | C-Ram B-Roll (02.21.2024 240221-A-TA715-6383) | Staff Sgt. Ian Vega-Cerezo | Public domain (US government work) | https://www.dvidshub.net/video/914177 | aa-gun |
 | SEEK, STRIKE, DESTROY - Marines with Anti-Tank Training Company, 2nd Battalion, 24th Marines, 23rd Marine Regiment conduct TOW missile system and machine gun range B-ROLL (03.02.2024 240306-M-UQ888-1001) | Lance Cpl. Aaron TorresLemus, Marine Forces Reserve (MARFORRES) | Public domain (US government work) | https://www.dvidshub.net/video/914893 | atgm, far-mg, mg |
 | 2024 International Best Mortar Competition – 120mm Live Fire (04.11.2024 240411-A-UX237-5987) | Toygar Ayla, Fort Benning Public Affairs Office | Public domain (US government work) | https://www.dvidshub.net/video/919069 | mortar |
-| B-ROLL: US, Moroccan Troops Train for Urban Breach Demo (05.26.2024 240526-A-VH186-1001) | Staff Sgt. Christy Parker, U.S. Army Southern European Task Force, Africa | Public domain (US government work) | https://www.dvidshub.net/video/925976 | building-collapse, explosion, far-boom, far-heavy, heavy-explosion, impact-ballistic, impact-cruise, impact-hyper, vehicle-kill |
+| B-ROLL: US, Moroccan Troops Train for Urban Breach Demo (05.26.2024 240526-A-VH186-1001) | Staff Sgt. Christy Parker, U.S. Army Southern European Task Force, Africa | Public domain (US government work) | https://www.dvidshub.net/video/925976 | building-collapse, charge-blast, explosion, far-boom, far-heavy, heavy-explosion, impact-ballistic, impact-cruise, impact-hyper, night-bomb, vehicle-kill |
 | M777 Howitzer Live-Fire (05.15.2024 240515-M-KK895-1001) | Lance Cpl. Cara Castaneda, 3d Marine Division | Public domain (US government work) | https://www.dvidshub.net/video/926221 | artillery, far-artillery |
 | M1A2 Abrams Live Fire RLFC (Pacific Victor) (08.05.2024 240805-A-GN891-1001) | Sgt. Xavier Legarreta, 8th Army | Public domain (US government work) | https://www.dvidshub.net/video/932827 | cannon, far-cannon, tank-gun |
-| F-16C and F-35 Lightning II takeoff and landing (01.24.2025 250124-Z-XU318-1001) | Staff Sgt. Josiah Meece, 165th Airlift Wing | Public domain (US government work) | https://www.dvidshub.net/video/950518 | jet, jet-pass, loop-jet |
-| 3rd ABCT, 1st Armored Division Conducts Demolition Range (03.13.2025 250318-A-RE759-1001) | Spc. Kyle Kimble, 5th Mobile Public Affairs Detachment | Public domain (US government work) | https://www.dvidshub.net/video/955635 | armor-hit, building-collapse, explosion, far-boom, far-heavy, heavy-explosion, impact-ballistic, impact-bunker, impact-cruise, impact-hyper, vehicle-kill |
+| F-16C and F-35 Lightning II takeoff and landing (01.24.2025 250124-Z-XU318-1001) | Staff Sgt. Josiah Meece, 165th Airlift Wing | Public domain (US government work) | https://www.dvidshub.net/video/950518 | jet, jet-pass, loop-jet, night-jet |
+| 3rd ABCT, 1st Armored Division Conducts Demolition Range (03.13.2025 250318-A-RE759-1001) | Spc. Kyle Kimble, 5th Mobile Public Affairs Detachment | Public domain (US government work) | https://www.dvidshub.net/video/955635 | armor-hit, building-collapse, charge-blast, explosion, far-boom, far-heavy, heavy-explosion, impact-ballistic, impact-bunker, impact-cruise, impact-hyper, night-bomb, vehicle-kill |
 | U.S. Soldiers conduct Abrams Live Fire Training in Bulgaria (05.13.2025 250513-A-WB532-5743) | Sgt. Kourtney Nunnery, 5th Mobile Public Affairs Detachment | Public domain (US government work) | https://www.dvidshub.net/video/962491 | cannon, far-cannon, tank-gun |
 | B-Roll: Tenacious Archer 25 Patriot Live Fire Exercise Day One (08.19.2025 250819-A-TR140-2360) | Capt. Frank Spatt, 38th Air Defense Artillery Brigade | Public domain (US government work) | https://www.dvidshub.net/video/975009 | launch-cruise, sam |
 | Patriot Live Fire Exercise, 32d AAMDC (08.23.2025 250823-A-TA715-5762) | Sgt. Christian Morton, 32nd Army Air and Missile Defense Command | Public domain (US government work) | https://www.dvidshub.net/video/975591 | launch-ballistic, missile |
@@ -53,12 +57,23 @@ imply or constitute DoW endorsement.**
 | Former rail line, Jindřichovice pod Smrkem, Czechia - wind in the forest trees | john grzinich | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_37592_43037 | bed-forest |
 | Tall Grass Prairie - Wind blowing in the countryside during spring, Tall Grass Prairie, Oklahoma, USA | Felix BLUME | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_38613_44126 | bed-steppe |
 | Recordings in a Fatsia, Malvern, Worcestershire, UK - Wind Storm | david.j.pitt | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_52815_60335 | bed-winter |
+| Alfold Bypass, Cranleigh GU6 8JS, UK - chinook | johnmagner | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_55447_63382 | loop-chinook, rotor-flare |
 | Buryanek State Recreation Area - Camp Fire | Matt Todd | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_57170_65435 | impact-fire, loop-fire, vehicle-kill |
 | 2CX6+FR Corral, Chili - LCQA_AMB_CHAIHUÍN_BEACH_WAVES_MS MKH MATRICED | henry.yohann | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_58041_66542 | bed-surf |
 | Nørgårdvej 45, 7600 Struer, Danimarca - Bulldozer machine working | calamiagiuseppe07 | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_58348_66939 | loop-works |
 | 619 Chau. Laurent-Désiré Kabila, Lubumbashi, République démocratique du Congo - Road, cars and trucks. | Flavien Gillié | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_61568_70813 | bed-town |
 | dry hillside, parched wind | abyssence | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_67722_78391 | bed-desert |
 | Henderson County, North Carolina, United States - Dawn Chorus in a Forest | peterjnichols | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | https://archive.org/details/aporee_70023_81561 | bed-forest |
+
+## Other recordings on archive.org
+
+| Title | By | Licence | Source | Used in |
+|---|---|---|---|---|
+| Helicòpter | Albert Murillo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://archive.org/details/helicopter_202212 | loop-littlebird |
+| Marine One | Anon6116 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://archive.org/details/MarineOne_201604 | loop-blackhawk |
+
+`loop-littlebird` is not a recording of that type: it is a light helicopter played
+faster, with the sound of the blades added by synthesis; `loop-blackhawk` is a Marine One flight, slowed a little.
 
 ## OpenGameArt packs
 

@@ -857,7 +857,7 @@ impl Game {
             );
             let ok = terrain.as_ref().is_none_or(|t| {
                 let (cx, cz) = t.world_cell(nx, nz);
-                t.walkable_cell(cx, cz, e.spec.class == UnitClass::Infantry)
+                t.walkable_cell(cx, cz, commandos::foot_of(e))
                     && !blocked.blocked(cx, cz)
             });
             if ok {

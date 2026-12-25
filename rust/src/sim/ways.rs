@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::{walkable_with_buildings, BuildingGrid, VEHICLE_CLEARANCE};
-use crate::terrain::TerrainMap;
+use crate::terrain::{Foot, TerrainMap};
 
 /// Beyond this (thousandths of a cell) a path is led from the start.
 pub(super) const FAR: u64 = 120_000;
@@ -85,8 +85,8 @@ struct Known {
     /// The buildings it was measured with.
     serial: u64,
     ways: Vec<((i32, i32), i64, Rc<Way>)>,
-    /// For vehicles, for infantry.
-    land: [Option<Rc<Land>>; 2],
+    /// For vehicles, for infantry, for swimmers.
+    land: [Option<Rc<Land>>; 3],
     /// Per clearance.
     steps: Vec<(i64, Vec<u16>)>,
 }
@@ -97,7 +97,7 @@ impl Known {
             self.blockers = terrain.blockers().to_vec();
             self.serial = buildings.serial;
             self.ways.clear();
-            self.land = [None, None];
+            self.land = [None, None, None];
             self.steps.clear();
         }
     }
@@ -124,10 +124,15 @@ impl Lead {
 
 /// The way from about `from` to about `goal`: along streets with room for the
 /// biggest if there is one.
-pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), infantry: bool) -> Option<Lead> {
-    let needs: &[i64] = if infantry { &[500] } else { &[ROOMY, VEHICLE_CLEARANCE] };
+pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), foot: Foot) -> Option<Lead> {
+    // A number of their own keeps the swimmers' ways apart from the others'.
+    let needs: &[i64] = match foot {
+        Foot::Wheels => &[ROOMY, VEHICLE_CLEARANCE],
+        Foot::Boots => &[500],
+        Foot::Fins => &[501],
+    };
     needs.iter().find_map(|&need| {
-        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, infantry);
+        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, foot);
         let near = |c: (i32, i32), reach: i32| {
             (0..=reach).find_map(|r| {
                 (-r..=r)
@@ -168,26 +173,26 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32
 }
 
 /// Whether ground leads from one cell to another, about.
-pub(super) fn joined(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), infantry: bool) -> bool {
-    let land = land(terrain, buildings, infantry);
+pub(super) fn joined(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), foot: Foot) -> bool {
+    let land = land(terrain, buildings, foot);
     let part = |c, reach| land.near(c, reach, |p| p != 0).map(|q| land.at(q));
     part(from, 8).is_some_and(|p| part(goal, 14) == Some(p))
 }
 
-fn land(terrain: &TerrainMap, buildings: &BuildingGrid, infantry: bool) -> Rc<Land> {
-    let need = if infantry { 500 } else { VEHICLE_CLEARANCE };
+fn land(terrain: &TerrainMap, buildings: &BuildingGrid, foot: Foot) -> Rc<Land> {
+    let need = if foot == Foot::Wheels { VEHICLE_CLEARANCE } else { 500 };
     KNOWN.with(|k| {
         let k = &mut *k.borrow_mut();
         k.refresh(terrain, buildings);
-        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, infantry);
-        k.land[usize::from(infantry)].get_or_insert_with(|| Rc::new(parts(terrain.n as i32, &open))).clone()
+        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, foot);
+        k.land[foot as usize].get_or_insert_with(|| Rc::new(parts(terrain.n as i32, &open))).clone()
     })
 }
 
 /// Where to head from `from` for a goal no ground leads to: the closest that
 /// can be got to it. None when there is a way.
-pub(super) fn ashore(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), infantry: bool) -> Option<(i32, i32)> {
-    let land = land(terrain, buildings, infantry);
+pub(super) fn ashore(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), foot: Foot) -> Option<(i32, i32)> {
+    let land = land(terrain, buildings, foot);
     let mine = land.at(land.near(from, 8, |p| p != 0)?);
     if land.near(goal, 14, |p| p != 0).is_some_and(|q| land.at(q) == mine) {
         return None;

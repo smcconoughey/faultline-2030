@@ -6,7 +6,7 @@
 //! cloud of small ones.
 use crate::weather::Cover;
 use faultline_core::DamageKind;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -159,6 +159,10 @@ struct Shot {
     trail: u64,
     /// Rounds without tracer are not seen.
     seen: bool,
+    /// Width of its line, and its length.
+    line: (f32, f32),
+    /// Whether its hit shows: of a stream only some do.
+    hits: bool,
 }
 
 impl Shot {
@@ -186,6 +190,7 @@ struct Look {
 }
 const MISSILE: Look = Look { c: [0.86, 0.85, 0.83], a: 0.85, w: (0.5, 2.6), life: 4.6 };
 const ROCKET: Look = Look { c: [0.80, 0.77, 0.72], a: 0.95, w: (1.0, 5.4), life: 6.5 };
+const HYDRA: Look = Look { c: [0.88, 0.87, 0.85], a: 0.7, w: (0.16, 0.95), life: 1.3 };
 const VAPOUR: Look = Look { c: [0.97, 0.98, 1.0], a: 0.4, w: (0.10, 0.5), life: 0.9 };
 const SHELL: Look = Look { c: [0.80, 0.79, 0.78], a: 0.4, w: (0.16, 0.6), life: 1.3 };
 const SOOT: Look = Look { c: [0.13, 0.12, 0.115], a: 0.85, w: (0.4, 2.0), life: 1.4 };
@@ -238,6 +243,7 @@ impl Limp {
 #[derive(Clone, Copy)]
 enum Cue {
     Muzzle(Volley),
+    Pod(Volley),
     /// The fireball rolling up into smoke.
     Soot(Vec3, f32),
     /// Ammunition going off inside a hull.
@@ -378,6 +384,8 @@ pub struct Fx {
     pub world: Option<Arc<crate::assets3d::World>>,
     pub soil: Option<[f32; 3]>,
     pub cover: Option<(Cover, [f32; 3])>,
+    /// Rotors that have stirred up the ground this frame.
+    washes: u8,
 }
 
 const MAX: usize = 3600;
@@ -670,7 +678,13 @@ impl Fx {
             let weave = if matches!(v.kind, D::Missile | D::Rocket) { 0.22 } else { 0.0 };
             // Not every round is a tracer.
             let seen = !matches!(v.kind, D::Bullet | D::None) || if v.inf { self.rnd(0.0, 1.0) < 0.45 } else { i != 1 };
-            self.shots.push(Shot { v, t: -wait, dur, arc, weave, trail: self.count, seen });
+            let line = match v.kind {
+                D::Cannon => (0.3, 8.5),
+                D::Autocannon => (0.17, 4.6),
+                _ if v.inf => (0.075, 2.6),
+                _ => (0.095, 3.4),
+            };
+            self.shots.push(Shot { v, t: -wait, dur, arc, weave, trail: self.count, seen, line, hits: true });
         }
         // The line of a shell hangs in the air a moment, or it is over before
         // anyone sees who shot at whom. It covers what is behind it a little,
@@ -684,6 +698,128 @@ impl Fx {
             let far = if self.eye == Vec3::ZERO { 1.0 } else { ((v.from - self.eye).length() / 100.0).clamp(1.0, 2.0) };
             let way = if v.dark { way.clamp_length_max(8.0) } else { way };
             self.put(Kind::Beam, v.to - way * 0.5, way, life, w * far, w * far * 0.5, v.tracer.map(|c| c * 0.7), a, 0.0, 0.0, 0.8);
+        }
+    }
+
+    /// A shot by a helicopter's own weapons or by someone with a suppressed
+    /// rifle, else as `fired`. `craft`: its guns, its pods and its shots so far.
+    pub fn arms(&mut self, v: Volley, who: &str, craft: Option<([Option<[Vec3; 2]>; 2], u32)>) {
+        let Some(([guns, pods], shots)) = craft else {
+            return if matches!(who, "c_delta" | "c_seal") { self.hushed(v) } else { self.fired(v) };
+        };
+        match (v.kind, guns, pods) {
+            // Bursts of a good half second, both guns at once.
+            (DamageKind::Bullet, Some(guns), _) => {
+                if shots % 11 < 7 {
+                    for (i, from) in guns.into_iter().enumerate() {
+                        self.stream(Volley { from, scar: v.scar.filter(|_| i == 0), ..v }, 0.1);
+                    }
+                }
+            }
+            // Two at a time, one from each side.
+            (DamageKind::Rocket, _, Some(pods)) if v.round == 0 => {
+                for (i, from) in pods.into_iter().enumerate() {
+                    let k = i as f32;
+                    self.rocket(Volley { from, to: v.to + self.any().with_y(0.0) * k * 1.3, splash: v.splash * (1.0 - 0.4 * k), scar: v.scar.filter(|_| i == 0), ..v }, 0.11 * k);
+                }
+            }
+            _ => self.fired(v),
+        }
+    }
+
+    /// A minigun: a thin line of rounds, one close behind the other, walking
+    /// a little over the target. `secs` is how long this piece of it lasts.
+    pub fn stream(&mut self, v: Volley, secs: f32) {
+        let way = v.to - v.from;
+        let (d, dist) = (way.normalize_or(Vec3::Z), way.length());
+        let dur = (dist / 260.0).max(0.03);
+        let near = if self.eye == Vec3::ZERO { 60.0 } else { (v.from - self.eye).length() };
+        // Far off fewer and longer ones make the same line.
+        let gap = if near > 70.0 { 0.022 } else { 0.014 };
+        let n = (secs / gap).ceil().clamp(1.0, 14.0) as usize;
+        let walk = |t: f32| Vec3::new((t * 7.3).sin(), 0.0, (t * 5.9).cos()) * 0.55;
+        for i in 0..n {
+            let wait = i as f32 * gap;
+            let mut v = Volley { tracer: v.tracer.map(|c| c * 1.35), ..v };
+            v.to += walk(self.time + wait) + self.any() * 0.22;
+            v.scar = v.scar.take().filter(|_| i == 0);
+            if i % 4 == 0 {
+                self.later.push((wait, Cue::Muzzle(v)));
+            }
+            self.count += 1;
+            self.shots.push(Shot { v, t: -wait, dur, arc: 0.0, weave: 0.0, trail: self.count, seen: true, line: (0.048, gap * 260.0 * 0.85), hits: i % 3 == 0 });
+        }
+        if !v.dark && self.rnd(0.0, 1.0) < 0.35 {
+            self.smoke(v.from + d * 0.3, d * 1.2 + Vec3::Y * 0.3, 0.9, 0.2, 0.8, [0.8, 0.79, 0.77], 0.22, 0.2, 1.5);
+        }
+    }
+
+    /// Someone firing out of a helicopter's door: a short burst with every
+    /// round showing, so that it reads from the height the game is played at.
+    pub fn door(&mut self, v: Volley) {
+        let dur = ((v.to - v.from).length() / 200.0).max(0.04);
+        self.spark(&v);
+        for i in 0..3 {
+            let mut v = v;
+            if i > 0 {
+                v.scar = None;
+                v.to += self.any() * 0.45;
+            }
+            self.count += 1;
+            self.shots.push(Shot { v, t: -0.035 * i as f32, dur, arc: 0.0, weave: 0.0, trail: self.count, seen: true, line: (0.18, 4.5), hits: true });
+        }
+    }
+    fn spark(&mut self, v: &Volley) {
+        if v.dark {
+            return;
+        }
+        let (d, s) = ((v.to - v.from).normalize_or(Vec3::Z), self.rnd(0.9, 1.1));
+        self.jet(v.from, d, 1.2 * s, 0.55 * s, 0.18, 1.3);
+        // This one also throws a little light on the hull; the flame outlasts it.
+        self.star(v.from + d * 0.2, 1.2 * s, 0.13, [1.0, 0.66, 0.3]);
+    }
+
+    /// A suppressed rifle: a wisp of gas, and a tracer now and then.
+    pub fn hushed(&mut self, v: Volley) {
+        let way = v.to - v.from;
+        let (d, dur) = (way.normalize_or(Vec3::Z), (way.length() / 240.0).max(0.03));
+        for i in 0..1 + self.few(v.from, 0.9).min(1) {
+            let wait = i as f32 * 0.1;
+            let mut v = v;
+            v.tracer = v.tracer.map(|c| c * 0.55);
+            if i > 0 {
+                v.scar = None;
+                v.to += self.any() * 0.4;
+            }
+            self.count += 1;
+            let seen = self.rnd(0.0, 1.0) < 0.3;
+            self.shots.push(Shot { v, t: -wait, dur, arc: 0.0, weave: 0.0, trail: self.count, seen, line: (0.05, 2.0), hits: true });
+        }
+        if !v.dark {
+            self.jet(v.from, d, 0.32, 0.14, 0.04, 0.8);
+            self.smoke(v.from + d * 0.15, d * 1.1 + Vec3::Y * 0.2, 0.6, 0.1, 0.45, [0.82, 0.81, 0.79], 0.2, 0.2, 1.8);
+        }
+    }
+
+    /// Small unguided rockets out of a pod: a quick flame and a short thread of smoke.
+    pub fn rocket(&mut self, v: Volley, wait: f32) {
+        let dur = ((v.to - v.from).length() / 68.0).max(0.05);
+        self.count += 1;
+        self.shots.push(Shot { v, t: -wait, dur, arc: 0.012, weave: 0.12, trail: self.count, seen: true, line: (0.0, 0.0), hits: true });
+        self.later.push((wait, Cue::Pod(v)));
+    }
+
+    /// The pod as one leaves it: flame and gas out of the back.
+    fn pod(&mut self, v: Volley) {
+        if v.dark {
+            return;
+        }
+        let (p, d) = (v.from, (v.to - v.from).normalize_or(Vec3::Z));
+        self.jet(p - d * 0.9, -d, 1.9, 0.7, 0.12, 1.2);
+        self.star(p + d * 0.1, 0.9, 0.06, [1.0, 0.72, 0.38]);
+        for k in 0..2 {
+            let (l, s) = (self.rnd(0.6, 1.1), self.rnd(1.3, 1.9));
+            self.smoke(p - d * (1.0 + k as f32 * 0.7), -d * (3.0 + 3.0 * k as f32) + self.any() * 0.4, l, 0.4, s, [0.85, 0.84, 0.81], 0.4, 0.2, 2.2);
         }
     }
 
@@ -1050,6 +1186,7 @@ impl Fx {
     fn cue(&mut self, c: Cue) {
         match c {
             Cue::Muzzle(v) => self.muzzle(v),
+            Cue::Pod(v) => self.pod(v),
             Cue::Soot(p, s) => {
                 // Less its own dust.
                 self.murk = (self.murk(p) - 0.9).max(0.0);
@@ -1352,29 +1489,30 @@ impl Fx {
         }
     }
 
-    /// Air beaten down by a rotor `h` over the ground at `p`: dust, snow or
-    /// spray driven out in a ring.
-    pub fn downwash(&mut self, p: Vec3, h: f32, r: f32, dt: f32) {
-        let near = (1.0 - (h - 1.0) / 13.0).clamp(0.0, 1.0);
-        if near < 0.05 {
+    /// Air beaten down by a rotor of radius `r` close over the ground at `p`:
+    /// flat rings of dust, snow or foam running out from under it. `k` 0-1 how
+    /// hard. Nothing stands up in it, so that it hides nobody.
+    pub fn downwash(&mut self, p: Vec3, r: f32, k: f32, dt: f32) {
+        // Three at once are enough.
+        if k < 0.05 || self.washes >= 3 {
             return;
         }
+        self.washes += 1;
         let (land, dust) = self.land(p);
-        let k = match land {
-            Land::Paved => 0.4,
-            Land::Water => 0.8,
-            _ => 1.0,
-        } * near;
-        for _ in 0..self.few(p, dt * 4.5) {
-            let l = self.rnd(1.0, 1.6);
-            let o = self.out() * r * 0.3;
-            let swirl = self.rnd(1.2, 2.4);
-            self.put(Kind::Skirt, p + o + Vec3::Y * 0.15, Vec3::ZERO, l, r * 1.6, r * self.rnd(4.2, 5.4), dust, 0.75 * k, 0.0, 0.0, swirl);
-        }
-        for _ in 0..self.few(p, dt * 7.0 * k) {
-            let o = self.out();
-            let l = self.rnd(0.9, 1.7);
-            self.smoke(p + o * r * self.rnd(0.9, 1.4) + Vec3::Y * 0.3, o * self.rnd(4.0, 7.5) + Vec3::Y * 0.5, l, r * 0.4, r * 1.3, dust, 0.5 * k, 0.0, 1.7);
+        let water = land == Land::Water;
+        let a = match land {
+            Land::Water => 0.24,
+            Land::Paved => 0.08,
+            Land::Snow => 0.28,
+            // Grass holds on to its soil.
+            Land::Soil if !matches!(self.cover, Some((Cover::Sand | Cover::Ash, _))) => 0.26,
+            Land::Soil => 0.28,
+        };
+        let c = if water { dust } else { mix(dust, [0.95, 0.89, 0.79], 0.45) };
+        for _ in 0..self.few(p, dt * 4.0) {
+            let (l, s) = (self.rnd(1.4, 1.9), r * self.rnd(2.9, 3.7));
+            let x = if water { -1.0 } else { self.rnd(0.4, 1.0) };
+            self.put(Kind::Skirt, p + Vec3::Y * 0.13, Vec3::ZERO, l, r, s, c, a * k, 0.0, 0.0, x);
         }
     }
 
@@ -1390,6 +1528,13 @@ impl Fx {
         line(-0.2, len * flick, 0.75, [0.75 * k + 0.12, 0.28 * k + 0.05, 0.10 * k + 0.02]);
         line(-0.2, len * 0.6, 0.36, [1.1 * k + 0.1, 0.75 * k + 0.05, 0.9 * k + 0.02]);
         self.now.push(Sprite { pos: [p.x, p.y, p.z, 1.1], col: [0.9 * k + 0.2, 0.4 * k + 0.08, 0.16 * k + 0.02, 0.0], axis: [0.0, 0.0, 0.0, 1.0], side: [0.0, 0.3, 0.0, 0.0] });
+    }
+
+    /// A helicopter's engine outlet: a dull glow deep in the pipe, no flame.
+    pub fn turbine(&mut self, p: Vec3, d: Vec3) {
+        let k = 0.9 + 0.1 * (self.time * 31.0 + p.x).sin();
+        let q = p + d * 0.05;
+        self.now.push(Sprite { pos: [q.x, q.y, q.z, 0.34], col: [0.34 * k, 0.1 * k, 0.03, 0.0], axis: [0.0, 0.0, 0.0, 1.0], side: [0.0, 0.3, 0.0, 0.0] });
     }
 
     /// Vapour off a wingtip in a hard turn; `key` tells tips apart.
@@ -1601,6 +1746,7 @@ impl Fx {
     /// Advance everything by `dt`; `ground` gives the height of the surface under a point.
     pub fn update(&mut self, dt: f32, ground: impl Fn(Vec3) -> f32) {
         self.time += dt;
+        self.washes = 0;
         let mut due = Vec::new();
         self.later.retain_mut(|(t, c)| {
             *t -= dt;
@@ -1726,12 +1872,10 @@ impl Fx {
             match s.v.kind {
                 _ if s.hidden() => {}
                 D::Bullet | D::Autocannon | D::None | D::Cannon if s.seen && (!done || s.t - dt <= 0.0) => {
-                    let (w, len): (f32, f32) = match s.v.kind {
-                        D::Cannon => (0.3, 8.5),
-                        D::Autocannon => (0.17, 4.6),
-                        _ if s.v.inf => (0.075, 2.6),
-                        _ => (0.095, 3.4),
-                    };
+                    let (w, len) = s.line;
+                    // There and gone within one slow frame: spread along the way, or
+                    // a stream would be a bundle at its end.
+                    let at = if done && s.line.0 < 0.05 { s.at(s.dur * (s.trail as f32 * 0.618).fract()) } else { at };
                     // The head is the round; the rest is where it just was.
                     let len = len.min((at - s.v.from).length() + 0.6);
                     let c = s.v.tracer.map(|c| c * if s.v.kind == D::Cannon { 1.5 } else { 1.1 });
@@ -1739,8 +1883,10 @@ impl Fx {
                     self.now.push(Sprite { pos: [q.x, q.y, q.z, w], col: [c[0], c[1], c[2], 0.5], axis: [d.x * len, d.y * len, d.z * len, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
                 }
                 D::Missile | D::Rocket | D::Sam | D::Thermo => {
-                    let big = matches!(s.v.kind, D::Rocket | D::Thermo);
-                    let k = if big { 1.7 } else { 1.0 };
+                    // Out of a helicopter's pod (`rocket`).
+                    let small = s.line.0 == 0.0;
+                    let big = !small && matches!(s.v.kind, D::Rocket | D::Thermo);
+                    let k = if small { 0.5 } else if big { 1.7 } else { 1.0 };
                     let fl = d * 1.7 * k;
                     let q = at - fl * 0.5;
                     self.now.push(Sprite { pos: [q.x, q.y, q.z, 0.42 * k], col: [1.5, 0.95, 0.42, 0.0], axis: [fl.x, fl.y, fl.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
@@ -1749,7 +1895,7 @@ impl Fx {
                     let steps = ((at - was).length() / 3.0).clamp(1.0, 6.0) as usize;
                     for i in 1..=steps {
                         let q = s.at(s.t - dt * (1.0 - i as f32 / steps as f32));
-                        self.lay(s.trail, q - d * 0.8 * k, if big { ROCKET } else { MISSILE });
+                        self.lay(s.trail, q - d * 0.8 * k, if small { HYDRA } else if big { ROCKET } else { MISSILE });
                     }
                 }
                 D::Arty | D::Bomb => {
@@ -1766,7 +1912,7 @@ impl Fx {
                 }
                 _ => {}
             }
-            if done {
+            if done && s.hits {
                 let mut v = s.v;
                 if v.hit != Hit::Air && v.scar.is_none() {
                     let gy = ground(v.to);
@@ -2311,7 +2457,7 @@ pub mod dev {
                         "hurt1" => fx.limp(9001, p + Vec3::Y * 1.6, 0.4, 1.8, false, dt),
                         "hurt2" => fx.limp(9002, p + Vec3::Y * 1.6, 0.1, 1.8, false, dt),
                         "burn" => fx.hurt(0, p + Vec3::Y * s, 0.15, dt),
-                        "wash" => fx.downwash(p, s, 3.0, dt),
+                        "wash" => fx.downwash(p, 3.0, 1.0, dt),
                         _ => {}
                     }
                 }

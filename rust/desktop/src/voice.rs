@@ -27,6 +27,7 @@
 //! lines. `FL_VOICE_LOG=1` prints each line as it is spoken.
 
 use crate::{audio, cat, prefs, soundtrack, theme, Match, MsgKind};
+use faultline_core::sim::raid::Beat;
 use faultline_core::{Command, Entity, EntityId, EntityKind, Faction, GameEvent, Order, TICKS_PER_SECOND};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -270,8 +271,8 @@ impl Booth {
         }
         let slew = |now: f32, to: f32| now + (to - now) / (if to < now { 0.05 } else { 0.35 } * rate);
         self.dip = (slew(self.dip.0, want.0), slew(self.dip.1, want.1));
-        // Units make way for the commander like every other sound out there.
-        (field.map(|f| (out + f * self.dip.0) * self.cur), self.dip.0, self.dip.1)
+        // Units make way for the commander, more than any other sound out there.
+        (field.map(|f| (out + f * self.dip.0 * self.dip.0) * self.cur), self.dip.0, self.dip.1)
     }
 }
 
@@ -290,9 +291,15 @@ struct Rule {
 fn rule(when: &str) -> Rule {
     let (rank, keep, gap) = match when {
         "victory" | "defeat" | "over" => (4, 30.0, 0.0),
-        "in_missile" | "in_hyper" | "in_bomber" | "in_drones" | "in_airborne" | "in_guns" => (3, 5.0, 20.0),
+        "in_missile" | "in_hyper" | "in_bomber" | "in_drones" | "in_airborne" | "in_raid" | "in_guns" => (3, 5.0, 20.0),
         "base_attack" => (3, 6.0, 20.0),
         "super_enemy" => (3, 12.0, 5.0),
+        // A night raid: at our own headquarters, then our own raiders.
+        "raided" => (3, 6.0, 20.0),
+        "raid_taken" => (3, 8.0, 5.0),
+        "raid_locked" | "raid_paid" | "raid_got" | "raid_lost" | "raid_back" => (2, 10.0, 5.0),
+        "raid_hold" => (2, 4.0, 20.0),
+        "raid_home" => (1, 3.0, 5.0),
         "ally_attack" => (2, 6.0, 30.0),
         "super_ready" | "built_super" => (2, 15.0, 5.0),
         "points_theirs" => (2, 15.0, 5.0),
@@ -321,7 +328,7 @@ fn tires(when: &str) -> bool {
 /// Still said with the announcer on "Warnings only".
 fn warning(when: &str) -> bool {
     rule(when).rank >= 3
-        || matches!(when, "ally_attack" | "hacked" | "building_lost" | "derrick_lost" | "site_lost" | "low_power" | "points_theirs" | "upkeep")
+        || matches!(when, "raid_locked" | "raid_lost" | "ally_attack" | "hacked" | "building_lost" | "derrick_lost" | "site_lost" | "low_power" | "points_theirs" | "upkeep")
 }
 
 /// Lines about the same thing share a gap and a place in the queue.
@@ -339,6 +346,7 @@ fn told_by_units(when: &str) -> (u8, f32, bool) {
     match when {
         "lost" => (6, 30.0, true),
         "fire" => (5, 40.0, true),
+        "charge" => (5, 8.0, true),
         "taken" => (4, 20.0, false),
         "rank" => (2, 60.0, false),
         "ready" => (1, 30.0, false),
@@ -579,7 +587,9 @@ impl Desk {
                 Some(s) => age(s.until) > if rank < 2 { 4.0 } else { 0.3 },
                 None => true,
             };
-            if go {
+            // Whoever is answering finishes, unless it can't wait.
+            let free = rank >= 3 || self.talked.is_none_or(|t| Instant::now() >= t);
+            if go && free {
                 let l = self.queue.remove(i);
                 self.speak(m, l.when, l.rank);
             }
@@ -624,13 +634,16 @@ impl Desk {
         }
         let Some((id, key)) = spokesman(m, ids, when) else { return false };
         let rest = match (when, self.obeyed) {
-            ("move", None) if self.hailed.is_some_and(|t| age(t) < HAIL) => return true,
+            ("move", None) if self.hailed.is_some_and(|t| age(t) < HAIL) => f32::INFINITY,
             ("move", Some("move")) => MARCH,
             ("select", _) | ("move" | "capture", Some(_)) => REST,
             (_, Some(last)) if last == when => REST,
             _ => 0.0,
         };
         if self.answered.is_some_and(|t| age(t) < rest) {
+            if when == "move" {
+                audio::play(audio::Sfx::Key);
+            }
             return true;
         }
         let replies = |t: &Talk| matches!(t.when, "select" | "move" | "capture" | "attack" | "work");
@@ -694,6 +707,13 @@ fn has(d: &Value, list: &str, tag: &str) -> bool {
 
 /// The class of voice a unit has.
 fn class(d: &Value) -> &'static str {
+    // These have a voice of their own.
+    match cat::s(d, "id") {
+        "c_delta" => return "delta",
+        "c_seal" => return "seal",
+        "c_littlebird" => return "littlebird",
+        _ => {}
+    }
     let mk = cat::s(d, "mk");
     let w = &d["w"];
     let kind = cat::s(w, "type");
@@ -821,6 +841,7 @@ fn strike(id: &str) -> Option<&'static str> {
         "mop" | "carpet" | "strike" | "paveway" => "in_bomber",
         "shahedwave" | "swarm" | "kamikazes" | "lancets" => "in_drones",
         "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" => "in_airborne",
+        "nightraid" => "in_raid",
         "barrage" | "mortars" | "firestorm" | "kn25salvo" => "in_guns",
         _ => return None,
     })
@@ -874,6 +895,7 @@ fn field(m: &Match, ev: &GameEvent) {
             (alike.or_else(|| nearest(m, *at, 25.0, |_| true)), "lost")
         }
         GameEvent::Promoted { owner, id, vet, .. } if mine(owner) && *vet >= 2 => (g.entities.get(id).filter(|e| talks(m, e)), "rank"),
+        GameEvent::ChargeSet { by, .. } => (g.entities.get(by).filter(|e| talks(m, e)), "charge"),
         GameEvent::ObjectiveCaptured { id, owner } if mine(owner) => {
             let Some(o) = g.objectives.iter().find(|o| o.id == *id) else { return };
             let took = |e: &Entity| matches!(e.order, Order::Capture { objective } if objective == *id);
@@ -933,6 +955,19 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
         }
         GameEvent::Hacking { victim, .. } | GameEvent::Uplinked { victim, .. } if mine(*victim) => "hacked",
         GameEvent::Defeated { owner } if !ally(*owner) => "enemy_out",
+        GameEvent::Raid { owner, beat, .. } => match beat {
+            Beat::Holding { victim, .. } if mine(*victim) => "raided",
+            Beat::Prisoner { victim } if mine(*victim) => "raid_taken",
+            Beat::Captive { victim, .. } if mine(*victim) => "raid_locked",
+            _ if !mine(*owner) => return,
+            Beat::Return { .. } => "raid_back",
+            Beat::Holding { .. } => "raid_hold",
+            Beat::Prisoner { .. } => "raid_got",
+            Beat::Captive { .. } => "raid_paid",
+            Beat::Home { .. } => "raid_home",
+            Beat::Lost { .. } => "raid_lost",
+            _ => return,
+        },
         GameEvent::PowerActivated { owner, id, x, z } => {
             let Some(kind) = strike(id) else { return };
             if mine(*owner) {
@@ -945,7 +980,7 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                 return;
             } else {
                 // What has no warning on screen is called out only if seen.
-                let warned = cat::power(id).is_some_and(|p| p.get("dmg").is_some());
+                let warned = cat::power(id).is_some_and(|p| p.get("dmg").is_some() || p.get("warn").is_some());
                 if !warned && !g.sees_point(team, *x, *z) {
                     return;
                 }

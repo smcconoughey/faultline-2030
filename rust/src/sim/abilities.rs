@@ -171,7 +171,8 @@ impl Game {
             .detected
             .iter()
             .any(|&(t, until)| t == team && until > self.tick);
-        since_fired > quiet && !detected
+        // A suppressed rifle gives nobody away; whoever is near enough hears it.
+        (since_fired > quiet || has(def, "quiet")) && !detected
     }
 
     /// Mark concealed units that detectors or close enemies can find. Runs
@@ -220,8 +221,13 @@ impl Game {
                     }
                 }
             }
-            let infil = number(def, "infil") * 1000.0;
+            let mut infil = number(def, "infil") * 1000.0;
             if infil > 0.0 {
+                if has(def, "quiet") && e.fired_at.is_some_and(|t| self.tick.saturating_sub(t) < 3 * TPS) {
+                    infil = number(def, "quiet") * 1000.0;
+                } else if e.tac.swimming {
+                    infil = f64::min(infil, 5000.0);
+                }
                 for t in self.entities.values() {
                     if teams[t.owner] != team
                         && t.kind == EntityKind::Unit

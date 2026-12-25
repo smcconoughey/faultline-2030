@@ -46,6 +46,8 @@ enum W {
     /// Hellfire or Brimstone.
     Atgm,
     Harm,
+    /// From a jet nobody hears before it hits.
+    Unseen,
     /// Canister spreading a fuel cloud (for show; the blast is `Fuel`).
     Canister,
     Fuel,
@@ -79,6 +81,7 @@ fn weapon(id: &str) -> Option<(W, usize)> {
         "dronestrike" => (W::Atgm, 3),
         "brimstone" => (W::Atgm, 6),
         "harm" => (W::Harm, 6),
+        "nightraid" => (W::Unseen, 3),
         "firestorm" => (W::Fuel, 9),
         _ => return None,
     })
@@ -100,6 +103,7 @@ fn flight(w: W) -> f32 {
         W::Decoy => 1.2,
         W::Atgm => 0.75,
         W::Harm => 1.6,
+        W::Unseen => 0.4,
         W::Canister => 1.1,
         W::Fuel | W::Burn | W::Charge => 0.0,
     }
@@ -307,6 +311,7 @@ pub struct Strikes {
     pub pads: crate::launch::Pads,
     /// Missiles on their way up out of a base.
     pub lifts: crate::liftoff::Lifts,
+    pub raid: crate::raids::Staging,
     acts: Vec<(f32, Act, Vec3, f32, Vec2, bool)>,
     /// Aircraft so far.
     flown: u32,
@@ -408,6 +413,7 @@ impl Round {
             W::Bunker => self.to + back * 18.0 * d + Vec3::Y * 48.0 * (1.0 - u * u),
             W::Shell => slant(110.0, 60.0, 0.55),
             W::Mortar => slant(42.0, 10.0, 0.22),
+            W::Unseen => slant(150.0, 90.0, 0.35),
             W::Rocket => slant(85.0, 60.0, 0.7),
             W::Decoy => slant(62.0, 34.0, 0.9),
             W::Atgm => self.to + (back * 62.0 + side * ((self.i % 3) as f32 - 1.0) * 14.0) * d + Vec3::Y * 34.0 * d.powf(0.85),
@@ -515,6 +521,7 @@ impl Strikes {
             fx.shine.push(([s.at.x, s.at.y, s.at.z, s.reach], [s.col[0] * k, s.col[1] * k, s.col[2] * k, k]));
         }
         fx.open = false;
+        self.raid.frame(fx, v, events, sdt, self.night);
         self.swarm(fx, v, sdt);
     }
 
@@ -908,7 +915,7 @@ impl Strikes {
             let mut best: Option<(usize, f32)> = None;
             for (i, c) in self.calls.iter().enumerate() {
                 let d = (c.at - q).length();
-                if c.team == team && c.n < c.of && (c.w == W::Harm) == target.is_some() && d <= c.r * 1.3 + 32.0 && best.is_none_or(|b| d < b.1) {
+                if c.team == team && c.n < c.of && matches!(c.w, W::Harm | W::Unseen) == target.is_some() && d <= c.r * 1.3 + 32.0 && best.is_none_or(|b| d < b.1) {
                     best = Some((i, d));
                 }
             }
@@ -997,6 +1004,7 @@ fn trail(w: W) -> Trail {
         // Low-smoke motors: a thin grey line.
         W::Atgm => Trail { streak: (0.2, 0.04, HOT), smoke: (0.22, 1.3, 1.5, [0.8, 0.8, 0.79], 0.55), glow: 1.1 },
         W::Harm => Trail { streak: (0.3, 0.05, HOT), smoke: (0.4, 2.2, 2.0, WHITE, 0.6), glow: 1.6 },
+        W::Unseen => Trail { streak: (0.13, 0.05, [0.9, 0.86, 0.8]), smoke: NONE, glow: 0.0 },
         W::Canister => Trail { streak: (0.5, 0.05, HOT), smoke: (0.7, 3.2, 2.0, WHITE, 0.7), glow: 2.2 },
         _ => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0 },
     }
@@ -1909,6 +1917,7 @@ impl Strikes {
         });
         let (lum, secs) = match s.w {
             W::Fuel => (110.0, 1.5),
+            W::Unseen => (130.0, 0.7),
             W::Scud => (110.0, 0.8),
             W::Ballistic | W::Hwasong | W::Glide | W::Rods => (110.0, 0.45),
             W::Rocket | W::Storm | W::Bunker | W::Canister => (0.0, 0.0),
@@ -2103,6 +2112,26 @@ impl Strikes {
                 k.smoke(p + Vec3::Y * r * 0.4, r * 0.5, 7, 0.2, 4.5);
                 k.haze(p, r * 0.7, 2);
                 k.scorch(p, r * 0.8);
+            }
+            W::Unseen => {
+                // Out of a black sky onto a launcher with its missiles still
+                // on: one hard flash, then they cook off and it burns on.
+                let r = r.max(5.5);
+                k.flash(p, r * 1.25, [1.0, 0.93, 0.8]);
+                k.shock(p, r * 1.2, 0.36, 0.85);
+                k.dome(p, r * 0.75, 0.24, 0.35);
+                k.fire(p, r * 0.6, 13, 1.0, 1.5, 1.0, Vec3::ZERO);
+                k.column(p, r * 0.24, r * 1.9, 9);
+                k.wall(p, r, 14, 2.4, 0.5);
+                k.clods(p, r * 1.2, 12);
+                k.smoke(p, r * 0.7, 7, 0.1, 6.5);
+                k.sparks(p, r * 1.3, 26, EMBER);
+                k.scorch(p, r * 0.85);
+                self.left.push(Left { at: Vec2::new(p.x, p.z), r: 4.2, till: now + 28.0, own: s.own });
+                for (i, late) in [0.55, 0.95, 1.7].into_iter().enumerate() {
+                    let o = flat(Vec2::from_angle(hash(s.i, i) * TAU)) * r * 0.3;
+                    self.acts.push((now + late + 0.2 * hash(i, s.i), Act::Pop, p + o, 2.6, s.dir, s.own));
+                }
             }
             W::Harm => {
                 // Bursts over the radar and rakes it with fragments.
@@ -2464,7 +2493,7 @@ pub mod dev {
     }
 
     /// Give `seat` the power, charged, with the buildings it hangs on.
-    fn ready(g: &mut faultline_core::Game, seat: usize, id: &str) {
+    pub fn ready(g: &mut faultline_core::Game, seat: usize, id: &str) {
         let Some(p) = g.players.get_mut(seat) else { return };
         p.credits += 50_000;
         p.rank = 2;

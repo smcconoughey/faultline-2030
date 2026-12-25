@@ -15,6 +15,11 @@
 //! 1920x1080 window), `free`, `yours`, `theirs` there too but without the mouse, `hurt` at
 //! a damaged building and `foe` at the most enemies in sight; `hold:<landpad|battery>` hands you
 //! the nearest one and looks there; `zoom:<dist>`; `right` without a place clicks where the mouse is.
+//! To play by hand: `wait:<secs>` goes on without the bot, `sel:<unit>[,<n>]` selects your
+//! nearest ones, `on:<unit or role>` looks at the nearest and rests the mouse on it, `on:house` on an
+//! empty town building, `on:held` on one of theirs with men in it, `enemy:<unit>,<x>,<z>` puts one of theirs down and `inside:<unit>` puts one in the
+//! nearest empty house, `theirs_at:<unit>,<role>` sends theirs of that kind at your building,
+//! `raided:<power>` is that power used on your headquarters, `key:<name>` presses a key, `press` clicks where the mouse is.
 use crate::{cat, hud, Ended, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
@@ -23,6 +28,7 @@ use std::sync::{Mutex, OnceLock};
 static MOUSE: Mutex<Option<egui::Pos2>> = Mutex::new(None);
 /// Frames until the last click, and how many clicks.
 static CLICK: Mutex<(u8, u8)> = Mutex::new((0, 0));
+static KEY: Mutex<Option<egui::Key>> = Mutex::new(None);
 static BUTTON: Mutex<egui::PointerButton> = Mutex::new(egui::PointerButton::Primary);
 
 fn scenes() -> &'static [String] {
@@ -55,6 +61,12 @@ pub fn skip(m: &mut Match, secs: u32) -> bool {
 }
 
 pub fn mouse(raw: &mut egui::RawInput) {
+    if let Some(key) = KEY.lock().unwrap().take() {
+        // Let go again, or the next press of the same key counts as a repeat.
+        for pressed in [true, false] {
+            raw.events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() });
+        }
+    }
     if let Some(p) = *MOUSE.lock().unwrap() {
         raw.events.push(egui::Event::PointerMoved(p));
         let mut click = CLICK.lock().unwrap();
@@ -66,6 +78,19 @@ pub fn mouse(raw: &mut egui::RawInput) {
             }
         }
         click.0 = click.0.saturating_sub(1);
+    }
+}
+
+/// A frame can take seconds here: what was said since the scene began stays up.
+pub fn hold(m: &mut Match) {
+    if scenes().is_empty() {
+        return;
+    }
+    let now = std::time::Instant::now();
+    for msg in &mut m.msgs {
+        if msg.tally.is_empty() {
+            msg.at = now;
+        }
     }
 }
 
@@ -90,8 +115,13 @@ pub fn show(m: &mut Match, k: usize) {
         let state = format!("{} selected, {queue} queued, {own} buildings, ${}, camera {:.0},{:.0}, mode {:?}", m.sel.len(), g.players[m.me].credits, m.cam.x, m.cam.z, m.mode);
         eprintln!("FL_HUD after {}: {state}", scenes()[k - 1]);
         eprintln!("FL_HUD panels: {:.0} square points", covered(&m.hud.panels));
+        let said: Vec<&str> = m.msgs.iter().map(|m| m.text.as_str()).collect();
+        eprintln!("FL_HUD said: {said:?}");
     }
     let Some(scene) = scenes().get(k) else { return };
+    if !scene.contains("keep") {
+        m.msgs.clear();
+    }
     if !scene.contains("keep") {
         m.mode = None;
         m.sel.clear();
@@ -168,6 +198,72 @@ pub fn show(m: &mut Match, k: usize) {
                     look(m, x, z);
                 }
             }
+            "wait" => {
+                m.fast_forward((n.first().copied().unwrap_or(1.0) * faultline_core::TICKS_PER_SECOND as f32) as u32);
+                m.world.views.clear();
+            }
+            "key" => *KEY.lock().unwrap() = egui::Key::from_name(arg),
+            "press" => {
+                *BUTTON.lock().unwrap() = egui::PointerButton::Primary;
+                *CLICK.lock().unwrap() = (3, 1);
+            }
+            "sel" => {
+                let (unit, n) = arg.split_once(',').unwrap_or((arg, "1"));
+                let mut own: Vec<_> = near(m, |e| e.owner == me && e.kind == EntityKind::Unit && e.catalog_id.as_deref() == Some(unit));
+                own.truncate(n.parse().unwrap_or(1));
+                m.sel.extend(own);
+            }
+            "on" => {
+                let g = m.game();
+                let house = (arg == "house").then(|| vacant(m)).flatten();
+                let named = |e: &faultline_core::Entity| e.catalog_id.as_deref() == Some(arg) || e.owner != me && e.kind == EntityKind::Building && (cat::role_of(e) == arg || arg == "held" && !g.occupants(e).is_empty());
+                let e = house.or_else(|| near(m, named).first().and_then(|id| m.game().entities.get(id)).map(|e| (e.x, e.z, cat::def_of(e).map_or(0.0, |d| cat::n(d, "alt")) as f32)));
+                if let Some((x, z, alt)) = e {
+                    look(m, x, z);
+                    let y = crate::world::ground(m.game(), m.cam.x, m.cam.z);
+                    m.cam.y = y;
+                    if let Some(rect) = m.world.rect {
+                        let cam = crate::view3d::Camera::orbit(rect, glam::Vec3::new(m.cam.x, y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
+                        *MOUSE.lock().unwrap() = cam.project(glam::Vec3::new(m.cam.x, y + alt + 0.8, m.cam.z));
+                    }
+                } else {
+                    eprintln!("FL_HUD: no {arg}");
+                }
+            }
+            "enemy" | "inside" => {
+                let mut f = arg.split(',');
+                let unit = f.next().unwrap_or("").to_owned();
+                let mut by = || f.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let (x, z) = (((m.cam.x + by()) * 1000.0) as i32, ((m.cam.z + by()) * 1000.0) as i32);
+                let house = (w == "inside").then(|| vacant(m)).flatten();
+                let (x, z) = house.map_or((x, z), |h| (h.0 + 9000, h.1));
+                let foe = (0..m.game().players.len()).find(|&p| m.game().players[p].team != m.team()).unwrap_or(0);
+                m.src.game_mut().players[foe].credits += 3000;
+                let had: Vec<_> = m.game().entities.keys().copied().collect();
+                let done = m.src.game_mut().command(foe, faultline_core::Command::SpawnCatalogUnit { unit_id: unit, x, z });
+                let new: Vec<_> = m.game().entities.keys().copied().filter(|id| !had.contains(id)).collect();
+                let target = m.game().civ.iter().find(|s| house.is_some_and(|h| s.vacant.as_ref().is_some_and(|v| (v.x, v.z) == (h.0, h.1)))).map(|s| s.id);
+                let went = target.map(|t| m.src.game_mut().command(foe, faultline_core::Command::Enter { ids: new, target: t }));
+                eprintln!("FL_HUD: {arg}: {:?} {:?}", done.err(), went);
+            }
+            "raided" | "theirs_at" => {
+                let foe = (0..m.game().players.len()).find(|&p| m.game().players[p].team != m.team()).unwrap_or(0);
+                let (what, role) = arg.split_once(',').unwrap_or((arg, "hq"));
+                let mine = near(m, |e| e.owner == me && e.kind == EntityKind::Building && e.construction.is_none() && cat::role_of(e) == role).first().copied();
+                let Some((target, x, z)) = mine.and_then(|id| m.game().entities.get(&id)).map(|e| (e.id, e.x, e.z)) else { continue };
+                let ids: Vec<_> = near(m, |e| e.owner == foe && e.catalog_id.as_deref() == Some(what));
+                let g = m.src.game_mut();
+                let done = if w == "raided" {
+                    let p = &mut g.players[foe];
+                    p.rank = p.rank.max(5);
+                    p.researched_powers.insert(what.to_owned(), true);
+                    p.powers.iter_mut().filter(|s| s.id == what).for_each(|s| s.left = 0);
+                    g.command(foe, faultline_core::Command::ActivatePower { power_id: what.to_owned(), x, z })
+                } else {
+                    g.command(foe, faultline_core::Command::Attack { ids, target })
+                };
+                eprintln!("FL_HUD: {w} {arg}: {done:?}");
+            }
             "mouse" | "click" | "twice" | "right" => {
                 if let &[x, y] = &n[..] {
                     *MOUSE.lock().unwrap() = Some(egui::pos2(x, y));
@@ -196,6 +292,7 @@ pub fn show(m: &mut Match, k: usize) {
                 let unit = f.next().unwrap_or("").to_owned();
                 let mut by = || f.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
                 let (x, z) = (((m.cam.x + by()) * 1000.0) as i32, ((m.cam.z + by()) * 1000.0) as i32);
+                m.src.game_mut().players[me].credits += 3000;
                 if let Err(e) = m.src.game_mut().command(me, faultline_core::Command::SpawnCatalogUnit { unit_id: unit, x, z }) {
                     eprintln!("FL_HUD: {arg}: {e:?}");
                 }
@@ -243,7 +340,7 @@ pub fn show(m: &mut Match, k: usize) {
                 let me = m.me;
                 let g = m.src.game_mut();
                 let p = &mut g.players[me];
-                p.rank = p.rank.max(1);
+                p.rank = p.rank.max(5);
                 let Some(s) = p.powers.iter_mut().find(|s| arg.is_empty() || s.id == arg) else { continue };
                 s.left = 0;
                 let id = s.id.clone();
@@ -268,6 +365,21 @@ pub fn show(m: &mut Match, k: usize) {
             }
         }
     }
+}
+
+/// Those that `is` true of, the nearest to the middle of the picture first.
+fn near(m: &Match, is: impl Fn(&faultline_core::Entity) -> bool) -> Vec<faultline_core::EntityId> {
+    let far = |e: &faultline_core::Entity| ((e.x as f32 / 1000.0 - m.cam.x).hypot(e.z as f32 / 1000.0 - m.cam.z) * 1000.0) as i64;
+    let mut all: Vec<_> = m.game().entities.values().filter(|e| e.inside.is_none() && is(e)).map(|e| (far(e), e.id)).collect();
+    all.sort();
+    all.into_iter().map(|e| e.1).collect()
+}
+
+/// The nearest empty town building that men can hold.
+fn vacant(m: &Match) -> Option<(i32, i32, f32)> {
+    let g = m.game();
+    let far = |e: &faultline_core::Entity| ((e.x as f32 / 1000.0 - m.cam.x).hypot(e.z as f32 / 1000.0 - m.cam.z) * 1000.0) as i64;
+    g.civ.iter().filter_map(|s| s.vacant.as_deref()).filter(|v| g.seats(v) > 0).min_by_key(|v| far(v)).map(|v| (v.x, v.z, 2.0))
 }
 
 fn look(m: &mut Match, x: i32, z: i32) {
