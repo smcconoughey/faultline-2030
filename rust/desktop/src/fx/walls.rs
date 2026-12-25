@@ -26,10 +26,7 @@ pub struct Faces {
 #[derive(Clone, Copy)]
 pub struct Scar {
     id: u32,
-    /// Where it is, in the building's own axes too, and how far that has sunk.
     p: Vec3,
-    at: Vec3,
-    sunk: f32,
     /// Out of the wall, and how the mark is turned about that.
     n: Vec3,
     turn: f32,
@@ -208,7 +205,7 @@ impl Fx {
                 } else {
                     0.0
                 };
-                return Some((world, Some(Scar { id, p: world, at: p, sunk: 0.0, n: out, turn, size, room, what, seed: self.rnd(0.0, 0.99), born: 0.0, hp: -1.0, left: 1.0, going: false })));
+                return Some((world, Some(Scar { id, p: world, n: out, turn, size, room, what, seed: self.rnd(0.0, 0.99), born: 0.0, hp: -1.0, left: 1.0, going: false })));
             }
         }
         first
@@ -242,21 +239,16 @@ impl Fx {
         self.scars.push(Scar { born: self.time, ..s });
     }
 
-    /// Building `id` stands this frame, with a share `hp` of its health and
-    /// what is at some spot of it `sunk` so far.
-    pub fn stands(&mut self, id: u32, hp: f32, sunk: impl Fn(Vec3) -> f32) {
-        let mut marked = false;
-        for s in self.scars.iter_mut().filter(|s| s.id == id) {
-            (s.sunk, marked) = (sunk(s.at), true);
-        }
-        if marked {
+    /// Building `id` stands this frame, with a share `hp` of its health.
+    pub fn stands(&mut self, id: u32, hp: f32) {
+        if self.scars.iter().any(|s| s.id == id) {
             self.standing.push((id, hp));
         }
     }
 
     /// The first two holes in building `id` that lie well apart.
     pub(super) fn holes(&self, id: u32) -> [Option<Vec3>; 2] {
-        let mut all = self.scars.iter().filter(|s| s.id == id && s.what > 0 && !s.going).map(|s| s.p + s.n * 0.3 - Vec3::Y * s.sunk);
+        let mut all = self.scars.iter().filter(|s| s.id == id && s.what > 0 && !s.going).map(|s| s.p + s.n * 0.3);
         let one = all.next();
         [one, one.and_then(|p| all.find(|q| (*q - p).length() > 3.0))]
     }
@@ -280,7 +272,7 @@ impl Fx {
     pub(super) fn draw_scars(&self, out: &mut Vec<Sprite>) {
         for s in self.scars.iter().filter(|s| s.n.dot(self.eye - s.p) > 0.0 && self.shown(s.p, s.size)) {
             let hot = if s.what == 0 { 0.0 } else { (1.0 - (self.time - s.born) / 5.0).clamp(0.0, 0.98) };
-            out.push(Sprite { pos: [s.p.x, s.p.y - s.sunk, s.p.z, s.size], col: [s.room[0], s.room[1], s.room[2], s.left], axis: [s.n.x, s.n.y, s.n.z, 24.0], side: [s.turn, s.room[3], s.what as f32 + hot, s.seed] });
+            out.push(Sprite { pos: [s.p.x, s.p.y, s.p.z, s.size], col: [s.room[0], s.room[1], s.room[2], s.left], axis: [s.n.x, s.n.y, s.n.z, 24.0], side: [s.turn, s.room[3], s.what as f32 + hot, s.seed] });
         }
     }
 }

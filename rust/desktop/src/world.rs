@@ -1674,7 +1674,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let top = model.top * scale;
         let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
         if building {
-            m.world.fx.stands(e.id, hpk, |p| sunken(&inst, &base, p));
+            m.world.fx.stands(e.id, hpk);
         }
         if e.construction.is_none() && mk != "inf" && hpk < 0.5 && (!fogged || g.sees(team, e)) {
             let p = Vec3::new(x, y + top * 0.55, z);
@@ -1783,7 +1783,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let Some(e) = held.or(slot.vacant.as_deref()) else { continue };
             let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
             let top = model.top;
-            m.world.fx.stands(slot.id, hpk, |p| sunken(&look, &town_base(site), p));
+            m.world.fx.stands(slot.id, hpk);
             if held.is_some() && hpk < 0.5 && (!fogged || g.sees(team, e)) {
                 m.world.fx.hurt(slot.id, Vec3::new(site.x, site.y + top * 0.55, site.z), hpk, dt);
             }
@@ -4123,18 +4123,9 @@ fn slab_of(m: &crate::assets3d::Model) -> f32 {
 }
 
 /// How hurt a building with a share `hp` of its health looks, in fifteenths:
-/// blackened from half on, sagging near the end (`wounds` in the shader).
+/// blackened from half on (`wounds` in the shader).
 fn worn(hp: f32) -> f32 {
     ((0.62 - hp) / 0.55 * 15.0).clamp(0.0, 15.0).round()
-}
-/// How far the roof at `p` of such a building has sunk, `sunken` in the shader.
-fn sunken(inst: &view3d::Inst, base: &Mat4, p: Vec3) -> f32 {
-    let k = ((inst.pb[3].floor() / 15.0 - 0.66) / 0.34).clamp(0.0, 1.0);
-    if k <= 0.0 || !(2.95..3.02).contains(&inst.tint[3]) {
-        return 0.0;
-    }
-    let to = |v: f32| if (v * 0.37).rem_euclid(1.0) > 0.5 { 1.0 } else { -1.0 };
-    p.y.max(0.0) * k * k * (3.0 - 2.0 * k) * (0.055 + 0.009 * (to(base.w_axis.x) * p.x + to(base.w_axis.z) * p.z)).clamp(0.0, 0.2)
 }
 
 /// Every part of a model, placed under `base`, with optional per-part
@@ -4155,7 +4146,6 @@ fn push_model(out: &mut Vec<view3d::Draw>, model: &crate::assets3d::Model, base:
         // Part of a building that does not stand on the ground.
         if inst.tint[3] > 2.95 && inst.tint[3] < 3.5 && p.pivot.y > 0.1 {
             i.pc[3] = -1.0;
-            i.m[3][1] -= sunken(&inst, &base, p.pivot);
         }
         out.push(view3d::Draw { part: model.first + k as u32, inst: i });
     }

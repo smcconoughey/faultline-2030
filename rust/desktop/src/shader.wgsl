@@ -793,15 +793,6 @@ fn going_up(mode: f32) -> bool {
 fn wounds(dusty: f32) -> f32 {
   return floor(dusty) / 15.0;
 }
-// Near the end its roofs hang to one side: how far this corner has sunk. What
-// stands on them comes along (`push_model`).
-fn sunken(v: VIn, pos: vec3<f32>) -> f32 {
-  if (v.tint.w < 2.95 || v.tint.w > 3.5 || v.pb.w < 11.0 || v.pc.w < -0.5) {
-    return 0.0;
-  }
-  let to = select(vec2(-1.0), vec2(1.0), fract(v.m3.xz * 0.37) > vec2(0.5));
-  return max(pos.y, 0.0) * smoothstep(0.66, 1.0, wounds(v.pb.w)) * clamp(0.055 + 0.009 * dot(to, pos.xz), 0.0, 0.2);
-}
 fn coming_down(mode: f32) -> bool {
   return mode > 3.41 && mode < 3.5;
 }
@@ -843,7 +834,6 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   let part = torn(v, swayed(v, m));
   var wp = m * vec4(buckled(v, part.xyz), 1.0);
-  wp.y -= sunken(v, part.xyz);
   let over = unbuilt(v, wp.y);
   wp.y -= over;
   var o: MV;
@@ -1800,7 +1790,7 @@ struct SV {
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
   var wp = m * vec4(buckled(v, torn(v, swayed(v, m)).xyz), 1.0);
-  wp.y -= unbuilt(v, wp.y) + sunken(v, v.pos);
+  wp.y -= unbuilt(v, wp.y);
   // The slab under a building fades into the ground: it casts nothing there.
   wp.y -= select(0.0, 0.4, v.tint.w > 2.95 && v.tint.w < 3.5 && v.pos.y < 0.12 && v.pc.w > -0.5);
   o.p = g.svp * wp;
