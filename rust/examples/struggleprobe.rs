@@ -138,7 +138,8 @@ impl Human {
             let mut want = LIST.iter().map(|r| if *r == "income" { earner.unwrap_or("depot") } else { r }).filter(|r| builds(r)).find(|r| {
                 let n = need.entry(r).or_default();
                 *n += 1;
-                has(r) < *n
+                // What it can't build yet waits, the rest of the list doesn't.
+                has(r) < *n && c.force_building(f, r).is_some_and(|d| g.requirements_met(me, d.get("req")))
             });
             if on(&f["usesPower"]) && p.power_use + 2 > p.power {
                 want = Some("power");
@@ -404,6 +405,12 @@ fn main() {
     let mut errands: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
     let mut visits: Vec<Vec<Visit>> = vec![Vec::new(); n];
     let mut trips: Vec<Trip> = Vec::new();
+    // Money a minute: sites, trucks, income buildings and specialists, and all that came in.
+    let mut purse = vec![[0i64; 4]; n];
+    let mut purses: Vec<Vec<String>> = vec![Vec::new(); n];
+    // Ships under way: where to, how near they got. Orders by owner: given, arrived, sunk first.
+    let mut sailing: BTreeMap<EntityId, (usize, P, f64)> = BTreeMap::new();
+    let mut fleet = vec![[0u32; 3]; n];
     while !g.over && g.tick < mins * 1800 {
         let t1 = cpu();
         let mut think = (0f64, 0usize);
@@ -463,6 +470,7 @@ fn main() {
         }
         for i in 0..n {
             let d = g.players[i].credits - now[i];
+            purse[i][3] += i64::from(d.max(0));
             if d > 0 { income[i] += i64::from(d) } else { spent[i] -= i64::from(d) }
             now[i] = g.players[i].credits;
             if !g.players[i].defeated {
@@ -470,6 +478,19 @@ fn main() {
             }
         }
         for e in g.drain_events() {
+            if let GameEvent::Cash { owner, at: spot, amount } = &e {
+                let depot = |e: &Entity| e.owner == *owner && matches!(role(e), "depot" | "hq" | "hauler") && f64::from(e.x - spot.0).hypot(f64::from(e.z - spot.1)) < 14_000.0;
+                let k = if g.objectives.iter().any(|o| (o.x, o.z) == *spot) {
+                    0
+                } else if g.entities.values().any(|e| e.owner == *owner && (e.x, e.z) == *spot && !matches!(role(e), "depot" | "hq" | "hauler")) {
+                    2
+                } else if g.entities.values().any(depot) {
+                    1
+                } else {
+                    3
+                };
+                if k < 3 && *owner < n { purse[*owner][k] += i64::from(*amount); }
+            }
             if let GameEvent::EntityDestroyed { owner, catalog_id, building, by, at: spot, .. } = e {
                 if owner >= n || g.players[owner].out_at == Some(g.tick) { continue; }
                 let c = GameCatalog::embedded();
@@ -504,6 +525,34 @@ fn main() {
                     }
                 }
                 *was = o.owner;
+            }
+        }
+        if g.tick % 1800 == 0 {
+            for i in 0..n {
+                let [site, haul, works, all] = std::mem::take(&mut purse[i]);
+                if [5, 8, 12].contains(&(g.tick / 1800)) {
+                    purses[i].push(format!("{}:00 sites {site}, trucks {haul}, buildings {works}, other {}", g.tick / 1800, (all - site - haul - works).max(0)));
+                }
+            }
+        }
+        if g.tick % 10 == 0 {
+            sailing.retain(|id, s| {
+                let alive = g.entities.contains_key(id);
+                if !alive { fleet[s.0][2] += u32::from(s.2 > 30.0); }
+                alive
+            });
+            for e in g.entities.values().filter(|e| e.owner < n && e.kind == EntityKind::Unit && def(e).is_some_and(|d| on(&d["naval"]))) {
+                if let Order::Move { x, z } | Order::AttackMove { x, z } = e.order {
+                    let to = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
+                    if sailing.get(&e.id).is_none_or(|s| gap(s.1, to) > 5.0) {
+                        sailing.insert(e.id, (e.owner, to, f64::MAX));
+                        fleet[e.owner][0] += 1;
+                    }
+                }
+                if let Some(s) = sailing.get_mut(&e.id).filter(|s| s.2 > 30.0) {
+                    s.2 = gap(at(e), s.1);
+                    fleet[s.0][1] += u32::from(s.2 <= 30.0);
+                }
             }
         }
         if let Some(w) = watch.filter(|_| g.tick % 600 == 0) {
@@ -643,6 +692,10 @@ fn main() {
         let at_door: Vec<&Visit> = visits[i].iter().filter(|r| (9000..21600).contains(&r.from)).collect();
         let rest = at_door.windows(2).map(|w| w[1].from - w[0].last).min().unwrap_or(0) / 30;
         println!("      visits 5 to 12 min: {}, least rest {rest} s: {}", at_door.len(), at_door.iter().map(|r| format!("{:.1}-{:.1} {:.1}k on {:.1}k", m(r.from), m(r.last), r.peak as f64 / 1e3, r.met as f64 / 1e3)).collect::<Vec<_>>().join(", "));
+        println!("      money a minute: {}", purses[i].join(" | "));
+        if fleet[i][0] > 0 {
+            println!("      ships: {} orders, {} got within 30 m, {} sunk before", fleet[i][0], fleet[i][1], fleet[i][2]);
+        }
         println!("      first site {} | between the bases {} | held {}", first(0), first(1), holds[i].join(" | "));
         if let Some(r) = g.refused.get(&i).filter(|r| !r.is_empty()) {
             println!("      refused in a row: {}", r.iter().map(|(what, r)| format!("{what} {}", r.0)).collect::<Vec<_>>().join(", "));
