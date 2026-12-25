@@ -9,7 +9,9 @@ const TPS: u64 = TICKS_PER_SECOND as u64;
 /// Two crafts at most out at once.
 const OUT: usize = 2;
 /// Nobody waits longer than this for a straggler.
-const LOAD: u64 = 20 * TPS;
+const LOAD: u64 = 25 * TPS;
+/// And nobody comes from farther away.
+const WALK: i64 = 60_000;
 /// This long on the ground, then home before the answer comes.
 const FIGHT: u64 = 35 * TPS;
 const REST: u64 = 35 * TPS;
@@ -43,6 +45,11 @@ pub enum Goal {
 }
 
 type P = (i32, i32);
+
+/// Something that shoots at helicopters: where, its reach, who, and how much
+/// of it there is in dollars. Real air defense is always too much.
+type Fire = (P, f64, EntityId, f64);
+const TOO_MUCH: f64 = 1e6;
 
 fn milli(p: (f64, f64)) -> P {
     ((p.0 * 1000.0).round() as i32, (p.1 * 1000.0).round() as i32)
@@ -101,7 +108,7 @@ impl Game {
         let Some(memory) = self.bots.get_mut(&owner) else { return };
         let mut out = std::mem::take(&mut memory.sorties);
         let next = memory.sortie_at;
-        let flak = self.known_flak(self.players[owner].team);
+        let flak = self.fire_from_below(self.players[owner].team);
         out.retain_mut(|s| self.step_sortie(owner, s, home, &flak));
         // Whoever is on such a job is nobody else's to order about.
         let mut busy: BTreeSet<EntityId> = out.iter().flat_map(|s| s.men.iter().copied().chain([s.craft])).collect();
@@ -127,11 +134,27 @@ impl Game {
         }
     }
 
-    /// Whether known air defense reaches the way from `a` to `b`, for someone
-    /// flying as low as `owner`'s people do.
-    fn covered(&self, owner: usize, flak: &[(P, f64, EntityId)], a: P, b: P) -> bool {
+    fn fire_from_below(&self, team: u8) -> Vec<Fire> {
+        let mut all: Vec<Fire> = self.known_flak(team).into_iter().map(|f| (f.0, f.1, f.2, TOO_MUCH)).collect();
+        let known: BTreeSet<EntityId> = all.iter().map(|f| f.2).collect();
+        let up = |d: &serde_json::Value| ["w", "w2"].iter().any(|w| d[*w].is_object() && tactics::has(&d[*w]["aa"]));
+        all.extend(
+            self.entities
+                .values()
+                .filter(|e| self.players[e.owner].team != team && e.hp > 0 && e.inside.is_none() && e.construction.is_none() && !known.contains(&e.id))
+                .filter(|e| abilities::unit_def(e).is_some_and(up))
+                .filter(|e| if e.kind == EntityKind::Building { !self.fog || self.explored(team, e.x, e.z) } else { self.sees(team, e) })
+                .map(|e| ((e.x, e.z), f64::from(e.spec.range_milli) / 1000.0, e.id, f64::from(e.spec.cost))),
+        );
+        all
+    }
+
+    /// Whether more shoots at `craft` on the way from `a` to `b` than it can
+    /// take, flying as low as `owner`'s people do.
+    fn covered(&self, owner: usize, craft: EntityId, flak: &[Fire], a: P, b: P) -> bool {
         let low = self.low_flight()[owner] as f64 / 1000.0;
-        flak.iter().any(|f| self.entities.contains_key(&f.2) && raid::off_way(f.0, a, b) < f.1 * low + 3.0)
+        let fire: f64 = flak.iter().filter(|f| self.entities.contains_key(&f.2) && raid::off_way(f.0, a, b) < f.1 * low + 3.0).map(|f| f.3).sum();
+        fire > self.entities.get(&craft).map_or(0.0, |c| f64::from(c.spec.cost) * 0.6)
     }
 
     /// What the enemy is known to have on the ground round `at`, in dollars.
@@ -146,19 +169,16 @@ impl Game {
 
     /// Fill what crafts are ready with men who have nothing to do, and pick
     /// somewhere to go for all of them.
-    fn plan_sorties(&self, owner: usize, home: P, flak: &[(P, f64, EntityId)], busy: &BTreeSet<EntityId>, room: usize) -> Vec<Sortie> {
+    fn plan_sorties(&self, owner: usize, home: P, flak: &[Fire], busy: &BTreeSet<EntityId>, room: usize) -> Vec<Sortie> {
         let team = self.players[owner].team;
-        let mut men: Vec<(bool, EntityId)> = self
+        // Who has nothing better to do: SEAL or not, where, who.
+        let mut men: Vec<(bool, P, EntityId)> = self
             .entities
             .values()
-            .filter(|e| e.owner == owner && e.inside.is_none() && !busy.contains(&e.id) && is_operator(e) && near(e, home, 55_000))
+            .filter(|e| e.owner == owner && e.inside.is_none() && !busy.contains(&e.id) && is_operator(e))
             .filter(|e| e.hp * 10 > e.spec.hp * 6 && matches!(e.order, Order::Idle | Order::AttackMove { .. } | Order::Guard { .. }))
-            .map(|e| (abilities::unit_def(e).is_none_or(|d| !d["c4"].is_object()), e.id))
+            .map(|e| (abilities::unit_def(e).is_some_and(|d| d["c4"].is_object()), (e.x, e.z), e.id))
             .collect();
-        // One of the SEALs to each craft, the rest Delta.
-        men.sort_unstable();
-        let seals = men.iter().filter(|m| !m.0).count();
-        let mut men: std::collections::VecDeque<EntityId> = men.into_iter().map(|m| m.1).collect();
         let crafts: Vec<&Entity> = self
             .entities
             .values()
@@ -166,16 +186,19 @@ impl Game {
             .take(room)
             .collect();
         let mut loads: Vec<(EntityId, P, Vec<EntityId>)> = Vec::new();
-        for (k, c) in crafts.into_iter().enumerate() {
+        for c in crafts {
+            // The nearest, one of the SEALs among them at most.
             let seats = (self.seats(c) - self.seats_used(c)).clamp(0, 6) as usize;
-            let mut load = Vec::new();
-            if k < seals {
-                load.extend(men.pop_front());
-            }
-            while load.len() < seats {
-                let Some(id) = men.pop_back() else { break };
-                load.push(id);
-            }
+            men.sort_by_key(|m| (distance_sq(m.1.0, m.1.1, c.x, c.z), m.2));
+            let (mut load, mut seal) = (Vec::new(), false);
+            men.retain(|m| {
+                let take = load.len() < seats && !(m.0 && seal) && distance_sq(m.1.0, m.1.1, c.x, c.z) < WALK * WALK;
+                if take {
+                    seal |= m.0;
+                    load.push(m.2);
+                }
+                !take
+            });
             if load.len() >= 3 {
                 loads.push((c.id, (c.x, c.z), load));
             }
@@ -189,7 +212,7 @@ impl Game {
         for o in self.objectives.iter().filter(|o| o.owner.is_none_or(|p| self.players[p].team != team)) {
             let Some(drop) = self.beside_spot((o.x, o.z), o.radius + 1000, from) else { continue };
             let score = 5.0 / (1.0 + raid::span(from, drop) / 120.0);
-            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, flak, from, drop) || self.worth_around(team, (o.x, o.z), 24_000) > worth * 0.8 {
+            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, loads[0].0, flak, from, drop) || self.worth_around(team, (o.x, o.z), 24_000) > worth * 0.8 {
                 continue;
             }
             best = Some((score, Goal::Site(o.id), drop));
@@ -201,7 +224,7 @@ impl Game {
             }
             let Some(drop) = self.beside_it(t, from) else { continue };
             let score = v / (1.0 + raid::span(from, drop) / 120.0);
-            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, flak, from, drop) || self.worth_around(team, (t.x, t.z), 22_000) > worth * 0.8 {
+            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, loads[0].0, flak, from, drop) || self.worth_around(team, (t.x, t.z), 22_000) > worth * 0.8 {
                 continue;
             }
             best = Some((score, Goal::Building(t.id), drop));
@@ -225,7 +248,7 @@ impl Game {
         map.nearest_walkable(cx, cz, crate::terrain::Foot::Boots, 6).map(|c| map.cell_center(c.0, c.1))
     }
 
-    fn step_sortie(&mut self, owner: usize, s: &mut Sortie, home: P, flak: &[(P, f64, EntityId)]) -> bool {
+    fn step_sortie(&mut self, owner: usize, s: &mut Sortie, home: P, flak: &[Fire]) -> bool {
         s.men.retain(|id| self.entities.get(id).is_some_and(|e| e.hp > 0 && e.owner == owner));
         let Some(c) = self.entities.get(&s.craft).filter(|e| e.hp > 0) else { return false };
         let (at, hurt, inside) = ((c.x, c.z), c.hp * 10 < c.spec.hp * 4, self.occupants(c));
@@ -245,6 +268,11 @@ impl Game {
                     s.men.retain(|id| inside.contains(id));
                     next = if s.men.len() >= 3 && !gone { Leg::Fly } else { Leg::Home };
                 } else {
+                    // It comes to meet them.
+                    let far = out.iter().filter_map(|id| self.entities.get(id)).map(|e| (distance_sq(e.x, e.z, at.0, at.1), (e.x, e.z))).min();
+                    if let Some((_, p)) = far.filter(|f| f.0 > 7000 * 7000) {
+                        self.fly_to(owner, s.craft, p);
+                    }
                     let ids = out.into_iter().filter(|id| !matches!(self.entities[id].order, Order::Enter { target } if target == s.craft)).collect::<Vec<_>>();
                     if !ids.is_empty() {
                         self.command(owner, Command::Enter { ids, target: s.craft }).ok();
@@ -252,7 +280,7 @@ impl Game {
                 }
             }
             Leg::Fly => {
-                if gone || hurt || self.covered(owner, flak, at, s.drop) {
+                if gone || hurt || self.covered(owner, s.craft, flak, at, s.drop) {
                     next = Leg::Home;
                 } else if near(&self.entities[&s.craft], s.drop, 4000) {
                     self.command(owner, Command::Unload { carrier: s.craft, one: None }).ok();
@@ -268,7 +296,7 @@ impl Game {
                     // Cover from above.
                     self.fight_at(owner, s.craft, s.drop);
                 }
-                let hot = hurt || self.covered(owner, flak, at, at);
+                let hot = hurt || self.covered(owner, s.craft, flak, at, at);
                 if gone && matches!(s.target, Goal::Site(_)) {
                     // Theirs now, and they stay to keep it.
                     s.men.clear();
@@ -361,7 +389,7 @@ impl Game {
     }
 
     /// Crafts without a job wait at home and meet whoever comes near it.
-    fn crafts_at_home(&mut self, owner: usize, home: P, out: &[Sortie], flak: &[(P, f64, EntityId)]) {
+    fn crafts_at_home(&mut self, owner: usize, home: P, out: &[Sortie], flak: &[Fire]) {
         let alert = self.players[owner].alert.filter(|a| self.tick.saturating_sub(a.tick) < 6 * TPS).map(|a| (a.x, a.z));
         let flying: BTreeSet<EntityId> = self.raids.iter().flat_map(|r| r.birds.iter().copied()).chain(out.iter().map(|s| s.craft)).collect();
         let idle: Vec<EntityId> = self.entities.values().filter(|e| e.owner == owner && is_craft(e) && !flying.contains(&e.id)).map(|e| e.id).collect();
@@ -369,7 +397,7 @@ impl Game {
             let e = &self.entities[&id];
             let at = (e.x, e.z);
             let fit = e.hp * 2 > e.spec.hp;
-            if let Some(p) = alert.filter(|p| fit && raid::span(*p, home) < 60.0 && !self.covered(owner, flak, at, *p)) {
+            if let Some(p) = alert.filter(|p| fit && raid::span(*p, home) < 60.0 && !self.covered(owner, id, flak, at, *p)) {
                 self.fight_at(owner, id, p);
             } else if !near(e, home, 28_000) && !matches!(e.order, Order::Attack { .. }) {
                 self.fly_to(owner, id, home);
