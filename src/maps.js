@@ -884,6 +884,16 @@ export function buildMap(def, opts = {}) {
     }
   });
 
+  /* goods stacked along the quays of a dock */
+  if (def.rows) for (const f of X.docks) for (const [side, across] of [[1, 0], [-1, 0], [1, 1], [-1, 1]]) {
+    const len = across ? f[2] : f[3], off = side * ((across ? f[3] : f[2]) + 7.5), a = f[4] || 0;
+    for (let t = 8 - len; t <= len - 8; t += 18) {
+      const [ox, oz] = rot2(across ? t : off, across ? off : t, a), x = f[0] + ox, z = f[1] + oz;
+      if (getH(x, z) < 1.4 || Math.max(Math.abs(x), Math.abs(z)) > HALF - 10 || fieldAt(fRoad, x, z) < 6.5 || M.civ.some(c => hyp(c.x - x, c.z - z) < 13)) continue;
+      M.lots.push({ x, z, rot: a + across * Math.PI / 2, w: 8, d: 13.5, type: 'yard' });
+    }
+  }
+
   /* buildings a map places one by one: [{ x, z, rot, type, w, d }], `quay` ones close to a port */
   for (const { quay, ...l } of def.lots || []) {
     if (!quay && !clearOf(l.x, l.z, 2) || getH(l.x, l.z) < 1.4 || !markRect(l.x, l.z, l.w - 1.4, l.d - 1.4, l.rot, 0, true)) continue;
@@ -1068,19 +1078,24 @@ function clayAt(M, x, z) {
 }
 
 /* Towns in rows: a paved lot under every house, out to the street in front of it, and a pavement along the street from
-   the first house to the last. Between the blocks the ground stays open. Nothing is paved on the floor of a works. */
+   the first house to the last. Between the blocks the ground stays open, and what stands off by itself has only trodden
+   earth round it. Nothing is paved on the floor of a works or up on the rocks. */
 function pavings(M, site) {
-  const { V, HALF, fPad, fRoad, civ, X, def } = M, streets = X.roads.filter(r => r.w >= 5.6), homes = civ.filter(c => c.type !== 'fort' && !c.yard).concat(M.lots);
+  const { V, HALF, fPad, fRoad, civ, X, def } = M, streets = X.roads.filter(r => r.w >= 5.6);
+  const off = c => c.type !== 'containers' && streets.every(r => polyDist(c.x, c.z, r.pts) - r.w / 2 > Math.max(c.w, c.d) / 2 + 9);
+  M.lots = M.lots.filter(l => l.type !== 'park' || !off(l));
+  const homes = civ.filter(c => c.type !== 'fort' && !c.yard).concat(M.lots).map(c => ({ ...c, off: off(c) }));
   for (let i = 0; i < V * V; i++) {
     const x = (i % V) * CS - HALF, z = Math.floor(i / V) * CS - HALF, inTown = X.towns.some(t => hyp(x - t[0], z - t[1]) < t[2] + 10);
-    if (def.works?.some(w => hyp(x - w[0], z - w[1]) < w[2])) { fPad[i] = 0; continue; }
+    if ([...def.works || [], ...def.crags || []].some(w => hyp(x - w[0], z - w[1]) < w[2])) { fPad[i] = 0; continue; }
     let k = sstep(.28, .6, inTown ? site[i] : fPad[i]);
     let kerb = null;
     if (k < 1) for (const c of homes) {
       const dx = x - c.x, dz = z - c.z, far = hyp(dx, dz); if (far > 24) continue;
       const s = Math.sin(-c.rot), q = Math.cos(-c.rot), u = dx * q - dz * s, v = dx * s + dz * q;
+      const out = Math.max(Math.abs(u) - c.w / 2, Math.abs(v) - c.d / 2) - 2;
+      if (c.off) { k = Math.max(k, .42 * (1 - sstep(-1, 3.5, out + (vnoise(x * .17 + 9, z * .17) - .5) * 6))); continue; }
       if (Math.abs(u) < c.w / 2 + 8 && far < 22) { kerb ??= streets.reduce((m, r) => Math.min(m, polyDist(x, z, r.pts) - r.w / 2), 9); k = Math.max(k, 1 - sstep(2, 3.6, kerb)); }
-      const out = Math.max(Math.abs(u) - c.w / 2, Math.max(-v - c.d / 2, v - c.d / 2)) - 2;
       k = Math.max(k, clamp(.5 - out / 3, 0, 1));
     }
     fPad[i] = k;
@@ -1125,6 +1140,9 @@ function miniColors(M) {
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   /* on a map with levels: high ground paler, a bright rim and a dark foot along every cliff, ramps in the colour of a track */
   const levels = def.table || [X.plateaus, X.massifs, X.basins, X.valleys, X.ramps].some(l => l.length), track = mix(bio.road, [214, 190, 150], .75);
+  /* asphalt stands out, what is only driven in does not */
+  const dirt = X.roads.filter(r => r.w < 5.6), streets = X.roads.filter(r => r.w >= 5.6), on = (l, x, z) => l.reduce((d, r) => Math.max(d, r.w / 2 - polyDist(x, z, r.pts)), -9);
+  const within = (l, x, z) => (l || []).reduce((k, w) => Math.max(k, 1 - sstep(w[2] - 2, w[2] + 9, hyp(x - w[0], z - w[1]))), 0);
   for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
     const x = cwx(cx), z = cwx(cz), h = getH(x, z), i = (cz * N + cx) * 4;
     let c = mix(bio.base, bio.alt, sstep(.45, .65, fbm(x * .035 + 3, z * .035 + 7, 3)));
@@ -1132,12 +1150,15 @@ function miniColors(M) {
     for (const f of def.sector?.farms || []) if (inPlot(f, x, z) > 0) c = [[196, 166, 92], [92, 118, 58], [188, 168, 110], [104, 80, 58], [206, 186, 60], [84, 124, 48], [112, 134, 156]][f[5]];
     c = mix(c, bio.rock, clamp(fieldAt(fRock, x, z) * 1.5, 0, 1));
     c = mix(c, bio.pad, clamp(fieldAt(fPad, x, z), 0, 1));
-    c = mix(c, bio.road, 1 - sstep(-.5, 1, fieldAt(fRoad, x, z)));
+    if (def.works) c = mix(c, [88, 80, 74], .9 * within(def.works, x, z) * (1 - sstep(def.table - 1.5, def.table - .3, h)));
+    if (def.crags) c = mix(c, mix([148, 138, 118], bio.rock, sstep(.4, .6, vnoise(x * .09, z * .09))), .8 * within(def.crags, x, z) * sstep(8, 10, h));
+    const near = fieldAt(fRoad, x, z) < 1.5, street = near ? sstep(-1, .5, on(streets, x, z)) : 0;
+    if (near) c = mix(mix(c, track, .6 * sstep(-.8, .8, on(dirt, x, z))), bio.road, street);
     if (h < .4) c = fShore ? mix(mix([150, 226, 206], bio.shallow, sstep(.4, -.7, h)), bio.deep, sstep(-1.5, -4.2, h)) : mix(bio.shallow, bio.deep, sstep(.3, -2, h));
     if (bio.ice && h < .4) c = [196, 216, 228];
     let sh = clamp(1 + (getH(x - 2, z - 2) - getH(x + 2, z + 2)) * .09, .6, 1.35);
     if (levels && h > .4) {
-      for (const r of X.ramps) c = mix(c, track, .7 * (1 - sstep(-1, 1.5, polyDist(x, z, r.pts) - r.w / 2)));
+      for (const r of X.ramps) c = mix(c, track, .7 * (1 - street) * (1 - sstep(-1, 1.5, polyDist(x, z, r.pts) - r.w / 2)));
       const by = h - (getH(x - 5, z) + getH(x + 5, z) + getH(x, z - 5) + getH(x, z + 5)) / 4;
       if (def.snowline && fieldAt(fRoad, x, z) > 1) c = mix(c, [226, 232, 242], .85 * sstep(def.snowline - 4, def.snowline + 6, h + (vnoise(x * .12, z * .12) - .5) * 8) * (1 - .7 * clamp(fieldAt(fPad, x, z), 0, 1)));
       sh = clamp(sh * lerp(.86, 1.16, sstep(2, 14, h)) + clamp(by * .07, -.3, .3), .42, 1.5);
