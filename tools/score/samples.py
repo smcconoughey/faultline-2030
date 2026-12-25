@@ -62,8 +62,9 @@ def index(folder, shift=None):
     if os.path.exists(meta):
         return json.load(open(meta))
     out = []
-    for p in sorted(glob.glob(os.path.join(glob.escape(os.path.join(LIB, folder)), "*.wav"))):
-        name = os.path.basename(p)[:-4]
+    here = glob.escape(os.path.join(LIB, folder))
+    for p in sorted(glob.glob(os.path.join(here, "*.wav")) + glob.glob(os.path.join(here, "*.flac"))):
+        name = os.path.splitext(os.path.basename(p))[0]
         x = load(p)
         m = x.mean(1)
         if len(m) < 400 or np.abs(m).max() < 1e-4:

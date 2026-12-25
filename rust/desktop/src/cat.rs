@@ -187,6 +187,11 @@ pub fn difficulty_names() -> [(&'static str, &'static str); 4] {
 pub fn maps() -> Vec<&'static Value> {
     cat().raw()["maps"].as_array().map(|a| a.iter().collect()).unwrap_or_default()
 }
+/// The maps a picker offers: first versions that only the campaign still
+/// plays on are left out.
+pub fn open_maps() -> Vec<&'static Value> {
+    maps().into_iter().filter(|m| m["old"] != true).collect()
+}
 pub fn map(id: &str) -> Option<&'static Value> {
     cat().map(id)
 }

@@ -216,7 +216,7 @@ fn set(map: &str, biome: &str) -> Look {
     match map {
         // Late afternoon in the canyon: a low gold sun from the left through hanging dust,
         // long shadows across the pass.
-        "dustdevil" => Look {
+        "dustdevil" | "dustdevil2" => Look {
             sun_az: 160.0,
             sun_el: 26.0,
             sun: 0xffe4c1,
@@ -253,6 +253,21 @@ fn set(map: &str, biome: &str) -> Look {
             fog_far: 580.0,
             exposure: 1.0,
             ..b
+        },
+        // White heat before noon: a high, hard sun, pale salt and a thin shimmer over the flats.
+        "deathvalley" => Look {
+            sun_az: 140.0,
+            sun_el: 42.0,
+            sun: 0xfff0da,
+            sun_i: 3.9,
+            fog: 0xd8cbb4,
+            haze: 0xd9cdb8,
+            haze_k: 0.12,
+            patch: 0xd9cfbc,
+            patch_k: 0.26,
+            fog_near: 190.0,
+            fog_far: 720.0,
+            ..set("dustdevil", biome)
         },
         // Clear, bitter morning: a gold sun low over the river, long blue shadows on the snow.
         "frostline" => Look {
@@ -386,7 +401,7 @@ fn set(map: &str, biome: &str) -> Look {
             ..b
         },
         // Autumn in the hills: amber light, rust and gold woods.
-        "tripoint" => Look {
+        "tripoint" | "tripoint2" => Look {
             sun_az: 24.0,
             sun_el: 36.0,
             sun: 0xffe4c4,
@@ -425,7 +440,7 @@ fn set(map: &str, biome: &str) -> Look {
             ..b
         },
         // High summer: lush greens, soft morning light, big cloud shadows.
-        "crossroads" => Look {
+        "crossroads" | "crossroads2" => Look {
             sun_az: 34.0,
             sun_el: 32.0,
             sun: 0xffeccc,

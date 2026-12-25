@@ -207,6 +207,23 @@ fn voices(dir: &std::path::Path) {
         out += &format!("    ({n:?}, {h}, {}, {}),\n", blob.len(), body.len());
         blob.extend_from_slice(body);
     }
+    // The number of the first clip that says the same words, for each.
+    let notes = dir.join("../../tools/voices/clips.json");
+    println!("cargo:rerun-if-changed={}", notes.display());
+    let notes = fs::read_to_string(notes).unwrap_or_default();
+    let words: std::collections::HashMap<&str, String> = notes
+        .lines()
+        .filter_map(|l| {
+            let (name, note) = l.strip_prefix('"')?.split_once("\": {\"text\": \"")?;
+            Some((name, note.split('"').next()?.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()))
+        })
+        .collect();
+    let mut first = std::collections::HashMap::new();
+    out += "];\npub static WORDS: &[u32] = &[";
+    for (i, (n, _)) in names.iter().enumerate() {
+        let same = words.get(n.as_str()).map_or(i, |w| *first.entry(w).or_insert(i));
+        out += &format!("{same},");
+    }
     out += "];\npub static HEADS: &[(usize, usize)] = &[\n";
     for h in &heads {
         out += &format!("    ({}, {}),\n", blob.len(), h.len());

@@ -406,7 +406,7 @@ impl CareerFile {
             let arg = match c.id {
                 "winf" => Some(cat::PLAYABLE[rand(cat::PLAYABLE.len())].key().to_owned()),
                 "winmap" => {
-                    let small: Vec<_> = cat::maps()
+                    let small: Vec<_> = cat::open_maps()
                         .into_iter()
                         .filter(|m| m["players"].as_u64().unwrap_or(9) <= 4)
                         .collect();

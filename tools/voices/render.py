@@ -29,9 +29,6 @@ OUT = ROOT / "audio" / "voice"
 CLIPS = HERE / "clips.json"
 LUFS = -18.0
 PEAK = 10 ** (-1.5 / 20)
-# Lines read in one breath: enough to be past the model's weak spot for
-# short text, few enough to stay unhurried.
-GROUP_CHARS = 110
 
 
 def read_lines(path=HERE / "lines.txt"):
@@ -155,57 +152,19 @@ def speaker(cfg, name):
     return s
 
 
-def groups(cfg, lines):
-    """Neighbouring lines of one speaker in one mood, read together."""
-    out, size = [], 0
-    alike = lambda l: (l[1], mood(cfg, l[0]))
-    for l in lines:
-        if out and alike(out[-1][0]) == alike(l) and size + len(l[2]) <= GROUP_CHARS:
-            out[-1].append(l)
-            size += len(l[2])
-        else:
-            out.append([l])
-            size = len(l[2])
-    # A lone short line at the end of a section joins the group before it.
-    for i in range(len(out) - 1, 0, -1):
-        if len(out[i]) == 1 and len(out[i][0][2]) < 40 and alike(out[i - 1][0]) == alike(out[i][0]):
-            out[i - 1] += out.pop(i)
-    return out
+# Ways to read a line again when a take comes out wrong: after other words, a
+# little slower or faster, from another style row.
+TAKES = [("All set.", 1.0, 0), ("Copy that.", 1.0, 20), ("All set.", 0.93, 30), ("That's it.", 0.97, 0),
+         ("Copy that.", 0.9, 45), ("Wait.", 1.05, 10), ("That's it.", 0.88, 70), ("All set.", 1.08, -5)]
 
 
-def company(cfg, g, lines):
-    """Texts to read along with a group too short to be read alone."""
-    size, out = sum(len(t) for _, _, t in g), []
-    for n, who, t in lines:
-        if size >= GROUP_CHARS / 2:
-            break
-        if who == g[0][1] and mood(cfg, n) == mood(cfg, g[0][0]) and all(t != x for _, _, x in g):
-            out.append(t)
-            size += len(t)
-    return out
-
-
-# Ways to read a line again when a take comes out wrong: read between
-# other neighbours, a little slower or faster, from another style row.
-RETAKES = [(1.0, 0), (0.94, 0), (0.97, 25), (1.03, -20), (0.9, 40), (1.0, 60), (0.93, -30), (0.87, 15), (1.06, 30)]
-
-
-def perform(kokoro, sp, texts, take=0, neighbours=()):
-    """Read `texts`; for a retake, only the first is wanted."""
+def perform(kokoro, sp, text, take=0):
     pitch = sp.get("pitch", 1.0)
-    k, row = RETAKES[take % len(RETAKES)]
-    script = list(texts)
-    if take:
-        n = [t for t in neighbours if t != texts[0]]
-        lead = n[take % len(n)] if n else "Standing by."
-        tail = n[(take * 3 + 1) % len(n)] if n else "Standing by."
-        script = [lead, texts[0], tail]
-    clips = kokoro.read(script, sp["voice"], sp.get("british", False), sp.get("speed", 1.0) * k / pitch, row)
-    if take:
-        clips = clips[1:2]
+    first, k, row = TAKES[take % len(TAKES)]
+    x = kokoro.read(text, sp["voice"], sp.get("british", False), sp.get("speed", 1.0) * k / pitch, row, first)
     if abs(pitch - 1.0) > 0.001:
-        clips = [signal.resample_poly(c, 1000, round(1000 * pitch)) for c in clips]
-    return clips
+        x = signal.resample_poly(x, 1000, round(1000 * pitch))
+    return x
 
 
 # ---- colour
@@ -387,26 +346,19 @@ def main():
         return
     tidy(clips, moves, drop)
     kokoro, done, progress = None, 0, Progress(len(todo))
-    for g in groups(cfg, todo):
-        sp = speaker(cfg, g[0][0])
-        first, new = None, {}
-        for i, (name, who, line) in enumerate(g):
-            note = {"text": line}
-            raw = actor(name)
-            if raw is None:
-                kokoro = kokoro or Kokoro(args.model, args.threads)
-                # The first reading came out wrong before (check.py): take the same way out.
-                take = clips.get(name, {}).get("take", 0)
-                if take:
-                    note["take"] = take
-                    raw = perform(kokoro, sp, [line], take, [t for _, w, t in lines if w == who])[0]
-                else:
-                    first = first or perform(kokoro, sp, [t for _, _, t in g] + company(cfg, g, lines))
-                    raw = first[i]
-            new[name] = note, finish(raw, sp, name)
-        store(clips, new)
-        done += len(g)
-        progress.show(done, g[-1][0])
+    for name, _, line in todo:
+        sp, note = speaker(cfg, name), {"text": line}
+        raw = actor(name)
+        if raw is None:
+            kokoro = kokoro or Kokoro(args.model, args.threads)
+            # The first reading came out wrong before (check.py): take the same way out.
+            take = clips.get(name, {}).get("take", 0)
+            if take:
+                note["take"] = take
+            raw = perform(kokoro, sp, line, take)
+        store(clips, {name: (note, finish(raw, sp, name))})
+        done += 1
+        progress.show(done, name)
 
 
 if __name__ == "__main__":

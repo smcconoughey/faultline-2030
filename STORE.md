@@ -25,7 +25,7 @@ Every nation is a different answer to the same sentence:
 
 ## Features
 
-- **High ground matters.** Firing down hits harder and reaches farther, crests block direct fire, and height adds sight.
+- **High ground matters.** Firing down hits harder and reaches farther, long-range weapons most of all from a mountain, crests block direct fire, and height adds sight.
 - **Dig in or move.** Infantry dig trenches in stages, bases dig zigzag lines toward the enemy, and towns can be garrisoned.
 - **The kill chain.** Scouts, drones and agents mark targets for artillery, rockets and aircraft; jammers, decoys and point defense break the chain.
 - **Logistics bite.** An army bigger than its supply chain costs upkeep.

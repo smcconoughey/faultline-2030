@@ -27,7 +27,9 @@
 //!   line and a faction's three layers run in step. It ducks under big
 //!   explosions, and goes quiet for the stinger at the end of a match;
 //! - a stereo-linked compressor with the browser's settings, then a soft
-//!   ceiling, so the mix gets denser, not distorted.
+//!   ceiling, so the mix gets denser, not distorted;
+//! - speech (`voice.rs`) joins between the two, the commander in the middle
+//!   and units from where they stand ([`voice_at`]).
 //!
 //! Gameplay code calls [`play`] / [`play_at`] (or [`on_event`] for sim
 //! events); [`apply`] takes the volume settings and [`set_music`] the mix
@@ -1252,7 +1254,7 @@ impl Mixer {
                 self.cur[b] += k_vol * (self.target[b] - self.cur[b]);
             }
             self.duck *= k_duck;
-            let (say, under, music) = self.booth.next(self.rate);
+            let ([say_l, say_r], under, music) = self.booth.next(self.rate);
             let music = self.cur[2] * music * (1.0 - 0.5 * self.duck.min(1.0));
             let l = (f[0][0] * self.cur[0] + f[1][0] * self.cur[1]) * under + f[2][0] * music;
             let r = (f[0][1] * self.cur[0] + f[1][1] * self.cur[1]) * under + f[2][1] * music;
@@ -1268,7 +1270,7 @@ impl Mixer {
             let k = if want > self.env { k_att } else { k_rel };
             self.env = want + k * (self.env - want);
             let g = 10f32.powf((MAKEUP - self.env) / 20.0);
-            *o = [ceiling(l * g + say), ceiling(r * g + say)];
+            *o = [ceiling(l * g + say_l), ceiling(r * g + say_r)];
         }
     }
 }
@@ -1672,6 +1674,33 @@ pub fn bearing(dx: f32, dz: f32, dist: f32, yaw: f32) -> (f32, f32) {
     // Screen right on the ground is (cos yaw, -sin yaw) for the orbit camera.
     let side = dx * yaw.cos() - dz * yaw.sin();
     (dx.hypot(dz), (side / (dist * 0.8 + 25.0)).clamp(-1.0, 1.0) * 0.7)
+}
+
+/// How a voice out in the world comes over.
+pub struct Heard {
+    /// 1 right in front of a low camera.
+    pub gain: f32,
+    pan: f32,
+    /// How dull the way has made it, 0..1.
+    dull: f32,
+}
+
+impl Heard {
+    /// Left and right gain at `level`, and the low-pass coefficient.
+    pub fn mix(&self, level: f32, rate: f32) -> [f32; 3] {
+        let (l, r) = sides(self.pan);
+        let g = self.gain * level;
+        [l * g, r * g, 1.0 - (-std::f32::consts::TAU * air(self.dull) / rate).exp()]
+    }
+}
+
+/// A voice `(dx, dz)` from the camera target: it fades like a battle sound,
+/// but carries less far, and less of it gets up to a high camera.
+pub fn voice_at(dx: f32, dz: f32, dist: f32, yaw: f32) -> Heard {
+    const CARRY: f32 = 0.75;
+    let p = place(dx, dz, dist, yaw);
+    let dull = (p.d / (p.reach * CARRY)).min(1.0);
+    Heard { gain: (1.0 - dull).powi(2) * p.high * (0.3 + 0.7 * p.low), pan: p.pan, dull }
 }
 
 /// Steer every loop, in [`Loop::ALL`] order. Left alone for half a second

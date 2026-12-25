@@ -138,6 +138,10 @@ impl Game {
         if gap(*legs.last()?, to) > 24.0 {
             return None;
         }
+        // Up a ramp together, not one by one: the wave closes up below it.
+        if let Some(foot) = self.bot_foot(&legs) {
+            return (foot.2 > 20.0).then_some(foot);
+        }
         let total: f64 = legs.windows(2).map(|w| gap(w[0], w[1])).sum();
         if total < STAGE_BACK * 1.9 {
             return None;

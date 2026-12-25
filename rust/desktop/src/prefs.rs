@@ -26,9 +26,9 @@ pub struct Prefs {
     pub effects: f32,
     pub interface: f32,
     pub music: f32,
-    /// The announcer and the units.
+    /// The commander and the units.
     pub voice: f32,
-    /// Units answer when selected and ordered.
+    /// Units speak.
     pub replies: bool,
     /// The announcer says 0 everything, 1 only warnings, 2 nothing.
     pub announcer: u8,
@@ -385,7 +385,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         }
     });
     row(ui, "", |ui| {
-        ui.checkbox(&mut p.replies, "Units answer when selected and ordered");
+        ui.checkbox(&mut p.replies, "Units speak: answers and news from the field");
     });
     row(ui, "", |ui| {
         ui.checkbox(

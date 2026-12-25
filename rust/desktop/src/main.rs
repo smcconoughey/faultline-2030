@@ -474,7 +474,7 @@ impl Match {
         let afloat = matches!(&c, Command::Unload { carrier, .. } if self.game().entities.get(carrier).is_some_and(|e| {
             faultline_core::sim::naval::is_naval(e) && !self.game().occupants(e).is_empty()
         }));
-        let asked = voice::ask(self.game(), me, &c);
+        let asked = voice::ask(&c);
         let r = match &mut self.src {
             Source::Local(g) => {
                 let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
@@ -1020,7 +1020,7 @@ impl Match {
         let g = self.src.game();
         let own = |e: &&faultline_core::Entity| e.owner == me && e.kind == faultline_core::EntityKind::Building;
         let far = |e: &faultline_core::Entity, x: i32, z: i32| f64::from(e.x - x).hypot(f64::from(e.z - z));
-        let mut fresh = None;
+        let mut fresh: Option<(i32, i32, &str, bool)> = None;
         // The clock has moved on since the hit, by a few ticks if several came at once.
         for e in g.entities.values().filter(|e| e.owner == me && e.hit_at > 0 && tick <= e.hit_at + 5) {
             let Some(d) = cat::def_of(e) else { continue };
@@ -1043,8 +1043,9 @@ impl Match {
                     (true, base)
                 }
             };
-            if news {
-                fresh.get_or_insert((e.x, e.z, cat::s(d, "name"), base));
+            // The base goes before a truck hit in the same tick.
+            if news && fresh.is_none_or(|f| base && !f.3) {
+                fresh = Some((e.x, e.z, cat::s(d, "name"), base));
             }
         }
         let Some((x, z, name, base)) = fresh else { return };
@@ -1289,7 +1290,7 @@ impl App {
         // FL_POWER=<id>@<x>,<z> calls a commander power there (see strikes::dev, with FL_STEP and FL_FILM).
         let play = std::env::var("FL_PLAY").ok();
         if let Some(map) = std::env::var("FL_OBSERVE").ok().or(play.clone()) {
-            let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
+            let mut s = menu::Setup::new(if map.is_empty() { "dustdevil2" } else { &map });
             // FL_UPG=<faction>: play seat 0 yourself as that faction, with
             // a factory and tech building, its unit-upgrade page open.
             let upg = std::env::var("FL_UPG").ok();
