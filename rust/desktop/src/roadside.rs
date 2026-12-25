@@ -377,7 +377,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 let aside = (b - nv / 2).signum() as f32 * track;
                 let (u, v) = ((a as f32 - (nu - 1) as f32 / 2.0) * 3.0 + (r - 0.5) * 0.3, (b as f32 - (nv - 1) as f32 / 2.0) * 3.0 + aside);
                 // Rounded corners and a hem that wanders a little.
-                let round = if (a == 0 || a == nu - 1) && (b == 0 || b == nv - 1) { 0.8 } else { 0.0 };
+                let round = if (a == 0 || a == nu - 1) && (b == 0 || b == nv - 1) { 0.5 } else { 0.0 };
                 let at = |u: f32, v: f32| {
                     let (x, z) = f.point(u - u.signum() * round, v - v.signum() * round);
                     (x + (vnoise(x / 13.0, z / 13.0, 976) - 0.5) * 1.8, z + (vnoise(x / 13.0, z / 13.0, 977) - 0.5) * 1.8)
@@ -414,7 +414,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                     }
                     Crop::Corn => {
                         let dust = [0.96 * tone, tone, 0.94 * tone, 2.0];
-                        side(Some("env:corn_side"), "env:corn_hem", dust);
+                        side(None, "env:corn_hem", dust);
                         put("env:corn", x, z, Vec3::new(1.0, 0.95 + lush * 0.2, 1.0), yaw, [1.0; 4], dust);
                     }
                     Crop::Flax => {

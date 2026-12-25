@@ -293,29 +293,27 @@ def ferns():
 
 
 def bloom():
-    """A sheet of blossom seen from above: heads of small four-petalled flowers with gaps between them."""
+    """A sheet of blossom seen from above: many small loose heads, open between them, ragged at the rim."""
     cv = tile()
     rng = random.Random(3)
     heads = []
-    for i in range(120):
-        a, r = i * 137.5, S * .45 * math.sqrt((i + .5) / 120)
-        heads.append((S / 2 + math.cos(math.radians(a)) * r + rng.uniform(-22, 22), S / 2 + math.sin(math.radians(a)) * r + rng.uniform(-22, 22), rng.random()))
+    while len(heads) < 210:
+        x, y = rng.uniform(10, S - 10), rng.uniform(10, S - 10)
+        r = math.hypot(x - S / 2, y - S / 2) / (S / 2)
+        if r > .97 or rng.random() < (r - .55) * 1.6:
+            continue
+        heads.append((x, y, rng.random()))
     heads.sort(key=lambda h: h[2])
     d = ImageDraw.Draw(cv)
     for hx, hy, z in heads:
-        n = rng.randrange(9, 16)
+        n = rng.randrange(6, 12)
+        R = 17 + 9 * z
         for k in range(n):
-            a, r = k * 137.5 + z * 360, 40 * math.sqrt((k + .3) / n)
+            a, r = k * 137.5 + z * 360, R * math.sqrt((k + .3) / n)
             fx, fy = hx + math.cos(math.radians(a)) * r, hy + math.sin(math.radians(a)) * r
-            L = (.42 + .5 * z) * rng.uniform(.86, 1.14) * (1.08 - .3 * r / 40 - .16 * math.sin(math.radians(a)))
-            t = rng.uniform(0, 90)
-            for q in range(4):
-                b = math.radians(t + q * 90)
-                px, py = fx + math.cos(b) * 8, fy + math.sin(b) * 8
-                c = int(max(0, min(255, 236 * L * rng.uniform(.93, 1.05))))
-                d.ellipse((px - 8, py - 8, px + 8, py + 8), fill=(c, c, int(c * .93), 255))
-            c = int(150 * L)
-            d.ellipse((fx - 4, fy - 4, fx + 4, fy + 4), fill=(c, c, int(c * .7), 255))
+            c = int(min(255, 236 * (.62 + .34 * z) * rng.uniform(.84, 1.12)))
+            w, h = rng.uniform(4.5, 8), rng.uniform(4.5, 8)
+            d.ellipse((fx - w, fy - h, fx + w, fy + h), fill=(c, c, int(c * .93), 255))
     return cv
 
 
