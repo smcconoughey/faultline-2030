@@ -8,6 +8,7 @@ const facing = deg => (deg + 90) * Math.PI / 180;
 
 export const SLAGWORKS = {
   id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97, table: RIM, dry: 1.1, rows: 15, joints: true,
+  homes: { at: [[25, -133, 2.4]], kinds: ['furnace', 'watertower', 'cooler', 'elevator'] },
   desc: 'A steel town at the bottom of its own opencast mine. The bases stand on the rim. The haul ramps lead down over a terrace to four refineries and a tank works that turns out tanks for its holder. Slag heaps between neighbours overlook the rim road and the pit.',
   sector: {
     starts: [[0, -158]],

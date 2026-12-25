@@ -82,8 +82,10 @@ pub fn tuft(look: &Look, ground: [f32; 3], x: f32, z: f32) -> [f32; 4] {
     // The leaf sheet's mean colour as the shader brings it in.
     const SHEET: [f32; 3] = [0.72, 0.77, 0.56];
     let (own, own_grass) = (lin(LEAF), grass(look, x, z));
-    // Blades shade each other: on pale sand a tuft is the darker thing.
-    let pale = ((ground[1] - 0.16) / 0.2).clamp(0.0, 1.0);
+    // Blades shade each other: on pale sand a tuft is the darker thing, in
+    // pale grass it is only more grass.
+    let sand = ((ground[0] - ground[1]) / ground[0].max(0.01) * 8.0).clamp(0.0, 1.0);
+    let pale = ((ground[1] - 0.16) / 0.2).clamp(0.0, 1.0) * sand;
     let v = (1.02 + hash(x, z, 833) * 0.2) * (1.0 - 0.48 * pale);
     // On bare earth it is straw, never the red of the soil.
     let straw = (ground[0] * 0.86 - ground[1]).max(0.0) / ground[0].max(0.01);
