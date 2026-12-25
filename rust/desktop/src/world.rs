@@ -49,6 +49,8 @@ pub struct WorldCache {
     fallen: crate::gait::Bodies,
     /// Commander powers on their way in and going off.
     strikes: crate::strikes::Strikes,
+    /// The heavy batteries' guns as they are drawn, by site.
+    turrets: std::collections::HashMap<usize, crate::fx::battery::Turret>,
     /// Last shot seen, for the FL_FOLLOW developer camera.
     follow: Option<(f32, f32)>,
     /// Combat camera (L): keeps the selected units' fight in frame, or for
@@ -366,7 +368,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Oil sites: a slab each and a road in from the start.
             for (k, o) in g.objectives.iter().enumerate() {
                 let r = match o.kind {
-                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Pad => 6.0,
+                    // Round, and set straight into the soil.
+                    ObjectiveKind::Battery => continue,
+                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad => 6.0,
                     ObjectiveKind::Derrick => 2.4,
                     _ => 4.0,
                 };
@@ -389,6 +393,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.plan = Arc::new(plan);
         m.world.sites_seen.clear();
         m.world.works.clear();
+        m.world.turrets.clear();
+        // Earth banked up against the foot of a battery.
+        for (k, o) in g.objectives.iter().enumerate().filter(|(_, o)| o.kind == ObjectiveKind::Battery) {
+            let id = k as u32 | 1 << 30;
+            let what = crate::digs::What::Works { hx: 5.75, hz: 5.75, yaw: 0.0, reach: 3.4, heap: 0.42 };
+            m.world.works.insert(id, Some(crate::digs::Dig { id, what, stage: 1, at: vec![(o.x as f32 / 1000.0, o.z as f32 / 1000.0)], front: (0.0, 1.0) }));
+        }
         m.world.digs = Arc::default();
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
@@ -930,6 +941,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 };
                 let (to, scar) = met.unwrap_or((to, None));
                 m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship, scar });
+            }
+            faultline_core::GameEvent::BatteryFired { site, barrel, from, to, flight, round, .. } => {
+                let dark = !in_sight(from.0, from.1);
+                let Some(o) = g.objectives.get(site as usize).filter(|_| !dark || in_sight(to.0, to.1)) else { continue };
+                let at = |x: i32, z: i32| Vec3::new(x as f32 / 1000.0, ground(g, x as f32 / 1000.0, z as f32 / 1000.0), z as f32 / 1000.0);
+                let (f, t) = (at(from.0, from.1), at(to.0, to.1));
+                let base = Mat4::from_translation(at(o.x, o.z));
+                let turret = m.world.turrets.get_mut(&(site as usize)).filter(|_| !dark);
+                let from = turret.and_then(|b| b.fires(&models.list[models.get("b:battery")?], base, usize::from(barrel))).unwrap_or(f + Vec3::Y * 6.0);
+                m.world.follow = Some((f.x, f.z));
+                if m.world.shots.len() < 600 {
+                    m.world.shots.extend([(f.x, f.z, time), (t.x, t.z, time)]);
+                }
+                if !dark {
+                    m.world.fx.bangs.push(from);
+                }
+                let feet = Vec3::new(from.x, ground(g, from.x, from.z), from.z);
+                let splash = faultline_core::battery::SPLASH as f32 / 1000.0;
+                m.world.fx.fired(crate::fx::Volley { from, feet, to: t + Vec3::Y * 0.1, kind: faultline_core::DamageKind::Arty, splash, inf: false, hit: crate::fx::Hit::Ground, tracer: [1.0; 3], flight: flight as f32 / 30.0, round, dark, ship: None, scar: None });
             }
             faultline_core::GameEvent::EntityDestroyed { id, owner, building, catalog_id, by, at } => {
                 if !in_sight(at.0, at.1) {
@@ -1829,16 +1859,40 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     m.world.views.retain(|id, _| seen.contains(id));
-    for o in &g.objectives {
+    for (k, o) in g.objectives.iter().enumerate() {
         // The map shows every site; whose it is takes a look.
         let known = !fogged || g.explored(team, o.x, o.z);
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         let id = &format!("b:{}", o.kind.id());
         if let Some(mi) = models.get(id) {
-            let inst = match o.owner.filter(|_| known) {
+            let holder = o.owner.filter(|_| known);
+            let mut inst = match holder {
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
+            if let Some(gun) = &o.gun {
+                let model = &models.list[mi];
+                let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z));
+                let look = in_sight(o.x, o.z);
+                let state = g.battery_state(k as u32).filter(|_| known).unwrap_or(faultline_core::BatteryState::Neutral);
+                let t = m.world.turrets.entry(k).or_insert_with(|| crate::fx::battery::Turret::new(gun));
+                t.step(Some(gun).filter(|_| look), state, (x, z), dt);
+                if look {
+                    t.breathe(&mut m.world.fx, model, base, dt);
+                }
+                if t.moves() {
+                    inst.m[0][3] = 0.5;
+                }
+                // Whoever holds it flies the flag, and has the lamps on.
+                if let Some(n) = holder.and_then(|p| flag_of(g.players.get(p)?.faction.key(), false)) {
+                    inst.team[3] += 2000.0 * (n + 1) as f32;
+                }
+                push_model(&mut draws, model, base, inst, |name| match name {
+                    "flag" | "mark" | "lamps" if holder.is_none() => Some(Mat4::from_scale(Vec3::ZERO)),
+                    _ => t.pose(name),
+                });
+                continue;
+            }
             let turn = if o.kind == ObjectiveKind::Port { seaward(g, x, z) } else { 0.0 };
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
                 "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
