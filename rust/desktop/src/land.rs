@@ -573,7 +573,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let list = joined(id, w);
     let fields = crate::roadside::fields(w, &list);
     let paths = paths(w, &list);
-    let country = crate::roadside::Country::new(w, &list);
+    let country = crate::roadside::Country::new(w, &list, &fields);
     // Past the border the land goes on as its own mirror image.
     let inn = |x: f32, z: f32| {
         let m = |v: f32| if v.abs() > half { v.signum() * 2.0 * half - v } else { v };
@@ -927,6 +927,10 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 Crop::Grain => mix3([0.95, 0.82, 0.58], [1.25, 1.1, 0.78], row),
                 Crop::Greens => mix3([0.66, 0.58, 0.5], [0.95, 0.86, 0.72], row),
                 Crop::Stubble => mix3([1.05, 0.95, 0.74], [1.4, 1.26, 0.95], row),
+                Crop::Plough => mix3([0.42, 0.36, 0.31], [0.78, 0.68, 0.58], row),
+                Crop::Rape => mix3([0.8, 0.74, 0.36], [1.3, 1.15, 0.45], row),
+                Crop::Corn => mix3([0.42, 0.44, 0.3], [0.7, 0.72, 0.46], row),
+                Crop::Flax => mix3([0.6, 0.64, 0.7], [0.86, 0.92, 1.05], row),
             };
             c = mix3(c, t, k * 0.9);
         }

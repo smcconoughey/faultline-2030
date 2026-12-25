@@ -5,7 +5,7 @@ import { DUST } from './heights/dustdevil.js';
 import { TRI } from './heights/tripoint.js';
 import { CROSS } from './heights/crossroads.js';
 import { VALLEY } from './heights/deathvalley.js';
-import { FALKENJOCH } from './heights/falkenjoch.js';
+import { FALKENJOCH, inPlot } from './heights/falkenjoch.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
 export const BIOMES = {
@@ -795,7 +795,9 @@ export function buildMap(def, opts = {}) {
   M.forts = X.forts.map(p => ({ x: p[0], z: p[1] }));
   M.bridges = X.bridges;
 
+  const inFarm = M.inFarm = (x, z, r = 0) => (def.sector?.farms || []).some(f => inPlot(f, x, z) > -r);
   const clearOf = (x, z, r) => {
+    if (inFarm(x, z, r)) return false;
     for (const s of X.starts) if (hyp(x - s[0], z - s[1]) < r + 36) return false;
     for (const s of X.piles) if (hyp(x - s[0], z - s[1]) < r + 9) return false;
     for (const s of X.derricks) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
@@ -976,6 +978,7 @@ function miniColors(M) {
     const x = cwx(cx), z = cwx(cz), h = getH(x, z), i = (cz * N + cx) * 4;
     let c = mix(bio.base, bio.alt, sstep(.45, .65, fbm(x * .035 + 3, z * .035 + 7, 3)));
     if (fShore) c = mix(bio.base, [238, 226, 190], clamp(sstep(-15, -9, fieldAt(fShore, x, z)) + sstep(.6, .72, fbm(x * .035 + 3, z * .035 + 7, 3)) * .4, 0, 1));
+    for (const f of def.sector?.farms || []) if (inPlot(f, x, z) > 0) c = [[196, 166, 92], [92, 118, 58], [188, 168, 110], [104, 80, 58], [206, 186, 60], [84, 124, 48], [112, 134, 156]][f[5]];
     c = mix(c, bio.rock, clamp(fieldAt(fRock, x, z) * 1.5, 0, 1));
     c = mix(c, bio.pad, clamp(fieldAt(fPad, x, z), 0, 1));
     c = mix(c, bio.road, 1 - sstep(-.5, 1, fieldAt(fRoad, x, z)));
