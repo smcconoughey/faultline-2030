@@ -213,6 +213,7 @@ pub fn roads(id: &str) -> Vec<Road> {
         add(pts, w);
     }
     out.extend(approaches(&m, &out));
+    out.extend(farm_tracks(&m, &out));
     // A road that reaches the border goes on beyond it.
     let half = m["N"].as_f64().unwrap_or(1e6) as f32;
     for r in &mut out {
@@ -374,8 +375,26 @@ fn bridge_heads(roads: &[Road], w: &World) -> Vec<Road> {
     out
 }
 
+/// A track from every farmyard of a map to the nearest road.
+fn farm_tracks(m: &Value, roads: &[Road]) -> Vec<Road> {
+    let foot = |p: [f32; 2], s: &[[f32; 2]]| {
+        let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+        let t = (((p[0] - s[0][0]) * dx + (p[1] - s[0][1]) * dz) / (dx * dx + dz * dz).max(1e-4)).clamp(0.0, 1.0);
+        [s[0][0] + dx * t, s[0][1] + dz * t]
+    };
+    let track = |p: [f32; 2]| {
+        let far = |q: &[f32; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+        let to = roads.iter().flat_map(|r| r.pts.windows(2)).map(|s| foot(p, s)).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        let d = [(to[0] - p[0]) / far(&to).max(0.01), (to[1] - p[1]) / far(&to).max(0.01)];
+        // A little bent: nobody drives a farm track with a ruler.
+        let mid = [(p[0] + to[0]) * 0.5 - d[1] * 2.6, (p[1] + to[1]) * 0.5 + d[0] * 2.6];
+        (far(&to) > 12.0 && far(&to) < 60.0).then(|| Road { pts: eased(&[[p[0] + d[0] * 3.0, p[1] + d[1] * 3.0], mid, to]), half: 1.9, kind: -1.0 })
+    };
+    spots(m, "yards").into_iter().filter_map(track).collect()
+}
+
 /// Where a map has something of this kind, in every sector.
-fn spots(m: &Value, kind: &str) -> Vec<[f32; 2]> {
+pub fn spots(m: &Value, kind: &str) -> Vec<[f32; 2]> {
     let sym = m["sym"].as_u64().unwrap_or(1).max(1);
     let own: Vec<[f32; 2]> = m["sector"][kind].as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()? as f32, p[1].as_f64()? as f32])).collect();
     (0..sym)
@@ -828,8 +847,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     };
     // Metres to the nearest house wall, and whether it stands on works ground
     // (docks, depots, tank farms), which is poured solid.
+    let farms = crate::cat::map(id).map_or(Vec::new(), |m| spots(&m, "yards"));
     let walls: Vec<_> = w.civ.iter().map(|c| {
-        let works = ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&c.model.split(':').nth(2).unwrap_or(""));
+        let works = !farms.iter().any(|p| (p[0] - c.x).hypot(p[1] - c.z) < 12.0) && ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&c.model.split(':').nth(2).unwrap_or(""));
         (c.x, c.z, (-c.rot).sin_cos(), c.w * 0.5, c.d * 0.5, works)
     }).collect();
     let by_wall = |x: f32, z: f32| {
