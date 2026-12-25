@@ -4041,7 +4041,9 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 let haulers: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "hauler").map(|u| u.id).collect();
                 let role = cat::role_of(t);
                 if !haulers.is_empty() && (role == "depot" || role == "hq") {
+                    let (tx, tz) = (t.x, t.z);
                     m.submit(Command::Haul { ids: haulers, pile: None });
+                    m.ping(tx, tz, theme::sig(0x66ff99));
                     return;
                 }
             }

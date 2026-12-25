@@ -106,10 +106,12 @@ pub enum Sfx {
     Foghorn,
     /// The weight behind a heavy battery's shot; the crack is a howitzer's.
     BigGun,
+    /// A radio keyed: an order taken without a word.
+    Key,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 51] = [
+    pub const ALL: [Sfx; 52] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -161,6 +163,7 @@ impl Sfx {
         Sfx::StepSnow,
         Sfx::Foghorn,
         Sfx::BigGun,
+        Sfx::Key,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
@@ -247,6 +250,7 @@ fn spec(s: Sfx) -> Spec {
         Sfx::StepStone => ("step-stone", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepSnow => ("step-snow", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::Click => ("ui-click", None, 0.025, 0.02, 2, 0.0, false),
+        Sfx::Key => ("ui-click", None, 0.3, 0.04, 1, 0.0, false),
         Sfx::Deny => ("ui-deny", None, 0.15, 0.0, 1, 0.0, false),
         Sfx::Built => ("construction", None, 3.0, 0.03, 1, 0.0, false),
         Sfx::Ready => ("ui-ready", None, 8.0, 0.03, 1, 0.0, false),
@@ -1714,7 +1718,7 @@ fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: I
     let soon = |last: (Option<Instant>, f32), gap: f32, gain: f32| {
         last.0.is_some_and(|t| now.duration_since(t).as_secs_f32() < gap) && gain < last.1 * 1.6
     };
-    let (mut near, mut far, mut pan, mut dull) = (1.0, 0.0, 0.0, 0.0);
+    let (mut near, mut far, mut pan, mut dull) = (if s == Sfx::Key { 0.08 } else { 1.0 }, 0.0, 0.0, 0.0);
     if let Some(p) = at {
         dull = (p.d / (p.reach * sp.carry)).min(1.0);
         near = (1.0 - dull).powi(2) * p.high * if sp.carry < 0.7 { p.low } else { 1.0 };
@@ -1727,7 +1731,11 @@ fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: I
             far = (1.0 - p.d / (p.reach * sp.carry * 1.9)).max(0.0).powf(1.5) * x.sin() * p.high;
         }
     }
-    let pitch = (1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch) * if s == Sfx::BigGun { 0.8 } else { 1.0 };
+    let pitch = (1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch) * match s {
+        Sfx::BigGun => 0.8,
+        Sfx::Key => 0.7,
+        _ => 1.0,
+    };
     let jitter = if sp.pitch > 0.0 { 1.0 - st.rand() * 0.18 } else { 1.0 };
     let mut out = [None, None];
     if near >= 0.025 && !soon(st.last[i], sp.gap, near) {

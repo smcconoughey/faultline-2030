@@ -625,13 +625,16 @@ impl Desk {
         }
         let Some((id, key)) = spokesman(m, ids, when) else { return false };
         let rest = match (when, self.obeyed) {
-            ("move", None) if self.hailed.is_some_and(|t| age(t) < HAIL) => return true,
+            ("move", None) if self.hailed.is_some_and(|t| age(t) < HAIL) => f32::INFINITY,
             ("move", Some("move")) => MARCH,
             ("select", _) | ("move" | "capture", Some(_)) => REST,
             (_, Some(last)) if last == when => REST,
             _ => 0.0,
         };
         if self.answered.is_some_and(|t| age(t) < rest) {
+            if when == "move" {
+                audio::play(audio::Sfx::Key);
+            }
             return true;
         }
         let replies = |t: &Talk| matches!(t.when, "select" | "move" | "capture" | "attack" | "work");
