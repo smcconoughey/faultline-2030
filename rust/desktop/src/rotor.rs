@@ -29,6 +29,8 @@ pub struct Rotor {
     col: [u8; 3],
     tip: [u8; 3],
     painted: bool,
+    /// Of a heavy transport: the sweep itself is seen, not only a shimmer.
+    wide: bool,
 }
 
 /// Axis and speed (a whole number of radians a second, so that angles can
@@ -74,8 +76,15 @@ impl Spin {
 
 /// Take the measure of every rotor in the models and split off its hub.
 pub fn split(m: &mut Models) {
-    let parts: Vec<(u32, (Vec3, f32))> = m.list.iter().flat_map(|q| q.parts.iter().enumerate().filter_map(|(i, p)| Some((q.first + i as u32, speed(&p.name)?)))).collect();
-    for (part, (axis, w)) in parts {
+    let parts: Vec<(u32, (Vec3, f32), bool)> = m
+        .list
+        .iter()
+        .flat_map(|q| {
+            let wide = !q.meta["hook"].is_null();
+            q.parts.iter().enumerate().filter_map(move |(i, p)| Some((q.first + i as u32, speed(&p.name)?, wide)))
+        })
+        .collect();
+    for (part, (axis, w), wide) in parts {
         let (first, count, base) = m.mesh(part, 0);
         let at = |i: u32| Vec3::from(m.vertices[(base + i as i32) as usize].pos);
         let out = |p: Vec3| (p - axis * p.dot(axis)).length();
@@ -122,7 +131,7 @@ pub fn split(m: &mut Models) {
         let painted = (0..3).any(|k| tip[k].abs_diff(mid[k]) > 24);
         let levels = [(first, count), m.lods[part as usize][0], m.lods[part as usize][1]];
         let kept: Vec<Vec<u32>> = levels.iter().map(|&l| tris(l).filter(near).flatten().copied().collect()).collect();
-        let rotor = Rotor { hub: m.flat.len() as u32, axis, way: w.signum(), at: level / inner, radius, blades, chord: inner / (0.65 * radius * radius * blades.max(1) as f32), col: mid, tip, painted };
+        let rotor = Rotor { hub: m.flat.len() as u32, axis, way: w.signum(), at: level / inner, radius, blades, chord: inner / (0.65 * radius * radius * blades.max(1) as f32), col: mid, tip, painted, wide: wide && axis == Vec3::Y };
         let mut runs = [(0, 0); 3];
         for (run, k) in runs.iter_mut().zip(kept) {
             *run = (m.indices.len() as u32, k.len() as u32);
@@ -158,7 +167,7 @@ pub fn blur(m: &Models, draws: &mut [Draw], spin: Spin, open: bool, out: &mut Ve
             d.part = r.hub;
         }
         let five = |c: [u8; 3]| c.iter().fold(0u32, |s, v| s << 5 | u32::from(v >> 3));
-        let code = (if r.painted { five(r.tip) + 1 } else { 0 }) << 4 | r.blades;
+        let code = u32::from(r.wide) << 20 | (if r.painted { five(r.tip) + 1 } else { 0 }) << 4 | r.blades;
         let c = r.col.map(|v| f32::from(v) / 255.0);
         let seed = (i as f32 * 0.37).fract() * 0.99 + f32::from(u8::from(open));
         out.push(Sprite { pos: [p.x, p.y, p.z, radius], col: [c[0], c[1], c[2], k], axis: [n.x, n.y, n.z, 21.0], side: [(spin.turned * FANS) % TAU, code as f32, r.chord * r.way, seed] });
