@@ -1,12 +1,12 @@
 //! Which music is on.
 //!
 //! The menu has its own theme and lobbies the ambient bed. A match plays the
-//! score of the player's faction, three layers in step: calm always, tension
-//! over it when there is fighting about, battle over both when it is fierce
-//! ([`Heat`]). In a long quiet spell the rhythm section joins in for every
-//! other round, lower than in a fight. As the end gets close the tension
-//! stays on whatever happens. After the stinger for the result the winner's
-//! report has calm and tension, the loser's calm alone.
+//! score of the player's faction, which has three states: calm, tension when
+//! there is fighting about, battle when it is fierce ([`Heat`]). In a long
+//! quiet spell the tension piece plays for every other round, lower than in
+//! a fight. As the end gets close the tension stays on whatever happens.
+//! After the stinger for the result the winner's report has the tension
+//! piece, the loser's the calm one.
 //!
 //! How close the end is, each way:
 //! - losing: the share of our side's buildings lost, by cost, against the
@@ -28,8 +28,8 @@ const NEAR: f32 = 0.5;
 const DONE: f32 = 0.9;
 const END_IN: f32 = 0.3;
 const END_OUT: f32 = 0.1;
-/// Seconds in one round of a faction's score.
-const ROUND: f32 = 40.0 * 98_000.0 / 44_100.0;
+/// Seconds in one round of a faction's score, more or less.
+const ROUND: f32 = 140.0;
 
 /// Names of the faction scores in `audio/music/`.
 pub const HOUSES: [&str; 6] = ["us", "china", "ashfall", "uk", "russia", "nkorea"];
@@ -294,10 +294,10 @@ fn scene(m: &Match) -> Scene {
             None => f.heat.level.max(usize::from(f.closing)),
         };
         let mix = match level {
-            0 if m.ended.is_none() && f.quiet > ROUND => Mix::of(&[(Track::Calm, 0.9), (Track::Tension, 0.5)]),
+            0 if m.ended.is_none() && f.quiet > ROUND => Mix::of(&[(Track::Tension, 0.6)]),
             0 => Mix::only(Track::Calm),
-            1 => Mix::of(&[(Track::Calm, 0.8), (Track::Tension, 1.0)]),
-            _ => Mix::of(&[(Track::Calm, 0.65), (Track::Tension, 1.0), (Track::Battle, 1.0)]),
+            1 => Mix::only(Track::Tension),
+            _ => Mix::only(Track::Battle),
         };
         // What could be next has to be decoded by then.
         let mut ready = vec![Track::Victory, Track::Defeat, Track::Calm, Track::Tension];

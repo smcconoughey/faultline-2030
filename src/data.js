@@ -30,7 +30,7 @@ export const F = {
     key: 'coalition', traits: ['kits', 'logi'], powers: ['tomahawk', 'ewjam', 'harm', 'airlift', 'mop'], name: 'United States', short: 'USA', force: 'Joint Task Force Lancer', answer: 'See first. Scouts and drones mark, and a marked target dies fast. You win by marking.', ui: '#6fa8dc', usesPower: true,
     paint: [0xc4a877, 0xb39668, 0x9c8259], pat: 0, dark: 0x34322c, accent: 0xd8dde2,
     blurb: 'US Army, Marines and Air Force. Networked precision: everything sees 10% farther, soldiers and vehicles shoot 5% farther, aircraft build 15% faster, scouts mark targets for artillery and aircraft, and every vehicle can take a field kit. The best supply chain in the world takes 8% off every unit, and they still cost the most, so every loss hurts.',
-    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex', bunker: 'Bunker', tower: 'Guard Tower', traps: 'Tank Traps', mine: 'AT Mine', sandbag: 'Sandbag Line', wire: 'Concertina Wire', mgnest: 'MG Nest' },
+    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', hillgun: 'Howitzer Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex', bunker: 'Bunker', tower: 'Guard Tower', traps: 'Tank Traps', mine: 'AT Mine', sandbag: 'Sandbag Line', wire: 'Concertina Wire', mgnest: 'MG Nest' },
     builder: 'c_dozer', hauler: 'c_chinook',
     mods: { sight: { all: 1.1 }, range: { inf: 1.05, veh: 1.05 }, time: { air: .85 }, cost: { inf: .92, veh: .92, air: .92 } },
     trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin', 'c_engineer', 'c_medic', 'c_sniper'], factory: ['c_humvee', 'c_avenger', 'c_guardian', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas'], airfield: ['c_apache', 'c_valor', 'c_raptor', 'c_reaper', 'c_cca', 'c_gunship', 'c_f35'], tech: ['c_altius'] },
@@ -47,7 +47,7 @@ export const F = {
     key: 'meridian', traits: ['dark', 'grid'], heavyCost: .9, powers: ['dongfeng', 'levy', 'heist', 'hgv'], name: 'China', short: 'China', force: 'PLA Western Expeditionary Group', answer: 'Stay together. Formations, an air-defense umbrella that reaches and industry that outbuilds. You win by staying together.', ui: '#d9544a', usesPower: true,
     paint: [0x596834, 0x3a4e37, 0x8f6f4d], pat: 1, dark: 0x23281d, accent: 0xb9382c,
     blurb: 'People\'s Liberation Army. Industrial mass and systems warfare. Vehicles cost 12% less and infantry 10%, both train 15% faster, shipyards build 20% faster and air defense reaches 10% farther, but an army untested in war gains veterancy 25% slower. Command Tracks make the formations around them fight harder, the grid can be overcharged once a Design Bureau stands, and the economy snowballs if left alone.',
-    names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex', intel: 'Satellite Launch Center', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
+    names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', hillgun: 'Mountain Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex', intel: 'Satellite Launch Center', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'm_dozer', hauler: 'm_truck',
     mods: { time: { naval: .8, inf: .85, veh: .85 }, cost: { veh: .88, inf: .9 }, range: { aa: 1.1 }, xp: { all: .75 } },
     trains: { hq: ['m_dozer', 'm_truck'], barracks: ['m_conscript', 'm_kornet', 'm_hacker', 'm_medic', 'm_sniper'], factory: ['m_btr', 'm_command', 'm_tunguska', 'm_t90', 'm_brem', 'm_msta', 'm_phl', 'm_armata', 'm_smerch'], airfield: ['m_wingloong', 'm_hind', 'm_flanker', 'm_j20', 'm_hive'], wolfbay: ['m_wolf'] },
@@ -63,7 +63,7 @@ export const F = {
     key: 'ashfall', traits: ['rubble', 'scrap', 'drones', 'droneshop'], ai: { first: .85, wave: .9 }, powers: ['mortars', 'scraprun', 'decoys', 'decoysalvo', 'shahedwave', 'terror'], name: 'Ashfall Front', short: 'Ashfall', force: 'Jabhat al-Ramad, the Sabkha Rift', answer: 'Be everywhere. No grid to bomb, tunnels under every town, cheap fighters and drones. You win by being everywhere.', ui: '#d8b04a', usesPower: false,
     paint: [0x9a7a4c, 0x7d4a30, 0x5d6b63], pat: 5, dark: 0x30261e, accent: 0x6f8f9f,
     blurb: 'Jabhat al-Ramad, the Ashfall Front: a militia, drone and missile network dug into the Sabkha Rift, the burned-out oil coast where the 2027 refinery fires never went out. Hidden and everywhere. Tunnels link the map, wrecks become upgrades, a building that falls is rebuilt on its own rubble at half price, and cheap tools trade against expensive hardware.',
-    names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower', bunker: 'Dugout', tower: 'Lookout', traps: 'Hedgehogs' },
+    names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', hillgun: 'Hidden Howitzer', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower', bunker: 'Dugout', tower: 'Lookout', traps: 'Hedgehogs' },
     builder: 'a_worker', hauler: 'a_pickup',
     trains: { hq: ['a_worker', 'a_pickup'], barracks: ['a_militia', 'a_rpg', 'a_mortar', 'a_saboteur', 'a_sapper', 'a_medic', 'a_sniper'], factory: ['a_quad', 'a_technical', 'a_flak', 'a_breacher', 'a_t55', 'a_grad', 'a_van', 'a_vbied', 'a_scud'], tech: ['a_fpv', 'a_shahed'] },
     builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa', 'tunnel', 'market', 'ied', 'decoy', 'super', 'intel', 'bunker', 'tower', 'traps'],
@@ -78,7 +78,7 @@ export const F = {
     key: 'uk', traits: ['drones'], powers: ['stormshadow', 'chinook', 'ukjam', 'stormsalvo'], name: 'United Kingdom', short: 'UK', force: 'UK Strike Group Talisman', answer: 'Lose nothing. Few units, all veterans, precision from long range. Every loss is a decision.', ui: '#4fb8a8', usesPower: true, style: 'coalition',
     paint: [0x55673a, 0x32342c, 0x55673a], pat: 2, dark: 0x272b20, accent: 0xc8102e,
     blurb: 'British Army, Royal Marines and RAF. A small professional force: every soldier, vehicle and aircraft arrives a Veteran with 5% more health, but there are never many of them. Heavy Challenger armor, SAS raids, long-reach precision fires and, once the Signals Hub fields 20-40-40, loitering munitions with every rocket salvo.',
-    names: { uor: 'Equipment Support Park', hq: 'Joint Headquarters', power: 'Gas Turbine Plant', depot: 'Logistics Depot', barracks: 'Regimental Barracks', factory: 'Vehicle Depot', airfield: 'RAF Station', tech: 'Dstl Laboratory', turret: 'Firebase', aa: 'Sky Sabre Battery', relay: 'Signals Hub', super: 'Strategic Strike Cell', intel: 'Skynet Ground Station', bunker: 'Sangar', tower: 'Watchtower', traps: 'Anti-Tank Blocks', mine: 'Bar Mine', sandbag: 'HESCO Line', wire: 'Razor Wire', mgnest: 'GPMG Nest' },
+    names: { uor: 'Equipment Support Park', hq: 'Joint Headquarters', power: 'Gas Turbine Plant', depot: 'Logistics Depot', barracks: 'Regimental Barracks', factory: 'Vehicle Depot', airfield: 'RAF Station', tech: 'Dstl Laboratory', turret: 'Firebase', hillgun: 'Commando Battery', aa: 'Sky Sabre Battery', relay: 'Signals Hub', super: 'Strategic Strike Cell', intel: 'Skynet Ground Station', bunker: 'Sangar', tower: 'Watchtower', traps: 'Anti-Tank Blocks', mine: 'Bar Mine', sandbag: 'HESCO Line', wire: 'Razor Wire', mgnest: 'GPMG Nest' },
     builder: 'b_terrier', hauler: 'b_man',
     trains: { hq: ['b_terrier', 'b_man'], barracks: ['b_rifle', 'b_nlaw', 'b_sapper', 'b_medic', 'b_sniper', 'b_sas'], factory: ['b_jackal', 'b_stormer', 'b_ajax', 'b_warrior', 'b_challenger', 'b_dragonfire', 'b_archer', 'b_mlrs'], airfield: ['b_wildcat', 'b_apache', 'b_typhoon', 'b_protector', 'b_f35b'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'relay', 'uor', 'super', 'intel', 'bunker', 'tower', 'traps'],
@@ -95,7 +95,7 @@ export const F = {
     key: 'russia', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['iskander', 'kalibr', 'shturmwave', 'oreshnik'], name: 'Russia', short: 'Russia', force: '9th Expeditionary Corps', answer: 'Fires. Drones find, massed guns and rockets strike, assault groups take what is left. You win by fires.', ui: '#9a86d8', usesPower: true, style: 'meridian',
     paint: [0x64734f, 0x3c3f36, 0xa3956e], pat: 3, dark: 0x1f2419, accent: 0xe2e2da,
     blurb: 'Reconnaissance-fires: drones find, massed artillery and glide bombs strike, small assault groups take the ground. Infantry costs 15% less, every gun, howitzer and launcher fires 15% faster, and a battle-hardened army gains veterancy 20% faster. The Defence Plant makes the armor cheaper still.',
-    names: { gas: 'Gas Compressor Station', hq: 'Military District HQ', power: 'Thermal Power Plant', depot: 'Materiel Depot', barracks: 'Barracks', factory: 'Armour Works', airfield: 'Air Base', tech: 'Research Institute', turret: 'Gun Emplacement', aa: 'S-400 Battery', heavy: 'Defence Plant', super: 'Strategic Missile Complex', intel: 'Plesetsk Cosmodrome', bunker: 'Blindage', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
+    names: { gas: 'Gas Compressor Station', hq: 'Military District HQ', power: 'Thermal Power Plant', depot: 'Materiel Depot', barracks: 'Barracks', factory: 'Armour Works', airfield: 'Air Base', tech: 'Research Institute', turret: 'Gun Emplacement', hillgun: 'Giatsint Position', aa: 'S-400 Battery', heavy: 'Defence Plant', super: 'Strategic Missile Complex', intel: 'Plesetsk Cosmodrome', bunker: 'Blindage', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'r_imr', hauler: 'r_kamaz',
     trains: { hq: ['r_imr', 'r_kamaz'], barracks: ['r_motor', 'r_shturm', 'r_kornet', 'r_medic', 'r_sniper', 'r_spetsnaz'], factory: ['r_tigr', 'r_btr', 'r_bmp3', 'r_pantsir', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tos', 'r_tornado', 'r_t14'], airfield: ['r_orlan', 'r_lancet', 'r_geran', 'r_ka52', 'r_su34', 'r_su57'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'heavy', 'gas', 'super', 'intel', 'bunker', 'tower', 'traps'],
@@ -396,16 +396,64 @@ for (const [id, f, name, r, load] of [['c_stallion', 'coalition', 'King Stallion
   ['m_halo', 'meridian', 'Mi-26TS', 4.6, 'ZBD-03'], ['k_mi17', 'korea', 'Mi-17', 3.2, 'Kumsong Tractor'], ['a_mi17', 'ashfall', 'Mi-17', 3.2, 'Safir 106']])
   u(id, f, name, 'Transport helicopter', `Brings the ${load} to a Reinforcement Pad on a sling. Shoot it down on the way in and the vehicle is lost.`, { hp: 800, speed: 18, cost: 750, time: 1, fly: true, alt: 11, armor: 'air', r, sight: 20, turn: 2, auto: 1, mk: 'heli', mo: { type: id }, tags: ['air', 'heli'] });
 
+/* Flying or announced for about 2030, a further unit of its own for a general; the signature unit stays what it was. */
+const near = (id, gen, ...o) => { const s = GENERALS[gen].sig; sig(id, gen, ...o); GENERALS[gen].sig = s; };
+near('c_f47', 'c_air', 'airfield', .8, 'F-47', 'Air dominance fighter', 'Leads the air battle: two Furies on Escort fly beside it and go for what it goes for, and every Fury within 40 of it shoots 25% farther and hits 25% harder. Alone, another jet\'s flares stop most of its missiles. Cannot attack ground targets. Stealth: shows for 4 s when it fires, or while a detector or radar tracks it. Needs a Comms Relay.', { req: 'relay', lead: { n: 2, r: 40 }, stealth: 1, show: 4, hp: 520, speed: 40, cost: 3600, time: 30, fly: true, fw: true, jet: true, alt: 17, ammo: 4, armor: 'air', r: 2.8, turn: 1.5, sight: 48, mk: 'jet', mo: { type: 'f47' }, tags: ['air', 'jet'], w: W('sam', 230, 42, .35, { aa: true, ag: false, proj: 'missile' }) });
+near('c_m1e3', 'c_armor', 'factory', 2.4, 'M1E3', 'Ambush tank', 'The next Abrams: hybrid drive, uncrewed turret, crew of three in the hull. After 3 s standing still it lies in ambush: unseen, 20% less damage taken, 10% farther reach, and its first shot hits three times as hard. Firing shows it for 5 s, and an enemy on the ground within 14 finds it. Quicker than the Abrams but thinner: do not lead an attack with it. Active protection stops one missile or drone every 12 s.', { ambush: 14, show: 5, hull: 1, aps: 12, hp: 760, speed: 10.5, cost: 1400, time: 16, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'm1e3' }, tags: ['veh', 'tank'], w: W('cannon', 115, 24, 2.3, { proj: 'shell' }) });
+near('r_robot', 'r_tank', 'factory', 1.6, 'Robot Tank', 'Crewless breacher', 'A T-72 hull with nobody inside: dozer blade, boxed armor and a short 125 mm gun that wrecks buildings and infantry up close. Steered by radio: without one of your crewed tanks within 40, or while jammed, it stops and holds its fire.', { leash: 40, front: 1, era: 12, hp: 860, speed: 8, cost: 850, time: 11, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'robotank' }, tags: ['veh', 'tank'], w: W('cannon', 120, 15, 3.2, { proj: 'shell', splash: 2.5, vsInf: 2, bldBonus: 2.2 }) });
+near('m_escort', 'm_tank', 'factory', 1.2, 'Escort Track', 'Tank escort', 'Type 100 support vehicle. Shoots down a missile or drone every 8 s, whether aimed at itself or at one of your vehicles within 12. Its 30 mm gun deals with infantry and drones. When it stands still a quadcopter goes up, and it sees 46 far. Finds hidden units.', { aps: 8, guard: 12, quad: 46, det: 18, escort: 5, hp: 780, speed: 9, cost: 1200, time: 15, armor: 'heavy', r: 1.9, mk: 'ifv', mo: { type: 'zcz100' }, tags: ['veh', 'ifv'], w: W('autocannon', 26, 21, .3, { aa: true, proj: 'tracer', vsInf: 1.2 }) });
+near('k_k155', 'k_arty', 'factory', 2.2, '155 mm Howitzer', 'Shoot-and-move howitzer', 'The new tracked 155 mm gun with extended-range shells. After every shot it rolls to a new position by itself while it reloads, so the reply lands where it stood. Faster than the Koksan and quicker to reload, with less reach.', { link: 1, shift: 9, hp: 400, speed: 9.5, cost: 1350, time: 16, r: 1.9, mk: 'spg', mo: { type: 'juche155' }, tags: ['veh', 'arty'], w: W('arty', 150, 54, 5.5, { splash: 5, minRange: 13, proj: 'arc' }) });
+
 /* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
 const OWN = {
-  c_air: ['c_f35', 'c_cca'], c_armor: ['c_guardian'], c_ops: ['c_gunship', 'c_valor'],
-  m_tank: ['m_armata'], m_arty: ['m_smerch'], m_air: ['m_j20', 'm_hive'],
+  c_air: ['c_f47', 'c_f35', 'c_cca'], c_armor: ['c_m1e3', 'c_guardian'], c_ops: ['c_gunship', 'c_valor'],
+  m_tank: ['m_escort', 'm_armata'], m_arty: ['m_smerch'], m_air: ['m_j20', 'm_hive'],
   a_swarm: ['a_shahed'], a_demo: ['a_vbied', 'a_sapper'], a_ghost: ['a_van'],
   b_armour: ['b_ajax', 'b_mlrs'], b_air: ['b_f35b'], b_sf: ['b_sas'],
-  r_tank: ['r_t14'], r_arty: ['r_tos', 'r_geran'], r_vdv: ['r_spetsnaz', 'r_atlant'],
-  k_arty: ['k_kn25'], k_storm: ['k_storm', 'k_an2'], k_missile: ['k_hwasong'],
+  r_tank: ['r_robot', 'r_t14'], r_arty: ['r_tos', 'r_geran'], r_vdv: ['r_spetsnaz', 'r_atlant'],
+  k_arty: ['k_k155', 'k_kn25'], k_storm: ['k_storm', 'k_an2'], k_missile: ['k_hwasong'],
 };
 for (const g in OWN) { GENERALS[g].only = [GENERALS[g].sig, ...OWN[g]]; for (const id of OWN[g]) if (U[id]) U[id].gen = g; }
+
+/* What each general does another way and so goes without: shared units, and buildings (by role) that would stand
+   empty. Everything stays in the game; an empty list gives a general the nation's whole roster back. The campaign
+   and armies without a general never lose anything. `lacks` is what the lobby says about it. */
+const WITHOUT = {
+  c_air: ['c_abrams', 'c_reaper', 'c_medic', 'c_sniper', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas', 'c_altius'],
+  c_armor: ['c_sniper', 'c_avenger', 'c_himars', 'c_leonidas', 'c_raptor', 'c_reaper', 'c_altius'],
+  c_ops: ['c_abrams', 'c_bradley', 'c_paladin', 'c_jammer', 'c_leonidas', 'c_apache', 'c_raptor'],
+  m_tank: ['m_hacker', 'm_medic', 'm_sniper', 'm_phl', 'm_wingloong', 'm_flanker', 'm_hind', 'm_balloon', 'airfield', 'm_wolf', 'wolfbay', 'cyber'],
+  m_arty: ['m_brem', 'm_phl', 'm_hind', 'm_flanker', 'm_balloon', 'm_wolf', 'wolfbay'],
+  m_air: ['m_t90', 'm_hacker', 'm_sniper', 'm_brem', 'm_msta', 'm_phl', 'm_wingloong', 'cyber'],
+  a_swarm: ['a_technical', 'a_saboteur', 'a_breacher', 'a_grad', 'a_scud'],
+  a_demo: ['a_fpv', 'a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'],
+  a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_fpv', 'a_scud'],
+  b_armour: ['b_sniper', 'b_jackal', 'b_archer', 'b_wildcat', 'b_typhoon', 'b_protector'],
+  b_air: ['b_jackal', 'b_challenger', 'b_medic', 'b_sniper', 'b_dragonfire', 'b_archer'],
+  b_sf: ['b_warrior', 'b_challenger', 'b_dragonfire', 'b_apache', 'b_typhoon'],
+  r_tank: ['r_shturm', 'r_sniper', 'r_tigr', 'r_btr', 'r_krasukha', 'r_tornado', 'r_lancet', 'r_su34', 'r_su57'],
+  r_arty: ['r_motor', 'r_sniper', 'r_tigr', 'r_bmp3', 'r_t90m', 'r_lancet', 'r_ka52', 'r_su57'],
+  r_vdv: ['r_shturm', 'r_btr', 'r_bmp3', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tornado', 'r_su34'],
+  k_arty: ['k_sniper', 'k_bulsae', 'k_chonma', 'k_kamikaze', 'k_mig29'],
+  k_storm: ['k_bulsae', 'k_koksan', 'k_chonma', 'k_saetbyol'],
+  k_missile: ['k_mortar', 'k_sniper', 'k_koksan', 'k_kamikaze'],
+};
+const LACKS = {
+  c_air: 'tanks, artillery, strike drones and medics', c_armor: 'jets, drones, snipers and rocket launchers', c_ops: 'tanks except by airdrop, IFVs, howitzers and fighters',
+  m_tank: 'all aircraft, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'battle tanks, artillery and hackers',
+  a_swarm: 'Technicals, rocket trucks, Scuds and saboteurs', a_demo: 'drones, medics, saboteurs and snipers', a_ghost: 'tanks, drones, mortars and medics',
+  b_armour: 'jets, drones and scout cars', b_air: 'tanks, Jackals, artillery and snipers', b_sf: 'tanks, IFVs, Apaches and jets',
+  r_tank: 'jets, attack drones and rocket launchers', r_arty: 'helicopters, stealth jets and heavy armor', r_vdv: 'tanks and artillery',
+  k_arty: 'jets, suicide drones and modern tanks', k_storm: 'heavy guns, strike drones and modern tanks', k_missile: 'howitzers, mortars and suicide drones',
+};
+for (const g in WITHOUT) Object.assign(GENERALS[g], { without: WITHOUT[g], lacks: LACKS[g] });
+/* Where the nation's opening hands out something a general goes without. */
+GENERALS.a_demo.opening = { units: [{ id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_rpg' }], plan: OPENING.ashfall.plan.replace('an FPV drone start', 'an RPG team start').replace('cost half, drones 25% less, and infantry', 'cost half and infantry') };
+GENERALS.a_ghost.opening = GENERALS.a_demo.opening;
+GENERALS.b_armour.opening = { units: [{ id: 'b_rifle' }, { id: 'b_nlaw' }, { id: 'b_sapper' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'A Rifle Section, an NLAW team and a Royal Engineer start with you, all Elite.') };
+GENERALS.b_air.opening = GENERALS.b_armour.opening;
+GENERALS.r_arty.opening = { units: [{ id: 'r_orlan' }, { id: 'r_shturm' }, { id: 'r_shturm' }], plan: OPENING.russia.plan.replace('two motor riflemen', 'two assault teams') };
+GENERALS.k_missile.opening = { units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rpg' }], plan: OPENING.korea.plan.replace('a mortar team start', 'an RPG team start').replace('cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less', 'cost 25% less and Infiltration Tunnels 40% less') };
 
 const BR = {
   hq: { size: 6, hp: 12000, cost: 2500, time: 50, power: 5, sight: 40 },
@@ -422,6 +470,8 @@ const BR = {
   fb_cram: { size: 2, hp: 3400, cost: 500, time: 9, power: -2, sight: 36, det: 12, up: 1, pd: { range: 26, reload: .55, mag: 8, rearm: 8 }, w: W('autocannon', 18, 28, .12, { aa: true, ag: false, proj: 'tracer', heavy: 1 }) },
   fb_tow: { size: 2, hp: 3400, cost: 500, time: 9, power: -1, sight: 38, det: 12, up: 1, w: W('missile', 150, 36, 2.4, { proj: 'missile' }) },
   fb_radar: { size: 2, hp: 3000, cost: 400, time: 9, power: -2, sight: 46, det: 34, up: 1, cbr: 95 },
+  /* a howitzer dug in to command the ground below; each nation's own gun is set further down */
+  hillgun: { size: 2, max: 4, hp: 3200, cost: 700, time: 12, power: 0, sight: 32, det: 10, up: 1, req: ['barracks', 'factory'], w: W('arty', 120, 40, 5.5, { splash: 5, minRange: 10, proj: 'arc', hill: 1 }) },
   heavy: { size: 6, hp: 5500, cost: 1800, time: 26, power: -4, req: 'factory', excl: 'cyber' },
   cyber: { size: 4, hp: 3000, cost: 1600, time: 22, power: -3, req: 'tech', excl: 'heavy', income: 32 },
   pillbox: { size: 2, hp: 3600, cost: 350, time: 8, power: 0, sight: 30, det: 10, req: 'barracks', gar: 4 },
@@ -453,12 +503,13 @@ const BINFO = {
   dropzone: ['Late economy', 'A cargo flight delivers $1,200 every 90 seconds. The aircraft can be shot down on the way in.'],
   relay: ['Network', 'Every enemy your team can see counts as marked for datalink. Enemy artillery that fires from the fog anywhere on the map is shown and marked for 15 seconds. General powers recharge 20% faster.'],
   fb_cram: ['Point defense', 'Shoots down rockets, artillery, mortar rounds and drones. Eight intercepts, then 8 seconds to reload: a salvo bigger than its magazine gets through. Cannot stop guided missiles or hit ground targets.'], fb_tow: ['Anti-armor', 'Long-range guided missiles against vehicles.'],
+  hillgun: ['Artillery position', ''],
   fb_radar: ['Counter-battery radar', 'Shows and marks enemy artillery for 15 seconds the moment it fires. Idle Paladins and HIMARS in range fire back on their own. Detects hidden units.'],
   heavy: ['Macro commitment', 'Vehicles and aircraft cost 10% less and the Tank Works builds 20% faster. Cannot be combined with a Cyber Operations Hub.'],
   cyber: ['Economy and tech', 'Steady income. Unlocks Cyber Specialists, their Deep Cover upgrade and EMP shells for artillery. Cannot be combined with a Heavy Industry Complex.'],
   pillbox: ['Garrison', 'Holds four infantry teams. They fire from inside with extra range and cannot be hit until the pillbox falls.'],
   tunnel: ['Transport network', 'Units that enter one tunnel can leave from any other. Hidden from the enemy until detected.'],
-  market: ['Economy and tech', 'Steady income. Unlocks the Scud, Car Bomb, Saboteur, Sapper and Jammer Van, the Decoy Salvo, and sells one of three upgrades.'],
+  market: ['Economy and tech', 'Steady income and one of three upgrades. Opens the way to the strongest weapons and the Decoy Salvo.'],
   gas: ['Economy', 'Gas exports. Pays $16 every 2 seconds, and $12 more for every oil derrick and refinery you hold anywhere on the map.'],
   pit: ['Economy', 'Labour brigades. Up to six infantry go down the mine and each earns $6 every 2 seconds. Nobody fights from it, and if it is destroyed everyone inside is buried.'],
   uor: ['Economy', 'Urgent operational requirements. Pays $14 every 2 seconds, and while it stands the Treasury refunds 20% of the cost of every unit and building the enemy destroys.'],
@@ -498,7 +549,7 @@ for (const f in FIELDS) { const [size, deep, stands] = FIELDS[f]; Object.assign(
 B.coalition_airfield.req = 'power';
 Object.assign(B.meridian_barracks, { cost: 450, time: 10, hp: 4200 }); Object.assign(B.meridian_factory, { cost: 1500, time: 20, hp: 6000 }); Object.assign(B.meridian_airfield, { cost: 2000, time: 30 }); Object.assign(B.meridian_depot, { cost: 1300, time: 20, hp: 4600 }); Object.assign(B.meridian_tech, { time: 30 }); B.coalition_tech.bw = 2; B.coalition_relay.bw = 4; B.meridian_cyber.bw = 3; B.meridian_tech.bw = 1;
 B.coalition_tech.desc = 'Unlocks advanced units and doctrines. Supplies 2 bandwidth for autonomous units.'; B.coalition_relay.desc += ' Supplies 4 bandwidth.'; B.meridian_cyber.desc += ' Supplies 3 bandwidth.'; B.coalition_tech.cost = 1600; B.ashfall_tech.req = 'barracks';
-Object.assign(B.coalition_turret, { cost: 450, time: 8, power: 0, desc: 'Sandbagged gun pit. Upgrade it into a C-RAM, TOW or radar firebase.', ups: ['fb_cram', 'fb_tow', 'fb_radar'], w: W('bullet', 20, 24, .16, { aa: true, proj: 'tracer' }) });
+Object.assign(B.coalition_turret, { cost: 450, time: 8, power: 0, desc: 'Sandbagged gun pit. Upgrade it into a C-RAM, TOW, radar or howitzer firebase.', ups: ['fb_cram', 'fb_tow', 'fb_radar', 'hillgun'], w: W('bullet', 20, 24, .16, { aa: true, proj: 'tracer' }) });
 B.ashfall_turret.camo = B.ashfall_aa.camo = 1; U.a_scud.camo = U.a_mortar.camo = 1;
 B.ashfall_aa.w = W('autocannon', 26, 34, .16, { aa: true, ag: false, proj: 'tracer', heavy: 1 });
 /* every soldier from a barracks digs in when left in place; an engineer's dig-in or a sandbag line gets them there faster */
@@ -526,6 +577,22 @@ B.ashfall_super.desc = 'Launches a wave of twenty-four Shahed drones at a target
 B.uk_aa.w = W('sam', 90, 40, 1.6, { aa: true, ag: false, proj: 'missile' }); B.uk_aa.desc = 'CAMM missiles reach farther than any other land air defense.';
 B.russia_aa.w = W('sam', 100, 40, 1.8, { aa: true, ag: false, proj: 'missile' }); B.russia_aa.desc = 'Long-range surface-to-air missiles. Hits aircraft hard and far.';
 B.korea_turret.w = W('arty', 110, 46, 5, { splash: 5, minRange: 10, proj: 'arc' }); Object.assign(B.korea_turret, { cost: 800, time: 12, hp: 3600, cls: 'Long-range artillery', desc: 'A gun dug into a hillside, firing from a hardened bunker. Outranges every other base defense, but cannot hit anything closer than 10 m.' });
+/* the guns that command the ground below: `hill` is how far the dead ground grows for each metre of height (rust/src/sim/hillguns.rs) */
+const HILL1 = 'Needs high ground: whatever stands still below it takes double damage.', HILL = 'Every metre of height adds 2.5% reach, up to 30%, and it sees that far down. It cannot hit the ground close below the cliff.';
+const hillgun = (f, w, o, desc) => Object.assign(B[f + '_hillgun'], { tags: ['bld', 'arty'], w: W('arty', w.dmg, w.range, w.reload, { proj: 'arc', hill: 1, ...w.o }), desc: HILL1 + '\n' + desc + ' ' + HILL }, o);
+hillgun('coalition', { dmg: 130, range: 40, reload: 5.5, o: { splash: 5, minRange: 10 } }, { hp: 3400, cost: 700, link: 1, excal: 3, opening: 3 },
+  'An M777 in a HESCO ring. Its first three shells land at the same moment. Every third one is an Excalibur: it does not scatter and follows a vehicle. Answers enemy guns that a Radar Firebase finds.');
+hillgun('uk', { dmg: 50, range: 36, reload: 6.5, o: { burst: 3, burstGap: .6, splash: 3.5, minRange: 7, hill: .5 } }, { hp: 3000, cost: 350, time: 8, opening: 5 },
+  'Two L118 light guns side by side, firing in turn. The first five shells land at the same moment, then three at a time. They can be laid steeper than the big guns, so less of the ground below is safe from them.');
+hillgun('russia', { dmg: 165, range: 46, reload: 7.5, o: { splash: 5.5, minRange: 14 } }, { hp: 3800, cost: 550, power: -1, dugin: .67, opening: 2 },
+  'A 2A36 Giatsint-B dug deep into the earth. The longest reach and the heaviest shell of any gun position, but it fires slowly. Its first two shells land together. Artillery, rockets and drones do it a third less damage.');
+hillgun('meridian', { dmg: 115, range: 40, reload: 6, o: { splash: 5, minRange: 11 } }, { hp: 3200, cost: 350, power: -1, mates: 15, opening: 3 },
+  'A PL-66 behind rock-faced concrete. Its first three shells land at the same moment. Guns within 30 m of each other pick the same target, and each one nearby makes it fire 15% faster, up to 45%.');
+hillgun('ashfall', { dmg: 85, range: 38, reload: 5.5, o: { splash: 4.5, minRange: 8 } }, { hp: 1900, cost: 250, stealth: 1, show: 6, opening: 4 },
+  'A captured D-30 in a pit of rocks and tyres, under a net. Hidden from the enemy until it fires, then in plain sight for 6 seconds. Its first four shells land at the same moment. A lighter shell and thinner walls than the others.');
+/* the American gun is out; the other nations' gun turrets take theirs as an upgrade once they are listed here */
+const HILL_GUNS_OUT = ['uk', 'russia', 'meridian', 'ashfall', 'korea'];
+for (const f of HILL_GUNS_OUT) if (f === 'korea') { B.korea_turret.w.hill = 1; B.korea_turret.desc = HILL1.replace('Needs', 'Best on') + '\n' + B.korea_turret.desc + ' ' + HILL; } else { B[f + '_turret'].ups = ['hillgun']; B[f + '_turret'].desc += ` Can be upgraded into a ${F[f].names.hillgun} that commands the ground below a hill.`; }
 B.korea_power.desc = 'An old coal-fired plant. Cheap and slow to build. Low power halves production and shuts down defenses.'; Object.assign(B.korea_power, { cost: 600, time: 14 });
 B.russia_heavy.desc = 'Vehicles and aircraft cost 15% less and the Armour Works builds 20% faster.';
 B.uk_relay.desc = 'Every enemy your team can see counts as marked for datalink. Enemy artillery that fires from the fog anywhere on the map is shown and marked for 15 seconds. General powers recharge 20% faster.';
@@ -677,7 +744,8 @@ export const CHOICE = {
     { id: 'barrage', bot: 3, name: 'Artillery Belt', desc: 'Artillery deals 20% more damage.', fx: [{ tags: ['arty'], dmg: 1.2 }] },
     { id: 'armor', bot: 0.7, name: 'Armored Fist', desc: 'Tanks and IFVs gain 15% health and move 10% faster.', fx: [{ tags: ['tank', 'ifv'], hp: 1.15, speed: 1.1 }] }] },
 };
-/* Unit upgrades, bought at a production building for money and time. Each applies to every unit carrying one of its tags, existing and future. */
+/* Unit upgrades, bought at a production building for money and time. Each applies to every unit carrying one of its tags, existing and future.
+   `of` names the units it is for when the tags don't say: a general with none of them is not offered it. */
 const up = (id, bld, name, cost, time, desc, tags, o) => ({ id, bld, name, cost, time, desc, tags, ...o });
 export const UPG = {
   coalition: [
@@ -687,8 +755,8 @@ export const UPG = {
     up('u_c_era', 'factory', 'Reactive Armor', 1500, 40, 'Ground vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_c_racks', 'airfield', 'Extended Racks', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_c_ecm', 'airfield', 'Towed Decoys', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
-    up('u_c_cram', 'factory', 'Expeditionary C-RAM', 1200, 35, 'Avengers shoot down incoming rockets, shells and drones within 20 m: five intercepts or one Scud, then a 15 s reload.', [], {}),
-    up('u_c_replicator', 'relay', 'Replicator', 1800, 45, 'Four more bandwidth for autonomous units, and every HIMARS salvo launches two Switchblade loitering munitions at its target.', [], {}),
+    up('u_c_cram', 'factory', 'Expeditionary C-RAM', 1200, 35, 'Avengers shoot down incoming rockets, shells and drones within 20 m: five intercepts or one Scud, then a 15 s reload.', [], { of: ['c_avenger'] }),
+    up('u_c_replicator', 'relay', 'Replicator', 1800, 45, 'Four more bandwidth for autonomous units, and every HIMARS salvo launches two Switchblade loitering munitions at its target.', [], { of: ['c_himars', 'c_cca', 'c_altius', 'c_f35'] }),
     up('u_c_persist', 'intel', 'Persistent Surveillance', 1500, 40, 'Satellite passes cover almost twice the ground around each enemy headquarters and last 6 seconds instead of 3.', [], {}),
     up('u_c_extract', 'depot', 'Enhanced Recovery', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_c_reactor', 'tech', 'Microreactors', 1200, 40, 'The Turbine Plant in your build menu becomes a Microreactor Plant: 8 power instead of 6 for $700 instead of $600. Plants already built are not changed.', [], {}),
@@ -721,7 +789,7 @@ export const UPG = {
     up('u_b_brimstone3', 'airfield', 'Brimstone 3', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_b_praetorian', 'airfield', 'Praetorian DASS', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
     up('u_b_extract', 'depot', 'North Sea Expertise', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
-    up('u_b_2040', 'relay', '20-40-40 Strike Drones', 1600, 45, 'Every M270 salvo launches two loitering munitions at its target, and drones see 25% farther.', ['drone'], { sight: 1.25 }),
+    up('u_b_2040', 'relay', '20-40-40 Strike Drones', 1600, 45, 'Every M270 salvo launches two loitering munitions at its target, and drones see 25% farther.', ['drone'], { sight: 1.25, of: ['b_mlrs', 'b_protector', 'b_shroud'] }),
   ],
   russia: [
     up('u_r_ratnik', 'barracks', 'Ratnik Armour', 700, 30, 'Infantry gain 25% health.', ['inf'], { hp: 1.25 }),

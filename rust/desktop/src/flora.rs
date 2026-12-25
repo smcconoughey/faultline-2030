@@ -21,11 +21,13 @@ pub fn species(w: &World, ty: &str, x: f32, z: f32) -> &'static str {
         l.iter().find(|s| { t -= s.1; t <= 0.0 }).or(l.last()).map_or("oak", |s| s.0)
     };
     let snow = crate::view3d::snowline(w);
+    let white = snow > 0.0 && y > snow - 1.0 + (vnoise(x / 9.0, z / 9.0, 814) - 0.5) * 1.6;
     match ty {
+        "oak" | "birch" if white => pick(&[("snowpine2", 0.3), ("snowpine", 0.32), ("snowpine3", 0.16), ("dead", 0.12), ("dead2", 0.1)]),
         "oak" if y < 1.5 && odd < 0.6 => "willow",
         "oak" if odd < 0.05 => "poplar",
         "oak" => pick(&[("oak", 0.34), ("oak3", 0.18), ("oak2", 0.3), ("oak4", 0.18)]),
-        "pine" if snow > 0.0 && y > snow + (vnoise(x / 9.0, z / 9.0, 814) - 0.6) * 7.0 => pick(&[("snowpine2", 0.33), ("snowpine", 0.42), ("snowpine3", 0.25)]),
+        "pine" if white => pick(&[("snowpine2", 0.33), ("snowpine", 0.42), ("snowpine3", 0.25)]),
         "birch" => pick(&[("birch", 0.74), ("oak4", 0.14), ("poplar", 0.12)]),
         "pine" => pick(&[("pine", 0.42), ("pine2", 0.33), ("pine3", 0.25)]),
         "snowpine" => pick(&[("snowpine2", 0.33), ("snowpine", 0.42), ("snowpine3", 0.25)]),
@@ -67,7 +69,8 @@ pub fn leaf(look: &Look, sp: &str, x: f32, z: f32) -> [f32; 4] {
     let t = (vnoise(x / 23.0, z / 23.0, 821) * 0.6 + hash(x, z, 822) * 0.7 - 0.15).clamp(0.0, 1.0);
     let v = 0.84 + hash(x, z, 823) * 0.32;
     let warm = (hash(x, z, 824) - 0.5) * 0.24;
-    let turned = if evergreen(sp) { 0.35 } else { 1.0 };
+    // Willows stay green until the frost.
+    let turned = if evergreen(sp) { 0.35 } else if sp == "willow" { 0.4 } else { 1.0 };
     let c: [f32; 3] = std::array::from_fn(|i| {
         let m = (a[i] + (b[i] - a[i]) * t).clamp(0.3, 3.4);
         (1.0 + (m - 1.0) * turned) * v * [1.0 + warm, 1.0, 1.0 - warm][i]
@@ -81,8 +84,10 @@ pub fn tuft(look: &Look, ground: [f32; 3], x: f32, z: f32) -> [f32; 4] {
     // The leaf sheet's mean colour as the shader brings it in.
     const SHEET: [f32; 3] = [0.72, 0.77, 0.56];
     let (own, own_grass) = (lin(LEAF), grass(look, x, z));
-    // Blades shade each other: on pale sand a tuft is the darker thing.
-    let pale = ((ground[1] - 0.16) / 0.2).clamp(0.0, 1.0);
+    // Blades shade each other: on pale sand a tuft is the darker thing, in
+    // pale grass it is only more grass.
+    let sand = ((ground[0] - ground[1]) / ground[0].max(0.01) * 8.0).clamp(0.0, 1.0);
+    let pale = ((ground[1] - 0.16) / 0.2).clamp(0.0, 1.0) * sand;
     let v = (1.02 + hash(x, z, 833) * 0.2) * (1.0 - 0.48 * pale);
     // On bare earth it is straw, never the red of the soil.
     let straw = (ground[0] * 0.86 - ground[1]).max(0.0) / ground[0].max(0.01);

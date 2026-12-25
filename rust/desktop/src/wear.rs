@@ -69,7 +69,7 @@ fn box_of(us: impl Iterator<Item = Vec3>, u: Vec3, v: Vec3) -> ([f32; 2], [f32; 
 /// over it as further quads.
 pub fn part(id: &str, name: &str, meta: &Value, vs: &mut [ModelVertex], ix: &[u32]) -> Vec<Quad> {
     let kind = id.split(':').next().unwrap_or("");
-    if !matches!(kind, "b" | "u" | "civ" | "pw" | "prop" | "pile" | "crate") || id.starts_with("civ:person") || meta.get("rig").is_some() {
+    if !matches!(kind, "b" | "u" | "civ" | "pw" | "prop" | "pile" | "crate" | "mark") || id.starts_with("civ:person") || meta.get("rig").is_some() {
         return Vec::new();
     }
     let mut up: Vec<u32> = (0..vs.len() as u32).collect();

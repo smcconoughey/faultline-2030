@@ -8,7 +8,7 @@ use super::threat::strength;
 use super::*;
 
 /// Map units short of the target where a wave closes up.
-const STAGE_BACK: f64 = 48.0;
+pub(super) const STAGE_BACK: f64 = 48.0;
 
 /// How long a wave waits for its slow half before going in anyway.
 const STAGE_WAIT: f64 = 14.0;
@@ -158,7 +158,7 @@ impl Game {
     /// Where a wave walking `from` -> `to` closes up, how far it walks to get
     /// there, and the ramp top it then climbs to, if any. None when the walk is
     /// short or there is no way over land.
-    pub(super) fn bot_stage(&self, from: P, to: P) -> Option<(P, f64, Option<P>)> {
+    pub(super) fn bot_stage(&self, from: P, to: P, back: f64) -> Option<(P, f64, Option<P>)> {
         let legs = self.bot_way(from, to);
         if gap(*legs.last()?, to) > 24.0 {
             return None;
@@ -168,15 +168,15 @@ impl Game {
             return (walk > 20.0).then_some((at, walk, Some(top)));
         }
         let total: f64 = legs.windows(2).map(|w| gap(w[0], w[1])).sum();
-        if total < STAGE_BACK * 1.9 {
+        if total < back * 1.9 {
             return None;
         }
-        let mut left = total - STAGE_BACK;
+        let mut left = total - back;
         for w in legs.windows(2) {
             let len = gap(w[0], w[1]);
             if len >= left && len > 0.0 {
                 let k = left / len;
-                return Some(((w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k), total - STAGE_BACK, None));
+                return Some(((w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k), total - back, None));
             }
             left -= len;
         }
@@ -222,6 +222,9 @@ impl Game {
                 let lead = attackers.iter().filter(|e| e.leads()).count();
                 a.surge = if lead >= 2 { t + 1.5 } else { t };
                 a.regroup_at = t + 40.0;
+            } else if self.players[owner].bot.is_some_and(|l| l >= 2) && attackers.iter().filter(|e| e.leads()).count() >= 2 {
+                // On open ground the armour draws the first shots as well.
+                a.surge = t + 1.5;
             }
             return false;
         }
@@ -248,7 +251,9 @@ impl Game {
         a.crest = None;
         a.flank.clear();
         a.flank_at = None;
-        let Some(((x, z), mut walk, crest)) = self.bot_stage(from, to) else {
+        // Out of reach of whoever stands in front of the base.
+        let back = if self.players[owner].bot.is_some_and(|l| l >= 2) { STAGE_BACK * 1.5 } else { STAGE_BACK };
+        let Some(((x, z), mut walk, crest)) = self.bot_stage(from, to, back) else {
             return;
         };
         a.crest = crest;
@@ -486,7 +491,13 @@ impl Game {
                 _ => {}
             }
         }
-        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) {
+        // A side that has long been left in peace gets a visit from whoever is
+        // free, and does not wait for this bot's next turn.
+        let lonely = self.bot_home(foe).is_some_and(|h| self.lonely(foe, base, h, t));
+        if lonely && a.raid_until > 0.0 {
+            a.raid_next = a.raid_next.min(a.raid_until + 20.0);
+        }
+        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) || !self.calm_at(owner, a, foe, level, t) {
             return;
         }
         let (every, first) = [(0.0, 0.0), (150.0, 270.0), (90.0, 225.0), (75.0, 205.0)][usize::from(level.min(3))];
@@ -494,13 +505,11 @@ impl Game {
             a.raid_next = first + self.bot_random() * 25.0;
             return;
         }
-        // The quickest there are: two or three at first, more later on. To a side
-        // that has long been left in peace goes whoever is free.
-        let lonely = self.quiet(foe, t) > super::threat::QUIET;
+        // The quickest there are: two or three at first, more later on.
         let mut fast: Vec<&Seen> = army
             .iter()
             .copied()
-            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
+            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || lonely && t > 600.0 || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
             .collect();
         fast.sort_by(|p, q| q.def["speed"].as_f64().unwrap_or(6.0).total_cmp(&p.def["speed"].as_f64().unwrap_or(6.0)).then(p.id.cmp(&q.id)));
         let most = if t > super::threat::late(level) { 6 } else if level < 2 || t < 330.0 { 3 } else { 4 };
@@ -508,6 +517,15 @@ impl Game {
             // As much as half of what they have, and most of the army stays.
             let free: f64 = army.iter().filter(|e| !a.stance.contains_key(&e.id)).map(|e| strength(e)).sum();
             let room = (self.bot_match(a, foe) * 0.5).max(2500.0).min(free * 0.4);
+            let mut sum = 0.0;
+            fast.retain(|e| {
+                let more = sum < room;
+                sum += strength(e);
+                more
+            });
+        } else if lonely && t > 600.0 {
+            // Enough to be taken seriously.
+            let room = (self.bot_match(a, foe) * 0.3).clamp(1800.0, 5000.0);
             let mut sum = 0.0;
             fast.retain(|e| {
                 let more = sum < room;
@@ -525,7 +543,12 @@ impl Game {
         let home = self.bot_home(foe).unwrap_or(base);
         // The second front is not where the first one is.
         let taken = |p: P| a.target.filter(|_| two).is_some_and(|w| gap(w, p) < 55.0);
-        let sites = self.objectives.iter().filter(|o| two && o.owner == Some(foe)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)).filter(|&p| !taken(p)).map(|p| {
+        // Until minute eight a raid hurts at the edges: a truck on its way, a
+        // site, a building away from the base. It leaves the headquarters alone.
+        let gentle = t < super::threat::GENTLE;
+        let outlying = |p: P| gap(p, home) > 45.0;
+        let trucks = self.entities.values().filter(|e| gentle && e.owner == foe && super::threat::truck(e)).map(at).filter(|&p| outlying(p)).map(|p| (gap(p, base) * 0.6 - 60.0, p));
+        let sites = self.objectives.iter().filter(|o| (two || gentle) && o.owner == Some(foe)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)).filter(|&p| !taken(p)).map(|p| {
             let cover = guns.iter().filter(|g| gap(**g, p) < 28.0).count() as f64;
             (cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - 15.0, p)
         });
@@ -536,19 +559,29 @@ impl Game {
             .filter_map(|e| {
                 let p = at(e);
                 let role = abilities::unit_def(e)?["role"].as_str()?;
+                if gentle && role == "hq" {
+                    return None;
+                }
                 let cover = guns.iter().filter(|g| gap(**g, p) < 28.0).count() as f64;
-                Some((cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - if role == "depot" { 30.0 } else { 0.0 } + if taken(p) { 80.0 } else { 0.0 }, p))
+                Some((if gentle && outlying(p) { -40.0 } else { 0.0 } + cover * 25.0 + gap(p, base) * 0.6 - gap(p, home).min(80.0) * 0.5 - if role == "depot" { 30.0 } else { 0.0 } + if taken(p) { 80.0 } else { 0.0 }, p))
             })
             .chain(sites)
+            .chain(trucks)
             .min_by(|p, q| p.0.total_cmp(&q.0));
         let Some((_, p)) = prize else {
             a.raid_next = t + 20.0;
             return;
         };
         let way = self.bot_march(base, p) / fast.iter().map(|e| e.def["speed"].as_f64().unwrap_or(6.0)).fold(20.0, f64::min).max(4.0);
+        // Nobody is raided during the opening.
+        if t + way < super::threat::OPENING {
+            a.raid_next = super::threat::OPENING + self.bot_random() * 35.0 - way;
+            return;
+        }
         a.raid_next = t + way + every * (0.8 + self.bot_random() * 0.4);
         a.raid_until = t + way + if two || t > super::threat::late(level) { 60.0 } else { 35.0 };
         a.raid_at = Some(p);
+        self.players[foe].called_at = self.tick;
         a.raid_foe = Some(foe);
         a.front = two.then(|| fast.iter().map(|e| e.cost()).sum());
         a.raid_score = self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0);

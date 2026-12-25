@@ -118,7 +118,27 @@ pub(crate) fn damage_multiplier(
             }
         }
     }
+    m = m * hillguns::through_earth(target, weapon_kind) / 1000;
     (m, era)
+}
+
+/// Seconds a tank with `ambush` stands before it is out of sight (and, with
+/// `hull`, hull down).
+pub const AMBUSH_STILL: f64 = 3.0;
+
+/// A tank in ambush that nobody has found: its next shot is the surprise.
+pub(super) fn in_ambush(e: &Entity, tick: u64) -> bool {
+    let d = unit_def(e);
+    let quiet = (number(d, "show") * TPS as f64) as u64;
+    has(d, "ambush")
+        && still_secs(e, tick) >= AMBUSH_STILL
+        && e.fired_at.is_none_or(|t| tick.saturating_sub(t) > quiet)
+        && e.detected.iter().all(|&(_, until)| until <= tick)
+}
+
+/// How far up the scout quadcopter of a standing vehicle is, 0 to 1.
+pub fn quad_up(e: &Entity, tick: u64) -> f32 {
+    if e.emp_ticks > 0 || e.inside.is_some() { 0.0 } else { ((still_secs(e, tick) as f32 - 2.0) / 2.0).clamp(0.0, 1.0) }
 }
 
 impl Game {
@@ -133,7 +153,8 @@ impl Game {
         let camo_still = (has(def, "ghillie") || camo) && still;
         let cloaked = e.tac.cloak_until > self.tick && e.kind == EntityKind::Unit;
         let netted = e.dig.stage() == super::DigStage::Concealed;
-        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted) {
+        let ambush = has(def, "ambush") && still_secs(e, self.tick) >= AMBUSH_STILL;
+        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted || ambush) {
             return false;
         }
         let quiet = if let Some(s) = def.and_then(|d| d["show"].as_f64()) {
@@ -159,11 +180,14 @@ impl Game {
         let until = self.tick + VISION_TICKS + 1;
         let mut found: Vec<(EntityId, u8)> = Vec::new();
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
-        let netted: Vec<(EntityId, u8, i32, i32)> = self
+        let netted: Vec<(EntityId, u8, i32, i32, i64)> = self
             .entities
             .values()
-            .filter(|t| t.dig.stage() == super::DigStage::Concealed)
-            .map(|t| (t.id, teams[t.owner], t.x, t.z))
+            .filter_map(|t| {
+                let net = if t.dig.stage() == super::DigStage::Concealed { super::fieldworks::CONCEAL_SPOT } else { 0 };
+                let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64);
+                (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r))
+            })
             .collect();
         for e in self.entities.values() {
             let def = unit_def(e);
@@ -187,10 +211,10 @@ impl Game {
                     }
                 }
             }
-            // Enemies walking up to a camouflaged trench line find it.
+            // Enemies coming close to a camouflaged trench line or a tank in
+            // ambush find it.
             if e.kind == EntityKind::Unit && !airborne(e) && e.inside.is_none() {
-                let r = super::fieldworks::CONCEAL_SPOT;
-                for &(id, tt, x, z) in &netted {
+                for &(id, tt, x, z, r) in &netted {
                     if tt != team && distance_sq(e.x, e.z, x, z) < r * r {
                         found.push((id, team));
                     }

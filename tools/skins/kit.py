@@ -14,7 +14,7 @@ STYLE = dict(
     map_size=(258, 282), map_glass=(17, 60, 229, 272), map_keys=(8, 16, 219, 44),
     card_size=(466, 176), card_glass=(35, 34, 450, 165),
     lip=(14,), well=(19, 25, 19, 152),        # tray: in from the left end, down from the deck's top, in from the right end, its foot
-    pod_size=(640, 64), pod_sink=(18,), pod_at=(0.5,),
+    pod_size=(640, 64), pod_sink=(23,), pod_at=(0.5,),
     pod_power=(31, 22, 192, 48), pod_money=(220, 18.5, 420, 48.5), pod_supply=(448, 22, 609, 48),
     meter='lamps',                            # lamps | needle | bulbs | strip
     scan=(1,),

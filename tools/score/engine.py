@@ -11,7 +11,7 @@ from scipy.signal import butter, sosfilt, sosfiltfilt
 import samples
 from samples import SR
 
-BEAT = 24500  # 108 bpm at 44.1 kHz, exactly
+BEAT = int(os.environ.get("FL_BEAT", 24500))  # frames; 108 bpm at 44.1 kHz unless render.py says otherwise
 BAR = 4 * BEAT
 S16 = BEAT // 4
 NAMES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -323,34 +323,6 @@ def loud(x):
     return -0.691 + 10 * np.log10(g.mean())
 
 
-class Inst:
-    """A pitched sample instrument."""
-
-    def __init__(self, folder, lead=0.0, att=0.002, rel=0.12, bright=1.0, even=0.92, tune=0.0):
-        self.z = [q for q in samples.index(folder) if "midi" in q]
-        self.vels = sorted({q["vel"] for q in self.z})
-        # `lead` caps how early a note may start to speak on the beat.
-        self.lead, self.att, self.rel, self.bright, self.even, self.tune = lead, att, rel, bright, even, tune
-        self.last = None
-
-    def pick(self, m, v, rng):
-        k = self.vels[min(len(self.vels) - 1, int(v * len(self.vels)))]
-        near = sorted(self.z, key=lambda q: abs(q["midi"] - m) + 1.7 * abs(self.vels.index(q["vel"]) - self.vels.index(k)))
-        d = abs(near[0]["midi"] - m)
-        same = [q for q in near[:8] if q["midi"] == near[0]["midi"] and q["vel"] == near[0]["vel"]]
-        # Never the same recording twice running when there is another.
-        other = [q for q in same if q["name"] != self.last] or same
-        q = other[int(rng.integers(len(other)))]
-        self.last = q["name"]
-        return q, d
-
-    def data(self, q):
-        f = q["file"]
-        if f not in _mem:
-            _mem[f] = np.load(os.path.join(samples.CACHE, f))
-        return _mem[f]
-
-
 class Track:
     def __init__(self, song, name, level, pan=0.0, width=1.0, hall=0.0, stage=0.0, rm=0.0, vast=0.0, fx="", comp=None, sat=0.0, bus=""):
         self.song, self.name, self.level, self.pan, self.width = song, name, level, pan, width
@@ -359,25 +331,6 @@ class Track:
         self.buf = np.zeros((song.n, 2), np.float32)
         self.rng = np.random.default_rng(hash_(name))
         self.ride = None
-
-    # `at` and `dur` are in beats from the top of the loop.
-    # `hard` asks for a recording played at least that hard, whatever `v` is.
-    def note(self, inst, n, at, dur, v=0.6, rel=None, att=None, loose=0.006, bend=0.0, hard=0.0):
-        m = midi(n)
-        rng = self.rng
-        v = float(np.clip(v * (1 + 0.07 * rng.standard_normal()), 0.03, 1.0))
-        q, _ = inst.pick(m, max(v, hard), rng)
-        src = inst.data(q)
-        c = float(np.clip(q["tune"], -0.15, 0.15))
-        step = 2 ** ((m - q["midi"] - c + inst.tune + bend + 0.02 * rng.standard_normal()) / 12)
-        g = 0.1 * v ** 1.5 / q["rms"] ** inst.even / 0.04 ** (1 - inst.even)
-        lead = min(max(q["rise"] - 0.006, 0.0), inst.lead)
-        start = int(at * BEAT + SR * (loose * rng.standard_normal() - lead))
-        a = int(SR * (inst.att if att is None else att)) + 1
-        r = int(SR * (inst.rel if rel is None else rel)) + 1
-        hold = max(int(dur * BEAT + SR * lead), a)
-        lp = min(1.0, 0.18 + inst.bright * max(v, hard) * 1.15)
-        _put(self.buf, src, start % self.song.n, step, g, g, a, hold, r, lp)
 
     def hit(self, src, at, g=1.0, step=1.0, pan=0.0, loose=0.003, choke=None, lp=1.0, lead=0.0):
         """A one-shot at a beat."""
@@ -432,8 +385,15 @@ class Song:
         self.open, self.dry, self.wet = [], {}, {}
         # Per layer: the parts on each bus, what the bus does, heavy drums.
         self.sums, self.rig, self.hits = {}, {}, {}
-        # Per layer: the ceiling of its limiter, 0.8 if not set.
-        self.top = {}
+        # The gain by which the breaks fall away, behind the mastering.
+        self.form = None
+        # The room the drums stand in, as for space(), and what the mastering
+        # adds to its balance: [(Hz, dB)].
+        self.space, self.shape = None, None
+        # Bars in which only the parts in `keep` go on, see gap().
+        self.hole, self.keep = None, ()
+        # No hall for anybody, and the bar the file begins with.
+        self.small, self.start = False, 0
 
     def track(self, layer, name, level, **k):
         """Start a part. Only this one and the one before it stay open for
@@ -450,12 +410,26 @@ class Song:
         """Change what a bus does: any of the settings in RIG."""
         self.rig.setdefault((layer, name), {}).update(k)
 
+    def gap(self, bars, keep):
+        """In these bars everything but the parts in `keep` stops dead, in the
+        layers above the calm one."""
+        g = np.ones(self.n, np.float32)
+        for b in bars:
+            g[b * BAR:(b + 1) * BAR] = 0
+        k = int(0.008 * SR)
+        g = np.convolve(np.concatenate([g[-k:], g, g[:k]]), np.ones(k) / k, "same")[k:-k]
+        self.hole, self.keep = g.astype(np.float32), keep
+
     def close(self, t):
         x, send = t.out()
         t.buf = None
         if send is None:
             print("   silent:", t.name)
             return
+        if self.hole is not None and t.layer != "calm" and t.name not in self.keep:
+            x = x * self.hole[:, None]
+        if self.small:
+            send = {"room": min(0.15, sum(send.values()))}
         if t.layer not in self.dry:
             self.dry[t.layer], self.wet[t.layer] = np.zeros((self.n, 2), np.float32), {}
         if t.bus:
@@ -488,11 +462,14 @@ class Song:
             if name != layer and not (layer in order and name in order and order.index(name) > order.index(layer)):
                 continue
             for at, v in hits:
+                if self.hole is not None and self.hole[int((at + 0.1) * BEAT) % self.n] < 0.5:
+                    continue
                 j = (int(at * BEAT) - a + np.arange(len(shape))) % self.n
                 g[j] = np.maximum(g[j], shape * v * (1 if name == layer else others))
         return (10 ** (-depth * np.minimum(g, 1) / 20)).astype(np.float32)
 
-    def mix(self, layer, target, glue=(4, 1.6), top=None, fx="hp:28"):
+    def raw(self, layer):
+        """The sum of a layer's parts, buses and rooms."""
         while self.open:
             self.close(self.open.pop(0))
         x = self.dry.pop(layer)
@@ -506,17 +483,30 @@ class Song:
             y *= np.float32(db(was - loud(y)))
             if c["duck"]:
                 y *= self.dips(layer, c["duck"])[:, None]
+            if k[1] == "drums" and self.space:
+                y = y + space(y, **self.space)
             x += y
         for k, w in self.wet.pop(layer).items():
             x += eq(reverb(eq(w, "hp:170 lp:9000"), k), "hp:110")
-        x = centre_low(eq(x, fx))
-        # The glue listens with the bottom turned down, or every low note
-        # would pull the rest of the band with it.
-        key = eq(x, "low:120:-9")
-        r = 20 * np.log10(np.sqrt((key ** 2).mean()) + 1e-9)
-        x = compress(x, r + glue[0], glue[1], 0.03, 0.25, key=key)
-        x = x * np.float32(db(target - loud(x)))
-        return limit(x, top or self.top.get(layer, 0.8))
+        return x
+
+
+def space(x, secs, lo, hi, much, pre=8.0, shut=0.0, ring=(), seed=1):
+    """A room round the ring `x`, `much` dB beside it: `secs` to die away
+    between `lo` and `hi` Hz, `pre` ms off; `shut` is when a gate closes on
+    it, `ring` the notes it has of its own, (Hz, dB)."""
+    n = int((shut or 1.1 * secs) * SR)
+    t = np.arange(n) / SR
+    ir = np.random.default_rng(hash_(("space", seed))).standard_normal((n, 2))
+    ir = sosfilt(butter(2, [lo, hi], "bandpass", fs=SR, output="sos"), ir, axis=0)
+    ir *= (np.exp(-6.9 * t / secs) * np.minimum(t / 0.004, 1) * np.clip((n / SR - t) / 0.02, 0, 1))[:, None]
+    for f, g in ring:
+        ir = eq(ir.astype(np.float32), f"peak:{f}:{g}:6")
+    h = np.zeros((len(x), 2), np.float32)
+    k = int(pre / 1000 * SR)
+    h[k:k + n] = ir
+    y = irfft(rfft(eq(x, "hp:110"), axis=0) * rfft(h, axis=0), len(x), axis=0).astype(np.float32)
+    return y * np.float32(db(loud(x) + much - loud(y)))
 
 
 # ---------- synthesisers: each returns stereo audio for one note ----------
@@ -527,72 +517,6 @@ def env(n, a, d, s, r_at, r):
     e = np.minimum(t / max(a, 1e-4), 1.0)
     e = e * (s + (1 - s) * np.exp(-np.maximum(t - a, 0) / max(d, 1e-4)))
     return (e * np.clip(1 - (t - r_at) / max(r, 1e-3), 0, 1) ** 2).astype(np.float32)
-
-
-def pad(m, dur, cut=900, voices=7, spread=11, a=0.9, r=1.4, res=0.25, seed=0, move=0.35, shape=0.0, oct_=0.0):
-    """Warm detuned saws behind a slowly moving four-pole filter."""
-    rng = np.random.default_rng(hash_((m, seed, round(dur, 2))))
-    s = dur * BEAT / SR
-    n = int((s + r) * SR)
-    c = np.linspace(-1, 1, voices) * spread + rng.standard_normal(voices) * 1.5
-    f = hz(m) * 2 ** (c / 1200)
-    amp = np.ones(voices) / voices ** 0.5
-    if oct_:
-        f = np.append(f, hz(m - 12) * np.array([1.001, 0.999]))
-        amp = np.append(amp, [oct_, oct_])
-    x = _saws(n, f, amp, np.linspace(-0.9, 0.9, len(f)) * rng.permutation([1, -1] * len(f))[:len(f)],
-              rng.random(len(f)), 0.0, 0.0, shape, 0.0008)
-    t = np.arange(n) / SR
-    lfo = 1 + move * np.sin(2 * np.pi * (0.11 + 0.05 * rng.random()) * t + rng.random() * 6.28)
-    x = _ladder(x, cut * lfo * (0.55 + 0.45 * np.minimum(t / (a * 1.5), 1)), res, 0.5)
-    return x * env(n, a, 1, 1, s, r)[:, None]
-
-
-def choir(m, dur, vowel="ah", a=0.5, r=1.2, seed=0, voices=8):
-    """A distant wordless group: vibrato voices through vowel formants."""
-    rng = np.random.default_rng(hash_((m, seed, vowel, round(dur, 2))))
-    s = dur * BEAT / SR
-    n = int((s + r) * SR)
-    f = hz(m) * 2 ** (rng.standard_normal(voices) * 9 / 1200)
-    x = _saws(n, f, np.ones(voices) / voices ** 0.5, rng.uniform(-0.8, 0.8, voices), rng.random(voices), 5.1, 0.0052, 0.0, 0.0015)
-    x += rng.standard_normal((n, 2)).astype(np.float32) * 0.05
-    forms = {"ah": ((650, 90, 1.0), (1080, 110, 0.5), (2650, 170, 0.16), (3000, 200, 0.08)),
-             "oh": ((430, 80, 1.0), (820, 90, 0.36), (2600, 170, 0.07), (3000, 200, 0.04)),
-             "oo": ((330, 70, 1.0), (640, 80, 0.18), (2400, 170, 0.03), (2900, 200, 0.02))}[vowel]
-    y = np.zeros_like(x)
-    for fc, bw, g in forms:
-        k = 1.0 if m < 60 else 1.12
-        sos = butter(1, [fc * k - bw, fc * k + bw], "bandpass", fs=SR, output="sos")
-        y += (sosfilt(sos, x, axis=0) * g).astype(np.float32)
-    y += (sosfilt(butter(2, 380, fs=SR, output="sos"), x, axis=0) * 0.25).astype(np.float32)
-    return y * env(n, a, 1, 1, s, r)[:, None]
-
-
-def seq(m, dur, cut=700, amt=3.0, dec=0.16, res=0.9, shape=0.0, drive=1.4, sub=0.4, r=0.05, width=0.25, seed=0):
-    """Analogue sequencer note: two oscillators, a sub, a filter envelope."""
-    s = dur * BEAT / SR
-    n = int((s + r) * SR)
-    f = hz(m)
-    rng = np.random.default_rng(hash_((seed,)))
-    x = _saws(n, np.array([f * 1.0025, f * 0.9975]), np.array([0.6, 0.6]), np.array([-width, width]), rng.random(2), 0., 0., shape, 0.0004)
-    t = np.arange(n) / SR
-    x += (np.sin(2 * np.pi * f / 2 * t) * sub)[:, None].astype(np.float32)
-    x = _ladder(x, cut * (1 + amt * np.exp(-t / dec)), res, drive)
-    return x * env(n, 0.002, 0.6, 0.75, s, r)[:, None]
-
-
-def glass(m, dur=4.0, ratio=3.5, idx=1.6, dec=1.3, seed=0):
-    """Two-operator FM bell, soft and glassy."""
-    n = int(min(dur * BEAT / SR + 0.6, 7) * SR)
-    t = np.arange(n) / SR
-    f = hz(m)
-    out = []
-    for c in (-3, 3):
-        g = f * 2 ** (c / 1200)
-        mod = idx * np.exp(-t / (dec * 0.25)) * np.sin(2 * np.pi * g * ratio * t)
-        out.append(np.sin(2 * np.pi * g * t + mod) * np.exp(-t / dec) * (1 - np.exp(-t / 0.002)))
-    x = np.stack(out, 1)
-    return (x * np.clip((n / SR - t) / 0.4, 0, 1)[:, None]).astype(np.float32)
 
 
 def boom(f0=95, f1=34, dec=0.55, click=0.3, drive=2.0, seed=1):
@@ -715,9 +639,3 @@ def riser(beats, lo=300, hi=6000, seed=3, tone=None):
     e = t ** 2.4 * np.clip((1 - t) * n / (0.012 * SR), 0, 1)
     return (x * e[:, None]).astype(np.float32)
 
-
-def dirt(x, drive=4.0, tone=3000):
-    """Amp-like clipping and a cabinet roll-off, for whole tracks."""
-    r = np.sqrt((x ** 2).mean()) + 1e-9
-    y = np.tanh(drive * x / (r * 3)) + 0.15 * np.tanh(drive * x / r + 0.4)
-    return eq((y - y.mean(0)).astype(np.float32), f"hp:60 lp:{tone}:4 peak:900:3:0.8")
