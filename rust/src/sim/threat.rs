@@ -391,7 +391,7 @@ impl Game {
     /// Meet a danger near home with as much as it takes: a patrol for a scout,
     /// everybody for an army, and behind the own guns when it is too strong.
     pub(super) fn bot_guard(&mut self, owner: usize, a: &BotMemory, home: &[&Seen], d: &Danger, base: P) {
-        let ready = |e: &Seen| !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing | Stance::Raid | Stance::Hold | Stance::Capture));
+        let ready = |e: &Seen| !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing | Stance::Raid | Stance::Hold | Stance::Capture | Stance::Ground));
         let mut us: Vec<&Seen> = home.iter().copied().filter(|e| ready(e)).collect();
         us.sort_by(|p, q| gap((p.x, p.z), d.at).total_cmp(&gap((q.x, q.z), d.at)).then(p.id.cmp(&q.id)));
         let all: f64 = us.iter().map(|e| strength(e)).sum();

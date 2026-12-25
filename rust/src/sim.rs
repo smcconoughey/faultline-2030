@@ -6,6 +6,7 @@ pub use aircraft::airborne;
 mod ai;
 mod levels;
 mod threat;
+mod holdings;
 mod waves;
 mod ways;
 mod garrison;
