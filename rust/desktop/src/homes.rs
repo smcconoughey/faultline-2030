@@ -3,11 +3,10 @@
 //! dead blast furnace, a lighthouse, a harbour crane, a mud fort, a transport
 //! that came down short of the strip. Maps name them under `homes`
 //! (src/maps.js), next to the landmarks of marks.rs.
-use crate::assets3d::{Models, World};
+use crate::assets3d::Models;
 use crate::dressing::vnoise;
 use crate::marks::{add, beam, truss, v};
 use crate::props::Mesh;
-use crate::roadside::Prop;
 use glam::{Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -478,76 +477,7 @@ fn plane() -> Mesh {
     m
 }
 
-/// Three pipes on a trestle, a bay of six metres along z; `end`: where they come down to the ground.
-fn rack(end: bool) -> Mesh {
-    let mut m = Mesh::default();
-    let (pale, rust, dark) = (0x9a9484, 0x7d5a40, 0x47423c);
-    let y = 4.3;
-    for (k, (r, c)) in [(0.3f32, pale), (0.2, rust), (0.24, 0x85806f)].into_iter().enumerate() {
-        let x = k as f32 * 0.8 - 0.8;
-        if end {
-            tube(&mut m, v(x, y + r, -3.0), v(x, y + r, 0.4), r, 9, c);
-            tube(&mut m, v(x, y + r, 0.4), v(x, y - 0.6, 1.3), r, 9, c);
-            tube(&mut m, v(x, y - 0.6, 1.3), v(x, -0.4, 1.3), r, 9, c);
-            m.cube(v(x, 0.8, 1.3), v(r * 2.0 + 0.24, 0.22, r * 2.0 + 0.24), 0.0, 0.0, dark, 210, 60, 0, WORN);
-        } else {
-            tube(&mut m, v(x, y + r, -3.0), v(x, y + r, 3.0), r, 9, c);
-            m.cube(v(x, y + r, 1.4), v(r * 2.0 + 0.16, r * 2.0 + 0.16, 0.2), 0.0, 0.0, dark, 210, 60, 0, WORN);
-        }
-    }
-    for x in [-1.25f32, 1.25] {
-        m.cube(v(x, 0.1, -1.6), v(0.6, 0.5, 0.6), 0.0, 0.0, 0x8b857a, 225, 0, 0, CONCRETE);
-        beam(&mut m, v(x, 0.2, -1.6), v(x * 0.92, y, -1.6), 0.22, dark);
-    }
-    beam(&mut m, v(-1.45, y - 0.1, -1.6), v(1.45, y - 0.1, -1.6), 0.24, dark);
-    beam(&mut m, v(-1.2, 1.4, -1.6), v(1.16, y - 0.3, -1.6), 0.1, dark);
-    m
-}
-
-/// Pipes from a refinery in a works (land.rs) to the tanks nearest to it, up
-/// out of the way of whatever drives below. Drawn only.
-pub fn pipes(w: &World, pit: &crate::land::Works) -> Vec<Prop> {
-    let mut out = Vec::new();
-    let sites = w.info["id"].as_str().and_then(crate::cat::map).and_then(|m| m["center"]["refineries"].as_array());
-    for s in sites.into_iter().flatten() {
-        let at = v(s[0].as_f64().unwrap_or(0.0) as f32, 0.0, s[1].as_f64().unwrap_or(0.0) as f32);
-        if !pit.at(w, at.x, at.z) {
-            continue;
-        }
-        let mut tanks: Vec<Vec3> = w.civ.iter().filter(|c| c.model.contains(":tank:")).map(|c| v(c.x, 0.0, c.z)).collect();
-        tanks.sort_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
-        let mut ways: Vec<Vec3> = Vec::new();
-        for t in tanks {
-            let d = (t - at).normalize_or(Vec3::X);
-            if ways.len() == 3 || ways.iter().any(|o| o.dot(d) > 0.5) {
-                continue;
-            }
-            let (a, b) = (at + d * 9.0, t - d * 5.6);
-            // Not over a roof on the way.
-            let clear = w.civ.iter().all(|c| {
-                let k = (v(c.x, 0.0, c.z) - a).dot(d).clamp(0.0, (b - a).length());
-                v(c.x, 0.0, c.z).distance(t) < 0.5 || (a + d * k).distance(v(c.x, 0.0, c.z)) > c.w.max(c.d) * 0.5 + 1.8
-            });
-            if !clear {
-                continue;
-            }
-            ways.push(d);
-            let n = ((b - a).length() / 6.0).round().max(2.0);
-            let len = (b - a).length() / n;
-            for i in 0..n as usize {
-                let (first, last) = (i == 0, i + 1 == n as usize);
-                let p = a + d * (i as f32 + 0.5) * len;
-                let yaw = d.x.atan2(d.z) + if first { std::f32::consts::PI } else { 0.0 };
-                out.push(Prop { id: if first || last { "env:rack_end" } else { "env:rack" }.into(), at: v(p.x, w.height(p.x, p.z), p.z), scale: v(1.0, 1.0, len / 6.0), yaw, tint: [0.9, 0.88, 0.85, 3.0], dust: [0.0; 4] });
-            }
-        }
-    }
-    out
-}
-
 pub fn add_models(out: &mut Models) {
-    add(out, rack(false), "env:rack");
-    add(out, rack(true), "env:rack_end");
     add(out, watertower(), "mark:watertower");
     add(out, elevator(), "mark:elevator");
     add(out, furnace(), "mark:furnace");

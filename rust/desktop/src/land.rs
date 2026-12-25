@@ -213,6 +213,7 @@ pub fn roads(id: &str) -> Vec<Road> {
         add(pts, w);
     }
     out.extend(approaches(&m, &out));
+    out.extend(farm_tracks(&m, &out));
     // A road that reaches the border goes on beyond it.
     let half = m["N"].as_f64().unwrap_or(1e6) as f32;
     for r in &mut out {
@@ -374,8 +375,26 @@ fn bridge_heads(roads: &[Road], w: &World) -> Vec<Road> {
     out
 }
 
+/// A track from every farmyard of a map to the nearest road.
+fn farm_tracks(m: &Value, roads: &[Road]) -> Vec<Road> {
+    let foot = |p: [f32; 2], s: &[[f32; 2]]| {
+        let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+        let t = (((p[0] - s[0][0]) * dx + (p[1] - s[0][1]) * dz) / (dx * dx + dz * dz).max(1e-4)).clamp(0.0, 1.0);
+        [s[0][0] + dx * t, s[0][1] + dz * t]
+    };
+    let track = |p: [f32; 2]| {
+        let far = |q: &[f32; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+        let to = roads.iter().flat_map(|r| r.pts.windows(2)).map(|s| foot(p, s)).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        let d = [(to[0] - p[0]) / far(&to).max(0.01), (to[1] - p[1]) / far(&to).max(0.01)];
+        // A little bent: nobody drives a farm track with a ruler.
+        let mid = [(p[0] + to[0]) * 0.5 - d[1] * 2.6, (p[1] + to[1]) * 0.5 + d[0] * 2.6];
+        (far(&to) > 12.0 && far(&to) < 60.0).then(|| Road { pts: eased(&[[p[0] + d[0] * 3.0, p[1] + d[1] * 3.0], mid, to]), half: 1.9, kind: -1.0 })
+    };
+    spots(m, "yards").into_iter().filter_map(track).collect()
+}
+
 /// Where a map has something of this kind, in every sector.
-fn spots(m: &Value, kind: &str) -> Vec<[f32; 2]> {
+pub fn spots(m: &Value, kind: &str) -> Vec<[f32; 2]> {
     let sym = m["sym"].as_u64().unwrap_or(1).max(1);
     let own: Vec<[f32; 2]> = m["sector"][kind].as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()? as f32, p[1].as_f64()? as f32])).collect();
     (0..sym)
@@ -666,6 +685,14 @@ impl Works {
     }
 }
 
+/// What a house stands on.
+#[derive(Clone, Copy)]
+enum Foot {
+    Slab,
+    Curb,
+    Earth,
+}
+
 pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let t0 = std::time::Instant::now();
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
@@ -876,18 +903,22 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let r = &field[c(z) * size + c(x)];
         if r.kind > 0.0 { r.e.max(r.other) } else { FAR }
     };
-    // Metres to the nearest house wall, and whether it stands on works ground
-    // (docks, depots, tank farms), which is poured solid.
+    // Metres to the nearest house wall, and what it stands on: works ground
+    // (docks, depots, tank farms) is poured solid, a house has a footing, and
+    // one off by itself where the towns stand in rows only trodden earth.
+    let in_rows = crate::cat::map(id).is_some_and(|m| m["rows"].is_number());
+    let farms = crate::cat::map(id).map_or(Vec::new(), |m| spots(&m, "yards"));
     let walls: Vec<_> = w.civ.iter().map(|c| {
-        let works = ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&c.model.split(':').nth(2).unwrap_or(""));
-        (c.x, c.z, (-c.rot).sin_cos(), c.w * 0.5, c.d * 0.5, works)
+        let lone = in_rows && pad.at(c.x, c.z) < 0.55;
+        let works = !lone && !farms.iter().any(|p| (p[0] - c.x).hypot(p[1] - c.z) < 12.0) && ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&c.model.split(':').nth(2).unwrap_or(""));
+        (c.x, c.z, (-c.rot).sin_cos(), c.w * 0.5, c.d * 0.5, if works { Foot::Slab } else if lone { Foot::Earth } else { Foot::Curb })
     }).collect();
     let by_wall = |x: f32, z: f32| {
-        walls.iter().filter(|c| (c.0 - x).abs().max((c.1 - z).abs()) < 26.0).map(|&(cx, cz, (s, c), hw, hd, works)| {
+        walls.iter().filter(|c| (c.0 - x).abs().max((c.1 - z).abs()) < 26.0).map(|&(cx, cz, (s, c), hw, hd, foot)| {
             let (dx, dz) = (x - cx, z - cz);
             let (u, v) = ((dx * c - dz * s).abs() - hw, (dx * s + dz * c).abs() - hd);
-            (u.max(0.0).hypot(v.max(0.0)) + u.max(v).min(0.0), works)
-        }).fold((99.0f32, false), |a, b| if b.0 < a.0 { b } else { a })
+            (u.max(0.0).hypot(v.max(0.0)) + u.max(v).min(0.0), foot)
+        }).fold((99.0f32, Foot::Curb), |a, b| if b.0 < a.0 { b } else { a })
     };
     let slope = |x: f32, z: f32| ((w.height(x + 1.0, z) - w.height(x - 1.0, z)) / 2.0).hypot((w.height(x, z + 1.0) - w.height(x, z - 1.0)) / 2.0);
     let wash = |x: f32, z: f32| {
@@ -928,10 +959,14 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let n1 = no.fbm(x / 7.0, z / 7.0, 21);
                 // Towns: a footing round each house and pavement by the street,
                 // trodden yards between, not one worn slab over all of it.
-                let (wall, works) = by_wall(x, z);
+                let (wall, stands) = by_wall(x, z);
                 let pad = if wall > 9.0 { pad * sstep(-1.5, 2.5, slab(x, z)) } else { pad };
                 let town = sstep(0.25, 0.5, pad);
-                let kept = if works { sstep(8.0, 5.0, wall) * 0.95 } else { sstep(2.6, 0.7, wall) * if desert { 0.5 } else { 0.85 } };
+                let kept = match stands {
+                    Foot::Slab => sstep(8.0, 5.0, wall) * 0.95,
+                    Foot::Curb => sstep(2.6, 0.7, wall) * if desert { 0.5 } else { 0.85 },
+                    Foot::Earth => 0.0,
+                };
                 let yard = sstep(9.0, 2.5, wall + (n0 - 0.5) * 5.0) * town * (1.0 - kept);
                 let (slag, _) = cinder(x, z);
                 let pave = (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85));
@@ -967,7 +1002,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     patchy *= 1.0 - k * 0.9;
                 }
                 let patchy = patchy.max(salt(x, z) * 0.9).max(slag);
-                let a = patchy.max(till).max(trodden(x, z) * if winter { 0.4 } else { 0.7 }).max(foot * 0.95 * earth).max(sstep(0.0, 0.3, bare) * 0.8).max(up * (0.25 + 0.5 * n1)).max(mud).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
+                let a = patchy.max(till).max(trodden(x, z) * if winter { 0.4 } else { 0.7 }).max(foot * 0.95 * earth).max(sstep(0.0, 0.3, bare) * 0.8).max(up * (0.42 + 0.5 * n1)).max(mud).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
                 // Under a haul track too.
                 let a = a.max(slag * (1.0 - pave) * sstep(-0.2, -0.8, at_street(x, z)));
                 [a * (1.0 - r), r, road, pave]
@@ -1180,9 +1215,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let (c, turf) = if crag > 0.0 {
             // Bent dry by the wind, whatever green the country is, and dark rock under it.
             let l = lum(c) * mix(0.86, 0.6, sstep(0.5, 2.4, h - h11.at(u, t)));
-            let g = |i: usize| l * mix(1.0, lum(col(0)) / col(0)[i].max(0.01), 0.42 * (1.0 - bare)) * mix([1.08, 1.0, 0.84][i], [1.0, 0.99, 0.9][i], sstep(0.4, 0.7, m2));
+            let g = |i: usize| l * mix(1.0, lum(col(0)) / col(0)[i].max(0.01), 0.12 * (1.0 - bare)) * mix([1.1, 0.98, 0.84][i], [1.02, 0.98, 0.9][i], sstep(0.4, 0.7, m2));
             let v = 1.0 - 0.34 * crag * sstep(0.45, 0.95, slope(u, t));
-            let d = mix3([g(0), g(1), g(2)], [l * 1.1, l * 0.97, l * 0.74], bare);
+            let d = mix3([g(0), g(1), g(2)], [l * 1.18, l * 0.98, l * 0.62], bare);
             (mul3(mix3(c, d, up), [v; 3]), turf * (1.0 - bare * 0.8))
         } else {
             (c, turf)

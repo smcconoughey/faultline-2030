@@ -663,10 +663,11 @@ export function buildMap(def, opts = {}) {
     let pad = apron;
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, def.rows ? 1 - sstep(16, 22, d) : 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
-    for (const s of wells) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
+    for (const s of wells) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; if (X.derricks.includes(s)) pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
     if (def.paved && land) for (const r of def.paved) { const d = ringIn(x, z, r); if (d > -9) { const k = sstep(-9, -3, d); h = lerp(h, 2.15 + rise, k); pad = Math.max(pad, k * .8); } }
     for (const s of sites) { const d = hyp(x - s[0], z - s[1]); if (d < Math.max(s[2] + 8, s[3] + 5)) { h = lerp(h, 2.2 + s[4] * .9, 1 - sstep(s[2], s[2] + 8, d)); pad = Math.max(pad, 1 - sstep(s[3], s[3] + 5, d)); } }
-    for (const s of works) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + (def.rows ? 0 : wob * 4))); } }
+    for (const s of works) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; if (X.refineries.includes(s)) pad = Math.max(pad, 1 - sstep(8, 17, d + (def.rows ? 0 : wob * 4))); } }
+    for (const s of X.yards) { const d = hyp(x - s[0], z - s[1]), r = s[2] ? 15 : 11; if (d < r + 5) pad = Math.max(pad, .4 * (1 - sstep(r - 7, r, d + (vnoise(x * .15 + 9, z * .15) - .5) * 9))); }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; if (fSite) fSite[i] = Math.max(fSite[i], pad); pad = Math.max(pad, k * .45); } }
     if (wet < 1) { h = lerp(-4, h, sstep(-1, 1, wet)); if (wet < -2) pad = 0; }
@@ -756,10 +757,20 @@ export function buildMap(def, opts = {}) {
   M.bridges = X.bridges;
 
   const inFarm = M.inFarm = (x, z, r = 0) => (def.sector?.farms || []).some(f => inPlot(f, x, z) > -r);
+  /* from each yard to the nearest road (farm_tracks in land.rs) */
+  const drives = X.yards.map(y => {
+    let to = null, near = 1e9;
+    for (const r of X.roads) for (let i = 1; i < r.pts.length; i++) {
+      const [a, b] = [r.pts[i - 1], r.pts[i]], dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((y[0] - a[0]) * dx + (y[1] - a[1]) * dz) / (dx * dx + dz * dz), 0, 1), p = [a[0] + dx * t, a[1] + dz * t], d = hyp(p[0] - y[0], p[1] - y[1]);
+      if (d < near) { near = d; to = p; }
+    }
+    return [[y[0], y[1]], to];
+  });
   const clearOf = (x, z, r) => {
     if (inFarm(x, z, r)) return false;
     for (const s of X.starts) if (hyp(x - s[0], z - s[1]) < r + 36) return false;
     for (const s of X.piles) if (hyp(x - s[0], z - s[1]) < r + 9) return false;
+    for (const s of drives) if (polyDist(x, z, s) < r + 1.5) return false;
     for (const s of wells) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
     for (const s of works) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
     for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
@@ -862,11 +873,25 @@ export function buildMap(def, opts = {}) {
     }
   }
 
-  /* `yards` ([x, z, big]): warehouses, or one old tank, on ground levelled as for a refinery or a derrick. They pay nobody. */
-  for (const [x, z, big, rot] of X.yards) for (const [type, lx, lz] of big ? [['warehouse', -7, 0], ['containers', 7.5, -1], ['silo', -5, 10.5]] : [['tank', 0, 0]]) {
-    const [ox, oz] = rot2(lx, lz, rot), [w, d] = CIV[type], px = x + ox, pz = z + oz;
-    if (fieldAt(fRoad, px, pz) < Math.min(w, d) / 2 + 1 || !markRect(px, pz, w, d, rot, 0, true)) continue;
-    markRect(px, pz, w, d, rot, 4); M.civ.push({ x: px, z: pz, rot, type, w, d, seed: M.civ.length * 7 + 1, y: getH(px, pz) });
+  /* `yards` ([x, z, big]): a farmstead, or a cottage and a silo, open towards its road, on ground levelled as for a
+     refinery or a derrick. It pays nobody and is the same cover for every side. */
+  X.yards.forEach(([x, z, big], n) => {
+    const [, q] = drives[n], rot = Math.atan2(q[1] - z, q[0] - x);
+    for (const [type, lx, lz] of big ? [['house2', -8, 0], ['house', 1.5, -8.5], ['silo', 1.5, 8]] : [['house', -3.5, -1], ['silo', 0, 5.5]]) {
+      const [ox, oz] = rot2(lx, lz, rot), [w, d] = CIV[type], px = x + ox, pz = z + oz;
+      if (!markRect(px, pz, w, d, rot, 0, true)) continue;
+      markRect(px, pz, w, d, rot, 4); M.civ.push({ x: px, z: pz, rot, type, w, d, seed: M.civ.length * 7 + 1, y: getH(px, pz), yard: 1 });
+    }
+  });
+
+  /* goods stacked along the quays of a dock */
+  if (def.rows) for (const f of X.docks) for (const [side, across] of [[1, 0], [-1, 0], [1, 1], [-1, 1]]) {
+    const len = across ? f[2] : f[3], off = side * ((across ? f[3] : f[2]) + 7.5), a = f[4] || 0;
+    for (let t = 8 - len; t <= len - 8; t += 18) {
+      const [ox, oz] = rot2(across ? t : off, across ? off : t, a), x = f[0] + ox, z = f[1] + oz;
+      if (getH(x, z) < 1.4 || Math.max(Math.abs(x), Math.abs(z)) > HALF - 10 || fieldAt(fRoad, x, z) < 6.5 || M.civ.some(c => hyp(c.x - x, c.z - z) < 13)) continue;
+      M.lots.push({ x, z, rot: a + across * Math.PI / 2, w: 8, d: 13.5, type: 'yard' });
+    }
   }
 
   /* buildings a map places one by one: [{ x, z, rot, type, w, d }], `quay` ones close to a port */
@@ -1053,10 +1078,13 @@ function clayAt(M, x, z) {
 }
 
 /* Towns in rows: a paved lot under every house, out to the street in front of it, and a pavement along the street from
-   the first house to the last. Between the blocks the ground stays open. Nothing is paved on the floor of a works or up on
-   the rocks. */
+   the first house to the last. Between the blocks the ground stays open, and what stands off by itself has only trodden
+   earth round it. Nothing is paved on the floor of a works or up on the rocks. */
 function pavings(M, site) {
-  const { V, HALF, fPad, fRoad, civ, X, def } = M, streets = X.roads.filter(r => r.w >= 5.6), homes = civ.filter(c => c.type !== 'fort').concat(M.lots);
+  const { V, HALF, fPad, fRoad, civ, X, def } = M, streets = X.roads.filter(r => r.w >= 5.6);
+  const off = c => c.type !== 'containers' && streets.every(r => polyDist(c.x, c.z, r.pts) - r.w / 2 > Math.max(c.w, c.d) / 2 + 9);
+  M.lots = M.lots.filter(l => l.type !== 'park' || !off(l));
+  const homes = civ.filter(c => c.type !== 'fort' && !c.yard).concat(M.lots).map(c => ({ ...c, off: off(c) }));
   for (let i = 0; i < V * V; i++) {
     const x = (i % V) * CS - HALF, z = Math.floor(i / V) * CS - HALF, inTown = X.towns.some(t => hyp(x - t[0], z - t[1]) < t[2] + 10);
     if ([...def.works || [], ...def.crags || []].some(w => hyp(x - w[0], z - w[1]) < w[2])) { fPad[i] = 0; continue; }
@@ -1065,8 +1093,9 @@ function pavings(M, site) {
     if (k < 1) for (const c of homes) {
       const dx = x - c.x, dz = z - c.z, far = hyp(dx, dz); if (far > 24) continue;
       const s = Math.sin(-c.rot), q = Math.cos(-c.rot), u = dx * q - dz * s, v = dx * s + dz * q;
+      const out = Math.max(Math.abs(u) - c.w / 2, Math.abs(v) - c.d / 2) - 2;
+      if (c.off) { k = Math.max(k, .42 * (1 - sstep(-1, 3.5, out + (vnoise(x * .17 + 9, z * .17) - .5) * 6))); continue; }
       if (Math.abs(u) < c.w / 2 + 8 && far < 22) { kerb ??= streets.reduce((m, r) => Math.min(m, polyDist(x, z, r.pts) - r.w / 2), 9); k = Math.max(k, 1 - sstep(2, 3.6, kerb)); }
-      const out = Math.max(Math.abs(u) - c.w / 2, Math.max(-v - c.d / 2, v - c.d / 2)) - 2;
       k = Math.max(k, clamp(.5 - out / 3, 0, 1));
     }
     fPad[i] = k;
@@ -1111,6 +1140,9 @@ function miniColors(M) {
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   /* on a map with levels: high ground paler, a bright rim and a dark foot along every cliff, ramps in the colour of a track */
   const levels = def.table || [X.plateaus, X.massifs, X.basins, X.valleys, X.ramps].some(l => l.length), track = mix(bio.road, [214, 190, 150], .75);
+  /* asphalt stands out, what is only driven in does not */
+  const dirt = X.roads.filter(r => r.w < 5.6), streets = X.roads.filter(r => r.w >= 5.6), on = (l, x, z) => l.reduce((d, r) => Math.max(d, r.w / 2 - polyDist(x, z, r.pts)), -9);
+  const within = (l, x, z) => (l || []).reduce((k, w) => Math.max(k, 1 - sstep(w[2] - 2, w[2] + 9, hyp(x - w[0], z - w[1]))), 0);
   for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
     const x = cwx(cx), z = cwx(cz), h = getH(x, z), i = (cz * N + cx) * 4;
     let c = mix(bio.base, bio.alt, sstep(.45, .65, fbm(x * .035 + 3, z * .035 + 7, 3)));
@@ -1118,12 +1150,15 @@ function miniColors(M) {
     for (const f of def.sector?.farms || []) if (inPlot(f, x, z) > 0) c = [[196, 166, 92], [92, 118, 58], [188, 168, 110], [104, 80, 58], [206, 186, 60], [84, 124, 48], [112, 134, 156]][f[5]];
     c = mix(c, bio.rock, clamp(fieldAt(fRock, x, z) * 1.5, 0, 1));
     c = mix(c, bio.pad, clamp(fieldAt(fPad, x, z), 0, 1));
-    c = mix(c, bio.road, 1 - sstep(-.5, 1, fieldAt(fRoad, x, z)));
+    if (def.works) c = mix(c, [88, 80, 74], .9 * within(def.works, x, z) * (1 - sstep(def.table - 1.5, def.table - .3, h)));
+    if (def.crags) c = mix(c, mix([148, 138, 118], bio.rock, sstep(.4, .6, vnoise(x * .09, z * .09))), .8 * within(def.crags, x, z) * sstep(8, 10, h));
+    const near = fieldAt(fRoad, x, z) < 1.5, street = near ? sstep(-1, .5, on(streets, x, z)) : 0;
+    if (near) c = mix(mix(c, track, .6 * sstep(-.8, .8, on(dirt, x, z))), bio.road, street);
     if (h < .4) c = fShore ? mix(mix([150, 226, 206], bio.shallow, sstep(.4, -.7, h)), bio.deep, sstep(-1.5, -4.2, h)) : mix(bio.shallow, bio.deep, sstep(.3, -2, h));
     if (bio.ice && h < .4) c = [196, 216, 228];
     let sh = clamp(1 + (getH(x - 2, z - 2) - getH(x + 2, z + 2)) * .09, .6, 1.35);
     if (levels && h > .4) {
-      for (const r of X.ramps) c = mix(c, track, .7 * (1 - sstep(-1, 1.5, polyDist(x, z, r.pts) - r.w / 2)));
+      for (const r of X.ramps) c = mix(c, track, .7 * (1 - street) * (1 - sstep(-1, 1.5, polyDist(x, z, r.pts) - r.w / 2)));
       const by = h - (getH(x - 5, z) + getH(x + 5, z) + getH(x, z - 5) + getH(x, z + 5)) / 4;
       if (def.snowline && fieldAt(fRoad, x, z) > 1) c = mix(c, [226, 232, 242], .85 * sstep(def.snowline - 4, def.snowline + 6, h + (vnoise(x * .12, z * .12) - .5) * 8) * (1 - .7 * clamp(fieldAt(fPad, x, z), 0, 1)));
       sh = clamp(sh * lerp(.86, 1.16, sstep(2, 14, h)) + clamp(by * .07, -.3, .3), .42, 1.5);
