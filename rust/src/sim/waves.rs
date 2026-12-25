@@ -495,7 +495,7 @@ impl Game {
             return;
         };
         a.raid_next = t + every * (0.8 + self.bot_random() * 0.5);
-        a.raid_until = t + 75.0;
+        a.raid_until = t + if t > super::threat::late(level) { 75.0 } else { 50.0 };
         a.raid_at = Some(p);
         for id in &fast {
             a.stance.insert(*id, Stance::Raid);

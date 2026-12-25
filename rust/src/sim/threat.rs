@@ -27,8 +27,17 @@ pub struct Rival {
     pub killed: i64,
     /// How far it is to their start, once looked up.
     pub way: f64,
-    /// When we last sent an attack there.
+    /// When we last sent an attack there, or it came home.
     pub hit_at: f64,
+}
+
+impl Rival {
+    /// Until the finish a side that has just been attacked gets time to rebuild,
+    /// more of it when it is down. `own` is what our army is worth.
+    pub(super) fn spared(&self, level: u8, own: f64, t: f64) -> bool {
+        let rest = [0.0, 110.0, 100.0, 90.0][usize::from(level.min(3))];
+        t < late(level) && self.hit_at > 0.0 && t - self.hit_at < if self.army < own * 0.55 { rest * 1.8 } else { rest }
+    }
 }
 
 /// Everything about an enemy that others have to fear.
@@ -182,6 +191,9 @@ impl Game {
             } else if lead < 0.6 {
                 score -= keen * 0.6;
             }
+            if r.spared(level, strike / 0.75, t) {
+                score -= 1.2;
+            }
             // Nobody gets to build in peace for long.
             score += keen * ((t - r.hit_at) / 360.0).min(1.0) * 0.8;
             // Nobody storms a fortress alone, and an open door invites.
@@ -199,7 +211,7 @@ impl Game {
                     };
                 }
             }
-            if a.foe == Some(q) {
+            if a.foe == Some(q) && r.hit_at < a.foe_at {
                 score += if t - a.foe_at < 150.0 { 0.9 } else { 0.35 };
             }
             score += self.bot_random() * 0.35;

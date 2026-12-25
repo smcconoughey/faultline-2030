@@ -1043,6 +1043,15 @@ impl Game {
             if want.is_none() && fits("navalyard") && self.bot_wants_yard(owner, level, t, base, foe_home) {
                 want = Some("navalyard".into());
             }
+            // Robots at the limit of their bandwidth: more of that before more of
+            // anything else, and the power for it first.
+            if want.is_none() && robots && t > 200.0 && has("datacenter") < 5 && !sites.iter().any(|s| matches!(s.role, "power" | "datacenter")) {
+                let (cap, used) = self.bandwidth(owner);
+                let role = if spare < 6 { "power" } else { "datacenter" };
+                if used + 2 >= cap && fits(role) {
+                    want = Some(role.into());
+                }
+            }
             // Lasting income before the supply runs dry: a second income
             // building once 60% of it is left, a third at 30%.
             if want.is_none() && a.supply0 > 0 {
@@ -1782,13 +1791,14 @@ impl Game {
                 !keep
             });
         }
-        let go = if smart && enemies.len() > 1 && self.bot_queue(owner, foe, t) {
+        let spared = smart && a.rivals.get(&foe).is_some_and(|r| r.spared(level, worth, t));
+        let go = if spared || smart && enemies.len() > 1 && self.bot_queue(owner, foe, t) {
             false
         } else if !smart {
             t > a.first && (defenders.len() >= wave_size && ready && t - a.last_wave > gap || beaten(a, foe) && defenders.len() >= 5)
         } else if self.tick % 60 >= 15 {
             false
-        } else if waited > 0.0 && defenders.len() >= wave_size && ready || waited > -gap / 2.0 && beaten(a, foe) && strike.len() >= 4 {
+        } else if waited > 0.0 && defenders.len() >= wave_size && ready || late && waited > -gap / 2.0 && beaten(a, foe) && strike.len() >= 4 {
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
             let at = self.bot_objective(team, &enemies, Some(foe), gather, limited.then(|| homes[&foe])).map_or(homes[&foe], |o| (o.0, o.1));
             let need = self.bot_need(team, a, foe, at);
@@ -1971,6 +1981,9 @@ impl Game {
             // The pause until the next one counts from the end of this one.
             if a.target.is_some() {
                 a.last_wave = t;
+                if let Some(r) = a.rivals.get_mut(&foe) {
+                    r.hit_at = t;
+                }
             }
             a.target = None;
             a.goal = None;
@@ -2014,6 +2027,9 @@ impl Game {
         }
         if smart && self.tick % 30 < 15 {
             if sharp {
+                if spared && a.raid_next > 0.0 {
+                    a.raid_next = a.raid_next.max(t + 15.0);
+                }
                 // The side it is at war with, not whoever is handy.
                 self.bot_raid(owner, level, a, &army, &[foe], base, t);
             }
