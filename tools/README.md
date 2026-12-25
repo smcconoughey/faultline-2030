@@ -2,8 +2,8 @@
 
 Run from the repository root after `npm install`. The browser scripts use Playwright's Chromium and serve three.js from `node_modules`, so they work offline.
 
-- `node tools/build.mjs [entry] [out] [--dev] [--inline-art]`: bundle `src/` into one page. Defaults to `src/main.js` and `index.html`.
-- `npm test`: headless checks (every map runs, same seed replays identically, malformed and fuzzed commands are rejected). CI runs it when a pull request carries the `run-tests` label.
+- `node tools/build.mjs [entry] [out] [--dev] [--inline-art]`: bundle `src/` into one page. Defaults to `src/main.js` and `index.html` (not committed; the preview scripts below need it).
+- `npm test`: headless checks of the old browser simulation (every map runs, same seed replays identically).
 - `node tools/simrun.mjs <map> <minutes> [difficulty]`: headless bot match, no browser. Prints credits, unit and building counts, kills and income once a game minute.
 - `node tools/play.cjs <map> <seconds[@camera],...> <out> [quality] [human|spectate]`: bot match in headless Chromium with screenshots written to `.shots/`. Camera is `p/<player>/<distance>`, `f/0/<distance>` (follow the fighting) or `x/z/distance/yaw`.
 - `node tools/view.cjs units,<faction or id+id>,<spacing>,x,<distance> <out>`: render unit or building models on a plain floor.
