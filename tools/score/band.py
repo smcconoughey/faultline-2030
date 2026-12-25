@@ -516,8 +516,9 @@ def kicks(f=55, dec=0.095, click=2.6, drive=2.2, drop=210, n=6, real=0.55, long=
     return out
 
 
-def snares(tune=0.93, body=185, crack=1.0, room=0.55, secs=0.23, drive=2.4, n=6, rattle=0.5, seed=1):
-    """A deep wooden snare hit on the rim, crushed, with the gated room."""
+def snares(tune=0.90, body=178, crack=1.0, room=0.55, secs=0.235, drive=2.6, n=6, rattle=0.6, tone=0.42, slope=0.6, ring=0.13, seed=1):
+    """A deep wooden snare hit on the rim, crushed, and its room: that one
+    is squeezed flat and stays up until the gate shuts on it."""
     top = shot("snare_14/rimshot/top", "sn_rims_vl[3-6]_", 0.45)
     low = shot("snare_14/rimshot/btm", "sn_rims_vl[3-6]_", 0.45)
     out = []
@@ -528,15 +529,16 @@ def snares(tune=0.93, body=185, crack=1.0, room=0.55, secs=0.23, drive=2.4, n=6,
         a, b = [resample_poly(x, 100, int(round(100 * tune)), axis=0) for x in (top[j], low[min(j, len(low) - 1)])]
         m = int(0.4 * SR)
         t = np.arange(m) / SR
-        w = body * (1 + 0.55 * np.exp(-t / 0.010))
-        s = np.sin(2 * np.pi * np.cumsum(w) / SR) * np.exp(-t / 0.045) + 0.5 * np.sin(2 * np.pi * np.cumsum(w * 1.72) / SR) * np.exp(-t / 0.025)
-        z = bandnoise(m, 900, 8500, rng) * (np.exp(-t / 0.050) + 0.8 * np.exp(-t / 0.004))[:, None] * 0.6 * k
-        d = lay((eq(a.astype(np.float32), "hp:150:2 peak:210:-7:0.9 peak:480:-3:1 shelf:2500:7"), 1.1 * crack, 0), (eq(b.astype(np.float32), "hp:500:2 shelf:3000:4"), rattle, 0.3), (s, 0.36, 0), (z, rattle, 0))
-        d = hot(d, drive * k)
-        d = d * np.exp(-np.arange(len(d)) / (0.16 * SR))[:, None]
-        r = gated_room(d, secs * (0.85 + 0.15 * k), hash_((seed, i)))
-        r *= 0.42 / np.abs(r).max()
-        out.append(shut(hot(lay((d, 1.0, 0), (r, room / 0.42 * 0.5, 0)), 1.3), 0.03 + secs, 0.02))
+        w = body * (1 + 0.7 * np.exp(-t / 0.009))
+        s = np.sin(2 * np.pi * np.cumsum(w) / SR) * np.exp(-t / 0.038) + 0.5 * np.sin(2 * np.pi * np.cumsum(w * 1.72) / SR) * np.exp(-t / 0.022)
+        z = bandnoise(m, 700, 8500, rng) * (np.exp(-t / 0.050) + 0.8 * np.exp(-t / 0.004))[:, None] * 0.6 * k
+        a = eq(a.astype(np.float32), "hp:150:2 peak:195:-11:1.6 peak:480:-2:1 peak:1300:4:0.8 shelf:2500:6")
+        b = eq(b.astype(np.float32), "hp:350:2 shelf:3000:4")
+        d = hot(lay((a, 1.1 * crack, 0), (b, rattle, 0.3), (s, tone, 0), (z, rattle, 0)), drive * k)
+        d = d * np.exp(-np.arange(len(d)) / (ring * SR))[:, None]
+        r = gated_room(d, secs * (0.85 + 0.15 * k), hash_((seed, i)), 260, 7500, slope=slope)
+        r = hot(r / np.sqrt((r ** 2).mean()) * 0.55, 1.6)
+        out.append(shut(hot(lay((d, 1.0, 0), (r / np.abs(r).max(), room / 2, 0)), 1.3), 0.03 + secs, 0.015))
     return out
 
 
@@ -815,12 +817,28 @@ def echo(t, beats=0.75, back=0.35, times=4, dark=2200, cross=True):
         t.buf += x[:, ::-1] if cross and i % 2 else x
 
 
-def moved(hits, roots, home="D"):
-    """The same figure on another root in each bar."""
+def give_way(song, parts, depth=3.0, hold=0.07, back=0.10):
+    """The gain with which a wall of guitars leans back while the snare
+    speaks. `parts` is [(pattern, bars)] as for players.beat."""
+    g = np.zeros(song.n, np.float32)
+    a, h, r = int(0.004 * SR), int(hold * SR), int(back * SR)
+    shape = np.concatenate([np.linspace(0, 1, a), np.ones(h), np.cos(np.linspace(0, np.pi, r)) * 0.5 + 0.5])
+    for pat, bars in parts:
+        for i, b in enumerate(bars):
+            cell = pat.split("|")[i % len(pat.split("|"))]
+            for q, c in enumerate(cell):
+                if c in "xX":
+                    j = (int((b * 4 + q * 4 / len(cell)) * BEAT) - a + np.arange(len(shape))) % song.n
+                    g[j] = np.maximum(g[j], shape)
+    return (10 ** (-depth * g / 20)).astype(np.float32)
+
+
+def moved(hits, roots, home="D", per=4):
+    """The same figure on another root every `per` beats."""
     pc = lambda s: midi(s + "2") % 12
     out = []
     for h in hits:
-        d = (pc(roots[int(h.at // 4) % len(roots)]) - pc(home) + 5) % 12 - 5
+        d = (pc(roots[int(h.at // per) % len(roots)]) - pc(home) + 5) % 12 - 5
         out.append(Hit(h.at, h.dur, h.root + d, h.mute, h.marks))
     return out
 

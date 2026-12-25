@@ -42,26 +42,28 @@ def us():
     also the calm layer, is made from its rhythm.
 
       1-8    riff A, with a turn at the end      21-28  riff B, off the beat
-      9-16   under the hook                      29-34  half time; the last bar stops
-      17-20  boots, bass and steel alone         35-40  the hook again, all in"""
+      9-16   the riff under the hook             29-34  half time; the last bar stops
+      17-20  boots and steel, then the bass      35-40  the hook again, all in"""
     s = Song(40, "United States")
     # Only the hardest hits reach these.
     s.top = {"calm": 0.4, "tension": 0.5, "battle": 0.55}
     A = "D = = d . d C = d d . F = . d d | D = = d . d C = . d G/ = = F = d"
     turn = "D = = d . d C = d d . F = . G Ab | G = = g . g F = . f C = c . c c"
-    H = ("D = = d . d D = d d . d D = d d | D = = d . d C = c c . c C = c c | F = = f . f F = g g . g G/ = g g | D = = d . d D = d . d d A = = = |"
-         "D = = d . d D = d d . d D = d d | D = = d . d C = c c . c F/ = f f | Ab = = ab . ab G = g g . g F = f f | D~& = = = = = = = . . . . . . . .")
-    B = ("d d D/ = d d d G = d d d Ab = d d | d d D/ = d d d C^ = d d d A = G = | d d D/ = d d d G = d d d Ab = d d | d d D/ = d d d F^ = d d d C^ = A = |"
-         "bb bb Bb/ = bb bb bb D^ = bb bb bb C^ = bb bb | bb bb Bb/ = bb bb bb F^ = bb bb bb D^ = C^ = | c c C/ = c c c G = c c c F = c c | c c C/ = c c c Bb = c A = G = E =")
+    # Under the hook the same rhythm goes on, only the roots move.
+    H = ("D = = d . d C = d d . D = . d d | D = = d . d C = . d G/ = = F = d | F = = f . f F = g g . G = . g g | D = = d . d C = . d A/ = = G = d |"
+         "D = = d . d C = d d . D = . d d | D = = d . d C = . d F/ = = f . f | Ab = = ab . ab G = g g . g F = . f | D~& = = = = = = = . . . . . . . .")
+    # Fives against the four of the boots: two chugs, a chord, a hole.
+    B = ("d d D/ = . d d G = . d d Ab = . d | d d D/ = . d d C^ = . d d A = G = | d d D/ = . d d G = . d d Ab = . d | d d D/ = . d d F^ = . d d C^ = A = |"
+         "bb bb Bb/ = . bb bb D^ = . bb bb C^ = . bb | bb bb Bb/ = . bb bb F^ = . bb bb D^ = C^ = | c c C/ = . c c G = . c c C^ = . c | c c C/ = . c c Bb = . A = G/ = E =")
     HALF = ("D/~& = = = = = = = = = = = = . d d | F~ = = = = = = = C~ = = = = = = = | G/~ = = = = = = = = = = = = . g g |"
             "Bb~ = = = = = = = C^~ = = = = = = = | D~ = = = = = = = = = = = = = = = | . . . . . . . . . . . . . . . .")
-    R = ("D = = d d d D = d d d d D = d d | D = = d d d C = c c c c C = c c | F = = f f f F = g g g g G/ = g g | D = = d d d D = d d d d A = = = |"
-         "Ab = = ab ab ab G = g g g g F = f f | C = = c . c C = Eb/ = = = . . . .")
+    R = ("D = = d d d C = d d . D = d d d | D = = d d d C = . d G/ = = F = d | F = = f f f F = g g . G/ = g g g | D = = d d d C = . d A/ = = G = d |"
+         "Ab = = ab ab ab G = g g . g F = f f | C = = c . c C = Eb/ = = = . . . .")
     STOP = " | ".join(["." + " ." * 15] * 4)
     song = " | ".join([A, A, A, turn, H, STOP, B, HALF, R])
     riff_ = band.tab(song)
     low = band.tab(song, low="C1") + band.tab(
-        "D = = . . . d d . . D\\ = . . d . | D = = . . . F/ = . . E = . . d . | D = = . . . d d . . G/ = . . F = | D~ = = = = . . . . . . . . . . .", 16, "C1")
+        "D = = . . . d d . . G/ = . . F = | D = = = . . F/ = . . . . . . . .", 18, "C1")
     low.sort(key=lambda h: h.at)
     hook = band.melody("A4:1.5 G4:.5 F#4:1/ D4:1 | C4:.5 D4:1.5 r:.5 D4:.5 F4:.5 G4:.5 | A4:1.5 C5:.5 B4:1 G4:1 | A4:3~ r:1 |"
                        "A4:1.5 G4:.5 F#4:1/ D4:1 | C4:.5 D4:1.5 r:.5 D4:.5 F4:.5 A4:.5 | C5:1.5 B4:1.5 A4:1 | D5:2~ r:2", 8)
@@ -69,7 +71,8 @@ def us():
     wide = band.melody("A4:3~ G4:1 | A4:2 G4:1 E4:1 | B4:3~ A4:1 | D5:2 C5:2 | D5:4~", 28)
     back = band.melody("A4:1.5 G4:.5 F#4:1/ D4:1 | C4:.5 D4:1.5 r:.5 D4:.5 F4:.5 G4:.5 | A4:1.5 C5:.5 B4:1 G4:1 | A4:3~ r:1 | C5:1.5 B4:1.5 A4:1 | G4:1.5 E4:.5 Eb4:1/ r:1", 34)
     n = s.n
-    roots = "D D D D D D D G D C F D D C Ab D D D D D D D D D Bb Bb C C D F G Bb D D D C F D Ab C".split()
+    # The harmony by half bars.
+    roots = "D D D D D D D D D D D D D D D D  D D D G F G D A D D D F Ab G D D  D D D D D D D D  D D D D D D D D Bb Bb Bb Bb C C C C  D D D D D D D D D D D D  D D D G F G D A Ab G C C".split()
 
     def lay(t, x, at, g=1.0):
         """`x` ends up with its loudest 50 ms at `g`."""
@@ -79,7 +82,7 @@ def us():
     # ---- calm: the machine idling. The riff's own rhythm, a long way down.
     t = s.track("calm", "idle pulse", -22.5, rm=0.06, stage=0.05, fx="hp:34 peak:250:-2")
     skel = band.tab(" | ".join([A.lower(), A.lower(), A.lower(), turn.lower(), H.lower().replace("~", ""), STOP, B.lower(), HALF.lower().replace("~", ""), R.lower()]))
-    skel += band.tab("d . . d . d . . d d . . . . d . | d . . d . d . . d d . f . . d . | d . . d . d . . d d . . . . d . | d . . d . d . . . . . . . . . .", 16)
+    skel += band.tab("d . . d . d . . d d . f . . d . | d . . d . d . . . . . . . . . .", 18)
     skel = [h for h in skel if h.at < 112 or h.at >= 136] + band.tab(
         "d! . . d . d d . . . d . . . d d | f! . . f . f f . c! . . c . c c . | g! . . g . g g . . . g . . . g g | bb! . . bb . bb bb . c! . . c . c c . | d! . . d . d d . . . d . . . d d | d! . . . . . . . d . . . . . . .", 28)
     for h in skel:
@@ -111,10 +114,9 @@ def us():
                 tk.string(h.root + 12, h.at, 0.2, 0.4, 2.5, s=0)
         band.sing(tk, [q for q in hook if q[0] >= 48] + call[8:] + back[:-6], 0.6)
         for b, r in ((28, 50), (29, 53), (29.5, 48), (30, 55), (31, 58), (31.5, 60), (32, 62)):
-            tk.tremolo(r, b * 4, 2 if b % 1 or b in (29, 31) else 4, 0.45, 4, (0, 7))
-        for b in (16, 18):
-            for i, m in enumerate((62, 60, 53, 55)):
-                tk.string(m, b * 4 + i * 1.5 + 0.5, 1.4, 0.5, 0.0, s=2)
+            tk.tremolo(r, b * 4, 2 if b % 1 or b in (29, 31) else 4, 0.36, 4, (0, 7))
+        for i, m in enumerate((62, 60, 53, 55)):
+            tk.string(m, 72 + i * 1.5 + 0.5, 1.4, 0.5, 0.0, s=2)
     band.players_(t, figure_, [(0, 71, "clean", 5, 0.0)], drive=1.3, dyn=0.2, noise=-55)
     band.echo(t, 0.75, 0.42, 5, 1500)
     t = s.track("calm", "plant", -31, width=1.3, hall=0.15, fx="hp:45 lp:5000:1")
@@ -122,8 +124,8 @@ def us():
     x = np.arange(n) / E.SR
     q = 2 * np.pi * np.round(E.hz(38) * n / E.SR) / n * np.arange(n)
     hum = (np.sin(q) + 0.5 * np.sin(2 * q + 1) + 0.35 * np.sin(3 * q) + 0.2 * np.sin(5 * q + 2) + 0.12 * np.sin(7 * q)) * (1 + 0.25 * np.sin(2 * np.pi * np.arange(n) / E.BEAT))
-    t.buf += (hum * 0.35)[:, None].astype(np.float32)
-    t.ride = s.curve([(0, 0), (16, 4), (20, -2), (32, 2), (34, 0)])
+    t.buf += (hum * 0.16)[:, None].astype(np.float32)
+    t.ride = s.curve([(0, 0), (14, 3), (16, 2), (16.2, -6), (18, -5), (20, -2), (28, 1), (32, 3), (33, 2), (33.2, -6), (34, -4), (36, 0)])
     t = s.track("calm", "steel and air", -28.5, hall=0.4, stage=0.25, width=1.2, fx="hp:150 lp:6500:1 peak:2200:-3:0.7")
     for b, k, p in ((1, "rail", -.5), (3, "pipe", .5), (6, "rail", .3), (10, "pipe", -.4), (12, "rail", .5), (16, "rail", 0), (17, "pipe", .5), (18, "rail", -.5), (19, "pipe", .2),
                     (22, "pipe", -.6), (25, "rail", .5), (28, "rail", -.3), (30, "pipe", .4), (33, "rail", 0), (36, "pipe", -.5), (38, "rail", .4)):
@@ -138,37 +140,41 @@ def us():
         lay(t, band.backwards(P.drum("china").xs[3], d), b * 4 - d, 0.8)
 
     # ---- tension: the rhythm section
-    body = span(1, 16) + span(21, 28) + span(35, 39)
-    t = s.track("tension", "kick", -22, fx="hp:34 peak:3800:4:0.8", bus="drums")
+    body = span(1, 15) + span(21, 28) + span(35, 39)
+    lean = band.give_way(s, [("....X.......X...", body), ("........X.......", span(29, 33)), ("....X.......xxXX", [7, 15, 27, 39])])
+    t = s.track("tension", "kick", -22, fx="hp:34 peak:3800:7:0.8", bus="drums")
     beat(t, "kick", "X..x..X.x..X..x.|X..x..X...X..x.x", span(1, 8), 0.95)
-    beat(t, "kick", "X..x..X.x..x..x.", span(9, 15), 0.95)
+    beat(t, "kick", "X..x..X.x..X..x.|X..x..X...X..x.x", span(9, 15), 0.95)
     beat(t, "kick", "X.......X.......|X.......X.....x.", span(16, 20), 0.95, gaps={15: 2, 19: 2})
-    beat(t, "kick", "X.x.X..xX.x.X..x", span(21, 28), 0.95)
+    beat(t, "kick", "x.X....Xx.x.X..x", span(21, 28), 0.95)
     beat(t, "kick", "X.........x.....|X.......x.......", span(29, 34), 1.0)
-    beat(t, "kick", "X..xx.X.x..xx.x.", span(35, 39), 0.95)
+    beat(t, "kick", "X.xx..X.xx.X..xx", span(35, 39), 0.95)
     beat(t, "kick", "X..x..X.X.......", [39], 1.0)
-    t = s.track("tension", "snare", -25.5, rm=0.12, pan=-0.04, fx="hp:120", bus="drums")
+    t = s.track("tension", "snare", -23.5, rm=0.12, pan=-0.04, fx="hp:120", bus="drums")
     beat(t, "dry snare", "....X.......X...", body, 0.9)
     beat(t, "dry snare", "........X.......", span(29, 33), 0.95)
     beat(t, "dry snare", ".......-.-.....-|.........-....--", span(9, 15) + span(21, 28), 0.7)
-    beat(t, "dry snare", "............xxxX", [7, 27, 39], 0.9)
-    t.ride = s.curve([(0, 0), (28, 0), (28.2, 2.5), (33, 2.5), (33.2, 0)])
+    beat(t, "dry snare", "....X.......xxxX", [15], 0.9)
+    beat(t, "dry snare", ".............xxX", [7, 27], 0.9)
+    beat(t, "dry snare", "....X.......xxxX", [39], 0.9)
+    t.ride = s.curve([(0, 0), (8, 0), (8.1, 1), (28, 1), (28.2, 2.5), (33, 2.5), (33.2, 2), (39.9, 2)])
     t = s.track("tension", "hats", -30.5, pan=0.28, fx="hp:3500 shelf:9000:-2", rm=0.05)
     beat(t, "hat tight", "x.o.x.o.x.o.x.o.", span(1, 8) + span(35, 39), 0.8)
     beat(t, "hat machine", "x-o-x-o-x-o-x-ox", span(9, 16) + span(21, 28), 0.8, gaps={15: 2})
     beat(t, "hat loose", "x...x...x...x...", span(29, 33), 0.7, choke=0.25)
-    t = s.track("tension", "column", -27, stage=0.12, fx="hp:55 peak:2500:-2")
+    t = s.track("tension", "column", -27, stage=0.12, fx="hp:55 low:95:-4 shelf:1800:3")
     beat(t, "boots left", "x.......x.......", span(1, 40), 0.9, -0.15)
     beat(t, "boots right", "....x.......x...", span(1, 40), 0.9, 0.15)
-    t.ride = s.curve([(0, -4), (15.9, -4), (16, 4), (20, 4), (20.1, -4), (28, -4), (28.1, 0), (33, 1), (33.1, 5), (34, 5), (34.1, -4)])
+    t.ride = s.curve([(0, 0), (15.9, 0), (16, 4), (20, 4), (20.1, 0), (28, 0), (28.1, 2), (33, 2), (33.1, 5), (34, 5), (34.1, 0)])
     t = s.track("tension", "bass guitar", -21, fx="hp:30:3", bus="low")
     band.bassist(t, low, 11, 0.72)
     s.bus("tension", "low", drive=0, press=0.2, duck=7.0)
     t = s.track("tension", "chugs", -22.3, rm=0.05, fx="hp:95 peak:170:-2:1 peak:2200:-2:0.8")
     under = [band.Hit(h.at, min(h.dur, 0.5), h.root - (12 if h.root > 46 else 0), True, h.marks + ("" if h.mute else "!")) for h in riff_]
     band.players_(t, lambda tk: tk.play(under, 0.8, 2.3), [(-1, 21, "knife", 1, 1.0), (1, 22, "knife", 2, -1.0)])
+    t.ride = lean
     t = s.track("tension", "sequence", -27, pan=0.0, stage=0.08, fx="hp:180 lp:4500:1")
-    seq16 = band.moved(band.tab(" | ".join(["d d^ d, d! d^ d, f/ d d! d^/ d, d c^ d! d, d^"] * 40)), roots)
+    seq16 = band.moved(band.tab(" | ".join(["d d^ d, d! d^ d, f/ d d! d^/ d, d c^ d! d, d^"] * 40)), roots, per=2)
     seq16 = band.only(seq16, (9, 15), (21, 28), (35, 39))
     y = band.acid(n, seq16, s.curve([(8, -4), (15, 5), (20, -3), (28, 7), (34, -2), (39, 4)]), 3.2, 0.10, 2.6, 2.6, 0.0, 0.55, up=12)
     t.buf += np.stack([y, np.roll(y, 420) * 0.8], 1)
@@ -193,7 +199,9 @@ def us():
     t = s.track("battle", "wall", -21.3, rm=0.03, fx="hp:85 peak:165:-2.5:1.1 peak:2100:-1.5:0.8")
     full = [h for h in riff_]
     band.players_(t, lambda tk: tk.play(full, 0.92, 2.6), [(-1, 31, "wall", 3, 1.5), (1, 32, "wall", 4, -1.0)])
-    t.ride = s.curve([(0, 0), (28, 0), (28.2, -1.5), (33, -1.5), (33.2, 0)])
+    # Each time the riff comes back it is a little bigger.
+    back_ = lean * s.curve([(0, -1), (8, -1), (8.1, -0.5), (16, -0.5), (16.1, 0.8), (28, 0.8), (28.2, -1.5), (33, -1.5), (33.2, 1.2), (39.9, 1.2)])
+    t.ride = back_
     t = s.track("battle", "second pair", -24, rm=0.04, fx="hp:110 peak:2100:-1:0.8")
 
     def second(tk):
@@ -204,13 +212,13 @@ def us():
         for b in (4, 4.5, 5, 6, 6.5):
             tk.dead(b * 4 + 1, 0.45)
     band.players_(t, second, [(-0.85, 33, "knife", 6, -2.0), (0.85, 34, "knife", 7, 2.0)], chord=(0, 7, 12, 19))
-    t.ride = s.curve([(0, 0), (28, 0), (28.2, -1.5), (33, -1.5), (33.2, 0)])
+    t.ride = back_
     t = s.track("battle", "hook", -23.5, stage=0.16, rm=0.1, width=0.8, fx="hp:220 lp:2600:2 peak:1800:-3:0.8")
     tune = hook + call + wide + back
     band.players_(t, lambda tk: band.sing(tk, tune, 0.85), [(-0.35, 41, "lead", 8, 0.0), (0.35, 42, "lead", 9, 3.0)], dyn=0.15)
     t = s.track("battle", "hook synth", -26.5, stage=0.14, fx="hp:120 lp:2200:2")
     t.buf += band.lead_synth(n, tune, 1100)
-    t = s.track("battle", "big kick", -23, fx="hp:32 peak:3200:3:0.8", bus="drums")
+    t = s.track("battle", "big kick", -23, fx="hp:32 peak:3200:6:0.8", bus="drums")
     beat(t, "kick big", "X...o...X...o...", span(1, 8), 0.95)
     beat(t, "kick big", "X.......X.......", span(9, 16) + span(21, 28), 0.95, gaps={15: 2})
     beat(t, "kick big", "X...x...X...x...", span(17, 20), 1.0, gaps={19: 2})
@@ -218,15 +226,17 @@ def us():
     beat(t, "kick big", "X.......X.......", [33], 1.0)
     beat(t, "kick long", "X.ooX.ooX.ooX.oo", span(35, 38), 0.8)
     beat(t, "kick big", "X..x..X.X.X.....", [39], 1.0)
-    t = s.track("battle", "gated snare", -21.8, rm=0.06, fx="hp:110 peak:2600:-1.5:0.8", bus="drums")
+    t = s.track("battle", "gated snare", -18.7, rm=0.06, fx="hp:110 peak:2600:-1.5:0.8", bus="drums")
     beat(t, "rim snare", "....X.......X...", body, 1.0)
     beat(t, "rim snare", "........X.......", span(29, 33), 1.0)
-    beat(t, "rim snare", "............xxXX", [7, 27, 39], 0.95)
-    t.ride = s.curve([(0, 0), (28, 0), (28.2, 3), (33, 3), (33.2, 0)])
+    beat(t, "rim snare", "....X...........", [15], 1.0)
+    beat(t, "rim snare", ".............xXX", [7, 27], 0.95)
+    beat(t, "rim snare", "....X.......xxXX", [39], 0.95)
+    t.ride = s.curve([(0, 0), (8, 0), (8.1, 1), (28, 1), (28.2, 2.5), (33, 2.5), (33.2, 2), (39.9, 2)])
     t = s.track("battle", "toms", -23.5, rm=0.08, fx="hp:42", bus="drums")
     beat(t, "tom 18", "........X.xx....", [15, 39], 0.95, -0.35)
     beat(t, "tom 22", "............X.xX", [15], 1.0, 0.3)
-    beat(t, "tom 22", "X.....x.X.....xx", span(17, 19), 0.9, 0.2)
+    beat(t, "tom 22", "X.....x.X.....xx", span(18, 19), 0.9, 0.2)
     beat(t, "tom 22", "X.....x.X...x.x.", span(29, 33), 0.8, 0.25)
     beat(t, "tom 18", "..x..xx...x..x..", span(21, 28), 0.55, -0.3)
     t = s.track("battle", "trash", -26.3, stage=0.1, fx="hp:450 peak:2200:-4:0.6 shelf:7000:1")
@@ -235,18 +245,18 @@ def us():
     beat(t, "trash", "x...x...x...x...", span(1, 8) + span(21, 28), 0.6, 0.4, choke=0.3)
     beat(t, "trash", "x.x.x.x.x.x.x.x.", span(35, 39), 0.62, 0.4, choke=0.2)
     beat(t, "hat loose", "x...x...x...x...", span(9, 15), 0.7, 0.35, choke=0.22)
-    t = s.track("battle", "column beside the road", -24.5, stage=0.1, fx="hp:50")
+    t = s.track("battle", "column beside the road", -24.5, stage=0.1, fx="hp:50 low:95:-4 shelf:1800:4")
     beat(t, "boots left", "X.......X.......", span(1, 40), 0.95, -0.3)
     beat(t, "boots right", "....X.......X...", span(1, 40), 0.95, 0.3)
     beat(t, "clapping", "....x.......x...", span(17, 20) + span(33, 34), 0.8)
-    t.ride = s.curve([(0, -8), (15.9, -8), (16, 3), (20, 3), (20.1, -8), (28, -8), (28.1, -3), (33, -2), (33.1, 4), (34, 4), (34.1, -8)])
+    t.ride = s.curve([(0, -3), (15.9, -3), (16, 2.5), (20, 2.5), (20.1, -3), (28, -3), (28.1, -1), (33, -1), (33.1, 3.5), (34, 3.5), (34.1, -3)])
     t = s.track("battle", "forge", -26, rm=0.15, stage=0.12, fx="hp:100 peak:2500:-3:0.7")
     beat(t, "forge", "....X.......X...", span(17, 20), 0.9, -0.15, gaps={19: 2})
     beat(t, "clank", "....x.......x...", span(9, 15) + span(35, 39), 0.7, -0.3)
     beat(t, "anvil", "..x...x...x...x.", span(21, 28), 0.5, 0.45)
     beat(t, "rail", "x...............", [0, 20, 34], 0.9)
     t = s.track("battle", "stabs", -26.5, rm=0.05, fx="hp:180 lp:3500:1")
-    for h in band.only(riff_, (3, 4), (7, 8), (25, 28)):
+    for h in band.only(riff_, (3, 4), (7, 8), (25, 28), (37, 39)):
         if not h.mute:
             t.add(band.stab(h.root + 12 if h.root < 46 else h.root, 0.3, (0, 7, 12), 1700, 3) * 0.5, h.at)
     for b in (8, 20, 28, 34):

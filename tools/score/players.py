@@ -186,7 +186,7 @@ DRUMS = {
     "kick big": lambda: Stack(("kick long", 1.0, 1.0), heavy=1.0),
     "kick long": lambda: Made(*band.kicks(55, 0.18, 1.8, 2.8, real=0.8, long=0.34)),
     "rim snare": lambda: Made(*band.snares()),
-    "dry snare": lambda: Made(*band.snares(1.0, 200, 0.9, 0.12, 0.10, 1.8, rattle=0.7, seed=2)),
+    "dry snare": lambda: Made(*band.snares(1.0, 200, 0.9, 0.10, 0.10, 1.9, rattle=0.7, ring=0.10, seed=2)),
     "tom 22": lambda: Made(*band.toms("tom_22", 0.9)),
     "tom 18": lambda: Made(*band.toms("tom_18", 0.95)),
     "hat tight": lambda: Made(*band.plates("hihat_14/cl/cl", "vl[3-6]", 0.16, "hp:3000:2 peak:8500:3:0.8", 2.0)),
