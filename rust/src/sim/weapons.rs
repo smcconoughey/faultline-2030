@@ -46,7 +46,7 @@ pub(super) fn ramp(e: &mut Entity, target: EntityId) -> i64 {
 
 impl Game {
     fn sees_unit(&self, team: u8, t: &Entity) -> bool {
-        (!self.fog || self.vision.visible(team, t.x, t.z)) && !self.hidden(team, t)
+        (!self.fog || self.vision.shows(team, t)) && !self.hidden(team, t)
     }
 
     /// Raider grenades: launched as a short lobbed round.
