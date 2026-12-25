@@ -399,10 +399,11 @@ for (const [id, f, name, r, load] of [['c_stallion', 'coalition', 'King Stallion
 /* Flying or announced for about 2030, a further unit of its own for a general; the signature unit stays what it was. */
 const near = (id, gen, ...o) => { const s = GENERALS[gen].sig; sig(id, gen, ...o); GENERALS[gen].sig = s; };
 near('c_f47', 'c_air', 'airfield', .8, 'F-47', 'Air dominance fighter', 'Leads the air battle: two Furies on Escort fly beside it and go for what it goes for, and every Fury within 40 of it shoots 25% farther and hits 25% harder. Alone, another jet\'s flares stop most of its missiles. Cannot attack ground targets. Stealth: shows for 4 s when it fires, or while a detector or radar tracks it. Needs a Comms Relay.', { req: 'relay', lead: { n: 2, r: 40 }, stealth: 1, show: 4, hp: 520, speed: 40, cost: 3600, time: 30, fly: true, fw: true, jet: true, alt: 17, ammo: 4, armor: 'air', r: 2.8, turn: 1.5, sight: 48, mk: 'jet', mo: { type: 'f47' }, tags: ['air', 'jet'], w: W('sam', 230, 42, .35, { aa: true, ag: false, proj: 'missile' }) });
+near('c_m1e3', 'c_armor', 'factory', 2.4, 'M1E3', 'Ambush tank', 'The next Abrams: hybrid drive, uncrewed turret, crew of three in the hull. Goes silent when it halts: unseen after 2 s, until it fires (then it shows for 5 s) or an enemy on the ground comes within 14. Faster and longer ranged than the Abrams, with less armor.', { ambush: 14, show: 5, hp: 760, speed: 10.5, cost: 1350, time: 16, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'm1e3' }, tags: ['veh', 'tank'], w: W('cannon', 115, 24, 2, { proj: 'shell' }) });
 
 /* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
 const OWN = {
-  c_air: ['c_f47', 'c_f35', 'c_cca'], c_armor: ['c_guardian'], c_ops: ['c_gunship', 'c_valor'],
+  c_air: ['c_f47', 'c_f35', 'c_cca'], c_armor: ['c_m1e3', 'c_guardian'], c_ops: ['c_gunship', 'c_valor'],
   m_tank: ['m_armata'], m_arty: ['m_smerch'], m_air: ['m_j20', 'm_hive'],
   a_swarm: ['a_shahed'], a_demo: ['a_vbied', 'a_sapper'], a_ghost: ['a_van'],
   b_armour: ['b_ajax', 'b_mlrs'], b_air: ['b_f35b'], b_sf: ['b_sas'],
