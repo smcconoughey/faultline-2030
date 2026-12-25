@@ -1692,7 +1692,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     // All of a room goes out at once; one about to come down goes dark a few
     // rooms at a time.
     let side = normalize(cross(vec3(0.0, 1.0, 0.0), n));
-    is_civ_win_lit = room < 0.42 * (1.0 - struck(i.w.xz + n.xz * 0.6 + side.xz * ((floor(on_u / 1.55) + 0.5) * 1.55 - on_u))) && !(down && fract(room * 53.0) < i.team.w + 1.0);
+    // Lobbies and shop windows burn longer than the floors above.
+    is_civ_win_lit = room < select(0.46, 0.72, i.obj.y < 3.0) * (1.0 - struck(i.w.xz + n.xz * 0.6 + side.xz * ((floor(on_u / 1.55) + 0.5) * 1.55 - on_u))) && !(down && fract(room * 53.0) < i.team.w + 1.0);
     let hue = fract(room * 37.0);
     lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.22 + 0.6 * fract(room * 91.0));
     is_civ_win_dark = !is_civ_win_lit;
@@ -1800,7 +1801,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     c += burning(hot * 0.5 * smoothstep(0.52, 0.74, fb3((i.obj + i.tx * 9.0) * 2.1 + 5.0)) * smoothstep(1.8, 0.3, i.obj.y)) * 0.5;
   }
   let em_boost = select(4.5, 4.9, mode < 0.5);
-  var em_k = select(emis * em_boost, 0.0, is_civ_win_lit);
+  // The glow of a pane is its room's, on or off.
+  var em_k = select(emis * em_boost, 0.0, is_civ_win_lit || is_civ_win_dark);
   if (em_k > 0.0 && g.fine.y > 0.0 && mode > 2.5 && mode < 3.5 && abs(i.dust.w - 0.5) > 0.05) {
     em_k *= 1.0 - struck(i.w.xz);
   }
