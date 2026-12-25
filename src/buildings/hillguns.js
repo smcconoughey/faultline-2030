@@ -145,18 +145,18 @@ function bank(b, r0, r1, r2, hf, cols, o = {}) {
 }
 const LOG = 0x6a5338, LOG2 = 0x7b6345, CLAY = [0x6f6044, 0x756641, 0x69663f], RUSL = [0x5b6248, 0x4b5139, 0x555b43, 0x4c523a];
 export function ruGiatsint(b) {
-  const k = .47, y = .05; pad(b, 2.75, 0x766545, 0x6c5c40, { seed: 8 });
+  const k = .43, y = .05; pad(b, 2.4, 0x766545, 0x6c5c40, { seed: 8 });
   /* deep bank, lower in front and open behind, held inside by stacked logs */
-  bank(b, 2.42, 2.72, 3.42, a => (.98 - .42 * smooth(.9, .1, Math.abs(a))) * smooth(2.92, 2.62, Math.abs(a)), CLAY);
-  for (let i = 0; i < 18; i++) { const a = -2.62 + (i + .5) * 5.24 / 18, h = .8 - .4 * smooth(.95, .1, Math.abs(a)); b.at(Math.sin(a) * 2.5, y, Math.cos(a) * 2.5, a, () => { const n = Math.round(h / .19); for (let j = 0; j < n; j++) b.cyl(.095, .78, 0, .09 + j * .185, (j % 2) * .02, (i + j) % 3 ? LOG : LOG2, { rz: HP, seg: 6, rough: 1 }); b.cyl(.05, h + .22, .37, (h + .1) / 2, -.09, LOG2, { seg: 5, rough: 1 }); }); }
+  bank(b, 2.1, 2.36, 2.98, a => (.98 - .42 * smooth(.9, .1, Math.abs(a))) * smooth(2.72, 2.42, Math.abs(a)), CLAY);
+  for (let i = 0; i < 16; i++) { const a = -2.42 + (i + .5) * 4.84 / 16, h = .8 - .4 * smooth(.95, .1, Math.abs(a)); b.at(Math.sin(a) * 2.18, y, Math.cos(a) * 2.18, a, () => { const n = Math.round(h / .19); for (let j = 0; j < n; j++) b.cyl(.095, .74, 0, .09 + j * .185, (j % 2) * .02, (i + j) % 3 ? LOG : LOG2, { rz: HP, seg: 6, rough: 1 }); b.cyl(.05, h + .22, .37, (h + .1) / 2, -.09, LOG2, { seg: 5, rough: 1 }); }); }
   stand(b, y, k, 0, giatsint, { dz: 1.7, grime: .35 }); b.meta.recoil = .55;
   /* dugout in the bank behind the gun: log roof under earth, stove pipe, the owner's sheet over the door */
-  b.at(-1.62, y, -2.28, .62, () => { b.box(1.24, .66, .5, 0, .33, -.2, 0x1c1a16, { bevel: 0 }); for (const x of [-.62, 0, .62]) b.cyl(.07, .72, x, .36, .08, LOG2, { seg: 6 }); for (let i = 0; i < 5; i++) b.cyl(.085, 1.5, 0, .76, .1 - i * .165, i % 2 ? LOG : LOG2, { rz: HP, seg: 6, rough: 1 }); b.sph(.78, 0, .78, -.24, 0x6b6440, { half: 1, sy: .36, sz: .62, seg: 10, rough: 1 }); b.cyl(.04, .5, .42, 1.12, -.3, IRN, { seg: 6 }); b.box(.6, .5, .03, -.3, .42, .13, 't', { surf: 'fabric', rough: .9, bevel: 0 }); });
+  b.at(-1.5, y, -2.2, .6, () => { b.box(1.24, .66, .5, 0, .33, -.2, 0x1c1a16, { bevel: 0 }); for (const x of [-.62, 0, .62]) b.cyl(.07, .72, x, .36, .08, LOG2, { seg: 6 }); for (let i = 0; i < 5; i++) b.cyl(.085, 1.5, 0, .76, .1 - i * .165, i % 2 ? LOG : LOG2, { rz: HP, seg: 6, rough: 1 }); b.sph(.78, 0, .78, -.24, 0x6b6440, { half: 1, sy: .36, sz: .62, seg: 10, rough: 1 }); b.cyl(.04, .5, .42, 1.12, -.3, IRN, { seg: 6 }); b.box(.6, .5, .03, -.3, .42, .13, 't', { surf: 'fabric', rough: .9, bevel: 0 }); });
   /* shells on a rack of poles, brass cases beside them */
-  b.at(1.66, y, -2.06, -.68, () => { for (const z of [-.16, .18]) b.cyl(.035, 1.0, 0, .05, z, LOG, { rz: HP, seg: 5 }); for (let i = 0; i < 9; i++) { const u = i < 5 ? (i - 2) * .18 : (i - 6.5) * .18; b.at(u, i < 5 ? .13 : .27, .2, [-HP, 0, 0], () => round(b, 0, -.28, 0, .72, 0x707a72, i % 3 ? 'm' : 0x8a3b2c)); } });
-  b.at(2.0, y, -1.3, .3, () => { for (let i = 0; i < 6; i++) b.cyl(.052, .5, (i % 3 - 1) * .13, .25, Math.floor(i / 3) * .13, BRASS, { seg: 8 }); });
-  b.part('turret'); const q = .56, Z = 1.7 * k; hand(b, .56, y, Z - 2.2 * k, 2.8, q, RUSL, 2); hand(b, -.44, y, Z - 3.05 * k, .3, q, RUSL, 1); b.part('body'); hand(b, 1.42, y, -1.42, -2.2, q, RUSL, 1);
-  b.at(-2.5, .62, -1.35, 0, () => flag(b, 1.7, .62)); b.meta.h = 3.6;
+  b.at(1.5, y, -2.05, -.64, () => { for (const z of [-.16, .18]) b.cyl(.035, 1.0, 0, .05, z, LOG, { rz: HP, seg: 5 }); for (let i = 0; i < 9; i++) { const u = i < 5 ? (i - 2) * .18 : (i - 6.5) * .18; b.at(u, i < 5 ? .13 : .27, .2, [-HP, 0, 0], () => round(b, 0, -.28, 0, .72, 0x707a72, i % 3 ? 'm' : 0x8a3b2c)); } });
+  b.at(.86, y, -2.42, .3, () => { for (let i = 0; i < 6; i++) b.cyl(.052, .5, (i % 3 - 1) * .13, .25, Math.floor(i / 3) * .13, BRASS, { seg: 8 }); });
+  b.part('turret'); const q = .53, Z = 1.7 * k; hand(b, .56, y, Z - 2.2 * k, 2.8, q, RUSL, 2); hand(b, -.44, y, Z - 3.05 * k, .3, q, RUSL, 1); b.part('body'); hand(b, 1.3, y, -1.42, -2.2, q, RUSL, 1);
+  b.at(-2.16, .62, -1.2, 0, () => flag(b, 1.7, .62)); b.meta.h = 3.6;
 }
 
 /* ---------- PL-66, 152 mm ----------
@@ -190,19 +190,19 @@ export function pl66(b) {
 }
 const GRY = 0x8f8b7e, GRY2 = 0x7b776b, ROCK = [0x77705f, 0x7c7257, 0x706f50], CHN = [0x6e7550, 0x565c3c, 0x666c49, 0x585e42], GOLD = 0xe0b13c;
 export function chMountain(b) {
-  const k = .47, y = .05; pad(b, 2.5, 0x86806c, 0x776c55, { seed: 21 });
+  const k = .47, y = .05; pad(b, 2.2, 0x86806c, 0x776c55, { seed: 21 });
   /* rock knoll with a steel-doored shelter the gun can be hauled into */
-  b.at(0, .01 - G, 0, 0, () => hill(b, -3.2, -3.5, 3.2, -1.2, (x, z) => { const n = vn(x * 1.1 + 2, z * 1.3 + 7); return (1.7 + .4 * n) * smooth(-1.72, -2.3, z + .22 * Math.abs(x) - .1) * smooth(-3.45, -2.7, z) * smooth(3.2, 1.7, Math.abs(x)) - .1 * smooth(2.9, 3.2, Math.abs(x)); }, { st: .27, rug: .5, cols: ROCK, cut: (x, z, h) => Math.abs(x) < .72 && h < 1.34 && z > -2.6 }));
-  b.at(0, y - .04, -2.12, 0, () => { portal(b, 1.12, 1.12, .5, { col: GRY, cap: GRY2, t: .34, jamb: .62, head: .36, open: 1.75, door: 0x4f5a44 }); b.box(1.62, .26, .04, 0, 1.36, .2, 0xa3271f, { bevel: 0 }); b.extUp(Array.from({ length: 10 }, (_, i) => { const a = i * PI / 5, q = i % 2 ? .04 : .1; return [Math.sin(a) * q, Math.cos(a) * q]; }), .03, 0, 1.36, .215, GOLD, { rx: -HP, bevel: 0 }); for (const v of [-.1, .1]) b.box(1.5, .018, .02, 0, 1.36 + v, .215, GOLD, { bevel: 0 }); });
+  b.at(0, .01 - G, 0, 0, () => hill(b, -2.8, -3.1, 2.8, -1.1, (x, z) => { const n = vn(x * 1.1 + 2, z * 1.3 + 7); return (1.4 + .35 * n) * smooth(-1.6, -2.15, z + .22 * Math.abs(x) - .1) * smooth(-3.05, -2.4, z) * smooth(2.75, 1.4, Math.abs(x)) - .1 * smooth(2.5, 2.8, Math.abs(x)); }, { st: .27, rug: .5, cols: ROCK, cut: (x, z, h) => Math.abs(x) < .6 && h < 1.1 && z > -2.4 }));
+  b.at(0, y - .04, -2.0, 0, () => { portal(b, .9, .92, .42, { col: GRY, cap: GRY2, t: .34, jamb: .5, head: .32, open: 2.85, door: 0x4f5a44 }); b.box(1.26, .24, .04, 0, 1.1, .2, 0xa3271f, { bevel: 0 }); b.extUp(Array.from({ length: 10 }, (_, i) => { const a = i * PI / 5, q = i % 2 ? .04 : .1; return [Math.sin(a) * q, Math.cos(a) * q]; }), .03, 0, 1.1, .215, GOLD, { rx: -HP, bevel: 0 }); for (const v of [-.1, .1]) b.box(1.16, .018, .02, 0, 1.1 + v, .215, GOLD, { bevel: 0 }); });
   /* breastwork: dressed stone under a concrete coping, the owner's colour on two of its panels */
-  for (let i = 0; i < 13; i++) { const a = -2.02 + (i + .5) * 4.04 / 13, h = .5 + .06 * (i % 2); b.at(Math.sin(a) * 2.2, 0, Math.cos(a) * 2.2, a, () => { chunk(b, [[-.37, -.3, .24], [.37, -.3, .24], [-.35, h, .13], [.35, h, .13], [-.33, -.3, -.14], [.33, -.3, -.14], [-.33, h, -.13], [.33, h, -.13]], i % 3 ? GRY : GRY2, .03, { rough: 1 }); for (const [x, v, w] of [[-.2, .14, .24], [.12, .16, .3], [-.06, .34, .32], [.25, .36, .16]]) b.box(w, .14, .06, x, v, .215 - v * .15, (i + v * 9 | 0) % 2 ? 0x9b9582 : 0x857d68, { rough: 1, bevel: .02 }); bx(b, .74, .1, .38, 0, h + .04, 0, GRY2, .02, { rough: .95 }); if (i % 4 === 2) b.box(.56, .2, .03, 0, h - .16, -.15, 't', { bevel: 0 }); }); }
-  for (const [x, z, r] of [[2.55, -.95, .34], [2.75, -.4, .2], [-2.6, -.9, .3], [-2.5, .1, .17], [1.75, 2.1, .18], [2.35, -1.6, .42], [-2.4, -1.55, .4], [-.7, 2.6, .16]]) boulder(b, x, -.04, z, r, 0x7a7260);
+  for (let i = 0; i < 12; i++) { const a = -2.02 + (i + .5) * 4.04 / 12, h = .5 + .06 * (i % 2); b.at(Math.sin(a) * 2.0, 0, Math.cos(a) * 2.0, a, () => { chunk(b, [[-.37, -.3, .24], [.37, -.3, .24], [-.35, h, .13], [.35, h, .13], [-.33, -.3, -.14], [.33, -.3, -.14], [-.33, h, -.13], [.33, h, -.13]], i % 3 ? GRY : GRY2, .03, { rough: 1 }); for (const [x, v, w] of [[-.2, .14, .24], [.12, .16, .3], [-.06, .34, .32], [.25, .36, .16]]) b.box(w, .14, .06, x, v, .215 - v * .15, (i + v * 9 | 0) % 2 ? 0x9b9582 : 0x857d68, { rough: 1, bevel: .02 }); bx(b, .74, .1, .38, 0, h + .04, 0, GRY2, .02, { rough: .95 }); if (i % 4 === 2) b.box(.56, .2, .03, 0, h - .16, -.15, 't', { bevel: 0 }); }); }
+  for (const [x, z, r] of [[2.3, -.9, .32], [2.48, -.4, .19], [-2.34, -.85, .28], [-2.4, .1, .16], [1.6, 1.9, .17], [2.1, -1.5, .4], [-2.15, -1.45, .38], [-.65, 2.38, .15]]) boulder(b, x, -.04, z, r, 0x7a7260);
   stand(b, y, k, 0, pl66, { dz: .9, grime: .3 }); b.meta.recoil = .5;
   /* shells in open crates, propellant boxes; the section leader waves the loaders on */
   b.at(1.7, y, -1.25, -.75, () => { for (let j = 0; j < 2; j++) { b.box(.42, .12, .62, j * .46 - .23, .06, 0, 0x6d7046, { bevel: .01 }); for (let i = 0; i < 3; i++) b.at(j * .46 - .23 + (i - 1) * .12, .14, .26, [-HP, 0, 0], () => round(b, 0, 0, 0, .66, 0x59624a, i ? 'm' : GOLD)); } });
   b.at(-1.72, y, -1.2, .7, () => { for (let i = 0; i < 4; i++) { b.box(.6, .2, .3, (i % 2) * .05, .1 + Math.floor(i / 2) * .21, (i % 2) * .33 - .16, i % 3 ? 0x6d7046 : 0x5c5f3b, { bevel: .015 }); b.box(.14, .1, .31, 0, .1 + Math.floor(i / 2) * .21, (i % 2) * .33 - .16, 0xd8d2bd, { bevel: 0 }); } });
   b.part('turret'); const q = .56, Z = .9 * k; hand(b, .44, y, Z - 1.35 * k, 2.8, q, CHN, 2); hand(b, -.36, y, Z - 2.35 * k, .2, q, CHN, 1); b.part('body'); hand(b, 1.18, y, -1.36, .2, q, CHN, 1);
-  b.at(-1.95, 1.0, -2.35, 0, () => flag(b, 1.9, .66)); b.meta.h = 3.4;
+  b.at(-1.4, .95, -2.25, 0, () => flag(b, 1.9, .66)); b.meta.h = 3.4;
 }
 
 /* ---------- D-30, 122 mm ----------
@@ -235,21 +235,21 @@ export function d30(b) {
 }
 const ASHG = [0x8c7a58, 0x93805a, 0x857a50], ASHL = [[0x6b6048, 0x9a8660, 0x57513f], [0x4f5146, 0x3a3b38, 0x5d5746], [0x7a6a4e, 0x565148, 0x494436, 0x4c4a38]];
 export function ashHowitzer(b) {
-  const k = .5, y = .05; pad(b, 2.62, 0x9a865f, 0x8a7550, { seed: 33 });
-  bank(b, 2.3, 2.66, 3.3, a => (.52 + .16 * vn(a * 2 + 9, 3)) * smooth(3.02, 2.72, Math.abs(a)), ASHG);
+  const k = .5, y = .05; pad(b, 2.25, 0x9a865f, 0x8a7550, { seed: 33 });
+  bank(b, 2.0, 2.32, 2.92, a => (.52 + .16 * vn(a * 2 + 9, 3)) * smooth(2.72, 2.42, Math.abs(a)), ASHG);
   /* ring of old tyres and stones, open behind */
-  for (let i = 0; i < 15; i++) { const a = -2.72 + (i + .5) * 5.44 / 15, x = Math.sin(a) * 2.2, z = Math.cos(a) * 2.2; if (i % 4 === 3) { boulder(b, x, y + .02, z, .27, 0x8d7c60); boulder(b, x * 1.06, y + .3, z * 1.06, .17, 0x7d6e56); } else for (let j = 0; j < 2 + (i % 3 === 1); j++) b.torus(.27, .1, x + ((i * 7 + j * 3) % 5 - 2) * .015, y + .1 + j * .185, z + ((i * 3 + j) % 3 - 1) * .02, (i + j) % 5 ? RUBR : 0x3a3834, { rx: HP, seg: 10, rough: .95 }); }
+  for (let i = 0; i < 13; i++) { const a = -2.36 + (i + .5) * 4.72 / 13, x = Math.sin(a) * 1.94, z = Math.cos(a) * 1.94; if (i % 4 === 3) { boulder(b, x, y + .02, z, .27, 0x8d7c60); boulder(b, x * 1.06, y + .3, z * 1.06, .17, 0x7d6e56); } else for (let j = 0; j < 2 + (i % 3 === 1); j++) b.torus(.27, .1, x + ((i * 7 + j * 3) % 5 - 2) * .015, y + .1 + j * .185, z + ((i * 3 + j) % 3 - 1) * .02, (i + j) % 5 ? RUBR : 0x3a3834, { rx: HP, seg: 10, rough: .95 }); }
   /* net on poles all round, its hem pegged down outside, clear of the turning gun */
-  const n = 15;
-  for (let i = 0; i < n; i++) { const a0 = -2.62 + i * 5.24 / n, a1 = a0 + 5.24 / n, hi = 1.16 + .1 * Math.sin(i * 2.3), hj = 1.16 + .1 * Math.sin((i + 1) * 2.3), at = (a, r, h) => [Math.sin(a) * r, h, Math.cos(a) * r]; if (i % 5 === 3) continue;
-    const q = [at(a0, 2.06, hi), at(a1, 2.06, hj), at(a0, 2.58, hi * .74), at(a1, 2.58, hj * .74), at(a0, 3.14, .02), at(a1, 3.14, .02)], th = p => [p, [p[0], p[1] - .03, p[2]]]; chunk(b, [q[0], q[1], q[2], q[3]].flatMap(th), CAMO, .004, { surf: 'fabric', rough: 1 }); chunk(b, [q[2], q[3], q[4], q[5]].flatMap(th), CAMO, .004, { surf: 'fabric', rough: 1 });
-    if (i % 2 === 0) { const p = at(a0, 2.09, 0); b.cyl(.03, hi + .06, p[0], y + hi / 2, p[2], WOOD, { seg: 5 }); } }
+  const n = 13;
+  for (let i = 0; i < n; i++) { const a0 = -2.34 + i * 4.68 / n, a1 = a0 + 4.68 / n, hi = 1.16 + .1 * Math.sin(i * 2.3), hj = 1.16 + .1 * Math.sin((i + 1) * 2.3), at = (a, r, h) => [Math.sin(a) * r, h, Math.cos(a) * r]; if (i % 5 === 3) continue;
+    const q = [at(a0, 1.82, hi), at(a1, 1.82, hj), at(a0, 2.28, hi * .74), at(a1, 2.28, hj * .74), at(a0, 2.8, .02), at(a1, 2.8, .02)], th = p => [p, [p[0], p[1] - .03, p[2]]]; chunk(b, [q[0], q[1], q[2], q[3]].flatMap(th), CAMO, .004, { surf: 'fabric', rough: 1 }); chunk(b, [q[2], q[3], q[4], q[5]].flatMap(th), CAMO, .004, { surf: 'fabric', rough: 1 });
+    if (i % 2 === 0) { const p = at(a0, 1.85, 0); b.cyl(.03, hi + .06, p[0], y + hi / 2, p[2], WOOD, { seg: 5 }); } }
   stand(b, y, k, 0, d30, { grime: .5 }); b.meta.recoil = .45;
   /* shells off the back of a pickup, one crate broken open; a militiaman's scarf-coloured pennant */
-  b.at(-1.32, y, -1.42, .6, () => { b.box(.62, .22, .42, 0, .11, 0, 0x6f6440, { bevel: .015 }); b.box(.64, .03, .42, .08, .3, -.24, 0x7d7048, { bevel: 0, rx: -1.1 }); for (let i = 0; i < 4; i++) b.at((i - 1.5) * .13, .24, .18, [-HP, 0, 0], () => round(b, 0, 0, 0, .52, 0x5c6248, 'm')); });
-  b.at(1.2, y, -1.6, -.4, () => { b.box(.9, .02, .56, 0, .02, 0, 't', { surf: 'fabric', rough: 1, bevel: 0 }); for (let i = 0; i < 5; i++) b.at((i - 2) * .15, .08, .2, [-HP, 0, i * .1], () => round(b, 0, 0, 0, .52, i % 2 ? 0x5c6248 : 0x75573a, i % 2 ? 'm' : RSTY)); });
+  b.at(-1.26, y, -1.5, .6, () => { b.box(.62, .22, .42, 0, .11, 0, 0x6f6440, { bevel: .015 }); b.box(.64, .03, .42, .08, .3, -.24, 0x7d7048, { bevel: 0, rx: -1.1 }); for (let i = 0; i < 4; i++) b.at((i - 1.5) * .13, .24, .18, [-HP, 0, 0], () => round(b, 0, 0, 0, .52, 0x5c6248, 'm')); });
+  b.at(1.16, y, -1.62, -.4, () => { b.box(.9, .02, .56, 0, .02, 0, 't', { surf: 'fabric', rough: 1, bevel: 0 }); for (let i = 0; i < 5; i++) b.at((i - 2) * .15, .08, .2, [-HP, 0, i * .1], () => round(b, 0, 0, 0, .52, i % 2 ? 0x5c6248 : 0x75573a, i % 2 ? 'm' : RSTY)); });
   b.part('turret'); const q = .56; hand(b, .5, y, -.52, 2.6, q, ASHL[0], 2); hand(b, -.3, y, -1.02, .3, q, ASHL[1], 1); b.part('body'); hand(b, 1.0, y, -1.32, .3, q, ASHL[2], 1);
-  b.at(-2.22, .3, -1.5, 0, () => flag(b, 1.5, .56)); b.meta.h = 2.8;
+  b.at(-2.0, .3, -1.32, 0, () => flag(b, 1.5, .56)); b.meta.h = 2.8;
 }
 
 /* ---------- Commando Battery: the light gun of the UK Firebase on a hilltop ---------- */

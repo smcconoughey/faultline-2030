@@ -51,7 +51,7 @@ export const F = {
     builder: 'm_dozer', hauler: 'm_truck',
     mods: { time: { naval: .8, inf: .85, veh: .85 }, cost: { veh: .88, inf: .9 }, range: { aa: 1.1 }, xp: { all: .75 } },
     trains: { hq: ['m_dozer', 'm_truck'], barracks: ['m_conscript', 'm_kornet', 'm_hacker', 'm_medic', 'm_sniper'], factory: ['m_btr', 'm_command', 'm_tunguska', 'm_t90', 'm_brem', 'm_msta', 'm_phl', 'm_armata', 'm_smerch'], airfield: ['m_wingloong', 'm_hind', 'm_flanker', 'm_j20', 'm_hive'], wolfbay: ['m_wolf'] },
-    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'hillgun', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay', 'super', 'intel', 'tower', 'traps'],
+    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay', 'super', 'intel', 'tower', 'traps'],
     armyW: { m_conscript: 2, m_kornet: 2, m_hacker: .4, m_medic: .6, m_sniper: .8, m_btr: 2.5, m_command: .6, m_tunguska: 1, m_t90: 4.5, m_brem: .5, m_msta: 1.5, m_phl: 1.5, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8, m_wolf: 3, m_hive: .6 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'factory', 'turret', 'aa', 'wolfbay'],
@@ -66,7 +66,7 @@ export const F = {
     names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', hillgun: 'Hidden Howitzer', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower', bunker: 'Dugout', tower: 'Lookout', traps: 'Hedgehogs' },
     builder: 'a_worker', hauler: 'a_pickup',
     trains: { hq: ['a_worker', 'a_pickup'], barracks: ['a_militia', 'a_rpg', 'a_mortar', 'a_saboteur', 'a_sapper', 'a_medic', 'a_sniper'], factory: ['a_quad', 'a_technical', 'a_flak', 'a_breacher', 'a_t55', 'a_grad', 'a_van', 'a_vbied', 'a_scud'], tech: ['a_fpv', 'a_shahed'] },
-    builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'hillgun', 'aa', 'tunnel', 'market', 'ied', 'decoy', 'super', 'intel', 'bunker', 'tower', 'traps'],
+    builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa', 'tunnel', 'market', 'ied', 'decoy', 'super', 'intel', 'bunker', 'tower', 'traps'],
     armyW: { a_militia: 4, a_rpg: 3, a_mortar: 1.5, a_saboteur: .5, a_sapper: .5, a_medic: .7, a_sniper: .8, a_quad: .5, a_technical: 3, a_flak: 1.5, a_breacher: 1, a_t55: 4, a_grad: 2, a_van: .5, a_vbied: .7, a_scud: 1, a_fpv: 3, a_shahed: 1.5 },
     bos: [
       ['depot', 'barracks', 'depot', 'factory', 'turret', 'tech', 'aa', 'market', 'turret', 'factory', 'aa', 'turret', 'barracks'],
@@ -98,7 +98,7 @@ export const F = {
     names: { gas: 'Gas Compressor Station', hq: 'Military District HQ', power: 'Thermal Power Plant', depot: 'Materiel Depot', barracks: 'Barracks', factory: 'Armour Works', airfield: 'Air Base', tech: 'Research Institute', turret: 'Gun Emplacement', hillgun: 'Giatsint Position', aa: 'S-400 Battery', heavy: 'Defence Plant', super: 'Strategic Missile Complex', intel: 'Plesetsk Cosmodrome', bunker: 'Blindage', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'r_imr', hauler: 'r_kamaz',
     trains: { hq: ['r_imr', 'r_kamaz'], barracks: ['r_motor', 'r_shturm', 'r_kornet', 'r_medic', 'r_sniper', 'r_spetsnaz'], factory: ['r_tigr', 'r_btr', 'r_bmp3', 'r_pantsir', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tos', 'r_tornado', 'r_t14'], airfield: ['r_orlan', 'r_lancet', 'r_geran', 'r_ka52', 'r_su34', 'r_su57'] },
-    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'hillgun', 'aa', 'heavy', 'gas', 'super', 'intel', 'bunker', 'tower', 'traps'],
+    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'heavy', 'gas', 'super', 'intel', 'bunker', 'tower', 'traps'],
     mods: { cost: { inf: .85 }, rof: { arty: 1.15 }, xp: { all: 1.2 } },
     armyW: { r_motor: 2.5, r_shturm: 3, r_kornet: 2, r_medic: .6, r_sniper: .7, r_spetsnaz: 1, r_tigr: 1, r_btr: 2, r_bmp3: 2, r_pantsir: 1, r_t72: 3.5, r_t90m: 2.5, r_msta: 2.5, r_krasukha: .8, r_tos: 1, r_tornado: 1, r_t14: 1.5, r_orlan: 1.2, r_lancet: 2.5, r_geran: 1, r_ka52: 1.5, r_su34: 1, r_su57: .7 },
     bos: [
@@ -423,7 +423,7 @@ const BR = {
   fb_tow: { size: 2, hp: 3400, cost: 500, time: 9, power: -1, sight: 38, det: 12, up: 1, w: W('missile', 150, 36, 2.4, { proj: 'missile' }) },
   fb_radar: { size: 2, hp: 3000, cost: 400, time: 9, power: -2, sight: 46, det: 34, up: 1, cbr: 95 },
   /* a howitzer dug in to command the ground below; each nation's own gun is set further down */
-  hillgun: { size: 3, max: 4, hp: 3200, cost: 700, time: 12, power: 0, sight: 32, det: 10, up: 1, req: ['barracks', 'factory'], w: W('arty', 120, 40, 5.5, { splash: 5, minRange: 10, proj: 'arc', hill: 1 }) },
+  hillgun: { size: 2, max: 4, hp: 3200, cost: 700, time: 12, power: 0, sight: 32, det: 10, up: 1, req: ['barracks', 'factory'], w: W('arty', 120, 40, 5.5, { splash: 5, minRange: 10, proj: 'arc', hill: 1 }) },
   heavy: { size: 6, hp: 5500, cost: 1800, time: 26, power: -4, req: 'factory', excl: 'cyber' },
   cyber: { size: 4, hp: 3000, cost: 1600, time: 22, power: -3, req: 'tech', excl: 'heavy', income: 32 },
   pillbox: { size: 2, hp: 3600, cost: 350, time: 8, power: 0, sight: 30, det: 10, req: 'barracks', gar: 4 },
@@ -532,22 +532,19 @@ B.korea_turret.w = W('arty', 110, 46, 5, { splash: 5, minRange: 10, proj: 'arc' 
 /* the guns that command the ground below: `hill` is how far the dead ground grows for each metre of height (rust/src/sim/hillguns.rs) */
 const HILL = 'From high ground it reaches 2.5% farther for every metre it stands above the target, up to 30%, and sees that far down, but it cannot hit the ground close below the cliff.';
 const hillgun = (f, w, o, desc) => Object.assign(B[f + '_hillgun'], { tags: ['bld', 'arty'], w: W('arty', w.dmg, w.range, w.reload, { proj: 'arc', hill: 1, ...w.o }), desc: desc + ' ' + HILL }, o);
-hillgun('coalition', { dmg: 130, range: 40, reload: 5.5, o: { splash: 5, minRange: 10 } }, { size: 2, r: 2, hp: 3400, cost: 700, link: 1, excal: 3 },
+hillgun('coalition', { dmg: 130, range: 40, reload: 5.5, o: { splash: 5, minRange: 10 } }, { hp: 3400, cost: 700, link: 1, excal: 3 },
   'An M777 in a HESCO ring. Every third shell is an Excalibur: it does not scatter and follows a vehicle. Answers enemy guns that a Radar Firebase finds.');
-hillgun('uk', { dmg: 50, range: 36, reload: 6.5, o: { burst: 3, burstGap: .6, splash: 3.5, minRange: 7, hill: .5 } }, { size: 2, r: 2, hp: 3000, cost: 350, time: 8 },
+hillgun('uk', { dmg: 50, range: 36, reload: 6.5, o: { burst: 3, burstGap: .6, splash: 3.5, minRange: 7, hill: .5 } }, { hp: 3000, cost: 350, time: 8 },
   'An L118 light gun behind dry stone walls. Fires three quick shells at a time and can be laid steeper than the big guns, so less of the ground below is safe from it.');
-hillgun('russia', { dmg: 165, range: 46, reload: 7.5, o: { splash: 5.5, minRange: 14 } }, { hp: 3800, cost: 900, time: 14, up: 0, dugin: .67 },
+hillgun('russia', { dmg: 165, range: 46, reload: 7.5, o: { splash: 5.5, minRange: 14 } }, { hp: 3800, cost: 550, power: -1, dugin: .67 },
   'A 2A36 Giatsint-B dug deep into the earth. The longest reach and the heaviest shell of any gun position, but it fires slowly. Artillery, rockets and drones do it a third less damage.');
-hillgun('meridian', { dmg: 115, range: 40, reload: 6, o: { splash: 5, minRange: 11 } }, { hp: 3200, cost: 700, power: -1, up: 0, mates: 15 },
+hillgun('meridian', { dmg: 115, range: 40, reload: 6, o: { splash: 5, minRange: 11 } }, { hp: 3200, cost: 350, power: -1, mates: 15 },
   'A PL-66 behind rock-faced concrete. Guns within 30 m of each other pick the same target, and each one nearby makes it fire 15% faster, up to 45%.');
-hillgun('ashfall', { dmg: 85, range: 38, reload: 5.5, o: { splash: 4.5, minRange: 8 } }, { hp: 1900, cost: 500, time: 9, up: 0, stealth: 1, show: 6 },
+hillgun('ashfall', { dmg: 85, range: 38, reload: 5.5, o: { splash: 4.5, minRange: 8 } }, { hp: 1900, cost: 250, stealth: 1, show: 6 },
   'A captured D-30 in a pit of rocks and tyres, under a net. Hidden from the enemy until it fires, then in plain sight for 6 seconds. A lighter shell and thinner walls than the others.');
-/* the American gun is out; with ALL_HILL_GUNS the other nations get theirs too */
-const ALL_HILL_GUNS = false;
-if (ALL_HILL_GUNS) {
-  B.uk_turret.ups = ['hillgun']; B.uk_turret.desc += ' Can be upgraded into a Commando Battery that commands the ground below a hill.';
-  B.korea_turret.w.hill = 1; B.korea_turret.desc += ' ' + HILL;
-} else for (const f of ['russia', 'meridian', 'ashfall']) F[f].builds = F[f].builds.filter(r => r !== 'hillgun');
+/* the American gun is out; the other nations' gun turrets take theirs as an upgrade once they are listed here */
+const HILL_GUNS_OUT = [];
+for (const f of HILL_GUNS_OUT) if (f === 'korea') { B.korea_turret.w.hill = 1; B.korea_turret.desc += ' ' + HILL; } else { B[f + '_turret'].ups = ['hillgun']; B[f + '_turret'].desc += ` Can be upgraded into a ${F[f].names.hillgun} that commands the ground below a hill.`; }
 B.korea_power.desc = 'An old coal-fired plant. Cheap and slow to build. Low power halves production and shuts down defenses.'; Object.assign(B.korea_power, { cost: 600, time: 14 });
 B.russia_heavy.desc = 'Vehicles and aircraft cost 15% less and the Armour Works builds 20% faster.';
 B.uk_relay.desc = 'Every enemy your team can see counts as marked for datalink. Enemy artillery that fires from the fog anywhere on the map is shown and marked for 15 seconds. General powers recharge 20% faster.';
