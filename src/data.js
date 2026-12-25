@@ -394,7 +394,7 @@ padded('a_safir', 'ashfall', 'Safir 106', 'Ambush gun', 'A jeep with a recoilles
   { ghillie: 1, salv: 1, hp: 190, speed: 17, cost: 750, r: 1.3, mk: 'car', mo: { type: 'safir106' }, tags: ['veh', 'at'], w: W('cannon', 135, 25, 5, { proj: 'shell' }) });
 for (const [id, f, name, r, load] of [['c_stallion', 'coalition', 'King Stallion', 3.6, 'LAV-25'], ['b_chinook', 'uk', 'Chinook', 3.2, 'Viking'], ['r_halo', 'russia', 'Mi-26', 4.6, 'Sprut-SD'],
   ['m_halo', 'meridian', 'Mi-26TS', 4.6, 'ZBD-03'], ['k_mi17', 'korea', 'Mi-17', 3.2, 'Kumsong Tractor'], ['a_mi17', 'ashfall', 'Mi-17', 3.2, 'Safir 106']])
-  u(id, f, name, 'Transport helicopter', `Brings the ${load} to a Reinforcement Pad on a sling. Shoot it down on the way in and the vehicle is lost.`, { hp: 800, speed: 18, cost: 900, time: 1, fly: true, alt: 11, armor: 'air', r, sight: 20, turn: 2, auto: 1, mk: 'heli', mo: { type: id }, tags: ['air', 'heli'] });
+  u(id, f, name, 'Transport helicopter', `Brings the ${load} to a Reinforcement Pad on a sling. Shoot it down on the way in and the vehicle is lost.`, { hp: 800, speed: 18, cost: 750, time: 1, fly: true, alt: 11, armor: 'air', r, sight: 20, turn: 2, auto: 1, mk: 'heli', mo: { type: id }, tags: ['air', 'heli'] });
 
 /* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
 const OWN = {

@@ -1848,9 +1848,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
-    // Rally flag of the one selected building.
-    if let (Some(mi), [id]) = (models.get("rally"), m.sel.iter().copied().collect::<Vec<_>>().as_slice()) {
-        if let Some((rx, rz)) = g.entities.get(id).filter(|e| e.owner == m.me && e.kind == EntityKind::Building).and_then(|e| e.rally) {
+    // Rally flag of the one selected building, or of the pad that was clicked.
+    if let Some(mi) = models.get("rally") {
+        let rally = match m.sel.as_slice() {
+            [id] => g.entities.get(id).filter(|e| e.owner == m.me && e.kind == EntityKind::Building).and_then(|e| e.rally),
+            _ => crate::pads::chosen(m).and_then(|id| g.pads.get(&id)?.rally),
+        };
+        if let Some((rx, rz)) = rally {
             let (x, z) = (rx as f32 / 1000.0, rz as f32 / 1000.0);
             let mut inst = mats.neutral();
             inst.tint = [1.0, 1.0, 1.0, 0.0];
@@ -2771,6 +2775,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let head = line(crate::sites::name(o.kind), theme::W::Bold, 13.0, Color32::WHITE);
             let owner = line(&who, theme::W::Semi, 11.5, col);
             let mut rows = vec![line(&crate::sites::worth_now(m, o), theme::W::Semi, 11.5, theme::GOLD)];
+            rows.extend(crate::pads::rows(m, o).iter().map(|(t, c)| line(t, theme::W::Semi, 11.5, *c)));
+            if crate::pads::chosen(m) == Some(o.id) {
+                rows.push(line("Right click to choose where they drive", theme::W::Regular, 11.0, theme::DIM));
+            }
             if g.vp.contested.contains(&o.id) && !crate::sites::unseen(m, o) {
                 rows.push(line("Contested: no points for now", theme::W::Regular, 11.0, theme::hex(0xffb0a0)));
             } else if theirs && !m.spectate {
@@ -2790,6 +2798,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             for t in rows {
                 y = t.paint(&painter, pos2(r.left() + 10.0, y + 1.0), Align2::LEFT_TOP).bottom();
             }
+        }
+    }
+    for o in g.objectives.iter().filter(|o| o.kind == ObjectiveKind::Pad && shown != Some(o.id)) {
+        let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
+        if let Some(at) = camera.project(Vec3::new(x, ground(g, x, z), z + o.radius as f32 / 1000.0 + 1.0)).filter(|p| rect.contains(*p)) {
+            crate::pads::clock(m, &painter, o, at);
         }
     }
     // Bridges: a health bar on any that is hurt, a rebuild bar on a fallen
@@ -3015,7 +3029,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let army: Vec<EntityId> = inside
                         .iter()
                         .copied()
-                        .filter(|id| g.entities.get(id).and_then(cat::def_of).is_none_or(|d| cat::s(d, "role").is_empty()))
+                        .filter(|id| g.entities.get(id).and_then(cat::def_of).is_none_or(|d| cat::s(d, "role").is_empty() && d["auto"].is_null()))
                         .collect();
                     if !army.is_empty() {
                         inside = army;
@@ -3183,6 +3197,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Ctrl + right click: force attack whatever is there.
             if ui.input(|i| i.modifiers.command) && !own_units(m).is_empty() {
                 force_attack(m, x, z, target);
+            } else if crate::pads::chosen(m).is_some() {
+                crate::pads::send_to(m, milli(x), milli(z));
             } else {
                 context(m, x, z, target);
             }
