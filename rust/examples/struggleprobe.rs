@@ -292,6 +292,15 @@ struct Visit {
 }
 
 /// A wave or a raid on its way: how near it came to a building of whom it is after.
+/// Something of one side's at another's base, however it got there.
+struct Blow {
+    from: u64,
+    last: u64,
+    foe: usize,
+    what: &'static str,
+    peak: i64,
+}
+
 struct Trip {
     at: u64,
     by: usize,
@@ -407,6 +416,10 @@ fn main() {
     let mut errands: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
     let mut visits: Vec<Vec<Visit>> = vec![Vec::new(); n];
     let mut trips: Vec<Trip> = Vec::new();
+    let mut blows: Vec<Vec<Blow>> = (0..n).map(|_| Vec::new()).collect();
+    // Units that did not come out of a building of their own: parachutes, tunnels, columns from the edge of the map.
+    let mut dropped: BTreeMap<EntityId, bool> = BTreeMap::new();
+    let mut charge: Vec<BTreeMap<String, u32>> = vec![BTreeMap::new(); n];
     // Money a minute: sites, trucks, income buildings and specialists, and all that came in.
     let mut purse = vec![[0i64; 4]; n];
     let mut purses: Vec<Vec<String>> = vec![Vec::new(); n];
@@ -561,6 +574,38 @@ fn main() {
                 }
             }
         }
+        for i in 0..n {
+            // Strikes from the air and by missile: a power that does damage starts to recharge.
+            for s in &g.players[i].powers {
+                let was = charge[i].insert(s.id.clone(), s.left).unwrap_or(s.left);
+                if s.left > was && on(&GameCatalog::embedded().raw()["powers"][&s.id]["dmg"]) {
+                    let foe = g.bots.get(&i).and_then(|b| b.foe).unwrap_or(i);
+                    blows[i].push(Blow { from: g.tick, last: g.tick, foe, what: "strike", peak: 0 });
+                }
+            }
+        }
+        if g.tick % 30 == 0 {
+            dropped.retain(|id, _| g.entities.contains_key(id));
+            for e in g.entities.values().filter(|e| e.owner < n && fights(e)) {
+                dropped.entry(e.id).or_insert_with(|| !g.entities.values().any(|b| b.owner == e.owner && b.kind == EntityKind::Building && gap(at(b), at(e)) < 45.0));
+            }
+            for foe in (0..n).filter(|&q| !g.players[q].defeated) {
+                let doors: Vec<P> = g.entities.values().filter(|e| e.owner == foe && e.kind == EntityKind::Building && cost(e) >= 300 && role(e) != "derrick").map(at).collect();
+                let mut there: BTreeMap<(usize, &'static str), i64> = BTreeMap::new();
+                for e in g.entities.values().filter(|e| e.owner < n && teams[e.owner] != teams[foe] && fights(e) && doors.iter().any(|d| gap(*d, at(e)) < 60.0)) {
+                    let d = def(e);
+                    let what = if d.is_some_and(|d| on(&d["jet"])) { "jets" } else if d.is_some_and(|d| on(&d["naval"])) { "ships" } else if dropped.get(&e.id) == Some(&true) { "drop" } else { "ground" };
+                    *there.entry((e.owner, what)).or_default() += cost(e);
+                }
+                for ((by, what), v) in there {
+                    if v < if what == "ground" { 1000 } else { 500 } { continue; }
+                    match blows[by].iter_mut().rev().find(|b| b.foe == foe && b.what == what && g.tick - b.last <= 600) {
+                        Some(b) => (b.last, b.peak) = (g.tick, b.peak.max(v)),
+                        None => blows[by].push(Blow { from: g.tick, last: g.tick, foe, what, peak: v }),
+                    }
+                }
+            }
+        }
         if let Some(w) = watch.filter(|_| g.tick % 600 == 0) {
             let own = || g.entities.values().filter(move |e| e.owner == w);
             println!("  {:.1} ${} hq {:?}", g.tick as f64 / 1800.0, g.players[w].credits, g.starts[w]);
@@ -608,6 +653,22 @@ fn main() {
             for (q, b) in &g.bots {
                 let there = |ids: &mut dyn Iterator<Item = &EntityId>| ids.filter_map(|id| g.entities.get(id)).map(|e| e.catalog_id.clone().unwrap_or_default()).collect::<Vec<_>>().join(" ");
                 println!("  {} seat {q}: army {:.1}k, free {}, at posts [{}], out {:?}", g.tick / 1800, army[*q] as f64 / 1e3, g.entities.values().filter(|e| e.owner == *q && fights(e) && !b.stance.contains_key(&e.id)).count(), there(&mut b.sentries.keys()), b.parties.iter().map(|p| (p.site, p.hold, p.men.len(), p.escort.len())).collect::<Vec<_>>());
+                // The same army by what it is doing.
+                let mut of: BTreeMap<String, (i64, u32)> = BTreeMap::new();
+                for e in g.entities.values().filter(|e| e.owner == *q && fights(e)) {
+                    let d = def(e);
+                    let has = |k: &str| d.is_some_and(|d| on(&d[k]));
+                    let what = if has("jet") { "jets".into() } else if d.is_some_and(|d| d["auton"].is_array()) { "robots".into() } else if has("naval") { "ships".into() } else if has("sup") || has("carry") || has("income") { "support".into() } else {
+                        match b.stance.get(&e.id) {
+                            Some(s) => format!("{s:?}"),
+                            None if i64::from(e.hp) * 10 <= i64::from(e.spec.hp) * 6 && cost(e) >= 400 => "free but hurt".into(),
+                            None => "free".into(),
+                        }
+                    };
+                    let k = of.entry(what).or_default();
+                    *k = (k.0 + cost(e), k.1 + 1);
+                }
+                println!("  {} seat {q} is: {}", g.tick / 1800, of.iter().map(|(k, v)| format!("{k} {:.1}k ({})", v.0 as f64 / 1e3, v.1)).collect::<Vec<_>>().join(", "));
             }
         }
         if g.tick % 60 == 0 {
@@ -699,6 +760,20 @@ fn main() {
         let rest = at_door.windows(2).map(|w| w[1].from - w[0].last).min().unwrap_or(0) / 30;
         println!("      visits 5 to 12 min: {}, least rest {rest} s: {}", at_door.len(), at_door.iter().map(|r| format!("{:.1}-{:.1} {:.1}k on {:.1}k", m(r.from), m(r.last), r.peak as f64 / 1e3, r.met as f64 / 1e3)).collect::<Vec<_>>().join(", "));
         println!("      money a minute: {}", purses[i].join(" | "));
+        if g.bots.contains_key(&i) {
+            // From 5:00 to its end: how often, by what, and the longest it went without.
+            let end = p.out_at.unwrap_or(g.tick);
+            let (mut free, mut longest, mut list) = (9000u64, (0u64, 0u64), Vec::new());
+            for b in blows[i].iter().filter(|b| b.last >= 9000) {
+                if b.from > free && b.from - free > longest.0 { longest = (b.from - free, free); }
+                free = free.max(b.last);
+                list.push(format!("{:.1} {}>{} {:.1}k", m(b.from), b.what, b.foe, b.peak as f64 / 1e3));
+            }
+            if end > free && end - free > longest.0 { longest = (end - free, free); }
+            let of = |what: &str| blows[i].iter().filter(|b| b.what == what && b.last >= 9000).count();
+            println!("      at others' bases from 5:00: ground {}, drops {}, ships {}, jets {}, strikes {} | longest without {:.1} min from {:.1}", of("ground"), of("drop"), of("ships"), of("jets"), of("strike"), m(longest.0), m(longest.1));
+            if sent { println!("        {}", list.join(", ")); }
+        }
         if fleet[i][0] > 0 {
             println!("      ships: {} orders, {} got within 30 m, {} sunk before", fleet[i][0], fleet[i][1], fleet[i][2]);
         }
