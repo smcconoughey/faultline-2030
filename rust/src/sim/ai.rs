@@ -2489,6 +2489,21 @@ impl Game {
                 let jz = (self.bot_random() - 0.5) * 14.0;
                 (doc, dep.0 + jx, dep.1 + jz)
             };
+            // Alone into two or more air defences is a jet thrown away: then it
+            // covers the attack, or the army at home.
+            let flak = |g: &Game| {
+                g.entities
+                    .values()
+                    .filter(|e| g.players[e.owner].team != team && e.hp > 0 && e.construction.is_none() && dist(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, x, z) < 36.0)
+                    .filter(|e| abilities::unit_def(e).is_some_and(|d| d["w"]["aa"] == true) && (g.sees(team, e) || e.kind == EntityKind::Building && g.explored(team, e.x, e.z)))
+                    .count()
+            };
+            let (doc, x, z) = if level >= 2 && truthy(&u.def["jet"]) && has("escort") && doc != "escort" && flak(self) >= 2 {
+                let at = a.target.unwrap_or(gather);
+                ("escort", at.0, at.1)
+            } else {
+                (doc, x, z)
+            };
             let _ = self.command(
                 owner,
                 Command::Mission {
