@@ -8,11 +8,13 @@
 //! (`twice:` two times, `right:` with the right button), `keep` leaves the selection as it was, `at:<x>,<z>[,<dist>]` moves the camera.
 //! `make[:<n>]` presses the first buttons of the selected building, `fold` folds the console.
 //! `run:<secs>` plays on that long and `until:<what>[,<secs>]` until it happens, with the
-//! camera there: `site`, `units`, `capture`, `taken`, `contested`, `hit`, `fight`, `end`. `bot` leaves the
+//! camera there: `site`, `units`, `capture`, `taken`, `contested`, `hit`, `fight`, `end`, `guns` (a heavy
+//! battery fires), `mine` (yours does). `battery` clicks the nearest one. `bot` leaves the
 //! bot in your seat while the frames run, `end:win` or `end:lose` calls the match.
 //! `over:<yours|free|theirs|contested>` looks at such a site with the mouse on it (a
 //! 1920x1080 window), `free`, `yours`, `theirs` there too but without the mouse, `hurt` at
-//! a damaged building and `foe` at the most enemies in sight; `zoom:<dist>`; `right` without a place clicks where the mouse is.
+//! a damaged building and `foe` at the most enemies in sight; `hold:<landpad|battery>` hands you
+//! the nearest one and looks there; `zoom:<dist>`; `right` without a place clicks where the mouse is.
 use crate::{cat, hud, Ended, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
@@ -117,6 +119,12 @@ pub fn show(m: &mut Match, k: usize) {
                 m.cam.dist = n.get(2).copied().unwrap_or(m.cam.dist);
             }
             "zoom" => m.cam.dist = n.first().copied().unwrap_or(m.cam.dist),
+            "battery" => {
+                let g = m.game();
+                let far = |o: &&faultline_core::Objective| (f64::from(o.x) / 1000.0 - f64::from(m.cam.x)).hypot(f64::from(o.z) / 1000.0 - f64::from(m.cam.z)) as i64;
+                m.world.site = g.objectives.iter().filter(|o| o.guns.is_some()).min_by_key(far).map(|o| o.id);
+                m.sel.clear();
+            }
             "hurt" | "foe" => {
                 let g = m.game();
                 let seen = |e: &&faultline_core::Entity| g.sees(m.team(), e);
@@ -147,6 +155,17 @@ pub fn show(m: &mut Match, k: usize) {
                     if w == "over" {
                         *MOUSE.lock().unwrap() = Some(egui::pos2(800.0, 450.0));
                     }
+                }
+            }
+            "hold" => {
+                let (me, cam) = (m.me, (m.cam.x, m.cam.z));
+                let near = |o: &faultline_core::Objective| (o.x as f32 / 1000.0 - cam.0).hypot(o.z as f32 / 1000.0 - cam.1) as i64;
+                let at = m.src.game_mut().objectives.iter_mut().filter(|o| o.kind.id() == arg).min_by_key(|o| near(o)).map(|o| {
+                    o.owner = Some(me);
+                    (o.x, o.z)
+                });
+                if let Some((x, z)) = at {
+                    look(m, x, z);
                 }
             }
             "mouse" | "click" | "twice" | "right" => {
@@ -293,6 +312,9 @@ fn happening(m: &Match, what: &str, warned: Option<u64>) -> Option<(i32, i32)> {
         }
         "capture" => site(&|o| o.capture_by == Some(m.me) && o.capture_ticks * 3 > o.capture_ticks_required),
         "taken" => site(&|o| o.owner == Some(m.me)),
+        // A heavy battery in the middle of a salvo, and one of your own.
+        "guns" => site(&|o| o.guns.as_ref().is_some_and(|n| n.salvo > 0)),
+        "mine" => site(&|o| o.owner == Some(m.me) && o.guns.as_ref().is_some_and(|n| n.salvo > 0)),
         "contested" => site(&|o| o.owner == Some(m.me) && g.vp.contested.contains(&o.id)),
         "hit" => (m.warned != warned).then_some(m.alert_at).flatten().map(|(x, z)| ((x * 1000.0) as i32, (z * 1000.0) as i32)),
         // Where the most of both sides stand close together.

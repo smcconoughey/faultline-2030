@@ -350,6 +350,8 @@ export const POWERS = {
   }],
   /* dummy rocket: scrap pipe, plywood fins, painted bands */
   dummy: [1, b => { shell(b, [[.001, 1.5], [.1, 1.2], [.11, 1.1], [.11, -1.4], [.001, -1.4]], paint(0x8a6a48), 10); cap(b, [[.001, 1.52], [.11, 1.18]], paint(0xc9552c)); for (const z of [.6, -.2, -1.0]) ring(b, z, .112, z ? 0xd8d2c0 : 0xc9552c, .09); cross(b, -1.38, .4, .1, .4, .5, 0xa8814f); }],
+  /* one leg of a sling, a metre long and across; stretched to fit where it is drawn */
+  strop: [1, b => b.cyl(.5, 1, 0, 0, 0, paint(0x1d1e1c, 0, .9), { rx: HP, seg: 6 })],
 };
 
 /* a body of revolution, a painted nose over it, a painted band, four fins, one fin from its [out, z] outline, a pair of swinging wings */

@@ -30,6 +30,7 @@ mod flora;
 mod launch;
 mod liftoff;
 mod land;
+mod landing;
 mod lawn;
 mod life;
 mod roadside;
@@ -37,6 +38,7 @@ mod firewall;
 mod flights;
 mod fx;
 mod glyph;
+mod guns;
 mod gait;
 mod hosting;
 mod hud;
@@ -59,6 +61,7 @@ mod rotor;
 mod rubble;
 mod scaffold;
 mod shore;
+mod pads;
 mod post;
 mod prefs;
 mod props;
@@ -937,6 +940,7 @@ impl Match {
                 continue;
             }
             if matches!(ev, faultline_core::GameEvent::Fired { .. }
+                    | faultline_core::GameEvent::BatteryFired { .. }
                     | faultline_core::GameEvent::EntityDestroyed { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
@@ -952,6 +956,8 @@ impl Match {
                     | faultline_core::GameEvent::RoundLanded { .. }
                     | faultline_core::GameEvent::Blast { .. }
                     | faultline_core::GameEvent::PowerActivated { .. }
+                    | faultline_core::GameEvent::Airlanding { .. }
+                    | faultline_core::GameEvent::Dropping { .. }
                     | faultline_core::GameEvent::Smoke { .. }
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }
@@ -1446,6 +1452,9 @@ impl App {
                                 }
                             }
                         }
+                    }
+                    if let Source::Local(g) = &mut m.src {
+                        landing::dev(g);
                     }
                     // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre
                     // (or near FL_DUEL_AT=<x>,<z>), FL_DUEL_GAP metres either side of it.

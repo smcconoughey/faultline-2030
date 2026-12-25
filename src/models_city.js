@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { MB, surf } from './kit.js';
 import { HP, TAU, mkRng } from './util.js';
 import { flag } from './models_bld.js';
+import { battery } from './buildings/battery.js';
+import { landpad } from './buildings/landpad.js';
+import { ALPINE, alpineFoot, STRONGHOLDS } from './models_alpine.js';
 
 /* ---------- San Francisco ----------
    Front on +z, y up. Windows are single panes, a third of them lit: at night they are the light. The desktop draws a room
@@ -343,7 +346,7 @@ function high3(K, v) {
 /* ---------- the ones everybody knows ---------- */
 const QUARTZ = 0xb9b7ae, SANDST = 0xaeb0a6, GRAN = 0xb3aea2, LEAD = 0x5f7a78, GOLD = [0xb08a3c, 0, 0, .7, 0, .4], CAST = 0xb9b19c, PRISON = 0xb0a890, OCHRE = 0xa98b6b, ROSE = 0x98705b, FRIEZE = 0x9a8c70, ORANGE = 0xa8452c, GREY = 0x878f92, PIER = 0x8d887c, DIAL = [0xe8d9ae, 0, 0, 0, .7, .4], GLOW = [0xc98f4e, 0, 0, 0, .7, .4];
 surf([QUARTZ, SANDST, GRAN, CAST, PRISON, OCHRE, FRIEZE, PIER, ROSE], 'concrete'); surf([ORANGE, GREY], 'steel');
-const ngon = (r, n, u = 0, z = 0, a0 = .5) => Array.from({ length: n }, (_, i) => { const a = (i - a0) * TAU / n; return [u + Math.sin(a) * r, z + Math.cos(a) * r]; });
+export const ngon = (r, n, u = 0, z = 0, a0 = .5) => Array.from({ length: n }, (_, i) => { const a = (i - a0) * TAU / n; return [u + Math.sin(a) * r, z + Math.cos(a) * r]; });
 /* opening with a round head */
 const archPane = (F, u, y, w, h, n, col, m = 5) => F.poly([[u - w / 2, y, n], [u + w / 2, y, n], ...Array.from({ length: m + 1 }, (_, i) => { const a = Math.PI * i / m; return [u + Math.cos(a) * w / 2, y + h - w / 2 + Math.sin(a) * w / 2, n]; })], col);
 const disc = (F, u, y, r, n, col, m = 14) => F.poly(Array.from({ length: m }, (_, i) => { const a = i * TAU / m; return [u + Math.cos(a) * r, y + Math.sin(a) * r, n]; }), col);
@@ -513,10 +516,10 @@ const CITY = { terrace: [18, 10, terrace], flats: [12, 11, flats], high1: [14, 1
 /* foundations: the wall below the ground floor that shows where a street drops away */
 const FOOT = { terrace: ring(17.6, 6.4, 0, -.67), flats: ring(11.2, 8.25, 0, -.2), high1: ring(12.5, 10.2), high2: cut(10, 10, 2.9), high3: ring(14.6, 10.4), pyramid: cut(13.3, 13.3, 1.4), ferry: ring(25.7, 8.7), cityhall: ring(19.7, 13.5), coit: cut(6.7, 6.7, 1.2), cellhouse: ring(25.7, 10.7), palace: ngon(6.8, 16), sutro: ngon(4.8, 9) };
 const made = new Map();
-export const isCity = type => type in CITY;
+export const isCity = type => type in CITY || type in ALPINE;
 export function cityModel(type, seed) {
   const v = seed % 4, k = type + v; let m = made.get(k); if (m) return m;
-  const b = new MB(0x3a3a3a, 2.2), [, , fn] = CITY[type], K = kit(b, v, type.length * 31 + type.charCodeAt(0)); fn(K, v); K.G.prism(FOOT[type], -2.4, .02, 0x7a756b, { top: null });
+  const b = new MB(0x3a3a3a, 2.2), [, , fn] = CITY[type] || ALPINE[type], K = kit(b, v, type.length * 31 + type.charCodeAt(0)); fn(K, v); K.G.prism(FOOT[type] || alpineFoot(type), -2.4, .02, 0x7a756b, { top: null });
   m = b.build(); m.meta.h = 5; made.set(k, m); return m;
 }
 
@@ -598,4 +601,6 @@ function datacenter(b) {
   const R = 3.38, posts = []; for (const [ax, az, cx, cz] of [[-R, R, -.9, R], [.9, R, R, R], [R, R, R, -R], [R, -R, -R, -R], [-R, -R, -R, R]]) { const L = Math.hypot(cx - ax, cz - az), m = Math.max(1, Math.round(L / 1.7)); for (let i = 0; i <= m; i++) posts.push([ax + (cx - ax) * i / m, az + (cz - az) * i / m]); for (const y of [.75, 1.55]) G.rod([ax, T + y, az], [cx, T + y, cz], .03, 0x80878a, { seg: 3 }); } for (const [x, z] of posts) G.block(.08, 1.7, .08, x, T, z, 0x80878a); for (const e of [-1, 1]) G.block(.26, 1.8, .26, e * .9, T, R, STONE2);
   mast(G, -3.0, T, 2.9, 4.6, 2); b.at(2.6, T, 2.6, 0, () => flag(b, 4.8, 1.4)); b.meta.h = 5;
 }
-export const SITES = { port, landmark, depot: datacenter };
+const SF_SITES = { port, landmark, depot: datacenter, heavygun: battery, landpad };
+export const siteOf = role => SF_SITES[role] || STRONGHOLDS[role];
+export { kit, ring, cut, shade, sides, row, beam, spin, disc, archPane, pole, mast };

@@ -377,6 +377,25 @@ sig('k_m1991', 'k_arty', 'factory', 1.4, 'M-1991', 'Heavy rocket launcher', 'Twe
 sig('k_md500', 'k_storm', 'airfield', 2, 'MD 500', 'Disguised raider helicopter', 'One of the American helicopters bought through a front company in the 1980s and painted like the enemy\'s. Disguise: enemies further than 10 m away hold their fire until it shoots, unless a detector has found it.', { disg: 10, hp: 260, speed: 19, cost: 900, time: 11, fly: true, alt: 8, armor: 'air', r: 1.8, mk: 'heli', mo: { type: 'md500' }, tags: ['air', 'heli'], w: W('missile', 88, 20, 2.8, { proj: 'missile' }), w2: W('bullet', 10, 16, .2, { proj: 'tracer' }) });
 sig('k_hs17', 'k_missile', 'factory', .5, 'Hwasong-17', 'Strategic missile carrier', 'The eleven-axle launcher and its giant missile. One warhead every 80 s, from almost anywhere on the map, and nothing can shoot it down. You may own one. Needs an Academy of Defence Science.', { req: 'tech', one: 1, hp: 700, speed: 5, cost: 4500, time: 45, r: 3, mk: 'truck', mo: { type: 'hwasong17' }, tags: ['veh', 'arty'], w: W('arty', 1300, 130, 80, { proj: 'scud', splash: 13, minRange: 34, nopd: 1, burn: [9, 40, 14] }) });
 
+/* Reinforcement pads: what a nation's own helicopter sets down there, free of charge. Nobody trains these; `pad` keeps
+   them out of the supply chain (no strain, no refund). One job each. The helicopters fly themselves. */
+const padded = (id, f, name, cls, desc, craft, o) => { u(id, f, name, cls, desc + ' Lands at a Reinforcement Pad.', { pad: 1, time: 1, ...o }); F[f].pad = { craft, load: id }; };
+padded('c_lav', 'coalition', 'LAV-25', 'Reconnaissance vehicle', 'Marine Corps eight-wheeler with a 25 mm gun. The eyes of the force: sees farther than any other ground vehicle, finds hidden units and marks everything it sees. Four scouts ride inside and fire out. Smoke launchers when badly damaged.', 'c_stallion',
+  { ride: 4, paint: 1, det: 28, smoke: 1, hp: 480, speed: 14.5, cost: 850, sight: 44, r: 1.6, mk: 'ifv', mo: { type: 'lav25' }, tags: ['veh', 'ifv'], w: W('autocannon', 19, 20, .3, { aa: true, proj: 'tracer', heavy: 1 }) });
+padded('b_viking', 'uk', 'Viking', 'Mortar carrier', 'Two linked tracked cars of the Royal Marines. The 81 mm mortar in the rear car shells from behind walls and ridges what others have spotted, and hits marked targets harder and farther. The machine gun in front keeps infantry off it.', 'b_chinook',
+  { link: 1, hp: 440, speed: 11.5, cost: 850, r: 1.9, mk: 'spg', mo: { type: 'viking' }, tags: ['veh', 'arty'], w: W('arty', 66, 38, 3.2, { splash: 4, minRange: 10, proj: 'arc' }), w2: W('bullet', 15, 18, .2, { aa: true, proj: 'tracer' }) });
+padded('r_sprut', 'russia', 'Sprut-SD', 'Airborne tank hunter', 'A 125 mm tank gun on the light hull of the Airborne Troops. Outranges and outruns the tanks it hunts, but its armor only stops rifle fire: keep it at a distance.', 'r_halo',
+  { hp: 460, speed: 12.5, cost: 950, r: 1.7, mk: 'tank', mo: { type: 'sprutsd' }, tags: ['veh', 'tank'], w: W('cannon', 98, 26, 2.2, { proj: 'shell' }) });
+padded('m_zbd03', 'meridian', 'ZBD-03', 'Airborne raider', 'Fighting vehicle of the Airborne Corps: light, fast, with a 30 mm cannon. +50% damage to haulers, builders, artillery and support units. While halted it fires a missile at the nearest enemy vehicle every 12 s. Carries four soldiers.', 'm_halo',
+  { ride: 4, raid: 1.5, tow: { dmg: 70, range: 24, cd: 12 }, hp: 430, speed: 14.5, cost: 850, r: 1.45, mk: 'ifv', mo: { type: 'zbd03' }, tags: ['veh', 'ifv'], w: W('autocannon', 19, 20, .3, { aa: true, proj: 'tracer', heavy: 1 }) });
+padded('k_tractor', 'korea', 'Kumsong Tractor', 'Rocket trailer', 'A farm tractor of the Red Guards towing a 122 mm launcher, straight from the parade. Thirty rockets in one go, then a long reload. Slow and soft: keep it far behind the line.', 'k_mi17',
+  { hp: 280, speed: 7.5, cost: 850, r: 1.9, mk: 'truck', mo: { type: 'tractor122' }, tags: ['veh', 'arty'], w: W('rocket', 30, 42, 17, { splash: 4, minRange: 12, burst: 30, burstGap: .12, spread: 9, proj: 'rocket' }) });
+padded('a_safir', 'ashfall', 'Safir 106', 'Ambush gun', 'A jeep with a recoilless rifle as long as itself. Hidden while standing still until it fires, and the first shot from hiding does double damage. After that, drive: anything kills it.', 'a_mi17',
+  { ghillie: 1, salv: 1, hp: 190, speed: 17, cost: 750, r: 1.3, mk: 'car', mo: { type: 'safir106' }, tags: ['veh', 'at'], w: W('cannon', 135, 25, 5, { proj: 'shell' }) });
+for (const [id, f, name, r, load] of [['c_stallion', 'coalition', 'King Stallion', 3.6, 'LAV-25'], ['b_chinook', 'uk', 'Chinook', 3.2, 'Viking'], ['r_halo', 'russia', 'Mi-26', 4.6, 'Sprut-SD'],
+  ['m_halo', 'meridian', 'Mi-26TS', 4.6, 'ZBD-03'], ['k_mi17', 'korea', 'Mi-17', 3.2, 'Kumsong Tractor'], ['a_mi17', 'ashfall', 'Mi-17', 3.2, 'Safir 106']])
+  u(id, f, name, 'Transport helicopter', `Brings the ${load} to a Reinforcement Pad on a sling. Shoot it down on the way in and the vehicle is lost.`, { hp: 800, speed: 18, cost: 750, time: 1, fly: true, alt: 11, armor: 'air', r, sight: 20, turn: 2, auto: 1, mk: 'heli', mo: { type: id }, tags: ['air', 'heli'] });
+
 /* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
 const OWN = {
   c_air: ['c_f35', 'c_cca'], c_armor: ['c_guardian'], c_ops: ['c_gunship', 'c_valor'],
@@ -528,6 +547,20 @@ B.port = { id: 'port', role: 'derrick', mdl: 'port', f: null, name: 'Port Termin
 B.landmark = { id: 'landmark', role: 'derrick', mdl: 'landmark', f: null, name: 'Landmark', cls: 'Capturable', desc: 'Send rifle infantry to raise your flag. Pays nothing, but counts 4 strategic points.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3.5, hp: 3000, cost: 0, time: 0, power: 0, sight: 34, neutral: true, pay: 0, capT: 6 };
 B.depot = { id: 'depot', role: 'derrick', mdl: 'depot', f: null, name: 'Tech Campus', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $25 every 2 seconds and counts 1 strategic point.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3.5, hp: 1800, cost: 0, time: 0, power: 0, sight: 20, neutral: true, pay: 25, capT: 5 };
 
+/* a heavy gun that guards the ground round it, and a pad where your own forces send in heavy equipment */
+B.heavygun = { id: 'heavygun', role: 'derrick', mdl: 'heavygun', f: null, name: 'Heavy Battery', cls: 'Capturable', desc: 'Three heavy guns in one turret. Send rifle infantry to capture it, three or more to take it from an enemy: the guns shell enemy ground forces, ships and buildings your side can see up to 100 m away, but nothing within 30 m. Enemy infantry at the guns silence them, so leave a guard. Point defense can stop the shells.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 6, r: 6, hp: 6000, cost: 0, time: 0, power: 0, sight: 40, neutral: true, pay: 0, capT: 12 };
+B.landpad = { id: 'landpad', role: 'derrick', mdl: 'landpad', f: null, name: 'Reinforcement Pad', cls: 'Capturable', desc: 'Send rifle infantry to capture it: one is enough while it is free, three or more to take it from an enemy. Every 90 seconds a helicopter of your nation sets down a vehicle you cannot build, free of charge and outside your supply limits. Enemies at the pad stop the clock, and the helicopter can be shot down.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 6, r: 6, hp: 4000, cost: 0, time: 0, power: 0, sight: 28, neutral: true, pay: 0, capT: 8 };
+/* the high plateau of Falkenjoch: each does something for its holder (rust/src/sim/strongholds.rs) */
+const hold = (id, name, desc, size, r, hp, pay, capT, sight) => (B[id] = { id, role: 'derrick', mdl: id, f: null, name, cls: 'Capturable', desc: 'Send rifle infantry to capture it. ' + desc, kind: 'bld', armor: 'bld', tags: ['bld'], size, r, hp, cost: 0, time: 0, power: 0, sight, neutral: true, pay, capT });
+hold('airhead', 'Mountain Airfield', 'Every 90 seconds a transport drops a squad here for its holder: infantry, and an armored vehicle on every third flight.', 8, 7, 6000, 0, 10, 30);
+hold('battery', 'Fortress Gun', 'A heavy gun in an armored cupola that shells everything hostile within 70. It cannot hit anything closer than 16. Knock it out and it stays silent until someone captures it again.', 5, 4.5, 6000, 0, 8, 30);
+B.fortgun = { ...B.battery, id: 'fortgun', mdl: 'fortgun', name: 'Fortress Gun', cls: 'Heavy gun', desc: 'Shells everything hostile within 70, but nothing closer than 16. The battery it stands on can be captured.', size: 3, r: 3, sight: 46, pay: 0, w: { type: 'arty', dmg: 190, range: 70, reload: 6, splash: 6, minRange: 16, proj: 'arc' } };
+hold('radar', 'Summit Radar', 'Its holder sees everything within 110 and spots hidden units within 60.', 5, 4.5, 3000, 0, 6, 110);
+hold('hospital', 'Alpine Hospital', 'Heals its holder\'s infantry within 45 by 2% a second and vehicles by 1%.', 5, 4.5, 3000, 0, 6, 24);
+hold('armsworks', 'Tank Works', 'Rolls out a battle tank for its holder every two and a half minutes, free of charge.', 6, 6, 6000, 0, 10, 24);
+hold('bunker', 'Command Bunker', 'The powers of its holder\'s general recharge half again as fast.', 5, 4.5, 6000, 0, 8, 24);
+hold('bank', 'Gold Reserve', 'Pays $150 every 2 seconds, more than any other site.', 5, 4.5, 5000, 150, 10, 24);
+
 /* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.
    tall ones (two storeys or more) give their garrison extra sight and range */
 const civ = (type, name, gar, hp, tall) => (B['civ_' + type] = { id: 'civ_' + type, role: 'civ', civ: 1, f: null, name, cls: tall ? 'Tall building · garrison' : 'Civilian building · garrison', desc: `Holds ${gar} infantry teams. They fire out and cannot be hit until it falls.` + (tall ? ' High floors give extra sight and range.' : ''), kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3, hp, cost: 0, time: 0, power: 0, sight: 0, gar, tall: tall ? 1 : 0 });
@@ -537,6 +570,8 @@ Object.assign(civ('fort', 'Strongpoint', 4, 3600, 1), { mdl: 'fort', cls: 'Stron
 
 civ('flats', 'Flats', 5, 1500, 1); civ('terrace', 'Painted Ladies', 6, 1400, 1); civ('high1', 'Office Tower', 8, 3000, 1); civ('high2', 'Office Tower', 8, 3000, 1); civ('high3', 'Office Block', 8, 2600, 1);
 civ('pyramid', 'Pyramid Tower', 8, 4200, 1); civ('ferry', 'Ferry Building', 8, 3200, 1); civ('cityhall', 'City Hall', 10, 4200, 1); civ('coit', 'Hilltop Tower', 3, 2200, 1); civ('cellhouse', 'Alcatraz Cellhouse', 10, 4200, 1); civ('palace', 'Palace of Fine Arts', 5, 2400);
+/* the towns and villages of Falkenjoch */
+civ('church', 'Village Church', 5, 2600, 1); civ('chalet', 'Chalet', 4, 1200, 1); civ('timber', 'Half-timbered House', 4, 1300, 1); civ('gable', 'Merchant House', 5, 1500, 1); civ('barn', 'Barn', 5, 1100); civ('rathaus', 'Town Hall', 8, 3400, 1); civ('keep', 'Castle', 10, 6000, 1);
 
 export const POW = {
   recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds. Enemy buildings in it are marked for 30 seconds: datalinked fire hits them harder.', cd: 80, init: 20, r: 44 },

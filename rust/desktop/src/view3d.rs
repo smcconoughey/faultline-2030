@@ -238,7 +238,8 @@ struct Globals {
     haze: [f32; 4],
     /// Ground colour patches: linear colour, strength.
     patch: [f32; 4],
-    /// Loose ground cover: kind (`weather::Cover`), amount.
+    /// Loose ground cover: kind (`weather::Cover`), amount; z: height the
+    /// snow starts at (0 = none).
     cover: [f32; 4],
     /// Fallen-leaf colours (linear).
     leaf_a: [f32; 4],
@@ -1190,7 +1191,12 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
 /// Whether a map has levels: plateaus, sunken valleys, ramps between them.
 fn levelled(w: &World) -> bool {
     let Some(m) = w.info["id"].as_str().and_then(crate::cat::map) else { return false };
-    m["table"].as_f64().is_some_and(|t| t > 0.0) || ["sector", "center"].iter().any(|s| ["plateaus", "basins", "valleys", "ramps"].iter().any(|k| m[*s][*k].is_array()))
+    m["table"].as_f64().is_some_and(|t| t > 0.0) || ["sector", "center"].iter().any(|s| ["plateaus", "massifs", "basins", "valleys", "ramps"].iter().any(|k| m[*s][*k].is_array()))
+}
+
+/// Height the snow starts at on a map of green country, metres; 0 for none.
+pub fn snowline(w: &World) -> f32 {
+    w.info["id"].as_str().and_then(crate::cat::map).and_then(|m| m["snowline"].as_f64()).unwrap_or(0.0) as f32
 }
 
 /// Height of the flat ground far past the border.
@@ -1207,7 +1213,7 @@ pub fn edge_height(w: &World, x: f32, z: f32) -> f32 {
     let (side, along) = if across { (x, z) } else { (z, x) };
     let side = half.copysign(side);
     let u = (along.clamp(-half, half) + half) / 8.0;
-    let most = if levelled(w) { 30.0 } else { 4.5 };
+    let most = if levelled(w) { 60.0 } else { 4.5 };
     let post = |k: f32| {
         let t = (k * 8.0 - half).min(half);
         let h = if across { w.height(side, t) } else { w.height(t, side) };
@@ -1575,7 +1581,23 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
             *h = h.clamp(c.into_iter().fold(f32::MAX, f32::min), c.into_iter().fold(f32::MIN, f32::max));
         }
     }
-    let firm = |i: usize| firm.get(i).copied().unwrap_or(false);
+    // Carving sets in along a rounded line: at full strength right beside firm
+    // ground the brink, and its shadow, would step from cell to cell.
+    let bite: Vec<f32> = if firm.is_empty() {
+        Vec::new()
+    } else {
+        let mut near: Vec<f32> = firm.iter().map(|&f| f32::from(f)).collect();
+        for along in [1, sv] {
+            let was = near.clone();
+            for (i, out) in near.iter_mut().enumerate() {
+                let k = if along == 1 { i % sv } else { i / sv } as isize;
+                *out = [(-2, 1.0), (-1, 2.0), (0, 3.0), (1, 2.0), (2, 1.0)].iter().map(|&(d, m): &(isize, f32)| m * was[(i as isize + ((k + d).clamp(0, sn as isize) - k) * along as isize) as usize]).sum::<f32>() / 9.0;
+            }
+        }
+        near.iter().zip(&firm).map(|(&a, &f)| if f { 0.0 } else { sstep(0.42, 0.1, a) }).collect()
+    };
+    let reach_back = if bite.is_empty() { f32::MAX } else { 2.6 };
+    let bite = |i: usize| bite.get(i).copied().unwrap_or(1.0);
     // Highest and lowest ground within 4 m: how far a point is below the brink,
     // and how far the land falls away from it.
     let reach = |i: usize, most: bool| {
@@ -1627,7 +1649,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
             let (dx, dz) = (g(ix.saturating_sub(step), iz, (ix + step).min(sn), iz), g(ix, iz.saturating_sub(step), ix, (iz + step).min(sn)));
             let (fall, h0) = (dx.hypot(dz), base[iz * sv + ix]);
             let k = sstep(0.14, 0.5, fall) * sstep(1.3, 2.4, h0) * sstep(0.0, 4.0 * sub as f32, ix.min(iz).min(sn - ix).min(sn - iz) as f32);
-            if k < 0.01 || firm(iz * sv + ix) {
+            if k < 0.01 || bite(iz * sv + ix) < 0.01 {
                 continue;
             }
             let (x, z) = (ix as f32 * scs - half, iz as f32 * scs - half);
@@ -1637,7 +1659,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
             }
             let n = |l: f32, s: u32| crate::dressing::vnoise(x / l, z / l, s);
             let gully = sstep(0.5, 0.74, n(9.5, 707) * 0.72 + n(4.3, 708) * 0.28);
-            let back = (gully * 7.5 + n(3.9, 709) * 1.6) * k;
+            let back = ((gully * 7.5 + n(3.9, 709) * 1.6) * k).min(reach_back) * bite(iz * sv + ix);
             // Never below the bank in front of it: that would open a pool.
             cut[iz * sv + ix] = h0.min(at(&base, x - dx / fall * back, z - dz / fall * back).max(1.25));
         }
@@ -1665,7 +1687,8 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
             let sl = ((hx1 - hx0) / (2.0 * scs)).hypot((hz1 - hz0) / (2.0 * scs));
             let sp = sp_at(wx, wz);
             let road_clear = (1.0 - sstep(0.04, 0.24, sp[2])) * (1.0 - sstep(0.22, 0.60, sp[3]));
-            if road_clear < 0.01 || firm(iz * sv + ix) {
+            let road_clear = road_clear * bite(iz * sv + ix);
+            if road_clear < 0.01 {
                 continue;
             }
             // Sculpt jagged rock strata ledges, buttresses & rim crags into steep cliffs/mesas.
@@ -2015,7 +2038,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         cloud: [look.clouds, look.cloud_dark, 1.0 / look.cloud_size.max(1.0), 1.6],
         haze: srgb4(look.haze, look.haze_k),
         patch: { let c = crate::looks::lin(look.patch); [c[0], c[1], c[2], look.patch_k] },
-        cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, 0.0, 0.0],
+        cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, snowline(&w), 0.0],
         leaf_a: { let c = crate::weather::leaf_colours(&look); [c[0][0], c[0][1], c[0][2], 0.0] },
         leaf_b: { let c = crate::weather::leaf_colours(&look); [c[1][0], c[1][1], c[1][2], 0.0] },
         heat_n: [0.0, 0.0, 0.0, -1e5],

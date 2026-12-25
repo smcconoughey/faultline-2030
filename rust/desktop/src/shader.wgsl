@@ -788,6 +788,11 @@ fn going_up(mode: f32) -> bool {
 // piece it breaks into. What belongs to the others lies flat in the crack, so
 // every piece is closed; w: it does. team.w: how far down, 0..1 (below 0 it
 // still stands), pc.w: the height of it.
+// How badly a building is hurt, 0 to 1 in steps of a fifteenth, comes on top
+// of its share of dust (`worn` in world.rs).
+fn wounds(dusty: f32) -> f32 {
+  return floor(dusty) / 15.0;
+}
 fn coming_down(mode: f32) -> bool {
   return mode > 3.41 && mode < 3.5;
 }
@@ -803,7 +808,9 @@ fn torn(v: VIn, pos: vec3<f32>) -> vec4<f32> {
   if (k < 12) {
     if (k > 3) {
       let y = h * 0.42 + 0.9 * sin(q.x * 0.8 + h) + 0.6 * sin(q.z * 1.1);
-      q.y = select(min(q.y, y), max(q.y, y), k > 7);
+      // What is wider up there lies inside the walls below, each floor a hair over the last.
+      let over = max(q.y - y, 0.0);
+      q = select(vec3(q.xz * (1.0 - 0.15 * min(over * 0.3, 1.0)), min(q.y, y + over * 0.004)).xzy, vec3(q.x, max(q.y, y), q.z), k > 7);
     }
     if (k < 8) {
       let z = 0.55 * sin(q.y * 1.2 + h) + 0.25 * sin(q.y * 3.1);
@@ -1004,13 +1011,15 @@ fn pit_sun(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
 fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   let under = max(i.team.w - i.w.y, 0.0);
   let q = vec2(dot(i.w.xyz, normalize(i.tx)), dot(i.w.xyz, normalize(i.tz.xyz)));
-  var c = vec3(0.40, 0.385, 0.355) * (0.86 + 0.28 * wr);
+  // Not begun, it is a bed of dug earth, not a bright slab in the grass.
+  let raw = smoothstep(3.24, 3.14, i.tint.w);
+  var c = mix(vec3(0.36, 0.345, 0.315), vec3(0.15, 0.118, 0.085), raw) * (0.86 + 0.28 * wr);
   if (deck) {
     // Panels, their joints fading out before they get finer than a pixel.
     let w = max(length(fwidth(q)), 1e-4);
     let d = (0.5 - abs(fract(q / 1.5) - 0.5)) * 1.5;
     let joint = 1.0 - smoothstep(0.02, 0.06 + w, min(d.x, d.y));
-    c = vec3(0.41, 0.39, 0.355) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w));
+    c = mix(vec3(0.31, 0.293, 0.262), vec3(0.135, 0.105, 0.075), raw) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w) * (1.0 - raw));
     return vec4(c, 1.0);
   }
   let px = length(vec2(dpdx(i.w.y), dpdy(i.w.y)));
@@ -1130,7 +1139,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // The face of the crack. Only a tower fills it: what of a low building
   // lies there is mostly the outline of its other wings.
   let open = down && i.pc.w > 0.99;
-  if (open && mode < 3.4375) {
+  // Nor is a tower's upper half closed below, where its foot was wider.
+  if (open && (mode < 3.4375 || mode > 3.4575 && abs(face.y) > 0.6 * length(face))) {
     discard;
   }
   let heap = mode > 3.02 && mode < 3.08;
@@ -1335,7 +1345,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // Glass and lacquer get wiped or blown clean; sand clings to flat paint.
   var clings = array<f32, 8>(0.3, 0.4, 0.15, 0.06, 0.32, 0.3, 0.4, 0.3);
   let cling = select(1.0, clings[clamp(i.kind, 15u, 22u) - 15u], fine);
-  var du = cling * swept * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
+  var du = cling * swept * fract(i.pb.w) * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
   if (du > 0.0) {
     du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
   }
@@ -1436,6 +1446,15 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
   }
+  // Fire has blackened a building in patches, the higher up the more.
+  let hurt = select(0.0, wounds(i.pb.w), building);
+  let flag = i.kind == 1u && i.uv.x >= 0.75 && i.uv.y <= 0.25;
+  if (hurt > 0.0 && i.mat.w < 0.01 && !flag) {
+    let at = fb3(i.obj * vec3(0.55, 0.38, 0.55) + own * 31.0) + 0.02 * min(i.obj.y, 6.0);
+    let soot = smoothstep(0.70 - 0.32 * hurt, 0.84 - 0.30 * hurt, at) * (1.0 - 0.45 * i.mat.x) * (1.0 - 0.7 * slab);
+    albedo = mix(albedo, albedo * 0.16 + vec3(0.010, 0.009, 0.008), soot * 0.9);
+    rough = mix(rough, 0.95, soot);
+  }
   // A burnt-out hull: char where the paint was, rust coming through it, soot in
   // the corners and low down. Its edges have burnt to a dull rust-grey, which is
   // what one finds it by on dark ground.
@@ -1454,16 +1473,19 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
   // On the ground itself what lies there is in `bed` already.
-  if (building && slab < 0.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
-    let kind = g.cover.x;
-    let amt = g.cover.y;
+  // Above a green map's snow line (cover.z) roofs are white too.
+  let high = step(0.01, g.cover.z) * step(g.cover.z, i.w.y);
+  if (building && slab < 0.5 && g.cover.x + high > 0.5 && i.mat.w < 0.01) {
+    let kind = select(g.cover.x, 1.0, high > 0.5);
+    let amt = select(g.cover.y, 0.55, high > 0.5);
     let flat_up = smoothstep(0.32, 0.82, wn.y);
     var lying = 0.5;
     if (flat_up > 0.0) {
       lying = fb3(i.w.xyz * 0.55 + 3.0);
     }
     if (kind < 1.5) {
-      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt), 0.0, 1.0) * (0.55 + 0.4 * amt);
+      // On a green map yards and flat roofs are cleared.
+      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt), 0.0, 1.0) * (0.55 + 0.4 * amt) * (1.0 - high * smoothstep(0.93, 0.985, wn.y));
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
       albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * i.mat.x));
       rough = mix(rough, 0.78, k);
@@ -1590,7 +1612,12 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.22 + 0.6 * fract(room * 91.0));
     is_civ_win_dark = !is_civ_win_lit;
   }
-  if (is_civ_win_dark || is_civ_win_lit) {
+  // Its windows are blown out one after another.
+  let room_at = floor(vec2(dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on + vec3(0.0, 1e-4, 1e-4)))) / 1.55, (i.obj.y - 0.35) / 2.65));
+  let blown = hurt > 0.0 && (is_civ_win_dark || is_civ_win_lit) && h31(vec3(room_at, own * 64.0 + round(i.on.x * 2.0))) < hurt * 1.25;
+  if (blown) {
+    c = g.hemi_sky.rgb * 0.008;
+  } else if (is_civ_win_dark || is_civ_win_lit) {
     let tx_w = normalize(i.tx);
     let tz_w = normalize(i.tz.xyz);
     let ty_w = normalize(cross(tz_w, tx_w));
@@ -1692,6 +1719,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (em_k > 0.0 && g.fine.y > 0.0 && mode > 2.5 && mode < 3.5 && abs(i.dust.w - 0.5) > 0.05) {
     em_k *= 1.0 - struck(i.w.xz);
   }
+  em_k *= 1.0 - smoothstep(0.5, 0.85, hurt);
   c += albedo * em_k;
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
@@ -1818,7 +1846,8 @@ struct FxV {
 // 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
 // shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column (or
 // water thrown up), 17 jet of flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc,
-// 22 shade under what stands on the ground, 23 a beam of light through the night air.
+// 22 shade under what stands on the ground, 23 a beam of light through the night air,
+// 24 what a shot left on a wall.
 struct Book {
   at: vec3<f32>,  // layer, first row, frames
   high: f32,      // cell height
@@ -1867,7 +1896,8 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   let front = (kind > 10.5 && kind < 11.5) || (kind > 19.5 && kind < 20.5);
   let rotor = kind > 20.5 && kind < 21.5;
   let shade_under = kind > 21.5 && kind < 22.5;
-  let ray = kind > 22.5;
+  let ray = kind > 22.5 && kind < 23.5;
+  let scar = kind > 23.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let paged = kind < 0.5 || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 17.5);
   let len = length(axis.xyz);
@@ -1901,6 +1931,16 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     let xz = ctr.xz + axis.xz * c.y + vec2(axis.z, -axis.x) / max(len, 1e-4) * s * c.x;
     wp = vec3(xz.x, max(relief_h(xz), 0.0) + 0.16, xz.y);
     is_ground_decal = true;
+  } else if (scar) {
+    // Flat on its wall and no further than that goes (walls.rs).
+    let x = normalize(cross(select(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), abs(axis.y) > 0.7), axis.xyz));
+    let y = cross(axis.xyz, x);
+    ex = x * cos(side.x) + y * sin(side.x);
+    ey = y * cos(side.x) - x * sin(side.x);
+    c = clamp(c, -vec2(col.r, col.b), vec2(col.g, side.y));
+    wp = ctr + (ex * c.x + ey * c.y) * s;
+    pull = 0.12 + depth * 0.0015;
+    ctr += axis.xyz * 0.3;
   } else if (rotor) {
     // Flat across its shaft, a little over for a soft edge.
     ex = normalize(cross(axis.xyz, select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(axis.y) < 0.7)));
@@ -2009,6 +2049,9 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   if (is_ground_decal) {
     o.cells.x = s;
   }
+  if (scar) {
+    o.cells = vec4(axis.xyz, 0.0);
+  }
   o.lit_sh = shadow_point(ctr) * clouds(ctr);
   // Mirror half of the pictures, light and all.
   let flip = select(1.0, -1.0, paged && fract(seed * 13.7) > 0.5 && !(kind > 16.5));
@@ -2068,8 +2111,10 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     way += normalize(d.xyz + vec3(0.0, 1e-3, 0.0)) * (e.r + e.g) + vec3(m.z, 0.5 * m.x, m.w) / max(m.x, 1e-3) * (f.r + f.g);
   }
   // Capped as a whole: cut channel by channel, orange light turns brown
-  // smoke green.
-  o.glow = acc * min(1.0, mix(6.0, 3.0, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
+  // smoke green. Pale dust takes less of it, or it seems to burn.
+  let hued = kind < 0.5 || (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 16.5) || kind > 17.5;
+  let pale = f32(hued) * clamp(max(col.r, col.g) / max(col.a, 1e-3), 0.0, 1.0);
+  o.glow = acc * min(1.0, mix(mix(6.0, 1.6, pale), mix(3.0, 0.9, pale), g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
   let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
@@ -2203,12 +2248,14 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   }
   let code = u32(i.fxm.y + 0.5);
   let n = f32(code & 15u);
-  let paint = code >> 4u;
+  let paint = (code >> 4u) & 0xffffu;
+  let wide = code > 0xfffffu;
   let chord = abs(i.fxm.z);
   // Seen flatter, the same blades cover more.
   let through = 1.0 / max(i.book.y, 0.22);
   var cover = max(max(n, 1.0) * chord, 0.28) / (6.2832 * max(r, 0.12)) * ROTOR_SHOWS;
   var streak = 1.0;
+  var blade = 0.0;
   if (n > 0.5) {
     let ang = (atan2(i.uv.y, i.uv.x) * sign(i.fxm.z) - i.fxm.x) / 6.2832 * n;
     let behind = 1.0 - fract(ang);
@@ -2218,6 +2265,7 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
     let turn = 6.2832 / n;
     let fan = exp(-behind * turn / FAN) + smoothstep(1.0 - 0.14 / turn, 1.0, behind);
     streak = mix(1.0, 0.3 + 0.7 * turn / (FAN + 0.07) * fan, fine);
+    blade = mix(0.35, min(exp(-behind * turn / 0.17) + smoothstep(1.0 - 0.1 / turn, 1.0, behind), 1.0), fine);
   }
   cover *= streak * smoothstep(0.05, 0.12, r);
   var alb = srgb_dec(i.col.rgb);
@@ -2231,7 +2279,15 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   }
   // Air with blades in it, never a lid on what stands below.
   let night = g.fine.y;
-  let a = mix(0.3, 0.22, night) * (1.0 - exp(-cover * through)) * rim * i.cells.w;
+  var a = mix(0.3, 0.22, night) * (1.0 - exp(-cover * through)) * rim * i.cells.w;
+  if (wide) {
+    // As big as a house: the sweep shows for itself over sand and snow, with
+    // the blades darker in it and a line where their tips run.
+    let edge = smoothstep(0.93 - soft, 0.96, r);
+    a = max(0.17 + 0.42 * blade * smoothstep(1.1, 0.5, r), 0.5 * edge) * smoothstep(0.05, 0.16, r) * rim * i.cells.w * mix(1.0, 0.6, night);
+    let own = srgb_dec(i.col.rgb);
+    alb = mix(mix(vec3(0.16, 0.165, 0.17), own * 0.7, blade), alb, edge);
+  }
   if (a < 0.003) {
     discard;
   }
@@ -2239,7 +2295,9 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   let ndl = abs(dot(ax, g.sun.xyz));
   let sky = mix(g.env_hor.rgb, g.env_top.rgb, 0.5);
   // Moving blades mirror the sky more than they show their paint.
-  alb = alb * 0.4 + 0.3;
+  if (!wide) {
+    alb = alb * 0.4 + 0.3;
+  }
   let along = dot(i.uv / max(length(i.uv), 1e-3), i.book.zw);
   let glint = pow(max(1.0 - along * along, 0.0), 28.0) * smoothstep(0.08, 0.4, r);
   let lit = (alb * (g.sun_col.rgb * (0.35 + 0.65 * ndl) * i.lit_sh + g.hemi_sky.rgb) + vec3(lumi(sky)) * 0.25) / PI
@@ -2251,6 +2309,60 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
 const ROTOR_SHOWS = 3.0;
 // Radians a blade smears over.
 const FAN = 0.3;
+
+// Where a shot struck a building: a hole broken through, bare rubble round it,
+// soot over that. Bullets only chip the face of it.
+fn struck_wall(i: FxV) -> vec4<f32> {
+  let q = i.uv;
+  let r = length(q);
+  let seed = i.fxm.w;
+  let what = floor(i.fxm.z);
+  let n = textureSampleLevel(t_noise, s_rep, q * 0.31 + vec2(seed * 7.1, seed * 3.3), 0.0);
+  let bare = vec3(0.205, 0.188, 0.165) * (0.6 + 0.8 * n.a);
+  var alb = vec3(0.026, 0.023, 0.020);
+  var a = 0.0;
+  var pit = 0.0;
+  if (what < 0.5) {
+    let at = q * 2.3 + (n.rg - 0.5) * 0.7;
+    let k = floor(at);
+    let h = h31(vec3(k, seed * 40.0));
+    let d = length(fract(at) - 0.5 - 0.3 * (vec2(fract(h * 17.0), fract(h * 31.0)) - 0.5)) / (0.17 + 0.16 * fract(h * 53.0));
+    // A smudge from where the single chips can't be told apart.
+    let near = smoothstep(80.0, 45.0, i.w.w) * step(0.35, h);
+    pit = (1.0 - smoothstep(0.35, 1.0, d)) * near;
+    let chip = (1.0 - smoothstep(0.9, 1.9, d)) * near;
+    alb = bare;
+    a = max(max(pit * 0.9, chip * 0.55), 0.22) * smoothstep(1.0, 0.45, r + (n.b - 0.5) * 0.5);
+  } else {
+    let e = q / max(r, 1e-3);
+    // Never round: it broke further one way than another.
+    let lob = textureSampleLevel(t_noise, s_rep, e * 0.23 + vec2(seed * 2.3, seed * 8.7), 0.0).g;
+    let rl = r * mix(0.62, 1.5, lob) + (n.g - 0.5) * 0.12;
+    let big = 0.055 * (what - 1.0);
+    pit = 1.0 - smoothstep(0.17 + big, 0.24 + big, rl);
+    let broken = 1.0 - smoothstep(0.28 + big, 0.44 + big, rl + (n.b - 0.5) * 0.30);
+    // Smoke drew the soot upwards, on a roof all about.
+    let up = q * vec2(1.12, select(select(1.3, 0.92, q.y > 0.0), 1.0, abs(i.cells.y) > 0.7));
+    let rays = textureSampleLevel(t_noise, s_rep, e * 0.6 + vec2(seed * 3.1, seed * 1.7), 0.0).g;
+    let soot = smoothstep(1.0, 0.22, length(up) + (0.5 - rays) * 0.42 * smoothstep(0.2, 0.7, r) + (n.r - 0.5) * 0.2);
+    // Light catches the lower lip of the break.
+    alb = mix(alb, bare * mix(0.75, 1.35, smoothstep(0.15, -0.25, q.y)), broken * 0.75);
+    a = max(soot * sqrt(soot) * 0.82, broken * 0.92);
+  }
+  a = max(a, pit) * i.col.a;
+  // It goes out softly where the wall ends.
+  let room = min(q + vec2(i.col.r, i.col.b), vec2(i.col.g, i.fxm.y) - q);
+  a *= smoothstep(0.0, 0.09, min(room.x, room.y));
+  if (a < 0.006) {
+    discard;
+  }
+  let ndl = max(dot(i.cells.xyz, g.sun.xyz), 0.0);
+  var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, i.cells.y * 0.5 + 0.5) / PI + i.glow * 0.35) * mix(1.0, 0.12, pit);
+  // The edge of the break glows for a moment, never the dark in it.
+  let hot = fract(i.fxm.z);
+  lit += burning(min(hot * hot * (n.b * n.g * 2.0 + 0.05), 0.32) * smoothstep(0.5, 0.25, r)) * 0.3 * (1.0 - 0.9 * pit);
+  return vec4((lit * i.fog_k + i.fog_c) * a, a);
+}
 
 @fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
   if (i.kind > 21.5 && i.kind < 22.5) {
@@ -2430,6 +2542,9 @@ const FAN = 0.3;
     // A windblown leaf: pointed at both ends.
     let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
     return i.col * a;
+  }
+  if (i.kind > 23.5) {
+    return struck_wall(i);
   }
   if (i.kind > 22.5) {
     // Brightest at its lamp; thins out from there, and has no edge anywhere.

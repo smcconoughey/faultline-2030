@@ -198,6 +198,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             + (w.height(x, z + 1.0) - w.height(x, z - 1.0)).abs()
     };
 
+    let snow = crate::view3d::snowline(w);
     let living_trees: Vec<&str> = w
         .tree_types
         .iter()
@@ -991,6 +992,10 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         || on_deck(x, z)
                         || hits_civ(w, x, z, 0.85)
                     {
+                        continue;
+                    }
+                    // Above the snow line only the odd tussock looks out.
+                    if snow > 0.0 && y > snow - 3.0 && hash(gx, gz, 22) < 0.88 {
                         continue;
                     }
                     let bare = s4[0] > 0.62;

@@ -94,6 +94,8 @@ pub enum Stance {
     Raid,
     /// At a cliff edge, on the own rim or an overlook (`waves.rs`).
     Hold,
+    /// Out to take, hold or retake a site (`holdings.rs`).
+    Ground,
 }
 
 /// A bot's landing in progress.
@@ -2037,6 +2039,7 @@ impl Game {
             if !hot {
                 self.bot_help(owner, a, &army, base, t);
             }
+            self.bot_pads(owner, a, &army, base, hot, t);
         }
         if self.tick % 90 < 15 {
             let far: Vec<EntityId> = defenders
@@ -2065,6 +2068,9 @@ impl Game {
         // Ships: naval yard, fleet and sorties (naval.rs).
         self.bot_navy(owner, level, a, base, foe_home, t);
 
+        // Heavy batteries: take them, guard them, keep out of their reach.
+        self.bot_battery(owner, level, a, &army, base, gather, t);
+
         // Sites: send capture infantry to the nearest one not yet ours
         // (three at a time when strategic points count).
         if t > a.capture_at {
@@ -2090,15 +2096,21 @@ impl Game {
                 .iter()
                 .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k))
                 .filter(|o| o.kind != ObjectiveKind::Refinery || refineries)
+                .filter(|o| !o.held_by_squad())
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {
-                    // A refinery is worth a longer walk. Up or down a cliff it
-                    // is one.
+                    // The best sites are worth a longer walk. Up or down a
+                    // cliff it is one.
                     let far = |o: &Objective| {
                         let at = (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0);
                         dist(at.0, at.1, base.0, base.1)
-                            * if o.kind == ObjectiveKind::Refinery { 0.7 } else { 1.0 }
+                            * match o.kind {
+                                ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 0.6,
+                                ObjectiveKind::Refinery | ObjectiveKind::Battery | ObjectiveKind::Pad => 0.7,
+                                ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 0.85,
+                                _ => 1.0,
+                            }
                             * if self.same_level(at, base) { 1.0 } else { 1.5 }
                     };
                     far(p).total_cmp(&far(q))

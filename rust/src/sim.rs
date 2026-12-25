@@ -21,6 +21,7 @@ mod economy;
 mod autonomy;
 pub mod fleet;
 mod cargo;
+pub mod landpad;
 mod losses;
 mod civ;
 mod defense;
@@ -31,6 +32,8 @@ pub mod elevation;
 mod tactics;
 pub mod orders;
 mod rounds;
+pub mod battery;
+mod strongholds;
 mod scrap;
 mod tow;
 mod weapons;
@@ -45,6 +48,7 @@ mod opening;
 pub mod footprint;
 pub use upgrades::Perks;
 pub use rounds::Round;
+pub use battery::{BatteryState, Gun};
 pub use scrap::Wreck;
 pub use tactics::{Tactics, MARKED_TAKEN, MARK_AFTER_SECS, MARK_COST};
 pub use civ::CivSlot;
@@ -353,12 +357,19 @@ impl UnitSpec {
         self.main_hits(t) || self.second_hits(t)
     }
 
+    /// A gun beside a mortar covers what is too close for the mortar.
+    fn guards_close(&self) -> bool {
+        self.min_range_milli > 0 && self.secondary_damage > 0 && !self.secondary_hard
+    }
+
     /// The mount to use on `t`: the main weapon, unless only the second one
     /// can hurt it or reach it from here.
     pub(crate) fn armed_for(&self, t: &Entity, dist_sq: i64) -> Self {
         let main = self.main_hits(t);
+        // Out of the main weapon's reach, or too close for it.
         let beyond = dist_sq > i64::from(self.range_milli).pow(2)
-            && self.secondary_range_milli > self.range_milli;
+            && self.secondary_range_milli > self.range_milli
+            || self.guards_close() && dist_sq < i64::from(self.min_range_milli).pow(2);
         let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
         if !self.second_hits(t) || (main && !beyond && !hard) {
             return *self;
@@ -587,6 +598,18 @@ pub enum ObjectiveKind {
     Landmark,
     /// Data centre: the city's derrick.
     Depot,
+    /// Heavy guns that shell enemies round them for their holder.
+    HeavyGun,
+    /// Landing pad: a heavy vehicle of the holder's nation every so often.
+    Pad,
+    // What these do for their holder is in strongholds.rs.
+    Airhead,
+    Battery,
+    Radar,
+    Hospital,
+    Armsworks,
+    Bunker,
+    Bank,
 }
 
 impl ObjectiveKind {
@@ -598,12 +621,24 @@ impl ObjectiveKind {
             Self::Port => "port",
             Self::Landmark => "landmark",
             Self::Depot => "depot",
+            Self::HeavyGun => "heavygun",
+            Self::Pad => "landpad",
+            Self::Airhead => "airhead",
+            Self::Battery => "battery",
+            Self::Radar => "radar",
+            Self::Hospital => "hospital",
+            Self::Armsworks => "armsworks",
+            Self::Bunker => "bunker",
+            Self::Bank => "bank",
         }
     }
     /// Kept clear of buildings round the middle, in milli-units.
     pub(crate) fn clear(self) -> i64 {
         match self {
-            Self::Refinery | Self::Port => 7000,
+            Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad => 7000,
+            Self::Airhead => 11_000,
+            Self::Armsworks => 9000,
+            Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank => 6000,
             _ => 4000,
         }
     }
@@ -615,9 +650,26 @@ impl ObjectiveKind {
             Self::Port => (5000, 8, 60),
             Self::Landmark => (3500, 6, 0),
             Self::Depot => (3500, 5, 25),
+            Self::HeavyGun => (6000, 12, 0),
+            Self::Pad => (6000, 8, 0),
+            Self::Airhead => (7000, 10, 0),
+            Self::Armsworks => (6000, 10, 0),
+            Self::Battery | Self::Bunker => (4500, 8, 0),
+            Self::Radar | Self::Hospital => (4500, 6, 0),
+            Self::Bank => (4500, 10, 150),
         }
     }
+    /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
+    /// whoever holds it.
+    pub fn takes_squad(self) -> bool {
+        matches!(self, Self::HeavyGun | Self::Pad)
+    }
 }
+
+/// Soldiers it takes to capture a held battery or pad, and the seconds they
+/// need. More are faster.
+pub const SQUAD: u32 = 3;
+const SQUAD_SECS: u32 = 20;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Objective {
@@ -634,6 +686,30 @@ pub struct Objective {
     pub income: i32,
     pub income_ticks: u32,
     pub owner: Option<usize>,
+    /// A battery's guns (see `battery.rs`).
+    #[serde(default)]
+    pub guns: Option<Gun>,
+    /// Ticks towards the next delivery, and how many there were
+    /// (strongholds.rs).
+    #[serde(default)]
+    pub timer: u32,
+    #[serde(default)]
+    pub flights: u32,
+    /// The gun on a battery while somebody holds it.
+    #[serde(default)]
+    pub gun: Option<EntityId>,
+}
+
+impl Objective {
+    /// It takes a squad to capture this one now.
+    pub fn held_by_squad(&self) -> bool {
+        self.owner.is_some() && self.kind.takes_squad()
+    }
+    fn change_hands(&mut self, owner: Option<usize>) {
+        self.owner = owner;
+        self.capture_ticks = 0;
+        self.capture_ticks_required = TICKS_PER_SECOND * if self.held_by_squad() { SQUAD * SQUAD_SECS } else { self.kind.terms().1 };
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1040,6 +1116,12 @@ pub enum Command {
         x: i32,
         z: i32,
     },
+    /// Where the vehicles landed at a reinforcement pad drive to.
+    RallyPad {
+        pad: u32,
+        x: i32,
+        z: i32,
+    },
     /// Sell a building for half its price.
     Sell {
         building: EntityId,
@@ -1148,6 +1230,13 @@ pub enum Command {
         ids: Vec<EntityId>,
         x: i32,
         z: i32,
+    },
+    /// Give a heavy battery you hold its target: an enemy, a spot of ground,
+    /// or neither to let the crew choose again.
+    Shell {
+        site: u32,
+        target: Option<EntityId>,
+        at: Option<(i32, i32)>,
     },
 }
 
@@ -1311,6 +1400,12 @@ pub struct Game {
     /// Strike plans of robotic forces, by seat (see `fleet.rs`).
     #[serde(default)]
     pub fleets: BTreeMap<usize, fleet::Fleet>,
+    /// Clocks of the reinforcement pads by site, and the helicopters out for
+    /// them (see `landpad.rs`).
+    #[serde(default)]
+    pub pads: BTreeMap<u32, landpad::Pad>,
+    #[serde(default)]
+    pub lifts: Vec<landpad::Lift>,
     next_id: EntityId,
 }
 
@@ -1331,6 +1426,8 @@ pub enum GameEvent {
         #[serde(default)]
         round: u32,
     },
+    /// A heavy battery fired one shell; it flies as a [`Round`].
+    BatteryFired { site: u32, owner: usize, barrel: u8, from: (i32, i32), to: (i32, i32), flight: u32, round: u32 },
     /// Point defense shot a round down.
     RoundDown { round: u32, at: (i32, i32) },
     /// A round came down; `hit` when it struck what it was aimed at.
@@ -1474,6 +1571,14 @@ pub enum GameEvent {
         amount: i32,
         at: (i32, i32),
     },
+    /// A helicopter set out for a reinforcement pad.
+    LiftInbound { owner: usize, pad: u32 },
+    /// It set its vehicle down.
+    LiftLanded { owner: usize, pad: u32, id: EntityId, unit_id: String, at: (i32, i32) },
+    /// It was shot down with the vehicle still on the sling.
+    LiftLost { owner: usize, pad: u32, unit_id: String, at: (i32, i32) },
+    /// The pad was lost before it got there: it turned back.
+    LiftTurned { owner: usize, pad: u32 },
     /// A unit left the map (supply flights).
     Departed {
         id: EntityId,
@@ -1557,6 +1662,18 @@ pub enum GameEvent {
         unit_id: String,
         at: (i32, i32),
         secs: u32,
+    },
+    /// A transport is on its way to a held airfield with a squad
+    /// (strongholds.rs).
+    Airlanding {
+        owner: usize,
+        at: (i32, i32),
+    },
+    /// A held tank works finished a tank.
+    RolledOut {
+        owner: usize,
+        unit_id: String,
+        at: (i32, i32),
     },
     /// A supply crate is parachuting in.
     CrateDropped {
@@ -1727,6 +1844,8 @@ impl Game {
             bridge_falls: Vec::new(),
             no_openings: false,
             fleets: BTreeMap::new(),
+            pads: BTreeMap::new(),
+            lifts: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1771,6 +1890,15 @@ impl Game {
             (ObjectiveKind::Port, map.ports.iter()),
             (ObjectiveKind::Landmark, map.landmarks.iter()),
             (ObjectiveKind::Depot, map.depots.iter()),
+            (ObjectiveKind::HeavyGun, map.heavyguns.iter()),
+            (ObjectiveKind::Pad, map.pads.iter()),
+            (ObjectiveKind::Airhead, map.airheads.iter()),
+            (ObjectiveKind::Battery, map.batteries.iter()),
+            (ObjectiveKind::Radar, map.radars.iter()),
+            (ObjectiveKind::Hospital, map.hospitals.iter()),
+            (ObjectiveKind::Armsworks, map.armsworks.iter()),
+            (ObjectiveKind::Bunker, map.bunkers.iter()),
+            (ObjectiveKind::Bank, map.banks.iter()),
         ] {
             for point in points {
                 let (radius, secs, income) = kind.terms();
@@ -1787,6 +1915,10 @@ impl Game {
                     income,
                     income_ticks: 0,
                     owner: None,
+                    guns: None,
+                    timer: 0,
+                    flights: 0,
+                    gun: None,
                 });
             }
         }
@@ -1801,6 +1933,13 @@ impl Game {
         }
         game.map = Some(map);
         game.terrain = Some(terrain.clone());
+        for i in 0..game.objectives.len() {
+            let o = &game.objectives[i];
+            if o.kind == ObjectiveKind::HeavyGun {
+                let gun = game.new_gun(o.x, o.z);
+                game.objectives[i].guns = Some(gun);
+            }
+        }
         game.grade_civ_sites();
         game.init_bridges();
         game.vision = Vision::new(
@@ -2151,6 +2290,7 @@ impl Game {
             Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
+            Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
             Command::Choose { id } => self.choose(owner, &id),
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
@@ -2173,6 +2313,7 @@ impl Game {
             }
             Command::Clear { ids, x, z } => self.order_clear(owner, &ids, x, z),
             Command::Bridge { ids, bridge, repair } => self.order_bridge(owner, &ids, bridge, repair),
+            Command::Shell { site, target, at } => self.order_battery(owner, site, target, at),
             Command::FireAt { ids, x, z } => {
                 self.cancel_covert_jobs(&ids);
                 self.order_fire_at(owner, &ids, x, z)
@@ -2215,6 +2356,7 @@ impl Game {
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
+                    | Command::RallyPad { .. }
                     | Command::Sell { .. }
                     | Command::Choose { .. }
                     | Command::Kit { .. }
@@ -2232,6 +2374,7 @@ impl Game {
                     | Command::Clear { .. }
                     | Command::Bridge { .. }
                     | Command::FireAt { .. }
+                    | Command::Shell { .. }
                     | Command::Queue { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
@@ -2928,8 +3071,7 @@ impl Game {
             }
             for objective in &mut self.objectives {
                 if objective.owner == Some(owner) {
-                    objective.owner = None;
-                    objective.capture_ticks = 0;
+                    objective.change_hands(None);
                 }
             }
         }
@@ -3059,7 +3201,7 @@ impl Game {
                     continue;
                 }
                 let dd = (distance_sq(e.x, e.z, t.x, t.z) as f64).sqrt();
-                if dd < f64::from(e.spec.min_range_milli) {
+                if dd < f64::from(e.spec.min_range_milli) && !(e.spec.guards_close() && e.spec.second_hits(t)) {
                     continue;
                 }
                 // High ground: a garrison can only take shots it has, in
@@ -4497,20 +4639,28 @@ impl Game {
                 }
             }
         }
-        // Each site: the best rate per team. Two teams on it hold it contested.
-        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize)>> = BTreeMap::new();
+        // Each site: the best rate per team, and all of them together. Two
+        // teams on it hold it contested.
+        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize, u32)>> = BTreeMap::new();
         for (objective, owner, k) in captures {
             let team = self.players[owner].team;
-            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner));
+            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner, 0));
             if k > r.0 || (k == r.0 && owner < r.1) {
-                *r = (k, owner);
+                (r.0, r.1) = (k, owner);
+            }
+            r.2 += k;
+        }
+        // A squad that gives up starts over: attempts don't add up.
+        for site in self.objectives.iter_mut().filter(|o| o.held_by_squad()) {
+            if rate.get(&site.id).is_none_or(|t| t.len() != 1 || t.values().any(|r| r.2 < SQUAD)) {
+                site.capture_ticks = site.capture_ticks.saturating_sub(SQUAD);
             }
         }
         for (objective, teams) in rate {
             if teams.len() != 1 {
                 continue;
             }
-            let (&team, &(k, owner)) = teams.iter().next().expect("one");
+            let (&team, &(mut k, owner, all)) = teams.iter().next().expect("one");
             let held = self.objectives[objective as usize]
                 .owner
                 .is_some_and(|o| self.players[o].team == team);
@@ -4521,6 +4671,13 @@ impl Game {
                 .capture_by
                 .is_some_and(|o| self.players[o].team == team);
             let site = &mut self.objectives[objective as usize];
+            if site.held_by_squad() {
+                if all < SQUAD {
+                    continue;
+                }
+                // Never faster than taking a free one.
+                k = all.min(SQUAD * SQUAD_SECS / site.kind.terms().1);
+            }
             if !by_team {
                 site.capture_by = Some(owner);
                 site.capture_ticks = 0;
@@ -4528,13 +4685,13 @@ impl Game {
             site.capture_ticks = site.capture_ticks.saturating_add(k);
             if site.capture_ticks >= site.capture_ticks_required {
                 let owner = site.capture_by.unwrap_or(owner);
-                site.owner = Some(owner);
-                site.capture_ticks = 0;
+                site.change_hands(Some(owner));
                 self.players[owner].xp += 300_000;
                 self.events.push(GameEvent::ObjectiveCaptured {
                     id: objective,
                     owner,
                 });
+                self.stronghold_taken(objective as usize);
             }
         }
         for site in &mut self.objectives {
@@ -4624,6 +4781,7 @@ impl Game {
         self.fire_tow();
         self.update_naval();
         self.fire_nades();
+        self.update_batteries();
         let landed = self.update_rounds(
             &mut damage,
             &mut hit_by,
@@ -4767,8 +4925,10 @@ impl Game {
         self.update_generals();
         self.update_crates();
         self.update_bonus();
+        self.update_strongholds();
         if self.map.is_some() {
             self.update_cargo();
+            self.update_pads();
         }
         self.update_doctrines();
         self.update_economy();
@@ -4878,6 +5038,9 @@ impl Game {
     /// stands, the Treasury pays back a share (`refund`, thousandths) of
     /// whatever the enemy destroys.
     fn refund_loss(&mut self, dead: &Entity) {
+        if landpad::free_of_supply(abilities::unit_def(dead)) {
+            return;
+        }
         let catalog = crate::data::GameCatalog::embedded();
         let share = self
             .entities
@@ -4943,7 +5106,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 6;
+        const EDITION: u64 = 8;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5293,6 +5456,14 @@ impl Game {
             mix(&mut h, site.income as u64);
             mix(&mut h, site.owner.map_or(u64::MAX, |p| p as u64));
             mix(&mut h, u64::from(site.income_ticks));
+            mix(&mut h, u64::from(site.timer) << 32 | u64::from(site.flights));
+            mix(&mut h, site.gun.map_or(u64::MAX, u64::from));
+            if let Some(gun) = &site.guns {
+                mix_text(&mut h, &format!("{gun:?}"));
+            }
+        }
+        if !self.pads.is_empty() {
+            mix_text(&mut h, &format!("{:?}{:?}", self.pads, self.lifts));
         }
         mix(&mut h, self.piles.len() as u64);
         for pile in &self.piles {
