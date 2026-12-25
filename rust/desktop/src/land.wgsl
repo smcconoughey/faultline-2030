@@ -1009,17 +1009,18 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   col += g.sun_col.rgb * mix(0.42, 0.07, g.fine.y) * spec * cl;
   col += sea_lights(wp, n, vd, c1.g * 0.3 + c2.g * 0.7);
   if (g.fine.y > 0.0) {
-    // City lights stand on the water in long broken streaks.
+    // City lights stand on the water in long soft streaks.
     let away = normalize(p - g.eye.xz);
     var city = vec3(0.0);
     for (var k = 1; k < 7; k++) {
       let s = f32(k) * f32(k) * 0.9;
-      city += textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * s + n.xz * (4.0 + s * 1.6)), 0.0).rgb * (1.0 - f32(k) * 0.12);
+      city += textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * s + n.xz * (1.0 + s * 0.35)), 0.0).rgb * (1.0 - f32(k) * 0.12);
     }
-    let broken = smoothstep(0.25, 0.85, c1.g * 0.8 + c2.g * 0.3);
+    // Brighter on the side of a wave that leans toward them.
+    let facing = smoothstep(-0.16, 0.2, -dot(slope, away));
     // A floodlit quay levels off instead of lying on the water like daylight.
     city = city / (1.0 + 0.4 * max(city.r, max(city.g, city.b)));
-    col += city * (0.018 + 0.05 * broken) * g.fine.y;
+    col += city * (0.022 + 0.026 * facing) * g.fine.y;
     // The moon is behind the viewer, so no path lies on the water: it only
     // picks the backs of the swell out of the dark.
     let back = dot(slope, normalize(g.sun.xz)) * 2.7 + crest * 0.24 * deep_k + (big.b - 0.5) * 0.8;

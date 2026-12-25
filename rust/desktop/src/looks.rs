@@ -895,7 +895,7 @@ fn set(map: &str, biome: &str) -> Look {
             leaf_b: 0x6a7c4a,
             grass: 0x7a8450,
             tufts: 3.0,
-            shallow: 0x163842,
+            shallow: 0x112c38,
             deep: 0x0b1f32,
             night: 1.0,
             bank: [-425.0, -222.0, 195.0, 66.0],
