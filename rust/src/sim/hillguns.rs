@@ -14,6 +14,7 @@
 //! (guided shells, answering enemy guns), `burst`, `dugin` (thick earth),
 //! `mates` (a battery fires faster together), `stealth`.
 use super::*;
+use levels::P;
 
 /// Extra reach per unit of height above the target (milli of range).
 pub const REACH_PER_UNIT_MILLI: f64 = 25.0;
@@ -207,19 +208,19 @@ fn open_line(m: &crate::terrain::TerrainMap, from: (i32, i32), eyes: f64, to: (i
 const BOT_GUNS: usize = 2;
 const BOT_FROM: f64 = 240.0;
 
-type P = (f64, f64);
-
 fn milli(p: P) -> (i32, i32) {
     ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32)
 }
 
-/// The ground a base's hill guns should command: from the foot of the ramp
-/// whoever comes from `foe` has to climb, 40 units out.
+/// The way up a base's hill guns should command: the ramp whoever comes from
+/// `foe` has to climb, and 30 units of ground before it.
 fn approach(foe: P, gate: &levels::Ramp) -> Vec<P> {
-    let from = gate.foot();
-    let (dx, dz) = (foe.0 - from.0, foe.1 - from.1);
+    let (top, foot) = (gate.top(), gate.foot());
+    let (dx, dz) = (foe.0 - foot.0, foe.1 - foot.1);
     let n = exact_hypot(dx, dz).max(1.0);
-    (0..5).map(|k| f64::from(k) * 10.0 / n).map(|k| (from.0 + dx * k, from.1 + dz * k)).collect()
+    let ramp = [0.75, 0.5, 0.25].map(|k| (foot.0 + (top.0 - foot.0) * k, foot.1 + (top.1 - foot.1) * k));
+    let before = [0.0, 10.0, 20.0, 30.0].map(|k| (foot.0 + dx / n * k, foot.1 + dz / n * k));
+    ramp.into_iter().chain(before).collect()
 }
 
 impl Game {
