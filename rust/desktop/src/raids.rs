@@ -119,9 +119,14 @@ impl Staging {
     /// The pickup point, and the men on their way aboard.
     fn pickup(&mut self, fx: &mut Fx, v: &View, r: &Raid, at: Vec3, own: bool, dt: f32, night: f32) {
         let now = v.now;
-        if matches!(r.stage, Stage::Ground | Stage::Return | Stage::Boarding) {
+        if matches!(r.stage, Stage::Ground | Stage::Return | Stage::Boarding) && waiters(v.g, r) > 0 {
             // An infrared strobe, for those with goggles on: ours.
             let beat = (now * 0.9).fract();
+            if own {
+                // Between its blinks a chemlight marks the spot.
+                fx.dot(at + Vec3::Y * 0.2, [0.7, 1.7, 0.95], 0.55);
+                fx.dot(at + Vec3::Y * 0.2, [0.1, 0.32, 0.17], 3.4);
+            }
             if own && (beat < 0.07 || (0.16..0.23).contains(&beat)) {
                 let p = at + Vec3::Y * 0.35;
                 fx.dot(p, [1.5, 2.4, 1.7], 0.85);
@@ -134,10 +139,11 @@ impl Staging {
             let coming = r.pickup.is_some_and(|p| p as f32 / TPS - now < 8.0);
             if coming && (own || (v.sees)(at.x, at.z)) {
                 fx.open = own;
-                for _ in 0..fx.often(dt * 9.0) {
-                    let j = Vec3::new(fx.rnd(0.5, 1.3), fx.rnd(0.9, 1.7), fx.rnd(-0.1, 0.5));
-                    let (l, s) = (fx.rnd(2.6, 4.2), fx.rnd(1.8, 3.0));
-                    fx.smoke(at + Vec3::Y * 0.2, j, l, 0.25, s, [0.36, 0.62, 0.42], 0.5, 0.15, 0.5);
+                for _ in 0..fx.often(dt * 14.0) {
+                    let j = Vec3::new(fx.rnd(0.9, 2.1), fx.rnd(0.8, 1.9), fx.rnd(-0.2, 0.7));
+                    let (l, s) = (fx.rnd(3.0, 5.2), fx.rnd(1.4, 3.2));
+                    let c = fx.rnd(0.0, 1.0);
+                    fx.smoke(at + Vec3::Y * 0.15, j, l, 0.16, s, [0.42 + 0.14 * c, 0.58 + 0.06 * c, 0.44 + 0.13 * c], 0.3, 0.12, 0.45);
                 }
                 fx.open = false;
             }
@@ -232,6 +238,11 @@ impl Staging {
     }
 }
 
+/// Men of the raid still on their feet, aboard or not.
+fn waiters(g: &faultline_core::Game, r: &Raid) -> usize {
+    r.team.iter().filter(|id| g.entities.get(id).is_some_and(|e| e.hp > 0)).count()
+}
+
 /// How high its Chinook is now that it waits for the men, if it does: down
 /// on its wheels, or hovering with the ramp out where a building is in the way.
 pub fn waiting(g: &faultline_core::Game, e: &Entity) -> Option<f32> {
@@ -321,7 +332,10 @@ pub fn draw(m: &Match, p: &Painter, cam: &view3d::Camera, ground: impl Fn(f32, f
     for r in &g.raids {
         let ours = m.spectate || g.players.get(r.owner).is_some_and(|q| q.team == team);
         let pad = Vec2::new(0.0, 34.0);
+        let men = waiters(g, r);
         match r.stage {
+            // Nobody left to fetch.
+            _ if men == 0 => {}
             Stage::Ground | Stage::Return if ours => {
                 if let (Some(at), Some(due)) = (place(r.at.0, r.at.1, 0.0), r.pickup) {
                     let gone = 1.0 - due.saturating_sub(g.tick) as f32 / GROUND as f32;
@@ -330,10 +344,9 @@ pub fn draw(m: &Match, p: &Painter, cam: &view3d::Camera, ground: impl Fn(f32, f
             }
             Stage::Boarding if ours => {
                 if let Some(at) = place(r.at.0, r.at.1, 0.0) {
-                    let alive: Vec<_> = r.team.iter().filter_map(|id| g.entities.get(id)).filter(|e| e.hp > 0).collect();
-                    let aboard = alive.iter().filter(|e| e.inside.is_some() && e.inside == r.chinook).count();
+                    let aboard = r.team.iter().filter_map(|id| g.entities.get(id)).filter(|e| e.inside.is_some() && e.inside == r.chinook).count();
                     let k = (g.tick - r.since) as f32 / (2 * WAIT) as f32;
-                    dial(p, at + pad, k, &format!("{aboard}/{}", alive.len()), "Boarding", OURS);
+                    dial(p, at + pad, k, &format!("{aboard}/{men}"), "Boarding", OURS);
                 }
             }
             _ => {}
