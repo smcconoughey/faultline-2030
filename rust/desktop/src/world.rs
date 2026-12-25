@@ -1752,7 +1752,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let low = if e.tac.hover_until > g.tick { 1.0 } else { (1.5 - 1.9 * alt / fly_alt.max(1.0)).clamp(0.0, 1.0) };
                 if low > 0.0 && lift.is_none() {
                     let near = |u: &faultline_core::Entity| u.inside.is_none() && u.spec.class == faultline_core::UnitClass::Infantry && (u.x as f32 / 1000.0 - x).hypot(u.z as f32 / 1000.0 - z) < 8.0;
-                    let k = low * if g.entities.values().any(near) { 0.45 } else { 1.0 };
+                    let k = low * if g.entities.values().any(near) { 0.6 } else { 1.0 };
                     m.world.fx.downwash(Vec3::new(x, under, z), model.radius * scale * 0.75, k, dt);
                 }
                 if lift.is_some() {
@@ -1823,8 +1823,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         // Men climb aboard over the ramp when it comes back for them.
         let boarding = g.raids.iter().any(|r| r.chinook == Some(e.id) && r.stage == faultline_core::sim::raid::Stage::Boarding);
-        if e.tac.hover_until > g.tick && !boarding {
-            for top in v.doors.into_iter().flatten() {
+        if !boarding {
+            // It stays down until the last man on it is off.
+            let hang = |top: &Vec3| e.tac.hover_until > g.tick || m.world.ropes.iter().any(|r| (r.1 - *top).length() < 1.5);
+            for top in v.doors.into_iter().flatten().filter(hang) {
                 let foot = Vec3::new(top.x, ground(g, top.x, top.z), top.z);
                 let Some(mi) = models.get("env:rope") else { continue };
                 let at = Mat4::from_translation(foot) * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2) * Mat4::from_scale(Vec3::new(0.06, 0.06, top.y - foot.y));
