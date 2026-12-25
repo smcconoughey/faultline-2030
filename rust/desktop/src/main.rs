@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 mod art;
 mod audio;
 mod books;
+mod boulders;
 mod assets3d;
 mod campaign;
 mod career;

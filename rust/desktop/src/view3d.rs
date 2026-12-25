@@ -1315,7 +1315,7 @@ fn beyond(id: &str, w: &World, look: &crate::looks::Look, out: &mut Vec<Draw>) {
     for (k, (tree, x, y, z, s, rot)) in crate::land::beyond(id, w).into_iter().enumerate() {
         let ty = if w.tree_types.is_empty() { "oak" } else { &w.tree_types[k % w.tree_types.len()] };
         let sp = crate::flora::species(w, ty, x, z);
-        let id = if tree { format!("tree:{sp}") } else { format!("rock:{}", k % 3) };
+        let id = if tree { format!("tree:{sp}") } else { crate::boulders::id(x, z).to_owned() };
         let Some(mi) = models.get(&id) else { continue };
         let mut inst = Inst::new(Mat4::from_scale_rotation_translation(Vec3::splat(s), glam::Quat::from_rotation_y(rot), Vec3::new(x, y - 0.2, z)));
         if tree {
@@ -1378,7 +1378,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
         let v = 0.85 + crate::dressing::hash(p.x, p.z, 31) * 0.3;
         let tilt_x = (crate::dressing::hash(p.x, p.z, 32) - 0.5) * 0.26;
         let tilt_z = (crate::dressing::hash(p.x, p.z, 33) - 0.5) * 0.26;
-        let Some(mi) = models.get(&format!("rock:{}", i % 3)) else { continue };
+        let Some(mi) = models.get(crate::boulders::id(p.x, p.z)) else { continue };
         let model = &models.list[mi];
         let rot = glam::Quat::from_rotation_y(p.rot) * glam::Quat::from_rotation_x(tilt_x) * glam::Quat::from_rotation_z(tilt_z);
         let m = Mat4::from_scale_rotation_translation(Vec3::new(p.s, p.s * (0.85 + (i % 4) as f32 * 0.1), p.s), rot, Vec3::new(p.x, p.y - 0.25, p.z));

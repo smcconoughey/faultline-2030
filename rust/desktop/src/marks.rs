@@ -150,24 +150,34 @@ fn excavator() -> Mesh {
 /// The iron that made the crater: a black lump pitted like a thumbed clay ball.
 fn meteor() -> Mesh {
     let mut m = Mesh::default();
-    let (nu, nv) = (26usize, 15usize);
-    let p = |i: usize, j: usize| {
-        let (s, c) = ((i % nu) as f32 / nu as f32 * TAU).sin_cos();
-        let (h, w) = (j as f32 / nv as f32 * PI).sin_cos();
-        let d = v(c * h, w, s * h);
-        let q = d * 2.1 + Vec3::splat(9.0);
-        let n = |f: f32, k: u32| crate::dressing::vnoise(q.x * f + q.y * 1.7 * f, q.z * f - q.y * 1.3 * f, k);
-        let pits = (n(1.9, 71) - 0.5).abs() * 0.5 + (n(3.3, 73) - 0.5).abs() * 0.22;
-        d * v(5.4, 4.0, 4.3) * (0.72 + n(0.7, 72) * 0.42 + pits) + v(0.0, 1.5, 0.0)
+    let (dirs, tris) = crate::boulders::ball(9);
+    // Hollows as if pressed in with a thumb, one beside the other.
+    let hollows: Vec<(Vec3, f32)> = (0..34).map(|k| {
+        let y = 1.0 - 2.0 * (k as f32 + 0.5) / 34.0;
+        let r = |s: u32| crate::dressing::hash(k as f32, 3.0, s);
+        let (s, c) = (k as f32 * 2.4 + r(71) * 0.7).sin_cos();
+        let h = (1.0 - y * y).sqrt();
+        (v(c * h, y, s * h), 0.2 + 0.26 * r(72))
+    }).collect();
+    let at = |d: Vec3| {
+        let dent = hollows.iter().map(|(c, r)| { let q = (1.0 - d.distance(*c) / r).max(0.0); q * q * (3.0 - 2.0 * q) * r * 0.62 }).fold(0.0f32, f32::max);
+        let lump = crate::dressing::vnoise(d.x * 1.6 + d.y + 5.0, d.z * 1.6 - d.y, 73);
+        (d * (0.86 + 0.34 * lump - dent), dent)
     };
-    for j in 0..nv {
-        for i in 0..nu {
-            let q = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
-            let k = crate::dressing::vnoise(i as f32 * 0.6, j as f32 * 0.6, 74);
-            let col = if k > 0.62 { 0x5b4636 } else if k > 0.4 { 0x3d3834 } else { 0x2f2d2c };
-            m.quad(q[0], q[1], q[2], q[3], col, 110, 120, 0, PLAIN);
-        }
-    }
+    let size = v(5.6, 4.3, 4.5);
+    let verts: Vec<(Vec3, Vec3, u32)> = dirs.iter().map(|&d| {
+        let side = d.any_orthonormal_vector();
+        let up = d.cross(side);
+        let e = 0.03;
+        let p = |q: Vec3| at(q.normalize()).0 * size;
+        let n = (p(d + side * e) - p(d - side * e)).cross(p(d + up * e) - p(d - up * e)).normalize();
+        let (_, dent) = at(d);
+        let rust = crate::dressing::vnoise(d.x * 3.0 + 7.0, d.z * 3.0 + d.y * 2.0, 74);
+        let k = 1.0 - (dent * 2.6).min(0.55);
+        let c = |a: f32, b: f32| ((a + (b - a) * (rust * 1.6 - 0.5).clamp(0.0, 1.0)) * k) as u32;
+        (p(d) + v(0.0, 1.7, 0.0), n * n.dot(d).signum(), c(82.0, 128.0) << 16 | c(76.0, 88.0) << 8 | c(74.0, 58.0))
+    }).collect();
+    m.shell(&verts, &tris, 105, STEEL);
     m
 }
 

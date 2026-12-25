@@ -1062,7 +1062,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 }
                 let s = 0.28 + hash(gx, gz, 645).powi(3) * 1.15;
                 let v = 0.84 + hash(gx, gz, 646) * 0.3;
-                let id = ["rock:0", "rock:1", "rock:2"][(hash(gx, gz, 647) * 3.0) as usize % 3];
+                let id = if s > 0.55 { crate::boulders::id(x, z) } else { ["rock:0", "rock:1", "rock:2"][(hash(gx, gz, 647) * 3.0) as usize % 3] };
                 put(&mut out, id, x, y - s * 0.32, z, s, 0.78, hash(gx, gz, 648) * TAU, [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
             }
         }

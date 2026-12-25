@@ -77,6 +77,15 @@ impl Mesh {
         self.quad(p(-1., -1., -1.), p(-1., -1., 1.), p(-1., 1., 1.), p(-1., 1., -1.), col, rough, metal, emis, kind);
     }
 
+    /// Shared corners with their own normals and colours: a rounded solid.
+    pub fn shell(&mut self, verts: &[(Vec3, Vec3, u32)], tris: &[[usize; 3]], rough: u8, kind: u8) {
+        let first = self.v.len() as u32;
+        for &(p, n, col) in verts {
+            self.vert(p, n, col, rough, 0, 0, [0.0, 0.0], kind);
+        }
+        self.i.extend(tris.iter().flatten().map(|&k| first + k as u32));
+    }
+
     /// Tapered prism cylinder along Y (from y0 to y1) with `segs` sides.
     #[allow(clippy::too_many_arguments)]
     pub fn cyl(&mut self, x: f32, z: f32, y0: f32, y1: f32, r0: f32, r1: f32, segs: usize, col: u32, rough: u8, metal: u8, kind: u8) {
