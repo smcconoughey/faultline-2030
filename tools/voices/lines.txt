@@ -7,675 +7,884 @@
 # written here. Add or remove wordings freely; the game plays what it finds.
 # How to write a line, record it and try it: README.md in this folder.
 #
+# The commander (the "announcer" sections) says only what has no voice on the
+# field or decides the match: 2 to 4 words, 5 at most; start, victory and
+# defeat 6. The units say the rest from where they stand: 1 to 3 words, 4 now
+# and then.
+#
 # What the keys mean. The time is the shortest between two of a kind; with "+"
 # it grows, up to five times as long, while such news keeps coming. "Unseen":
 # only if it happens where the player is not looking.
 #
-# Announcer
+# Commander
 #   start, victory, defeat     once a match
 #   base_attack                a new attack on the base, unseen: 20 s
 #   ally_attack                the same for an ally's base: 30 s
-#   unit_lost                  four units in 20 s, or one dear one, unseen: 90 s +
-#   ready_inf _veh _air _ship  trained, unseen, several as one: 75 s + for all four
-#   built                      finished or upgraded, unseen: 40 s + for all built_*
-#   built_power _depot _barracks _factory _airfield _tech _guard
-#                              the same by kind; _guard is any defensive building
-#   built_super                own superweapon built; seen or not: 5 s
 #   building_lost              destroyed, not sold, unseen: 45 s
+#   site_lost, derrick_lost    a site or an oil well taken from us: 45 s + for both
 #   low_power                  production slows, defenses are off: 75 s
 #   no_funds, no_build         an order refused, for money or for the spot: 90 s +
-#   research                   an upgrade is finished: 45 s +
-#   promotion                  a unit reaches the second rank or higher, unseen: 120 s +
-#   super_ready, launch        own superweapon charged; fired
+#   built_super, super_ready   own superweapon built; charged
+#   launch                     own superweapon fired
 #   super_enemy                an enemy has built one
 #   in_missile _bomber _hyper _drones _airborne _guns
-#                              an enemy strike on its way, by kind: 12 s each
-#   derrick_taken, _lost       an oil well: 45 s + and 30 s, shared with site_*
-#   site_taken, _lost          a refinery, port, landmark or tech campus
-#   upkeep                     the army is too large for its supply: 150 s +
+#                              an enemy strike on its way, by kind: 20 s + each
 #   points_ours, _theirs       at 80 and at 90 percent of a win on points
 #   hacked                     an enemy hacker or spy balloon at work: 60 s
 #   enemy_out                  an enemy player is beaten
-#   crate                      a supply drop, unseen: 300 s +
-#   player_out, points, over   neutral announcer only, for spectators
+#   upkeep                     the army is too large for its supply: 150 s +
+#   crate, player_out, points, over   neutral announcer only, for spectators
 #
-# Units: one answer in about six seconds, whatever is clicked.
+# Units, each from where it stands and only near enough to the view to be
+# heard. The times count for each class by itself.
 #   select                     picked, and not in the last 40 s
 #   move                       any order that is not one of the next two
 #   attack                     attack, fire at a spot, sabotage
-#   work                       build, repair, clear
-#   fire                       a third of its health gone in four seconds: 40 s
+#   work                       builders: build, repair, clear
+#   lost                       a unit of ours of any kind, but no drone, died next
+#                              to it: 30 s +
+#   fire                       a third of its health gone in four seconds: 40 s +
+#   taken                      it has captured an oil well or a site. Only those
+#                              on foot can: inf, sniper, and where they walk
+#                              eng, arty and drone: 20 s +
+#   built                      the builder, at the building it has finished:
+#                              20 s + for all built_*
+#   built_power _depot _barracks _factory _airfield _tech _guard
+#                              the same by kind; _guard is any defensive building
+#   rank                       it has reached the second rank or higher: 60 s +
+#   ready                      just trained, said where it comes out: 30 s +
+#   low                        less than a third of its health left, and not hit
+#                              for six seconds: 60 s +
 
 [neutral-announcer]
-start = All sides have deployed. The battle begins. | The match is under way. Everyone is building. | Every commander is ready. Watch the first moves.
-crate = A supply drop is coming down. | Supply crate falling. Who gets there first? | Free supplies are landing on the field.
-player_out = One commander is out of the fight. | Another army is beaten. | That side has lost. The others fight on.
-points = One side is closing on a strategic win. | The points are almost full for one side. | Somebody is about to win on points.
-over = The guns are quiet. This one is decided. | That is the end of the battle. | It is over. We have a winner.
+start = The battle begins. | All sides have deployed. | We are under way.
+crate = Supply drop coming down. | Free supplies are landing. | A crate is falling.
+player_out = Another army is beaten. | One commander is out. | That side has lost.
+points = One side is nearly winning. | The points are almost full. | Somebody is about to win.
+over = It is over. | The guns are quiet. | That is the end.
 
 # ---------------------------------------------------------------- United States
+# Relaxed and clipped, with contractions: people good at a job they do daily.
 [coalition-announcer]
-start = We're on the ground. Find them first, then finish it. | Command is yours. Get scouts out early. | Enemy forces are in the area. Let's get to work.
-base_attack = Base is under attack. Bring units back. | We're being hit at the base. | Our buildings are taking fire.
-ally_attack = Allied base is taking fire. They could use us. | Our ally is under attack. Help if you can. | Friendly base in trouble. Send support.
-unit_lost = One of ours is down. | We're taking losses out there. | Friendly unit knocked out. | Another unit is lost.
-ready_inf = Infantry is ready. | Fresh infantry, ready to go. | New squad reporting in. | Troops ready at the barracks. | Soldiers geared up and waiting.
-ready_veh = Vehicle is ready to roll. | Motor pool finished a vehicle. | Another vehicle off the line. | New vehicle, fueled and waiting.
-ready_air = Aircraft is ready for takeoff. | New aircraft, standing by for orders. | Another aircraft cleared to fly.
-ready_ship = Ship is ready for sea. | New vessel in the water. | Another ship, crewed and ready.
-built = Structure is up and running. | New building is ready. | Engineers finished the building. | One more building is done.
-built_power = Power plant is running. | More power coming in. | Grid just got stronger.
-built_depot = Logistics hub is open. | Supplies can come in now. | New logistics hub, ready for deliveries.
-built_barracks = Barracks are open. | We can train infantry now. | New barracks, ready for recruits.
-built_factory = Motor pool is open. | Ready to build vehicles. | Vehicles can be built now.
-built_airfield = Airfield is ready. | Runway is clear. We can fly. | Air operations can start now.
-built_tech = Joint operations center is up. | Advanced units are available now. | We can bring in better hardware.
-built_guard = Defenses are in place. | Perimeter is stronger now. | New defensive position is ready.
-built_super = Superweapon is built and charging. | Strategic uplink is online. Strike is charging.
-building_lost = We just lost a building. | They leveled one of our buildings. | Building destroyed. Check our defenses.
-low_power = Power shortfall. Production is crawling. | Not enough power. Our defenses are off. | Grid is failing. Build another power plant.
-no_funds = Not enough money. | Can't afford it yet. | Cash is short right now.
-no_build = Can't build there. | That spot won't work. | Not there. Find clear ground.
-research = Research is finished. | New technology, ready to use. | Better equipment is going out now.
-promotion = Promotion in the field. They earned it. | One of our units got promoted. | We have a new veteran unit.
-super_ready = Strategic strike is ready. Pick the target. | Superweapon is charged. It's your call. | Heavy bomber is ready. Name the target.
-super_enemy = The enemy has a strategic weapon. Find it. | Enemy superweapon is up. Take it down. | They built a superweapon. Stop it before it fires.
-launch = Our bomber is on its way. | Target confirmed. Here it comes. | Request approved. Watch the target.
-in_missile = Enemy missiles in the air. Take cover. | Missiles inbound. Spread out, now. | They fired missiles at us. Get clear.
-in_bomber = Enemy bombers inbound. Clear the target area. | Bombers overhead. Get out of there. | Air strike coming. Move your units.
-in_hyper = Hypersonic missile inbound. Seconds to impact. | Incoming missile, too fast to stop. Move now.
-in_drones = Drone swarm inbound. All guns, look up. | Attack drones coming in. Shoot them down. | Enemy drones inbound, and plenty of them.
-in_airborne = Enemy paratroopers in the air. | Parachutes overhead. They're dropping in. | Airborne attack. Hit them as they land.
-in_guns = Enemy artillery incoming. Get moving. | Shells inbound. Take cover now. | Heavy shelling coming in. Clear out.
-derrick_taken = Oil well secured. The money is ours. | New oil well, pumping for us. | That well is ours now.
-derrick_lost = Oil well lost. Get infantry over there. | The enemy is pumping our oil. | We just lost an oil well.
-site_taken = Site captured. It's ours now. | We took the site. Put a guard on it. | Our flag is up on that site.
-site_lost = The enemy took one of our sites. | We lost a site. Take it back. | Site lost. We need it back.
-upkeep = We need more supply. Build a logistics hub. | Army is too big for our supplies. | Upkeep is eating our cash. Use the army.
-points_ours = We're about to win. Hold those sites. | Victory is near. Don't lose a site. | Almost there. Keep everything we hold.
-points_theirs = The enemy is about to win. Take their sites. | They're almost there. Get those sites back. | Time is running out. Grab a site, fast.
-hacked = Someone is inside our network. | We're being hacked. Check the base. | Enemy hackers are in our systems.
-enemy_out = Enemy commander is finished. | One opponent is out of the fight. | That army is out of the war.
-crate = Crate on the way. Go get it. | Grab that supply crate before they do. | Free supplies, coming down by parachute.
-victory = That's a win. Good work, everyone. | We won this one. Bring everybody home. | Victory. The whole area is ours now.
-defeat = We lost this one. Head for home. | All units, fall back. We can't hold this. | They beat us today. Get everyone out. | This fight is lost. Save who you can.
+start = Command is yours. | We're on the ground. | Let's get to work. | They're out there. Find them.
+victory = That's a win. | We won this one. | It's over. We won. | Enemy's finished. Good work.
+defeat = We lost this one. | It's over. Pull out. | They beat us today. | Everybody, fall back.
+base_attack = Base under attack. | They're hitting our base. | Enemy at the base. | Our base is taking fire. | Trouble back at base.
+ally_attack = Ally under attack. | They're hitting our ally. | Our ally needs help.
+building_lost = We lost a building. | Building's gone. | They leveled a building. | One building down.
+site_lost = We lost a site. | They took our site. | Site's gone.
+derrick_lost = We lost an oil well. | They took our oil well. | Oil well's gone.
+low_power = Low power. | Not enough power. | We need more power. | Grid's overloaded.
+no_funds = Not enough money. | Can't afford it yet. | Short on cash. | Costs too much. | We need more money.
+no_build = Can't build there. | That spot won't work. | Pick another spot. | Not there.
+built_super = Superweapon is built. | Strategic uplink's online. | Our superweapon is charging.
+super_ready = Strategic strike's ready. | Superweapon is charged. | Bombers are ready.
+super_enemy = Enemy superweapon is up. | They've got a superweapon. | Superweapon in enemy hands.
+launch = Our strike's inbound. | Target confirmed. | Bomber's on its way.
+in_missile = Missiles inbound. | Enemy missiles. Take cover. | They've launched missiles.
+in_bomber = Enemy bombers inbound. | Bombers overhead. | Air strike coming in.
+in_hyper = Hypersonic missile inbound. | Fast missile. Take cover. | Incoming. Can't stop it.
+in_drones = Drones inbound. | Enemy drones. Look up. | Attack drones coming in.
+in_airborne = Enemy paratroopers. | Parachutes overhead. | They're dropping troops.
+in_guns = Enemy artillery. | Shells inbound. | Incoming. Take cover.
+points_ours = We're about to win. | Almost there. | Victory's near.
+points_theirs = They're about to win. | Enemy's almost there. | We're running out of time.
+hacked = We're being hacked. | Someone's in our network. | Enemy hackers.
+enemy_out = One enemy down. | That army's finished. | Enemy commander's out.
+upkeep = Army's too big. | We need more supply. | Upkeep's eating our cash.
 
 [coalition-inf]
-select = Squad is up. | Loud and clear. | Infantry here. | Go ahead. | Ready to move. | We hear you. | Tell us where. | On your order.
-move = Heading out. | Up and moving. | Copy, on our way. | Double time, let's go. | Moving on foot.
-attack = We see them, engaging. | Putting rounds on it. | Squad, light them up. | Target in sight, firing. | Take them down.
-fire = Heavy fire! Heads down! | They're all over us! | I've got people down!
+select = Squad is up. | Infantry here. | Go ahead. | We hear you. | Tell us where. | On your order. | Ready to move. | Loud and clear.
+move = Heading out. | Up and moving. | Moving on foot. | Let's go. | On it. | Got it. | Stepping off. | Okay, walking.
+attack = Take them down. | Light them up. | Contact, firing. | Hit them. | Engaging. | Weapons free. | Going in. | Squad, open up.
+fire = They're everywhere! | People down! | We're pinned! | Heads down!
+low = Send a medic. | Squad's hurting. | Can't keep going. | Pretty banged up.
+ready = Good to go. | Reporting in. | Geared up. | Fresh squad. | All here.
+lost = We lost one. | Friendly down. | They got one. | Another one gone. | One down.
+taken = It's ours. | Flag's up. | Site's secure. | Holding it.
+rank = New stripes. | We earned that. | Promoted. Nice. | Appreciate it.
 
 [coalition-sniper]
-select = Spotter is ready. | Sniper team here. | Nobody sees us. | Rifle is loaded. | Waiting on you. | Who's the target? | Point one out.
-move = Slipping over there now. | Moving, nice and quiet. | Staying out of sight. | Packing up, heading over. | Crawling up to it.
-attack = Aiming at them now. | Wind is good. Firing. | Steady. Taking the shot. | Crosshairs are on it. | Easy shot from here.
-fire = They have found us! | Rounds snapping past us! | Spotter is hit!
+select = Spotter is ready. | Sniper team here. | Nobody sees us. | Rifle is loaded. | Waiting on you. | Who's the target? | Point one out. | Eyes open.
+move = Slipping over. | Moving quietly. | Staying low. | Packing up. | Nice and quiet. | Changing spots. | Out of sight. | Creeping over.
+attack = Got a shot. | On target. | Easy shot. | Steady, firing. | In my sights. | Sending one. | Breathe. Fire. | Lined up.
+fire = They found us! | Rounds snapping past! | Spotter is hit! | Cover's blown!
+low = We're hit bad. | Can't hold steady. | Need patching up. | Not shooting straight.
+ready = Rifle's zeroed. | Team's in. | Scope's on. | Both here.
+lost = Saw one drop. | Lost one. | Somebody got hit. | Another gone.
+taken = Nobody left. | This one's ours. | Got the place. | Quiet, it's ours.
+rank = Somebody noticed. | Steady work pays. | New rank. Thanks. | That's a promotion.
 
 [coalition-eng]
-select = Engineers up. | What needs building? | Toolbox is open. | Work crew here. | Got a job? | Crew is free. | Materials are loaded.
-move = Rolling to the site. | Heading over there. | On the road now. | Taking our gear over. | Be there shortly.
-work = Breaking ground. | Copy, starting the job. | Getting right to work.
-fire = Site is under fire! | Can't work like this! | Somebody cover us!
+select = Engineers up. | What needs building? | Toolbox is open. | Work crew here. | Got a job? | Crew is free. | Materials are loaded. | Anything broken?
+move = Heading over. | On our way. | Be right there. | Coming over. | Bringing the gear. | Crew's moving. | Sure, going. | Loading up.
+attack = Rifles out. | Tools down. | We'll handle it. | Shooting now. | Taking it out. | Okay, we'll fight. | Crew, open fire. | Hitting it.
+work = On the job. | Getting to work. | Can do. | Hard hats on. | Tools out. | Starting now.
+fire = Site's under fire! | Can't work here! | Somebody cover us! | Get behind something!
+low = Crew's hurt. | Need some help. | Can't work hurt. | Bad shape here.
+ready = Crew's here. | Gear's loaded. | Where's the job? | Ready to build.
+lost = One's down. | They hit one. | That hurts. | Lost someone.
+taken = We've got it. | All ours now. | Site's marked. | Locked down.
+rank = Thanks, boss. | Nice, a raise. | Promoted, huh? | Good work, crew.
+built = Job's done. | All done here. | Up and running. | That's finished. | Wrapped up. | It's ready.
+built_power = Power's on. | Lights are on. | Generators running. | Grid's up.
+built_depot = Hub's open. | Bring supplies in. | Docks are open. | Trucks welcome.
+built_barracks = Barracks are up. | Bunks are in. | Ready for troops. | Send in recruits.
+built_factory = Motor pool's open. | Bays are open. | Ready for vehicles. | Lifts are working.
+built_airfield = Runway's clear. | Airfield's open. | Tower's up. | Ready for flights.
+built_tech = Ops center's up. | Screens are on. | Network's connected. | Servers are running.
+built_guard = Defenses are up. | Guns are set. | That side's covered. | Dug in here.
 
 [coalition-veh]
-select = Engine is running. | Vehicle crew here. | Driver is ready. | Buckled in. | Fueled and ready. | Mounted up. | Pick a road.
-move = Rolling now. | Stepping on it. | Picking up speed. | Driver, let's go. | Hang on, moving. | Route looks good. | Headed that way.
-attack = Gunner, on target. | Swinging the gun around. | Target ahead, opening fire. | Getting in range. | Closing in, keep shooting.
-fire = Hits on the hull! | Back up, back up! | Engine is smoking!
+select = Engine is running. | Vehicle crew here. | Driver is ready. | Buckled in. | Fueled and ready. | Mounted up. | Pick a road. | In gear.
+move = Rolling now. | Stepping on it. | Picking up speed. | Headed that way. | Hang on, moving. | Moving out. | Got the route. | Driver, go.
+attack = Gunner, on target. | Getting in range. | Opening fire. | Guns up. | Target ahead. | Closing in. | Lay it on. | Hammer them.
+fire = Hull's hit! | Back up, back up! | Engine is smoking! | Get us out!
+low = Barely rolling. | We need repairs. | Falling apart. | Running rough.
+ready = Ready to roll. | Engine's warm. | Fueled up. | Off the line. | Crew's in.
+lost = There goes one. | That was ours. | Lost one here. | Somebody's gone.
+rank = Crew moved up. | We'll take it. | Promotion? Nice. | Good crew, this.
 
 [coalition-tank]
-select = Heavy armor here. | Loaded up. | Turret is manned. | Where's the fight? | Point us somewhere. | Say when.
-move = Tracks turning. | Driver, take us forward. | Tank moving up. | Advancing, turret forward. | Heavy, but moving.
-attack = Loader, next round up. | Turret is coming around. | Put one through it. | Round loaded, firing. | Knock it out.
-fire = Armor is holding, barely! | That one got through! | Smoke in the turret!
+select = Heavy armor here. | Loaded up. | Turret is manned. | Where's the fight? | Point us somewhere. | Say when. | Tank here. | Crew's set.
+move = Tracks turning. | Tank moving up. | Heavy, but moving. | Pushing forward. | Driver, punch it. | Rolling heavy. | Clear the way. | Going through.
+attack = Knock it out. | Gunner, fire. | On the way. | Big gun's up. | Punch through. | Steel on target. | Loaded, firing. | Turret's on it.
+fire = Armor's holding, barely! | It got through! | Turret's smoking! | We're taking hits!
+low = Armor's about gone. | Can't take more. | Need a mechanic. | Tank's a mess.
+ready = Tank's up. | Armor's here. | Full load, ready. | Tracks are good. | Crew's aboard.
+lost = They got somebody. | We're one short. | Lost another. | One's out.
+rank = Crew earned that. | Another stripe. | Proud crew. | Getting good.
 
 [coalition-arty]
-select = Battery is ready. | Artillery here. | Ammo is stacked. | Pick a spot. | Call it in.
-move = Battery on the move. | We'll fire from there. | New spot, got it. | Setting up over there. | Hauling it over.
-attack = Fire mission received. | Rounds away, keep clear. | Target is plotted, firing. | Dropping it right there. | Sending a few over.
-fire = Battery is taking rounds! | Incoming! Get down! | Ammo is burning!
+select = Battery is ready. | Artillery here. | Ammo is stacked. | Pick a spot. | Call it in. | Standing by. | Got coordinates? | Long guns here.
+move = Hauling it over. | Relocating. | Battery's moving. | New spot, copy. | Setting up there. | Time to move. | Shifting over. | Slow, but moving.
+attack = Fire mission received. | Rounds away. | Sending it. | Shot out. | Dropping it there. | Got the range. | Here they go. | Long shot.
+fire = Battery's getting hit! | Incoming! Get down! | Ammo is burning! | Getting shelled!
+low = Battery's hurting. | Need repairs here. | Not much left. | We're beat up.
+ready = Battery's set up. | Guns are up. | Ready to shoot. | Ammo's loaded.
+lost = One gone. | They hit ours. | We're down another. | That hit somebody.
+rank = Good shooting pays. | We got noticed. | Nice shooting, team. | Guess we hit something.
 
 [coalition-heli]
 select = Rotors turning. | Fuel is good. | Helicopter crew here. | Hovering, all good. | Where to? | Airborne and ready. | Reading you fine. | Need us somewhere?
-move = Nose down, moving. | Hugging the ground. | Turning to your heading. | Staying low, going over. | Banking that way.
-attack = Lining up the run. | Rolling in on it. | Popping up to shoot. | Target below, firing. | Aiming the gun now.
-fire = Taking ground fire! | Losing control up here! | It's shaking apart!
+move = Nose down, moving. | Hugging the ground. | Banking that way. | Low and fast. | Swinging over. | Be there soon. | Copy, turning. | Flying over.
+attack = Target below. | Rolling in. | Rockets away. | Making a pass. | Nose on it. | Swinging in low. | Gun's on it. | Hitting it now.
+fire = Taking ground fire! | Losing control! | It's shaking apart! | We're hit!
+low = Barely flying. | Gotta set down. | Losing pressure. | She's hurting.
+ready = Ready for takeoff. | Blades are spinning. | Crew's strapped in. | Cleared to fly.
+lost = We lost somebody. | One just dropped. | Saw it go. | Didn't make it.
+rank = Earned our wings. | Nice. New rank. | Crew's getting good. | Good day's work.
 
 [coalition-jet]
-select = Wings level. | Radar is clear. | Pilot here. | Plenty of fuel left. | Systems all green.
-move = New heading, copy. | Full throttle. | Climbing and turning. | Flying there direct. | Course is set.
-attack = Locked, weapons away. | Going in fast. | Bay doors open. | One pass is enough. | Got a solid lock.
-fire = Missile on me, turning hard! | Can't shake this one! | Engine fire! Engine fire!
+select = Wings level. | Radar is clear. | Pilot here. | Systems all green. | Fuel's good. | I'm listening. | Ready up here. | Where next?
+move = New heading, copy. | Full throttle. | Climbing and turning. | Course is set. | Turning now. | Straight over. | Throttle's up. | Going fast.
+attack = Locked, weapons away. | Going in fast. | Bay doors open. | Solid lock. | One pass. | Diving on it. | Target's locked. | Weapon away.
+fire = Can't shake it! | Engine fire! | Missile on me! | I'm hit!
+low = Losing power. | Wing's torn up. | I'm limping here. | Need a runway.
+ready = Cleared for takeoff. | Engines are hot. | Strapped in. | On the runway.
+lost = Friendly's gone. | We're down one. | That's a loss. | Off the radar.
+rank = They promoted me. | Good flying pays. | New rank. Nice. | Feels good.
 
 [coalition-drone]
-select = Camera is live. | Operator here. | Signal is strong. | Controls feel good. | Show me where. | Sensors are running.
-move = Sliding over there. | Sending it over. | Steering it there. | New route, uploading. | Guiding it across. | Easing it forward.
-attack = Target marked. | Weapon is armed. | Locking on now. | Tracking it, firing. | Pulling the trigger. | Cleared to strike.
-fire = Losing the picture! | Link is breaking up! | Drone is taking hits!
+select = Operator here. | Signal is strong. | Show me where. | Sensors are running. | Link's good. | Screen's up. | Good picture. | Controls feel good.
+move = Sliding over there. | Sending it over. | Steering it there. | New route, uploading. | Guiding it across. | Easing it forward. | Route's in. | Going there.
+attack = Target marked. | Weapon is armed. | Locking on now. | Tracking it, firing. | Pulling the trigger. | Cleared to strike. | Sending it in. | On my screen.
+fire = Losing the picture! | Link's breaking up! | Taking hits! | It's getting shredded!
+low = It's limping. | Barely responding. | Sensors are dying. | Needs a technician.
+ready = It's online. | Link's up. | Booted up. | Checks are good.
+lost = One went dark. | Somebody's down. | We lost another. | Saw that.
+taken = Site's ours now. | Standing on it. | Area's secure. | Robot's got it.
+rank = Getting better. | Not bad, machine. | Nice, promoted. | It's learning.
 
 [coalition-ship]
-select = Bridge here. | All stations manned. | Helm is ready. | Decks are clear. | Radar is sweeping. | What's the plan?
-move = Ahead full. | Under way now. | Swinging the ship around. | Rudder over, turning. | Sailing there now.
-attack = Guns are on target. | Open fire, all weapons. | Turning to engage. | Battle stations, attacking. | Give them everything.
-fire = Damage control to stations! | We are taking water! | Fire below deck!
+select = Bridge here. | All stations manned. | Helm is ready. | Radar is sweeping. | What's the plan? | Captain's here. | Engines idling. | Waiting on orders.
+move = Ahead full. | Under way now. | Rudder over. | Sailing there now. | Making way. | New course set. | Helm's turning. | Bringing her around.
+attack = Turning to engage. | Give them everything. | Battle stations. | All weapons, go. | In range. | Commence firing. | Shots going out. | Guns on target.
+fire = Taking water! | Fire below deck! | Damage control! | Brace for impact!
+low = Barely afloat. | Need a dock. | We're listing. | Pumps struggling.
+ready = Ready for sea. | Lines are off. | All hands aboard. | Fueled and floating.
+lost = One's lost. | They got another. | We're one fewer. | That one's gone.
+rank = New rank aboard. | Crew did that. | Proud day aboard. | Good ship, this.
 
 # ---------------------------------------------------------------- China
+# Exact and collective: reports what is so, "we" before "I", no contractions.
 [meridian-announcer]
-start = Headquarters established. Build up first, then advance together. | All units report ready. Scout first, then strike in strength. | Operation begins. Expand the base and locate the enemy.
-base_attack = Enemy forces at our base. | Our buildings are being struck. | Hostile fire on the base.
-ally_attack = Ally under attack. Send support. | Our ally is taking fire and needs help. | Allied base hit. Move to assist.
-unit_lost = A unit has been lost. | One of ours has fallen. | Unit down, send a replacement. | Our casualties are rising.
-ready_inf = Infantry, armed and ready. | Squad assembled at the barracks. | Soldiers trained and equipped.
-ready_veh = Vehicle ready for service. | One vehicle delivered. | New vehicle, ready to drive. | Crew and vehicle standing by.
-ready_air = Aircraft ready on the runway. | One aircraft, fueled and inspected. | Airfield reports, aircraft standing by.
-ready_ship = A new vessel has joined the fleet. | Ship completed and manned. | Shipyard reports, one vessel ready.
-built = The work is finished. | A new facility has entered service. | Engineers report the building finished.
-built_power = Power plant in operation. | More power on the grid. | Generators running at full output.
-built_depot = Supply yard open. | New depot ready for deliveries. | Trucks can unload at the new yard.
-built_barracks = Barracks complete. | Infantry can now be trained. | Garrison building in service.
-built_factory = Factory complete. | Vehicle production can begin. | Assembly line is running.
-built_airfield = Airfield complete. | Runway open for aircraft. | Air base in service.
-built_tech = Design bureau open. | New designs can begin. | Advanced units can now be ordered.
-built_guard = Defenses manned and ready. | Guard position complete. | New strongpoint in place.
-built_super = Strategic weapon site complete. | Rocket complex finished and manned.
-building_lost = We have lost a building. | Building destroyed. | Damage report, one building gone.
-low_power = Electricity is short. Defenses are shutting down. | The power network cannot carry the load. | Not enough power. Production is slowing.
-no_funds = Not enough funds. | More funds are needed first. | We cannot pay for that yet.
-no_build = Cannot build there. | Site rejected. Choose another. | Ground unsuitable for construction.
-research = Research finished. | New technology ready for use. | Upgrade finished and in service. | Improved equipment is being issued.
-promotion = A unit has been commended and promoted. | Promotion confirmed for one unit. | Higher rank awarded in the field.
-super_ready = Strategic weapon ready. Select a target. | Launch crews ready. Name the target. | Our rockets are armed and waiting.
-super_enemy = The enemy has completed a strategic weapon. | They have a superweapon. Find and destroy it. | Warning, an enemy superweapon is complete.
-launch = The strike has been released. | Our weapons are in flight. | Rockets launched on your order.
-in_missile = Missiles approaching. Take cover. | Enemy missile launch confirmed. Take shelter. | Incoming missiles. Clear the area.
-in_bomber = Enemy bombers are approaching. Air defense, respond. | Bombers on the way. Leave the target area. | Air raid warning. Take shelter.
-in_hyper = Hypersonic weapon approaching. Impact in moments. | Incoming hypersonic strike. Take cover now.
-in_drones = Drone swarm approaching. Air defense, open fire. | Enemy drones in large numbers. | Many drones inbound. Watch the sky.
-in_airborne = Enemy airborne troops are landing. | Paratroopers overhead. Send infantry. | Hostile parachutes in the sky.
-in_guns = Heavy bombardment is coming down. Take shelter. | Artillery incoming. Move your units. | Enemy artillery is firing. Leave the area.
-derrick_taken = The oil well is under our control. | Oil well captured and pumping. | Another source of oil is ours.
-derrick_lost = An oil well has been taken from us. | Oil well lost. Income will fall. | We no longer hold the oil well.
-site_taken = Site secured. Keep it guarded. | A new site is under our control. | Strategic site captured.
-site_lost = A site has been taken from us. | The enemy has seized one of our sites. | Site lost. Prepare to retake it.
-upkeep = The army has outgrown its supply lines. | Supply cannot keep pace. Build more depots. | Too many units for our supplies.
-points_ours = Victory is near. Hold every site. | We lead on points. Protect our sites. | Our lead is nearly enough. Hold firm.
-points_theirs = Enemy near victory. Retake the sites. | Defeat is near. Capture more sites now. | Time is short. The enemy leads on points.
-hacked = Cyber attack on our network. | Our systems have been penetrated. | Network breached. Find the intruder.
-enemy_out = An enemy army has collapsed. | One opponent is defeated. | Enemy commander out of the battle.
-crate = Supply drop confirmed. Secure the crate. | Cargo parachute sighted. Reach it first. | Free supplies are landing. Collect them.
-victory = Victory is ours. Every unit did its part. | The operation has succeeded. Well done to all ranks. | Enemy resistance has ended. All units may stand down.
-defeat = The enemy has won. The operation is over. | We could not hold. Withdraw in good order. | Our defense is broken. Save what is left. | This battle is lost. Bring the crews home.
+start = The operation begins. | All units report ready. | Headquarters is established. | We begin together.
+victory = Victory is ours. | The operation has succeeded. | Enemy resistance has ended. | We have won together.
+defeat = The enemy has won. | We could not hold. | Our defense is broken. | Withdraw in good order.
+base_attack = Base under attack. | Our base is hit. | Hostile fire at base. | Enemy forces at our base. | Defend the base.
+ally_attack = Ally under attack. | Our ally needs support. | Allied base hit.
+building_lost = Building destroyed. | One building gone. | We have lost a building. | A structure has fallen.
+site_lost = Site lost. | The enemy holds our site. | A site was taken.
+derrick_lost = Oil well lost. | An oil well was taken. | The enemy has our well.
+low_power = Electricity is short. | Not enough power. | The network is overloaded. | We need more power.
+no_funds = Not enough funds. | We cannot pay yet. | Funds are short. | More funds are needed.
+no_build = Cannot build there. | Site rejected. | Ground unsuitable. | Choose another site.
+built_super = Rocket complex finished. | Strategic weapon site complete. | Our superweapon is built.
+super_ready = Strategic weapon ready. | Launch crews ready. | The rockets are armed.
+super_enemy = Enemy superweapon complete. | They have a superweapon. | Warning, enemy superweapon.
+launch = Rockets launched. | Strike released. | Our weapons are in flight.
+in_missile = Missiles approaching. | Enemy missile launch. | Incoming missiles.
+in_bomber = Enemy bombers approaching. | Bombers on the way. | Air raid warning.
+in_hyper = Hypersonic weapon approaching. | Impact in moments. | Fast missile. Take shelter.
+in_drones = Drone swarm approaching. | Enemy drones overhead. | Many drones inbound.
+in_airborne = Enemy paratroopers landing. | Paratroopers overhead. | Hostile parachutes.
+in_guns = Artillery incoming. | Enemy artillery firing. | Heavy bombardment.
+points_ours = Victory is near. | We are ahead on points. | Nearly won. Hold firm.
+points_theirs = Enemy near victory. | Defeat is near. | They are ahead on points.
+hacked = Network breached. | Cyber attack. | Intruder in our network.
+enemy_out = One opponent is defeated. | Enemy commander out. | An enemy army has collapsed.
+upkeep = Supply cannot keep pace. | The army is too large. | More depots are needed.
 
 [meridian-inf]
-select = Squad present. | In formation. | Rifles loaded. | Everyone accounted for. | Infantry, standing by. | Awaiting your signal.
-move = Advancing together. | Squad on the march. | Forward, keep together. | Moving, keep your spacing. | Going there on foot.
-attack = Concentrate your fire. | Pressing the attack. | Squad, open fire. | Target understood, firing. | Assault team, go in.
-fire = We cannot raise our heads! | Send armor to us! | Casualties, we need support!
+select = Squad present. | In formation. | Rifles loaded. | Everyone accounted for. | Infantry, standing by. | Awaiting your signal. | We are ready. | Orders, please.
+move = Advancing together. | Squad, forward. | Keep your spacing. | Understood, moving. | Marching there. | We are going. | On foot. | Route confirmed.
+attack = Concentrate your fire. | Pressing the attack. | Squad, open fire. | Target understood. | Fire together. | Attack as one. | Enemy sighted. | Strike now.
+fire = Casualties! | We are pinned! | Send support! | Heavy fire here!
+low = Strength is low. | Many are hurt. | We must recover. | Medic, please.
+ready = Squad assembled. | Trained and equipped. | New squad present. | Joining the line. | Infantry, reporting.
+lost = One has fallen. | Fill the gap. | Casualty confirmed. | Losses reported. | They are gone.
+taken = Position secured. | Under our control. | Area held. | Guards posted.
+rank = Promotion received. | Squad honored. | We will improve. | Thank you.
 
 [meridian-sniper]
-select = I am watching. | Marksman in place. | Concealed and ready. | Scope is clear. | Nothing has moved. | Which target? | Indicate the position.
-move = Changing position. | Moving to better ground. | Keeping low, going there. | Slowly, out of sight. | Packing up the rifle.
-attack = Target chosen. | Breathing out. Firing. | Distance measured, firing. | Taking the shot. | Firing from cover.
-fire = My position is known! | I must withdraw! | No cover left here!
+select = I am watching. | Marksman in place. | Concealed and ready. | Scope is clear. | Nothing has moved. | Which target? | Indicate the position. | Quiet here.
+move = Changing position. | Keeping low. | Slowly, quietly. | Without a sound. | Staying hidden. | Rifle packed. | Going there carefully. | New position chosen.
+attack = Target chosen. | Taking the shot. | Firing from cover. | Distance measured. | Breathing out. | One round. | In the scope. | Aim is good.
+fire = Position discovered! | I must withdraw! | No cover left! | They found me!
+low = I am hurt. | My hands shake. | Medic needed. | Aim is failing.
+ready = Marksman reporting. | Rifle calibrated. | Eyes are rested. | Ready to observe.
+lost = I saw it. | One is gone. | Another fell. | A loss here.
+taken = Quietly taken. | Nobody remains. | Place secured. | I hold it.
+rank = Patience was rewarded. | I am honored. | A higher rank. | Precision counts.
 
 [meridian-eng]
-select = Construction team ready. | Show us the plan. | Machinery is running. | Engineers present. | What comes next?
-move = Bringing the machinery. | Going to the site. | On our way there. | Driving over now. | Equipment is rolling.
-work = Laying the foundation. | Work has begun. | Starting the job now.
-fire = We need protection here! | Workers are in danger! | Machines are taking hits!
+select = Team ready. | Show us the plan. | Machinery is running. | Engineers present. | What comes next? | Tools prepared. | We can begin. | Which site?
+move = Bringing the machinery. | Driving over now. | Equipment is rolling. | To the site. | Team relocating. | Site confirmed. | Coming now. | Moving the equipment.
+work = Work has begun. | Following the plan. | Team, begin. | We start here. | Plan received. | To work.
+fire = We need protection! | Workers in danger! | Machine damaged! | Take cover!
+low = Repairs required. | Damage is serious. | Machinery damaged. | Work is unsafe.
+ready = Engineers reporting. | Machinery delivered. | Team assembled. | Assign a site.
+lost = Someone was hit. | One lost. | We mourn. | Work continues.
+rank = Team promoted. | Work recognized. | Higher standards now. | We are grateful.
+built = Construction complete. | Built to plan. | Open for service. | Inspected and approved. | Work finished. | Another task complete.
+built_power = Power connected. | Generators are running. | Current is stable. | Voltage normal.
+built_depot = Supply yard open. | Depot complete. | Trucks may unload. | Shelves are ready.
+built_barracks = Garrison complete. | Quarters are ready. | Doors are open. | Beds in place.
+built_factory = Factory complete. | Assembly line running. | Production may begin. | Machines are installed.
+built_airfield = Runway open. | Air base complete. | Aircraft may land. | Hangars are ready.
+built_tech = Design bureau open. | Laboratories complete. | Research may begin. | Computers running.
+built_guard = Guard position complete. | Defenses manned. | Strongpoint in place. | Sector protected.
 
 [meridian-veh]
-select = Vehicle crew ready. | Column in good order. | Engine running. | Radio check, all clear. | Ready to drive.
-move = Rolling with the column. | Road is clear. Moving. | Vehicle moving. | Driving to the marker. | Increasing speed.
-attack = Turret on target. | Opening fire. | Crew, engage. | Gunner, short bursts. | Rounds going out. | Halt and shoot.
-fire = The vehicle is damaged! | Armor plate is failing! | Engine hit, losing speed!
+select = Vehicle crew ready. | Engine running. | Ready to drive. | Crew listening. | All inspected. | Name the route. | Column ready. | Radio clear.
+move = Vehicle moving. | Increasing speed. | Road is clear. | Following the route. | Crew, forward. | Setting out. | Destination noted. | Moving in order.
+attack = Turret on target. | Opening fire. | Crew, engage. | Gunner, short bursts. | Rounds going out. | Halt and shoot. | Target in range. | We attack.
+fire = Vehicle damaged! | Armor is failing! | Engine hit! | Taking fire!
+low = Workshop needed. | Systems are failing. | Barely moving. | We need parts.
+ready = Vehicle delivered. | Ready for service. | Factory tested. | Fuel is full. | Crew complete.
+lost = They hit another. | One destroyed. | Loss confirmed. | We drive on.
+rank = Crew commended. | We drive better. | Commendation received. | Promotion confirmed.
 
 [meridian-tank]
-select = Tank company here. | Heavy armor, in line. | The gun is loaded. | Gunner in position. | Turret is ready.
-move = Tanks, forward. | Advancing in line. | Heavy armor coming through. | Driver, begin the advance. | Steady speed, no gaps.
-attack = Main gun, fire. | Shell loaded, firing. | Tanks, fire together. | Gunner, take aim. | Crush that position.
-fire = The turret is hit! | Front armor is cracking! | Track is damaged!
+select = Tank company here. | Gunner in position. | Turret is ready. | Gun loaded. | Armor in line. | Commander ready. | Ready to advance. | Name the objective.
+move = Tanks, forward. | Advancing in line. | Steady speed. | Driver, begin. | No gaps. | Armor moving. | Holding formation. | Straight ahead.
+attack = Main gun, fire. | Shell loaded, firing. | Tanks, fire together. | Gunner, take aim. | Crush that position. | Range set. | Fire at will. | Load again.
+fire = Turret hit! | Armor is cracking! | Track is damaged! | Crew, stay calm!
+low = Armor nearly gone. | Gun still works. | Heavy damage aboard. | Tank needs repair.
+ready = Tank delivered. | Tracks tested. | Full ammunition load. | Heavy armor, reporting. | Crew trained.
+lost = Another is gone. | One of ours. | We remember them. | Hold the line.
+rank = Experience counts. | Crew honored. | Higher rank confirmed. | A veteran crew.
 
 [meridian-arty]
-select = Artillery brigade ready. | Fire control here. | Coordinates, please. | Ammunition is stacked. | Calculations finished.
-move = Moving the battery. | Relocating to new ground. | Packed up, driving off. | New position received. | Careful, ammunition aboard.
-attack = Salvo released. | Coordinates received, firing. | Shelling that area now. | Full battery, fire. | Elevation set, launching.
-fire = Ammunition is burning! | They have found our guns! | We cannot move in time!
+select = Artillery ready. | Fire control here. | Coordinates, please. | Ammunition is stacked. | Calculations finished. | Battery listening. | We await targets. | All guns level.
+move = Moving the battery. | New position received. | Ammunition aboard. | Battery relocating. | Packed and moving. | Driving slowly. | Next firing point. | Position noted.
+attack = Salvo released. | Full battery, fire. | Coordinates received. | Elevation set. | Shells in flight. | Firing in sequence. | Bombardment begins. | Area confirmed.
+fire = Ammunition is burning! | Guns discovered! | Enemy shells! | Move the battery!
+low = Firing is difficult. | Equipment is failing. | Battery badly damaged. | Technicians needed.
+ready = Battery assembled. | Guns calibrated. | Ready to fire. | Crews in place.
+lost = One position lost. | They hit one. | Several have fallen. | Strength reduced.
+rank = Accuracy was noted. | Rank received. | Precise work. | Battery commended.
 
 [meridian-heli]
-select = Helicopter crew ready. | Rotor speed is good. | Both pilots are ready. | Hovering and waiting. | Airborne and steady.
-move = Staying low. | Changing heading. | Helicopter moving. | Straight there, low altitude. | Banking toward it now.
-attack = Beginning the attack run. | Rockets on that target. | We see it. Attacking. | Coming in low. | Cannon firing.
-fire = Pulling away, damaged! | Rotor is damaged! | Losing height quickly!
+select = Flight crew here. | Hovering and waiting. | Airborne and steady. | Altitude is stable. | Instruments normal. | Direction, please. | Good view here. | Pilots ready.
+move = Changing heading. | Direct route. | Proceeding. | Heading confirmed. | Flying over there. | New direction set. | Turning gently. | Straight across.
+attack = Coming in low. | Cannon firing. | Rockets released. | Beginning the attack. | We see it. | Descending on it. | Attack angle good. | Target below us.
+fire = Pulling away! | Losing height! | We are hit! | Ground fire, climb!
+low = Losing lift. | We should land. | Flight is unstable. | Controls are damaged.
+ready = Preflight complete. | Crew aboard. | Ready to rise. | Departing now.
+lost = One went down. | We lost contact. | Someone is missing. | They fell.
+rank = A good flight. | Flight crew promoted. | Skill noted. | Duty accepted.
 
 [meridian-jet]
 select = Fighter ready. | Pilot listening. | Radar is searching. | Holding altitude. | Fuel is sufficient. | Still on patrol. | Controls respond well. | Which sector?
-move = Flying there now. | Wingman, follow me. | New course accepted. | Climbing to altitude. | Direct course, no delay.
-attack = Target locked. | Releasing weapons. | Closing for the attack. | Weapon armed, firing. | Enemy ahead, engaging.
-fire = Missile warning! Evading! | Losing engine power! | Flares out, still being followed!
+move = Flying there now. | New course accepted. | Climbing to altitude. | Direct course. | Speed increasing. | Banking over. | Course corrected. | Sector understood.
+attack = Target locked. | Releasing weapons. | Weapon armed, firing. | Enemy ahead, engaging. | Lock is stable. | Attack run begins. | One pass only. | Missile guided.
+fire = Missile warning! Evading! | Losing engine power! | Flares released! | Enemy lock!
+low = Engine damaged. | Fuel is leaking. | I must land. | Wing surface damaged.
+ready = Fighter fueled. | Runway is clear. | Awaiting takeoff. | Pilot aboard.
+lost = Signal gone. | Formation reduced. | One disappeared. | Another is down.
+rank = Pilot promoted. | Skill improves. | New insignia received. | Thank you, command.
 
 [meridian-drone]
-select = Control station here. | The picture is clear. | Program is loaded. | All sensors working. | Ready for instructions.
-move = Sending it over there. | New route uploaded. | Changing patrol area. | Drone is moving. | Coordinates entered.
-attack = Guiding it in. | Attack program started. | On my screen, attacking. | Drone, begin the attack. | Marked on camera, striking.
-fire = The link is unstable! | Drone is taking damage! | Camera is going dark!
+select = Control station here. | Picture clear. | Program is loaded. | All sensors working. | Ready for instructions. | Signal stable. | Operator present. | Awaiting input.
+move = New route uploaded. | Changing patrol area. | Drone is moving. | Coordinates entered. | Command sent. | Unit repositioning. | Guiding it there. | Program updated.
+attack = Guiding it in. | Attack program started. | Target on camera. | Strike authorized. | Weapon selected. | Engagement confirmed. | Executing now. | Drone, begin.
+fire = Link unstable! | Drone damaged! | Camera failing! | Signal is failing!
+low = Response is slow. | It needs maintenance. | Functions are limited. | Drone badly damaged.
+ready = System initialized. | Drone activated. | Link established. | Tests passed.
+lost = Signal ended. | Another is offline. | One fewer now. | Loss registered.
+rank = Performance improved. | The program learns. | Operator promoted. | Results were noted.
 
 [meridian-ship]
-select = Captain speaking. | Engines ready. | Charts are ready. | Ready to sail. | Vessel in position. | Bridge, awaiting orders. | Name the destination.
-move = Setting the new course. | Turning the ship around. | Engines, ahead. | Ship under way. | Making full speed.
-attack = Missiles ready, launching. | All batteries, engage. | Enemy located, attacking. | Aim confirmed, firing. | Full salvo, now.
-fire = The hull is breached! | Fire on the main deck! | Steering does not respond!
+select = Captain speaking. | Engines ready. | Charts are ready. | Ready to sail. | Vessel in position. | Bridge, awaiting orders. | Name the destination. | Full crew present.
+move = Engines, ahead. | Ship under way. | Making full speed. | Course is plotted. | Helm, steady. | Turning the ship. | Destination set. | Proceeding by sea.
+attack = Missiles launching. | All batteries, engage. | Enemy located. | Aim confirmed. | Full salvo. | Weapons, fire. | Within range. | Engaging the enemy.
+fire = Hull breached! | Steering failed! | Fire on deck! | Water is rising!
+low = Hull is weak. | Pumps are working. | Speed is reduced. | Harbor needed.
+ready = Vessel commissioned. | Crew has boarded. | Harbor cleared. | Joining the fleet.
+lost = Another is lost. | We salute them. | Contact lost. | Fewer of us.
+rank = Ship commended. | A proud crew. | Captain promoted. | Service recognized.
 
 # ---------------------------------------------------------------- Ashfall Front
+# Hurried and close to the ground: neighbours talking, no ranks, no big words.
 [ashfall-announcer]
-start = Time to work. Scrap first, then fighters, then the enemy. | The enemy is out there. Get building, and find them first. | Everyone is ready. Move quickly, and never stand in the open.
-base_attack = The base is under attack. | They are hitting our buildings. Drive them out. | Fighting at the base. Hold them off.
-ally_attack = Friends under attack. Send what you can. | An ally is taking fire. Go and help. | Allied base is being hit. They need us.
-unit_lost = They got one of ours. | One of us is gone. | Another of ours is down.
-ready_inf = New volunteers, armed and waiting. | Another team is ready. | More fighters have joined us.
-ready_veh = Vehicle ready, engine running. | The mechanics finished a vehicle. | Machine fixed, fueled and ready.
-ready_air = Drone is ready to fly. | New drone, battery full. | Another drone, ready to launch. | Fresh drone, good signal.
-ready_ship = Boat is ready at the dock. | New boat in the water. | Another boat is fueled and ready.
-built = Building is finished. | Another building is standing. | New place, up and running. | Walls and roof are done.
-built_depot = Scrap market is open. | Our trucks have a new market. | New market, ready for scrap.
-built_barracks = Hideout is ready. | We can train fighters here now. | New hideout, open for volunteers.
-built_factory = Chop shop is open. | Cars and trucks can be built now. | The mechanics have their shop.
-built_tech = Drone workshop is ready. | Now we can build drones. | The workshop is wired and working.
-built_guard = Defenses are up. | One more gun watching the base. | New position, dug in and manned.
-built_super = Swarm foundry is standing. Guard it well. | We finished the swarm foundry. Drones are loading.
-building_lost = They knocked down one of our buildings. | One of our buildings is gone. | We lost a building.
-no_funds = Money is short. | Find the money first. | We cannot buy that. | That price is too high.
-no_build = Not there. The ground is bad. | Nobody can build there. | Try another place.
-research = The workshop has something new. | Upgrade finished, and it works. | Our gear just got better.
-promotion = Promotion earned. They fight harder now. | One of ours is a veteran now. | Somebody fought well, and got promoted.
-super_ready = The drones are fueled. Name the place. | Swarm is ready to launch. | Big strike ready. Pick a target.
-super_enemy = They have a superweapon. Bring it down. | Enemy superweapon is up. Find it quickly. | Superweapon in enemy hands. Hit it first.
-launch = Our drones are on the way. | Launch is good. Watch them land. | Sent. They will hear it soon.
-in_missile = Missiles coming. Into the tunnels. | Enemy launch. Get under cover. | They are firing missiles. Get down.
-in_bomber = Bombers overhead. Scatter. | Enemy bombers on the way. Spread out. | Planes coming in. Get out of the open.
-in_hyper = Fast missile coming. Get down now. | Missile, seconds away. Take cover.
-in_drones = The sky is full of drones. Shoot them down. | Drones coming in. Every gun, look up. | Enemy swarm on the way. Start shooting.
-in_airborne = Parachutes. They are landing on us. | Enemy soldiers are dropping in. | Planes are dropping troops. Go and stop them.
-in_guns = Shells on the way. Get below. | Enemy guns are on us. Hide. | Artillery coming in. Move out of there.
-derrick_taken = Oil well captured. Keep it safe. | That oil belongs to us now. | One more well in our hands.
-derrick_lost = They have stolen a well. | Well lost. Go and get it back. | The enemy holds one of our wells.
-site_taken = Site taken. Hold on to it. | We took it. The site is ours. | Another site belongs to us.
-site_lost = They pushed us off a site. | Site lost. Get it back, quickly. | The enemy sits on our site.
-upkeep = Too many mouths, not enough supply. | Army is too big. Build more markets. | Supply is short. This army costs too much.
-points_ours = We have nearly won. Keep the sites. | Nearly there. Do not lose ground now. | Just a little longer, and we win.
-points_theirs = They are close to winning. Take their sites. | Enemy is about to win. Stop them now. | Time is nearly up. Go take a site.
-hacked = They have hacked one of ours. | Our machines are being hacked. Cut them off. | Enemy hackers are at work. Find them.
-enemy_out = One enemy has packed up and gone. | Enemy army finished. Keep going. | We broke one of them. Keep pushing.
-crate = Supply drop coming down. Get there first. | Crate falling. Somebody run for it. | Free supplies on the way down. Grab them.
-victory = We have won. Tell everyone to come home. | Victory. Put out the fires, and sleep. | They are beaten, and we are still here.
-defeat = We have lost. Save whoever you can. | The fight is lost. Take to the tunnels. | Too many of them. Leave everything, and run. | They beat us. Hide, and stay alive.
+start = Time to work. | Everyone is ready. | Get building. Stay hidden. | The enemy is out there.
+victory = We have won. Come home. | They are beaten. | Victory. We are still here. | It is over. We won.
+defeat = We have lost. Run. | They beat us. Hide. | The fight is lost. | There are too many. Go.
+base_attack = The base is under attack. | Fighting at the base. | They hit our base. | Base in trouble. | Enemies at our door.
+ally_attack = Friends under attack. | An ally needs help. | Our friends are hit.
+building_lost = We lost a building. | A building is gone. | They knocked down a building. | One building less.
+site_lost = Site lost. | They took our site. | We lost a site.
+derrick_lost = Oil well lost. | They stole an oil well. | One well is gone.
+no_funds = Money is short. | We cannot buy that. | Find the money first. | Too expensive.
+no_build = Not there. | Nobody can build there. | Try another place. | Bad ground.
+built_super = Swarm foundry is ready. | The foundry is standing. | We finished the foundry.
+super_ready = Swarm is ready. | Drones are fueled. | Big strike ready.
+super_enemy = They have a superweapon. | Enemy superweapon is up. | A superweapon. Find it.
+launch = Our swarm is away. | The drones are flying. | Sent. Watch them land.
+in_missile = Missiles coming. | Enemy missiles. Get down. | They fired missiles.
+in_bomber = Bombers overhead. | Enemy bombers. Scatter. | Planes coming in.
+in_hyper = Fast missile. Get down. | Missile, seconds away. | No time. Take cover.
+in_drones = Drones coming in. | Enemy swarm. Look up. | Their drones are here.
+in_airborne = Parachutes overhead. | Soldiers dropping in. | They are landing troops.
+in_guns = Shells coming. Get below. | Enemy guns are firing. | Artillery. Move.
+points_ours = Nearly there. | We have nearly won. | Just a little longer.
+points_theirs = They are nearly winning. | Time is nearly up. | Enemy has almost won.
+hacked = They are hacking us. | Enemy hackers. | Somebody is in our machines.
+enemy_out = One enemy is finished. | Enemy army gone. | We broke one of them.
+upkeep = Supply is short. | Army is too big. | Too many mouths to feed.
 
 [ashfall-inf]
 select = We are here. | Who needs us? | Ready to go. | Yes, tell us. | Boots are on. | Weapons in hand. | Just say where. | Up and waiting.
-move = Going now, stay together. | On foot, quickly. | Keep low and move. | Moving, eyes open. | Quick and quiet.
-attack = Hit them, then vanish. | Going in shooting. | Get closer, then fire. | We see them, attacking. | Run at them, now.
-fire = They have us trapped! | Too much fire! | Get back, get back!
+move = On foot, quickly. | Eyes open. | Quick and quiet. | Go, go. | Keep low. | Come on. | Stay together. | Run now.
+attack = Going in shooting. | Hit and run. | Get closer. | Rush in. | Shoot, shoot. | All together. | From both sides. | That one, quick.
+fire = We are trapped! | Too much fire! | Get back! | Stay down!
+low = We are bleeding. | Need bandages. | Let us rest. | Few left.
+ready = We can fight. | New people here. | Just joined. | Give me something. | Came to help.
+lost = One fell. | They killed one. | Do not stop. | Another dead. | Keep going.
+taken = Got this one. | Ours now. | Dig in here. | We keep this.
+rank = We learned something. | Veterans now. | They trust us. | Still alive.
 
 [ashfall-sniper]
-select = Watching and waiting. | Still hidden. | Rifle is ready. | Quiet so far. | Right here, listening.
-move = Soft steps, moving. | Finding a better spot. | Slipping over there. | Going around them. | Slow and careful.
-attack = Lining it up. | Aiming now. | I have that one. | Got a clear line. | Easy now, firing.
-fire = They saw the flash! | I have been spotted! | Need cover, right now!
+select = Watching and waiting. | Still hidden. | Rifle is ready. | Quiet so far. | Right here, listening. | Show me one. | I see far. | Who is it?
+move = Soft steps. | Slipping over there. | Going around them. | Slow and careful. | Nobody hears me. | Climbing over. | A better spot. | Crouching low.
+attack = Lining it up. | Aiming now. | That one. | Easy now. | Just one shot. | Clear line. | Slow breath. | Right there.
+fire = They saw me! | I am spotted! | Need cover, now! | Run, run!
+low = I am hit. | Cannot see. | Bad arm. | Bandage, please.
+ready = I shoot straight. | Got my rifle. | Where to hide? | Good eyes.
+lost = Poor soul. | I saw. | One down. | They got somebody.
+taken = Nobody home. | I have it. | Place is ours. | Empty. Ours.
+rank = They noticed me. | Steadier now. | Better rifle? | I never rush.
 
 [ashfall-eng]
-select = What do we build? | My hands are free. | Shovels ready. | Tools are here. | Need something fixed?
-move = Carrying the tools over. | Walking over now. | Grabbing my bag, going. | Coming, one moment. | Yes, heading over.
-work = Start digging. | Stones first, then walls. | This will hold.
-fire = Leave the tools, run! | Somebody cover me! | This is not safe!
+select = What do we build? | Hands free. | Shovels ready. | Tools are here. | Need something fixed? | Worker here. | Point at it. | I can build.
+move = Walking over now. | One moment. | Yes, going. | Taking my tools. | Quick, quick. | Wait for me. | There? Fine. | Short walk.
+work = This will hold. | Let me work. | Quick job. | I know how. | Hand me that. | Hammer, please.
+fire = Leave everything! | Somebody cover me! | Not safe! | They are shooting!
+low = I am hurt. | Need a doctor. | Must sit down. | Hardly standing.
+ready = New worker here. | Got a shovel? | Brought a hammer. | Where to dig?
+lost = Not again. | They shot someone. | We lost someone. | Keep working.
+taken = All ours. | I claimed it. | Keep out. | Flag up.
+rank = Somebody noticed. | I work faster. | Foreman now. | Good hands.
+built = It stands. | Walls are up. | Done, come in. | Good enough. | Finished. Next? | That will hold.
+built_depot = Market is open. | Scrap goes here. | Bring the trucks. | Stalls are up.
+built_barracks = Hideout is ready. | Beds for everyone. | Roof is on. | Sleep here.
+built_factory = Shop is open. | Garage is ready. | Welder is working. | Bring the cars.
+built_tech = Workshop is ready. | Wires connected. | Drones, next. | Benches are up.
+built_guard = Defenses are up. | Dug in deep. | Good cover. | Let them come.
 
 [ashfall-veh]
-select = Motor is running. | Driver here. | Keys are in. | Road looks open. | Need a driver? | Fuel is fine. | Behind the wheel.
-move = Hold tight. | On the road, going. | Foot is down. | Taking the short way. | Wheels are turning.
-attack = Shoot while we drive. | Gunner, that one there. | Straight at them. | Circle round and fire. | Chasing them down.
-fire = Tires are gone! | Gunner is hit, go! | Cannot take much more!
+select = Motor is running. | Driver here. | Keys are in. | Road looks open. | Need a driver? | Fuel is fine. | Behind the wheel. | Jump in.
+move = Hold tight. | Foot is down. | Wheels turning. | Short cut. | Going, going. | Move, move. | On the road. | Fast, fast.
+attack = Straight at them. | Chasing them down. | Drive and shoot. | Gunner, that one. | Round the side. | Swing past them. | Keep shooting. | Full speed, fire.
+fire = Tires are gone! | Gunner is hit! | Glass everywhere! | Drive, drive!
+low = It hardly moves. | Engine is coughing. | Held by tape. | Needs the mechanic.
+ready = Get in. | Full tank. | Patched and running. | It starts, mostly. | Fresh paint.
+lost = They hit another. | Keep driving. | Somebody got hit. | Look ahead.
+rank = Better driver now. | Good run, that. | Not bad for scrap. | Fast crew.
 
 [ashfall-tank]
-select = Crew is inside. | Tank crew, listening. | Gun is loaded. | Tracks are holding. | Plenty of shells left.
-move = Mind the tracks. | Grinding forward. | Tank coming through. | Engine up, moving out. | Make room for us.
-attack = Load, and fire. | Right in the side. | One good shot. | Turning the turret. | Closer, then shoot.
-fire = The old steel is cracking! | We are burning! | Go back, go back!
+select = Crew is inside. | Still listening. | Gun is loaded. | Tracks are holding. | Enough shells. | Old, but ready. | Hatch open. | Tell the driver.
+move = Mind the tracks. | Grinding forward. | Coming through. | Make room. | Slowly, slowly. | Push it. | It still moves. | Here we go.
+attack = Load. Fire. | One good shot. | Turning the turret. | Wait. Now. | Big gun, go. | Shell in. | Hit the side. | Knock it over.
+fire = We are burning! | Go back! | Steel is cracking! | Tracks are hit!
+low = Holes everywhere. | Need a welder. | Engine is dying. | Leaking oil.
+ready = It runs. | Shells are inside. | Old tank, new crew. | Finally started.
+lost = One more gone. | Not them too. | They took one. | Fewer now.
+rank = Nobody laughs now. | Good crew. | We earned this. | Real tankers.
 
 [ashfall-arty]
-select = Loaded and aimed. | How far this time? | Where shall it land? | Sights are set. | Angle looks right.
-move = New firing spot, going. | Dragging it over. | Careful, it is loaded. | Moving the launcher. | Steady, no bumps.
-attack = Fire, then leave. | Down on their heads. | Ears covered, launching. | Range is set, firing. | Rounds going over.
-fire = They are shooting back! | Leave it all, move! | Spotted, pack it up!
+select = Loaded and aimed. | How far? | Land it where? | Sights are set. | Angle looks right. | Name a place. | Far away? | Long reach.
+move = Dragging it over. | Moving the launcher. | No bumps. | New spot. | Careful, loaded. | Pack it up. | Lift and go. | Hurry, hurry.
+attack = Fire, then leave. | Rounds going over. | Ears covered. | Range is set. | Down on them. | All of it. | One after another. | Sending it high.
+fire = They shoot back! | Leave it, move! | Spotted! Move! | Shells on us!
+low = Crew is hurt. | Launcher is bent. | Hands are burned. | Might blow up.
+ready = Launcher ready. | Brought shells. | Set up, waiting. | Homemade. Good.
+lost = That took one. | They found one. | Lost another. | Somebody is gone.
+taken = Set up here. | Good spot, ours. | We stay here. | Ours to keep.
+rank = We hit things. | Proper gunners now. | Better aim now. | Well done, us.
 
 [ashfall-drone]
-select = Goggles on. | Battery is charged. | Drone is up. | No static, all clear. | Motors are humming.
-move = Flying low. | Over the walls. | Watch it go. | Taking it over there. | Steering that way.
-attack = Diving straight down. | Straight into it. | Nose down, hard. | Down it goes. | Closing, almost there.
-fire = It is falling apart! | Picture is breaking up! | Controls are fighting me!
+select = Goggles on. | Battery charged. | Drone is up. | Motors humming. | Good signal. | Steady hands. | Wires checked. | No static.
+move = Flying low. | Over the walls. | Watch it go. | Steering that way. | There it goes. | Quick turn. | Buzzing over. | Higher, higher.
+attack = Diving straight down. | Straight into it. | Hard down. | Down it goes. | Nearly on it. | Found them. | Dropping it. | Dead center.
+fire = Falling apart! | Picture is going! | No control! | Losing it!
+low = It wobbles. | Motor is smoking. | Taped together. | Signal keeps dropping.
+ready = It flies. | Fresh battery. | Soldered and ready. | Signal is good.
+lost = One went quiet. | I watched that. | Lost a friend. | Saw one down.
+rank = Better hands. | Smooth flying. | I barely crash. | Getting steadier.
 
 [ashfall-ship]
-select = At the helm. | The boat is ready. | Motor is warm. | Ropes are off. | Need a boat?
-move = Out across the water. | Running with the tide. | Turning over there. | Untied and going. | Clear water, going.
-attack = Turn us toward them. | Fire from the deck. | Aim at the waterline. | Closing in, guns ready. | Sweep in and shoot.
-fire = We are taking on water! | Hull is splitting! | They have us surrounded!
+select = At the helm. | Boat is ready. | Motor is warm. | Ropes are off. | Need a boat? | Which shore? | Everyone aboard. | Point somewhere.
+move = Untied and going. | Clear water. | Turning over there. | Over the waves. | Motor up. | Out we go. | Cutting across. | Hang on.
+attack = Deck, fire. | Sweep in. | Bring us nearer. | Turn and shoot. | Guns, now. | Hit and turn. | Everything we have. | Straight in.
+fire = Hull is splitting! | All around us! | Water coming in! | Bail, bail!
+low = Keep bailing. | We hardly float. | Need a patch. | More holes than hull.
+ready = She floats. | Boat is in. | Fuel aboard. | Motor works.
+lost = They are gone. | Old friends, gone. | Good people lost. | Somebody is missing.
+rank = Real sailors now. | Call me captain. | Good catch. | Still afloat.
 
 # ---------------------------------------------------------------- United Kingdom
+# Understated and dry: polite, never raised, says less than it means.
 [uk-announcer]
-start = You have command. Look after our people, and good luck. | Forces are in place. Look carefully before you move. | All quiet for now. Let us use the time well.
-base_attack = Base under attack. | They are hitting our base. | Enemy fire on the base.
-ally_attack = Our allies need help. They are under attack. | Allied base taking fire. Send what you can. | Friends in trouble. Their base is being hit.
-unit_lost = We have lost a unit. | One of ours is gone. | Unit down. Mind the others. | Losses are mounting.
-ready_inf = Infantry ready. | Fresh troops at the barracks. | Soldiers trained and waiting. | Another team for the front. | More infantry for you.
-ready_veh = Vehicle ready. | New vehicle, fuelled up. | Crew aboard, vehicle waiting. | Another vehicle for you.
-ready_air = Aircraft ready. | Fuelled and cleared to fly. | New aircraft at the airfield.
-ready_ship = Ship ready to sail. | New vessel afloat. | Another ship, with the crew aboard.
-built = Building complete. | Construction finished. | New building, up and running.
-built_power = Power station running. | More power for the base. | The generators are on.
-built_depot = Supply depot ready. | We can support a larger army. | More supplies can come in.
-built_barracks = Barracks ready. | Infantry training can begin. | We can train soldiers now.
-built_factory = Factory ready. | We can build vehicles now. | The production line is running.
-built_airfield = Airfield ready. | The runway is open. | We can fly from here now.
-built_tech = Laboratory ready. | We can order advanced equipment now. | The scientists have moved in.
-built_guard = Defences ready. | That side is covered now. | One more position guarded.
-built_super = Strike centre complete. It needs time to charge. | Strategic weapon in place. Keep it safe.
-building_lost = Building lost. | They have destroyed a building. | We could not save that building.
-low_power = Power is low. Production is slowing. | Not enough power. Build another power station. | Defences are down. They have no power.
-no_funds = We cannot afford that at present. | Money is a little short. | Too expensive for now.
-no_build = Unsuitable ground, I am afraid. | We cannot build there. | That site will not do. | Not there. Try another spot.
-research = Upgrade finished, and already in use. | That is the research finished. | New technology is ready.
-promotion = Promotion confirmed, and well deserved. | Well fought. That unit is promoted. | New rank for one of ours.
-super_ready = Strategic strike is ready. | Cruise missiles ready. Choose the target carefully. | The strike aircraft are waiting for a target.
-super_enemy = The enemy has a strategic weapon. That must go. | Enemy superweapon built. Find it and destroy it. | Warning. They have a superweapon now.
-launch = Strike is away. | Launch confirmed. Keep well clear. | Weapons released. Watch the target.
-in_missile = Missiles inbound. Everyone into cover. | Enemy missiles in the air. Get down. | They have fired missiles at us.
-in_bomber = Hostile bombers approaching. Clear the area. | Enemy bombers overhead. Take cover. | Air raid. Get everyone out of there.
-in_hyper = Hypersonic missile inbound. Brace, brace. | Very fast missile coming in. Seconds left.
-in_drones = Drones inbound. A great many of them. | Enemy drones approaching. Air defences, open fire. | A swarm of drones is coming in.
-in_airborne = Enemy parachutists. They are landing now. | Parachutes overhead. Meet them on the ground. | They are dropping troops on us.
-in_guns = Incoming artillery. Heads down. | Shells coming in. Take cover. | Enemy guns are firing at us.
-derrick_taken = The well is ours. | Oil well captured and secure. | Another oil well for us.
-derrick_lost = We have lost an oil well. | They have taken one of our wells. | One of our wells is in enemy hands.
-site_taken = Site captured and secure. | Another strategic site is ours. | We have the site. Do hold on to it.
-site_lost = We have lost a strategic site. | They have taken one of our sites. | The enemy is on our site. Drive them off.
-upkeep = Supplies are stretched. We need another depot. | Too many troops for our supplies. | Our army has outgrown its supplies.
-points_ours = We are close to winning. Hold the sites. | Victory is near. Keep what we have. | Nearly there. Give up no ground.
-points_theirs = The enemy is close to winning. Take their sites. | They are nearly there. Stop them now. | We are running out of time. Capture a site.
-hacked = We are being hacked. Find the hacker. | Enemy hacker at work. Stop them quickly. | Intruder in our systems.
-enemy_out = Enemy commander defeated. | One opponent has left the field. | That is one enemy fewer.
-crate = Supply drop coming down. | Free supplies, if we are quick. | Parachute with supplies. Send someone.
-victory = We have won. Very well done, everyone. | Enemy defeated. You can all breathe again. | That is victory. Thank you, all of you.
-defeat = We have lost. Bring them home. | The battle is lost. Get everyone out. | Defeated, I am afraid. Save whoever you can.
+start = You have command. | Forces are in place. | All quiet, for now. | Right. Shall we begin?
+victory = We have won. | That is victory. | Enemy defeated. Well done. | It is over. Well fought.
+defeat = We have lost. | The battle is lost. | Defeated, I am afraid. | Bring everyone home.
+base_attack = Base under attack. | They are hitting our base. | Enemy fire on the base. | Our base needs help. | Trouble at the base.
+ally_attack = Our allies need help. | Allied base taking fire. | Friends in trouble.
+building_lost = Building lost. | They have destroyed a building. | That building is gone. | One building fewer.
+site_lost = Site lost. | They have our site. | We have lost a site.
+derrick_lost = Oil well lost. | They have our oil well. | One oil well fewer.
+low_power = Power is low. | Not enough power. | Defences have no power. | We need more power.
+no_funds = We cannot afford that. | Too expensive for now. | Not enough money. | Funds are short.
+no_build = We cannot build there. | Unsuitable ground. | Not there. | Somewhere else, please.
+built_super = Strike centre complete. | Strategic weapon in place. | Our superweapon is built.
+super_ready = Strategic strike is ready. | Cruise missiles ready. | The strike is yours.
+super_enemy = Enemy superweapon built. | They have a superweapon. | A superweapon. Not ours.
+launch = Strike is away. | Launch confirmed. | Weapons released.
+in_missile = Missiles inbound. | Enemy missiles. Take cover. | They have fired missiles.
+in_bomber = Hostile bombers approaching. | Bombers overhead. | Air raid.
+in_hyper = Hypersonic missile inbound. | Very fast missile. | Missile. Brace, brace.
+in_drones = Drones inbound. | Enemy drones approaching. | A swarm of drones.
+in_airborne = Enemy parachutists. | Parachutes overhead. | They are dropping troops.
+in_guns = Incoming artillery. | Shells coming in. | Enemy guns firing.
+points_ours = Nearly there. | Victory is near. | We have almost won.
+points_theirs = They are nearly there. | The enemy is nearly winning. | Time is running out.
+hacked = We are being hacked. | Enemy hacker at work. | Intruder in our systems.
+enemy_out = One enemy fewer. | Enemy commander defeated. | That one is beaten.
+upkeep = Supplies are stretched. | Too many troops to supply. | Our army is too large.
 
 [uk-inf]
-select = Rifle team here. | Go ahead, over. | All present. | We are listening. | Standing by. | Your orders, please.
-move = Off we go. | On our way. | Moving up now. | Packs on, everyone. | Right, everybody up.
-attack = Rapid fire. | Attack, keep it steady. | Pick your targets. | Enemy seen, firing now. | We are engaging.
-fire = We cannot stay here! | Man down, man down! | They have our range!
+select = Rifle team here. | Go ahead. | All present. | Yes, listening. | Standing by. | Your orders, please. | Right here. | Ready when you are.
+move = Off we go. | On our way. | Moving up now. | Packs on. | Everybody up. | Will do. | Walking over. | Very well.
+attack = Rapid fire. | Pick your targets. | We are engaging. | In we go. | Open up. | At them. | Enemy seen. | Give them some.
+fire = Rather exposed here! | Man down! | They've ranged us! | Get into cover!
+low = Medic, please. | Bit of a mess. | Not our best. | Badly hurt here.
+ready = Packed and ready. | Present and correct. | Fresh from training. | Section ready. | We've arrived.
+lost = Someone's down. | That's one gone. | Carry on. | Poor devil. | One down, sadly.
+taken = That's ours. | Place secure. | Taken, no fuss. | Staying put.
+rank = Very kind. | About time. | Much obliged. | A stripe? Thanks.
 
 [uk-sniper]
-select = Still watching. | Lens is clean. | Hidden and ready. | Go ahead, quietly. | One round ready. | Point them out.
-move = Finding a better view. | Nobody will notice. | Crawling forward, slowly. | Keeping well hidden. | Rifle packed, moving.
-attack = Squeezing the trigger. | Adjusting for wind. | Steady, and firing. | Range is good. | Hold still, please.
-fire = We have been spotted! | Bit close, that! | Pulling back, cover us!
+select = Still watching. | Lens clean. | Hidden and ready. | Go ahead, quietly. | One round ready. | Point them out. | All calm. | Someone in mind?
+move = Nobody will notice. | Crawling forward, slowly. | Well hidden. | Rifle packed, moving. | Softly now. | Round the back. | Taking our time. | New hide.
+attack = Squeezing the trigger. | Steady, and firing. | Range is good. | Hold still, please. | One shot. | In view. | That will do. | Gently now.
+fire = We've been spotted! | Pulling back! | They've seen us! | That was near!
+low = A bit unsteady. | Both hit. | Hands shaking. | Needs a bandage.
+ready = Quietly ready. | Rifle sighted. | Camouflage on. | Both ready.
+lost = Rotten luck. | Someone was hit. | We saw that. | One of ours.
+taken = Nobody about. | Ours, quietly. | Empty. Ours now. | All clear here.
+rank = Noticed, after all. | That is kind. | Promoted, quietly. | Well, thank you.
 
 [uk-eng]
-select = Engineers here. | Ready for a job. | What are we building? | Any work for us? | Tools are packed.
-move = With you shortly. | Coming over now. | Packed up, moving on. | Making our way there. | Right, next place.
-work = Leave it with us. | Starting work now. | Stand clear, please.
-fire = Could do with some cover! | Engineers under fire! | We cannot work under this!
+select = Engineers here. | Any work? | What are we building? | Tools packed. | Plans, please. | At your disposal. | Something broken? | Ready to dig.
+move = With you shortly. | Coming over now. | Another place. | Over there, then. | Bringing the kit. | Won't be long. | Next job. | Moving on.
+attack = If we must. | Rifles up. | Down tools. | Firing now. | Taking it on. | Engineers, fire. | That one? Right. | We can shoot too.
+work = Leave it with us. | Starting work now. | Stand clear, please. | Shouldn't take long. | To work. | Consider it done.
+fire = Engineers under fire! | Some cover, please! | Everybody down! | Get behind something!
+low = Rather battered. | Bit stuck. | Little use now. | Repairs, please.
+ready = Kit loaded. | Shovels packed. | Sappers here. | Where first?
+lost = Someone's gone. | Another gone. | We're one fewer. | Keep working.
+taken = Site is ours. | We have it. | Perfectly safe. | Marked and held.
+rank = Good work, apparently. | New badge. | A promotion. Splendid. | Nice, that.
+built = Quite finished. | There we are. | That should hold. | Done, and level. | Not bad. | All yours.
+built_power = Lights on. | Power is up. | Generators are on. | Plenty of power.
+built_depot = Depot is open. | Stores are in. | Shelves are up. | Stock it up.
+built_barracks = Barracks ready. | Beds made. | Roof is sound. | Move in, please.
+built_factory = Workshop is open. | Vehicles, this way. | Cranes working. | Production can start.
+built_airfield = Runway is open. | Airfield ready. | Aircraft welcome. | Windsock is up.
+built_tech = Laboratory is open. | All wired up. | Mind the instruments. | Bring the scientists.
+built_guard = Defences are up. | Guns in place. | Side covered. | Nobody through here.
 
 [uk-veh]
-select = Engine ticking over. | Hatches shut, ready. | In gear, waiting. | Crew is aboard. | Radio is clear. | Any particular road?
-move = Mounted and moving. | Pushing on. | Setting off now. | Foot down, going. | Rolling forward. | Understood, driving on.
-attack = Gunner, engage. | Give them a burst. | Turret coming round. | Lining them up. | Halt, and fire.
-fire = Taking hits, taking hits! | Reversing, reversing! | Driver is hurt!
+select = Engine ticking over. | Hatches shut, ready. | In gear, waiting. | Crew is aboard. | Radio is clear. | Any particular road? | Driver listening. | All aboard.
+move = Mounted and moving. | Pushing on. | Setting off now. | Foot down, going. | Rolling forward. | Driving on. | Taking the road. | Moving along.
+attack = Gunner, engage. | Turret coming round. | Lining them up. | Halt, and fire. | Shooting now. | Enemy ahead. | Keep it accurate. | Short burst.
+fire = Taking hits! | Reversing, reversing! | Driver is hurt! | Rather heavy, this!
+low = Something fell off. | Limping a little. | Running badly. | Garage, please.
+ready = Still clean. | Signed for. | Full tank, ready. | Delivered and running. | Engine started.
+lost = That's them gone. | Lost our neighbour. | They hit someone. | Bad news.
+rank = Crew promoted. | How very nice. | Nicely driven. | Thanks. Carrying on.
 
 [uk-tank]
-select = Tank crew here. | Commander listening. | Loaded and waiting. | Gunner is ready. | Heavy armour, ready. | Engine is warm. | Say the word.
-move = Driver, advance. | Steady ahead. | Tracks are moving. | Hold on, moving. | Straight through, driver. | Advancing, gun forward.
-attack = Target, firing now. | Loader, keep them coming. | Main gun, now. | Shell loaded, shooting. | Hit them hard.
-fire = Taking heavy hits! | The armour is cracking! | Smoke everywhere in here!
+select = Tank crew here. | Commander listening. | Loaded and waiting. | Gunner ready. | Armour ready. | Engine warm. | Say the word. | Yours to command.
+move = Driver, advance. | Steady ahead. | Tracks are moving. | Hold on, moving. | Straight through. | Gun forward. | Forward we go. | Plodding on.
+attack = Target. Firing. | Main gun, now. | Up. Shooting. | Hit them hard. | Gunner, on. | Right on it. | Traverse, and fire. | Loader, another.
+fire = Taking heavy hits! | Armour is cracking! | Smoke in here! | That went through!
+low = Had worse. | Needs the workshop. | Armour is thin. | Mostly dents now.
+ready = Gun tested. | Fully stocked. | Polished and loaded. | Tank ready.
+lost = A sad loss. | Press on, driver. | One knocked out. | They got one.
+rank = Rather pleased. | Well earned. | Commander, promoted. | Decent crew, this.
 
 [uk-arty]
-select = Guns are ready. | Artillery, listening. | A target, please. | Shells are loaded. | Long range, ready. | How far out? | Name the place.
-move = Moving the guns. | New firing position, understood. | Packing up here. | Barrels down, driving. | Relocating now.
-attack = Rounds on their way. | Understood, opening fire. | Guns on target, firing. | Stand back, shooting. | Mind your ears.
-fire = We must move, quickly! | Shells landing all around! | Protect the guns!
+select = Guns are ready. | Artillery, listening. | Target, please. | Shells loaded. | Long range, ready. | How far out? | Name the place. | Battery here.
+move = Moving the guns. | Packing up here. | Barrels down. | Relocating now. | Next position. | Shifting the battery. | Somewhere quieter. | Bringing them along.
+attack = Understood, firing. | Stand back. | Mind your ears. | Shot, over. | Firing for effect. | On its way. | Three rounds, fire. | Rounds out.
+fire = Protect the guns! | Must move, quickly! | Shells all around! | Guns under fire!
+low = Guns damaged. | Barely firing. | We need time. | Short of hands.
+ready = Guns in line. | Battery formed up. | Ammunition aboard. | Sights are in.
+lost = Position gone quiet. | They found somebody. | Direct hit, sadly. | One short.
+rank = Worth the noise. | Battery is pleased. | Promotion? Lovely. | Decent shooting.
 
 [uk-heli]
-select = Rotors running. | Helicopter here. | Hovering, go ahead. | Ready to lift. | Weapons are loaded. | Which way, please?
-move = Skimming the treetops. | Nose down, going. | Lifting away now. | Turning that way. | Full power, going.
-attack = Moving in to attack. | Target in sight, engaging. | Missile away. | Gunner, your target. | Holding steady, shooting.
-fire = Taking rounds underneath! | Warning lights everywhere! | The tail is hit!
+select = Rotors running. | Helicopter here. | Hovering, go ahead. | Ready to lift. | Weapons loaded. | Which way? | Listening in. | Good view.
+move = Skimming the treetops. | Nose down. | Lifting away now. | Turning that way. | Full power. | Popping over. | Down low. | Swinging round.
+attack = Missile away. | Gunner, your target. | Hold her steady. | Moving in. | Rockets, now. | Hover, and fire. | Sighted. Firing. | Turning in.
+fire = Taking rounds underneath! | Warning lights! | Tail is hit! | Breaking away!
+low = Handling poorly. | Oil everywhere. | Shaking badly. | Ought to land.
+ready = Rotors are on. | Fuelled and checked. | Pilots aboard. | Happy to fly.
+lost = Steady. One down. | Nothing left. | Watched one fall. | Lost, I'm afraid.
+rank = Up a rank. | Pleasant surprise. | Good flying, crew. | Most flattering.
 
 [uk-jet]
-select = Pilot here, go. | Radar is clean. | Plenty of fuel. | Up here, waiting. | Reading you perfectly. | Engines are good. | Send me somewhere. | All systems normal.
-move = Coming round now. | Climbing away. | Throttle forward. | New heading, understood. | High and fast. | Banking over now.
-attack = Locked on, firing. | Radar has them. | Starting my run. | Weapons released, turning. | Attacking from above. | One quick pass. | Diving in now.
-fire = Breaking hard right! | Missile, missile! | Engine is on fire!
+select = Pilot here, go. | Radar is clean. | Plenty of fuel. | Up here, waiting. | Reading you. | Engines are good. | Send me somewhere. | All systems normal.
+move = Coming round now. | Climbing away. | Throttle forward. | Understood, turning. | High and fast. | Banking over now. | Up and over. | There shortly.
+attack = Locked on, firing. | Radar has them. | Starting my run. | Released. Turning. | Attacking from above. | One quick pass. | Diving in now. | Bombs gone.
+fire = Breaking hard right! | Missile, missile! | Engine fire! | I've been hit!
+low = Landing would help. | Instruments gone. | Wings holding, just. | Not flying well.
+ready = Jet is fuelled. | Ready to taxi. | Canopy shut. | Airborne shortly.
+lost = I saw that. | One vanished. | Won't be back. | Blast. One gone.
+rank = Promoted. Thank you. | Smart new rank. | Flying rather well. | Someone was watching.
 
 [uk-drone]
-select = Picture is steady. | Drone crew here. | Connection is good. | Operator on the line. | Watching from above.
-move = Setting a new course. | Flying that way now. | Steering it over. | Order sent, turning. | Easing it round.
-attack = Target confirmed. | Weapon released. | Laser is steady. | Marking the spot. | Sending one down. | Firing from height.
-fire = Signal is dropping! | Losing height! | Controls are not answering!
+select = Picture is steady. | Drone crew here. | Good connection. | Operator listening. | Watching from above. | Headset on. | All channels open. | Where to look?
+move = Steering it over. | Order sent. | Easing it round. | Nudging it across. | Course changed. | Over it goes. | Flying that way. | Looking elsewhere.
+attack = Target confirmed. | Weapon released. | Laser is steady. | Marking the spot. | Sending one down. | Firing from height. | Cleared to fire. | Watch the screen.
+fire = Signal is dropping! | Losing height! | Controls gone! | It's been hit!
+low = Half the picture. | It flies, barely. | Controls are sluggish. | Wants looking at.
+ready = Picture received. | Connected and ready. | Airborne and linked. | Controls handed over.
+lost = Signal lost. | One's gone dark. | Nobody left there. | Saw it happen.
+rank = Steady hands, apparently. | New rank noted. | Promoted from a chair. | Not bad, that.
 
 [uk-ship]
-select = Bridge is listening. | Captain here. | Ship is ready. | Crew at stations. | All hands ready. | Engines are turning.
-move = Coming about. | Engines at full. | Helm over, turning. | Making good speed. | Casting off.
-attack = Open fire. | All weapons, engage. | Action stations. | Guns, start firing. | Turning to fire.
-fire = Water is coming in! | Flames below deck! | Damage crews, move!
+select = Bridge listening. | Captain here. | Ship is ready. | Crew at stations. | All hands ready. | Engines turning. | Which heading? | Awaiting a course.
+move = Coming about. | Engines at full. | Helm over. | Making good speed. | Casting off. | Under way. | Very well, turning. | Steady as she goes.
+attack = Open fire. | All weapons, engage. | Action stations. | Guns, start firing. | Turning to fire. | Fire when ready. | Weapons away. | Enemy in sight.
+fire = Water coming in! | Flames below deck! | Damage crews, move! | Hard over!
+low = Listing slightly. | Pumps are busy. | Slightly wet below. | Dockyard, please.
+ready = Ship is yours. | Crew mustered. | Provisions aboard. | Anchors up.
+lost = One gone down. | We press on. | A sad day. | They fought well.
+rank = Happy crew. | Captain's compliments. | Well done, all. | Proud ship.
 
 # ---------------------------------------------------------------- Russia
+# Blunt: short full sentences, a full stop where others would explain.
 [russia-announcer]
-start = We are in position. Find the enemy, then fire. | Orders are simple. Take the sites. Break the enemy. | The enemy is building too. Be faster.
-base_attack = Base under attack. Send help now. | Our buildings are being hit. | Defend the base. Everyone back.
-ally_attack = Our ally is under fire. Go and help. | Ally under attack. Send what we can. | Help our ally. Their base is being hit.
-unit_lost = A crew is lost. | Unit destroyed. The rest fight on. | Men and machines lost.
-ready_inf = Riflemen are assembled. | New squad at the barracks. | Infantry stands ready. | Another squad, armed and ready. | Men are waiting for orders.
-ready_veh = The vehicle is ready. | Another vehicle, ready to drive. | New machine from the factory. | Engine started. One more vehicle. | Crew and machine are ready.
-ready_air = Aircraft is ready on the strip. | Ready for takeoff. | One more machine can fly.
-ready_ship = Ship ready. | New ship at the dock. | Crew aboard. The ship can sail.
-built = Building is ready. | One more building stands. | New building in service.
-built_power = Power plant ready. | Electricity is flowing. | We have more power now.
-built_depot = Depot ready. | Supplies have a place now. | New depot is open. Trucks can unload.
-built_barracks = Barracks built. | Infantry can train here. | The barracks is open. Send recruits.
-built_factory = Factory built. | Now we build machines. | Production is running.
-built_airfield = Airfield built. | The runway is finished. | Aircraft can land now.
-built_tech = Research institute ready. | Scientists are at work. | We can order new weapons now.
-built_guard = Defenses built. | Position is fortified. | The line is stronger now.
-built_super = Strategic missile complex is built. Now it must charge. | Our heavy missile is in place. Guard it.
-building_lost = A building has been destroyed. | Building lost. Rebuild it. | We have one building less.
-low_power = Power is failing. Air defense is blind. | Not enough power. Production slows. | Defenses have no power. Fix it now.
-no_funds = Not enough cash. | We cannot pay. | Too expensive now. | Money first, then the order.
-no_build = Bad ground. Choose another place. | Nothing can be built there. | Not on this spot. | The engineers refuse that place.
-research = Research is done. | Tests are over. It works. | The scientists have finished their work.
-promotion = One unit is promoted. | Promotion confirmed. Give them harder work. | Higher rank. They fight better now.
-super_ready = Strategic missile is ready. Waiting for coordinates. | The heavy missile is ready. Choose a target. | Launch crew is ready. Mark the target.
-super_enemy = The enemy has a strategic weapon. Destroy it. | Enemy superweapon is built. Find it first. | They have built a strategic weapon. Time is short.
-launch = Launch complete. | The strike is on its way. | Strike confirmed. Watch the target.
-in_missile = Enemy missiles in flight. Take cover. | Missile attack. Everyone below ground. | Incoming missiles. Air defense, fire.
-in_bomber = Enemy bombers on approach. Air defense, engage. | Bombers are coming. Scatter. | Air raid. Get into cover.
-in_hyper = Hypersonic missile incoming. No time. Get down. | Heavy missile coming in. Too fast to stop.
-in_drones = Drones incoming, many of them. Fire at will. | Enemy drones in the air. Shoot them down. | Swarm of drones. Every gun up.
-in_airborne = Enemy paratroopers overhead. | Parachutes in the sky. Shoot as they land. | They are landing troops by air.
-in_guns = Enemy guns are firing. Take cover. | Artillery coming in. Move the troops. | Shells incoming. Spread out.
-derrick_taken = The oil well is ours. | Oil is captured. Post a guard. | One more well for us.
-derrick_lost = The well is lost. | Enemy holds our well. Take it back. | They took an oil well from us.
-site_taken = We hold a new site. | Site captured. Keep it. | The site is ours. Dig in.
-site_lost = They took a site from us. | We have lost a site. Retake it. | Enemy holds our site. Throw them out.
-upkeep = The army is too large. Build more depots. | Supply cannot keep up. Build depots, or fight. | Too many units to feed. It costs us.
-points_ours = We are close to victory. Give up nothing. | Almost won. Hold every site. | Victory is near. Guard the sites.
-points_theirs = The enemy is close to victory. Stop them. | They are winning. Take their sites now. | We are losing. Retake the lost ground.
-hacked = They are hacking us. Find them. | Hacker in our systems. Stop him now. | Our systems are under attack. Search the base.
-enemy_out = One enemy army has ceased to exist. | Enemy commander is beaten. | That enemy is finished. One less to fight.
-crate = Supply container coming down. Take it first. | Crate on a parachute. Send the nearest unit. | Airdrop coming. The first one there keeps it.
-victory = We have won. The guns can rest. | Victory. The enemy is broken, and we are standing. | Enemy defeated. Let the men sleep now.
-defeat = Defeat. Pull everyone out. | We are beaten here. Save the guns. | The battle is lost. Get the men home. | They were stronger today. Withdraw.
+start = We are in position. | Orders are simple. Win. | Find the enemy. | Begin. Be faster.
+victory = We won. Guns can rest. | The enemy is broken. | Victory. Well fought. | It is finished. We won.
+defeat = We are beaten here. | Defeat. Pull out. | The battle is lost. | They were stronger today.
+base_attack = Base under attack. | Enemy at the base. | They attack our base. | Our base is hit. | Defend the base.
+ally_attack = Ally under attack. | Help our ally. | Our ally is under fire.
+building_lost = Building lost. | They destroyed a building. | One building less. | A building is gone.
+site_lost = Site lost. | They took a site. | Enemy holds our site.
+derrick_lost = Oil well lost. | They took our oil well. | Enemy holds our well.
+low_power = Power is failing. | Not enough power. | Defenses have no power. | Build more power.
+no_funds = Not enough cash. | We cannot pay. | Too expensive now. | Money first.
+no_build = Not on this spot. | Bad ground. | Cannot build there. | Choose another place.
+built_super = Missile complex is built. | Heavy missile in place. | Our superweapon is charging.
+super_ready = Strategic missile is ready. | Heavy missile ready. | Missile waits for coordinates.
+super_enemy = Enemy superweapon is built. | They have a superweapon. | Find their superweapon.
+launch = Launch complete. | Our missile is flying. | Strike confirmed.
+in_missile = Missile attack. | Enemy missiles in flight. | Incoming missiles.
+in_bomber = Bombers are coming. | Enemy bombers. Scatter. | Air raid.
+in_hyper = Hypersonic missile. Get down. | Heavy missile incoming. | Missile. Too fast to stop.
+in_drones = Drones incoming. | Swarm of drones. | Enemy drones overhead.
+in_airborne = Enemy paratroopers overhead. | Parachutes in the sky. | They are landing troops.
+in_guns = Enemy guns are firing. | Artillery coming in. | Shells incoming.
+points_ours = We are winning. | Almost won. | Victory is near.
+points_theirs = They are winning. | We are losing. | Enemy is near victory.
+hacked = They are hacking us. | Hacker in our systems. | Our network is under attack.
+enemy_out = Enemy commander is beaten. | One enemy less. | That enemy is finished.
+upkeep = Supply cannot keep up. | The army is too large. | Too many to feed.
 
 [russia-inf]
-select = Squad is ready. | Riflemen here. | Rifles are loaded. | Give the order. | On our feet. | Everyone is here. | Ready to march.
-move = Up, and forward. | Moving out. | Going, all of us. | Good. We walk. | Heads down, moving.
-attack = Assault group, go. | Grenades, then rifles. | Clearing that position. | Fire, all rifles. | Attacking now. | Push them out.
-fire = Under heavy fire! | Men are down! | Send help, now!
+select = Squad is ready. | Riflemen here. | Rifles are loaded. | Give the order. | On our feet. | Everyone is here. | Ready to march. | Yes. Speak.
+move = Up, and forward. | Moving out. | Good. We walk. | Heads down, moving. | Understood. Going. | We advance. | On foot again. | All right. Forward.
+attack = Assault group, go. | Grenades first. | Clearing that position. | Fire, all rifles. | Attacking now. | Push them out. | Finish them. | Forward, shooting.
+fire = Under heavy fire! | Men are down! | Send help, now! | We need armor!
+low = Many are hit. | Bandages. Quickly. | Few are standing. | We are weak.
+ready = New squad. Ready. | Armed and fed. | Men are ready. | Infantry, reporting. | Where is the enemy?
+lost = One is down. | We have losses. | Mourn later. | Keep fighting. | Another is dead.
+taken = It is ours. | Position taken. | We stand here. | Dig in.
+rank = More work now. | We earned it. | Higher rank. Good. | Promotion accepted.
 
 [russia-sniper]
-select = Sniper pair ready. | Range is measured. | Already in position. | Well hidden, waiting. | One round loaded. | Which one first? | Tell us who.
-move = Two of us, moving. | Slow and low. | Not a sound. | Taking a new spot. | Crawling there.
-attack = Scope is on them. | Taking aim. | Distance set. Firing. | No warning shot. | Shooting now.
-fire = Shots all around us! | We are seen! | Cannot stay here!
+select = Sniper pair ready. | Range measured. | In position. | Hidden. Waiting. | One round loaded. | Which one first? | Tell us who. | Quiet. We watch.
+move = Slow and low. | Not a sound. | Crawling there. | Changing cover. | We go unseen. | Patience. Moving. | Both moving. | Another spot.
+attack = Taking aim. | Distance set. Firing. | No warning shot. | Shooting now. | In the crosshairs. | First shot counts. | Do not move. | One. Done.
+fire = Shots all around! | We are seen! | Cannot stay here! | No cover!
+low = Hands are weak. | Both bleeding. | Doctor. Quickly. | We shoot badly.
+ready = Pair is ready. | Rifle cleaned. | Sharp eyes. | Snipers, reporting.
+lost = We saw it. | One fell. | Dead. Continue. | It happens.
+taken = Taken quietly. | We hold it. | Nobody here. | Without a shot.
+rank = Good. New rank. | We accept. | Steady hand. | They counted the shots.
 
 [russia-eng]
-select = Engineers, go ahead. | Machine is running. | What is broken? | Is there work? | Helmets are on. | Concrete is ready.
-move = Taking the machine there. | We are coming. | Blade up, moving. | Bringing the tools. | Next place, understood.
-work = It will stand. | Digging now. | Simple work. Starting. | Getting to it. | Blade down. Working. | Foundation first.
-fire = They are shelling the site! | This is no tank! | Machine is hit!
+select = Engineers, go ahead. | Machine is running. | What is broken? | Is there work? | Helmets on. | Concrete is ready. | Show the place. | We are listening.
+move = We are coming. | Blade up. | Bringing the tools. | Next place. | Yes, moving. | Slow, but coming. | Going to work. | Driving over.
+work = It will stand. | Simple work. | Getting to it. | Good. We work. | No problem. | Once. Properly.
+fire = This is no tank! | Machine is hit! | Site under fire! | Get us out!
+low = Breaking apart. | We need parts. | It barely drives. | Repair the repairers.
+ready = Everything is greased. | Engineers on site. | Give us work. | Sharp blade.
+lost = We lost people. | Bad. One gone. | Somebody is dead. | Remember them.
+rank = Work was noticed. | Better now. | Back to work. | Good builders, officially.
+built = Built well. | Work is done. | Strong walls. | Next job. | Finished. It stands. | It is yours.
+built_power = Power is on. | Boilers are hot. | Turbines turning. | There is electricity.
+built_depot = Open for trucks. | The warehouse stands. | Unload here. | Room for everything.
+built_barracks = Barracks built. | The stove works. | Bunks are ready. | Warm inside.
+built_factory = Factory built. | Cranes are ready. | Production can start. | Furnaces are hot.
+built_airfield = A good runway. | Airfield built. | Aircraft can land. | Concrete is dry.
+built_tech = The institute stands. | Laboratory built. | Scientists, come in. | Now invent something.
+built_guard = Defenses built. | Nobody passes here. | Position fortified. | Thick concrete.
 
 [russia-veh]
-select = Crew is ready. | Engine is good. | Vehicle here. | Hatches are closed. | Say where. | Everything works. | Which road?
-move = Driving there now. | Pedal down. Going. | Setting off. | Along the road. | Turning there. | Brakes off, rolling.
-attack = Autocannon, short bursts. | Enemy ahead. Fire. | Firing on the move. | We hit first. | From the side, fire.
-fire = Smoke, smoke, reverse! | The engine is burning! | Crew is hurt!
+select = Crew is ready. | Engine is good. | Vehicle here. | Hatches closed. | Say where. | Everything works. | Which road? | Driver listening.
+move = Driving there now. | Pedal down. Going. | Setting off. | Along the road. | Turning there. | Brakes off, rolling. | More speed. | Forward, driver.
+attack = Short bursts. | Enemy ahead. Fire. | We hit first. | Gunner, work. | Burst. Again. | Get them. | Shoot and drive. | From the side.
+fire = Smoke, smoke, reverse! | Engine burning! | Crew is hurt! | We are hit!
+low = Losing the engine. | Tow us. | Nothing works well. | Full of holes.
+ready = Factory fresh. | Crew is seated. | It drives well. | Brand new. | Fueled and greased.
+lost = Do not look. | They hit one. | We are fewer. | Our neighbor. Gone.
+rank = Good crew. | Experience. Good. | We are pleased. | Real drivers now.
 
 [russia-tank]
-select = Tank is ready. | Commander here. | Turret is clear. | Tracks are good. | Full ammunition. | Send us forward.
-move = Tank, forward. | Forward, low gear. | Rolling over there. | Driver, straight ahead. | Engine up. Go.
-attack = Armor piercing, fire. | I see it. Fire. | Break it open. | Loaded. Shooting. | Stop, aim, fire.
-fire = Side armor is gone! | Hit on the turret! | Smoke inside the tank!
+select = Tank is ready. | Commander here. | Turret is clear. | Tracks are good. | Full ammunition. | Send us forward. | Crew in place. | Armor here.
+move = Tank, forward. | Forward, low gear. | Rolling over there. | Straight ahead. | Engine up. Go. | We push through. | Slow and heavy. | Steel is moving.
+attack = Armor piercing. | Break it open. | Loaded. Shooting. | Stop, aim, fire. | Gun, fire. | Again. Fire. | Crush them. | Seen. Fire.
+fire = Side armor gone! | Turret hit! | Smoke inside! | It went through!
+low = Turret stuck. | Thin armor now. | Still standing. | Repair us. Quickly.
+ready = New tank. Good tank. | Clean barrel. | Fully fueled. | Send us first.
+lost = Drive on. | One is finished. | Good people. Gone. | They got somebody.
+rank = Old hands now. | Rank is fine. | We deserve it. | Good tankers.
 
 [russia-arty]
-select = Shells are stacked. | Rockets loaded. | Send the coordinates. | Barrels are up. | Heavy guns, listening. | Name the target.
-move = Barrels down, move. | Changing the firing position. | Packing up. Moving. | Bringing the guns. | Heavy load, slow road.
-attack = Full charge, fire. | Shells on the way. | Good target. Firing. | Cover your ears. | Barrage begins.
-fire = Enemy guns found us! | Move the battery, now! | Shells between the guns!
+select = Shells stacked. | Send the coordinates. | Barrels up. | Heavy guns, listening. | Name the target. | We are waiting. | Near or far? | Gunners here.
+move = Barrels down, move. | Packing up. Moving. | Bringing the guns. | Battery, follow. | New position. | Slowly. Shells aboard. | Better ground there. | Heavy load.
+attack = Full charge. | Good target. | Cover your ears. | Barrage begins. | Flatten it. | Reload. Again. | Coordinates accepted. | Shells away.
+fire = They found us! | Battery, move! | Direct hits! | Take cover!
+low = Little is left. | Guns are breaking. | Gunners are hurt. | Workshop. Now.
+ready = We have arrived. | Shells are aboard. | Barrels are cold. | Waiting for coordinates.
+lost = This is war. | They hit somebody. | Loss noted. | Another is silent.
+rank = Good gunners. | Accurate work. | New stars. Fine. | Straight shooting.
 
 [russia-heli]
-select = Crew in the cockpit. | Blades are turning. | Attack helicopter here. | Both engines good. | Which direction?
-move = Nose down. Forward. | Turning toward it. | Straight over there. | Overhead soon. | Below their radar.
-attack = Rockets, all of them. | Nose on target. | Guided missile, fired. | Cannon, long burst. | Coming in to attack.
-fire = Flares, flares! | Tail is damaged! | Blades are hit!
+select = Engines sound good. | Which direction? | Pilots here. | We are airborne. | Air crew here. | Fuel is enough. | Ready above. | Nothing on radar.
+move = Nose down. | Turning toward it. | Straight over there. | Overhead soon. | Below their radar. | We fly. | Low and quick. | New heading.
+attack = Nose on target. | Missile fired. | Cannon, long burst. | Strike from above. | Firing rockets. | Low pass. | Hit, and leave. | All rockets.
+fire = Flares, flares! | Tail is damaged! | Smoke in cabin! | Losing altitude!
+low = It shakes badly. | Landing is better. | Oil pressure falls. | We hardly fly.
+ready = We are briefed. | Machine checked. | Tanks are full. | Permission to start.
+lost = One is lost. | We saw smoke. | Bad day. | They fell.
+rank = Rank confirmed. | Good pilots. | Someone noticed. | We fly well.
 
 [russia-jet]
-select = Altitude is good. | Engines are smooth. | High and ready. | Radar is on. | Weapons are armed.
-move = New course taken. | Banking now. | Straight there. | Climbing, then across. | Coming around.
-attack = Locked. Launching. | Bombs on that target. | Starting the attack run. | Weapons released. | Target on radar.
+select = Altitude is good. | Smooth engines. | High and ready. | Radar on. | Weapons armed. | Pilot. Speak. | Empty sky. | Give me work.
+move = New course taken. | Banking now. | Straight there. | Climbing first. | Coming around. | Afterburner on. | Already turning. | Flying. Fast.
+attack = Locked. Launching. | Weapons released. | Target on radar. | One pass. Enough. | Missile gone. | I have them. | Bombs dropped. | Diving on them.
 fire = Missile behind us! | Losing an engine! | Evading, evading! | Controls are heavy!
+low = One engine left. | Wings are torn. | It flies badly. | Landing. Soon.
+ready = Armed and fueled. | In the cockpit. | Engines started. | Open the runway.
+lost = One has disappeared. | Bad luck. | No answer. | They are dead.
+rank = Another star. | Not bad, pilot. | Rank. Good. Next. | I fly better.
 
 [russia-drone]
-select = Drone operator here. | Picture is good. | I see everything. | Battery is full. | Small, quiet, ready.
-move = Flying over there. | Taking a look. | Going higher. | New point entered. | Quietly, from above.
-attack = Diving now. | Drone, attack. | Straight into them. | Picking the weak spot. | Marked. Coming down.
-fire = They are jamming us! | Wing is hit! | Propeller is damaged!
+select = Drone operator here. | Picture is good. | I see everything. | Full battery. | Small, quiet, ready. | Clean signal. | Show the sector. | Eyes are above.
+move = Flying over there. | Taking a look. | Going higher. | New point entered. | Quietly, from above. | Changing area. | Turning it. | Following your mark.
+attack = Diving now. | Drone, attack. | Straight into them. | Coming down. | From the top. | Locked on target. | No way back. | Weak spot found.
+fire = We are jammed! | Wing is hit! | Propeller is damaged! | Lost the picture!
+low = Weak signal. | It flies crooked. | Not for long. | Cracked wing.
+ready = Drone assembled. | Motor started. | Good camera. | Launch it.
+lost = One is dark. | Ours. Destroyed. | Black screen. | I saw it.
+rank = Practice helps. | Better eyes now. | Operator, higher rank. | Good little machine.
 
 [russia-ship]
-select = The bridge hears you. | Sailors at their posts. | Engine room ready. | Anchor is up. | Full crew aboard.
-move = New course, full ahead. | Sailing at once. | Rudder over. | Slow turn, then speed. | Moving the ship.
-attack = Missiles, launch. | Deck gun, fire. | Full broadside. | Enemy in range. | Battle stations, now.
-fire = Flooding below! | The deck is burning! | Engines are dead!
+select = Engine room ready. | Anchor up. | Full crew aboard. | Which course? | The captain listens. | Radar is working. | On the bridge. | Sailors in place.
+move = Sailing at once. | Rudder over. | Moving the ship. | Full ahead. | Turning the wheel. | Course accepted. | Cutting the waves. | More power.
+attack = Missiles, launch. | Deck gun, fire. | Full broadside. | Enemy in range. | Battle stations. | Destroy it. | Crew, attack. | Turn and fire.
+fire = Flooding below! | Deck on fire! | Engines are dead! | Hull breach!
+low = Sitting low. | Pumps are tired. | Half speed. | To the port.
+ready = We are launched. | Sailors aboard. | Solid hull. | Open water, finally.
+lost = Caps off. | They fought hard. | Poor men. | One is gone.
+rank = The captain approves. | Sailors earned it. | Not bad, sailors. | Good ship.
 
 # ---------------------------------------------------------------- North Korea
+# Drilled and formal: reports, receipts and commands, as on a parade ground.
 [korea-announcer]
-start = The army is in position. Load every gun. | All regiments are at their posts. Begin. | We begin here. Build first, then attack.
-base_attack = Base under attack. All units, defend. | The enemy is striking our base. | Our buildings are under fire.
-ally_attack = Our ally is under attack. Send help. | Allied base under fire. They ask for support. | Fighting at the allied base. Support them.
-unit_lost = One unit is lost. | We have losses. Fill the line. | The front has taken losses.
-ready_inf = A new squad is ready. | Infantry formed up. | Troops report for duty. | Fresh soldiers at the barracks. | Recruits are now soldiers.
-ready_veh = New vehicle ready. | Another vehicle joins the column. | Fueled, loaded, ready to drive.
-ready_air = The airfield has another aircraft. | New aircraft on the runway. | Cleared for takeoff.
-ready_ship = A vessel is ready at the port. | New ship in the water. | The shipyard has finished a ship.
-built = Building finished. | All work is done. | Builders report, order carried out.
-built_power = Power plant finished. | Electricity for the whole base. | The generators are turning.
-built_depot = Supply depot open. | The depot is ready for trucks. | Storehouse finished. Bring in supplies.
-built_barracks = Barracks finished. | Recruits can report now. | The training ground is open.
-built_factory = Factory finished. | The assembly line is moving. | Vehicles can now be built.
-built_airfield = Airfield finished. | The runway is ready for use. | Aircraft can now be ordered.
-built_tech = Academy ready. New weapons are available. | The scientists have begun work. | Advanced weapons can now be built.
-built_guard = Guard post finished. | Defenses are stronger now. | The new position is ready.
-built_super = Missile base finished. Guard it well. | The missile base stands. Fueling has begun.
-building_lost = One of our buildings has been destroyed. | Building destroyed. Rebuild at once. | They have leveled one building. Strike back.
-low_power = Power has failed. Defenses have stopped. | The lights are failing. Build a power plant. | Not enough power for the base.
-no_funds = This costs too much. | Funds are too low. | We cannot pay for that. | Wait for more money.
-no_build = The ground is not suitable. | Choose another place. | No building allowed there.
-research = Research order carried out. | Upgrade approved for use. | The scientists have succeeded. | New equipment is being issued.
-promotion = A unit has been promoted. | We have a new veteran. | Promotion granted for bravery.
-super_ready = The missiles are ready. Give the target. | Launch is possible. Choose the target. | Fueling is complete. Waiting for your order.
-super_enemy = A superweapon stands in the enemy base. | Enemy superweapon completed. Strike it first. | Their superweapon is charging. Destroy it in time.
-launch = The launch was successful. | Our missiles are flying. Stand clear. | Fired on your command.
-in_missile = Enemy missiles are coming. Enter the tunnels. | Missile alarm. Go below ground. | Incoming missiles. Take cover now.
-in_bomber = Bombers are coming. Take cover. | Enemy bombers in the sky. Spread out. | Air raid. Get away from the buildings.
-in_hyper = Very fast missile. Take cover at once. | Hypersonic missile. You have seconds.
-in_drones = Many drones are coming. Every gun, fire. | Drones above us. Bring them down. | Enemy drone swarm. Watch the sky.
-in_airborne = Enemy parachutes. Surround them. | Paratroopers are landing. Meet them with fire. | Airborne landing. Do not let them gather.
-in_guns = Enemy shells are coming. Go below. | Artillery. Everyone into the trenches. | Heavy shelling. Clear the area.
-derrick_taken = We hold the oil well. | Oil well captured. Defend it. | Our side has the oil now.
-derrick_lost = An oil well has been lost. | We must win back the oil well. | Our oil is in enemy hands.
-site_taken = Site captured. Put guards on it. | The site is under our control. | We hold one more site.
-site_lost = Site lost. Send infantry to take it back. | The enemy holds one of our sites. | One of our sites has fallen.
-upkeep = This army needs more supplies. | Supply is too small for this army. Build depots. | The army is too large. Send it forward.
-points_ours = Victory is close. Keep the sites. | Our points are nearly enough. Give up nothing. | Hold every site. It is nearly won.
-points_theirs = The enemy is close to winning. Attack their sites. | They have nearly won. Retake the sites. | We are nearly beaten. Take a site now.
-hacked = Our computers are under attack. | The enemy is in our network. | Hackers in our system. Find them.
-enemy_out = One enemy has been removed from the war. | The enemy commander has given up. | An enemy army has fallen.
-crate = Free supplies from the air. Reach them first. | Supply crate coming down. Send a squad. | Cargo is landing. Run and secure it.
-victory = The enemy has been broken. This ground is ours. | Victory belongs to every soldier here. | We have won. Clean your weapons and form up.
-defeat = Defeat. Leave the field in order. | We have been defeated. The guns are silent. | Our lines are broken. All units, fall back.
+start = We begin here. | The army is in position. | All guns are loaded. | Begin the operation.
+victory = Victory. Stand proud. | The enemy has been broken. | We have won. Form up. | This ground is ours.
+defeat = We have been defeated. | Defeat. Leave in order. | Our lines are broken. | All units, fall back.
+base_attack = Base under attack. | Defend the base. | Our base is under fire. | Alarm. Enemy at base. | The enemy strikes our base.
+ally_attack = Ally under attack. | Support our ally. | Allied base under fire.
+building_lost = Building destroyed. | One building has fallen. | We have lost a building. | A building was destroyed.
+site_lost = Site lost. | One site has fallen. | The enemy holds a site.
+derrick_lost = Oil well lost. | One oil well has fallen. | The enemy has our well.
+low_power = Power is insufficient. | Not enough power. | Defenses have stopped. | Build a power plant.
+no_funds = This costs too much. | Funds are too low. | Insufficient funds. | We cannot pay for that.
+no_build = Choose another place. | No building allowed there. | The ground is not suitable. | Construction refused.
+built_super = Missile base finished. | The missile base stands. | Strategic missiles in place.
+super_ready = The missiles are ready. | Fueling is complete. | Superweapon ready to fire.
+super_enemy = Enemy superweapon completed. | They have a superweapon. | Destroy their superweapon.
+launch = Our missiles are flying. | Fired on your command. | The launch was successful.
+in_missile = Missile alarm. | Incoming missiles. | Enemy missiles are coming.
+in_bomber = Bombers are coming. | Air raid. | Enemy bombers above us.
+in_hyper = Very fast missile. | Hypersonic missile. Take cover. | Missile. Impact in seconds.
+in_drones = Drones above us. | Enemy drone swarm. | Many drones are coming.
+in_airborne = Enemy parachutes. | Airborne landing. | Paratroopers are landing.
+in_guns = Heavy shelling. | Artillery. Take cover. | Enemy shells are coming.
+points_ours = Victory is near. | It is nearly won. | Hold every site.
+points_theirs = We are nearly beaten. | The enemy has nearly won. | Attack their sites.
+hacked = Hackers in our system. | Enemy in our network. | Our computers are attacked.
+enemy_out = One enemy is removed. | An enemy army has fallen. | The enemy commander is beaten.
+upkeep = Supply is too small. | The army is too large. | More depots are needed.
 
 [korea-inf]
-select = Rifle squad, present. | Standing ready. | Awaiting orders. | Squad in formation. | Weapons checked. | Packs are on. | Give the command.
-move = Quick march. | All together, forward. | Going at once. | Marching there now. | Keep in step. | Squad, follow me.
-attack = All rifles, fire. | Rush them. | Give them no rest. | Open fire on them. | Enemy in front, attack.
-fire = Many are hit! | Pinned down here! | Squad taking losses!
+select = Rifle squad, present. | Standing ready. | Awaiting orders. | Squad in formation. | Weapons checked. | Packs are on. | Give the command. | At attention.
+move = Quick march. | Together, forward. | Going at once. | Marching there now. | Keep in step. | Squad, follow me. | Order received. | Advance in file.
+attack = All rifles, fire. | Rush them. | Attack at once. | Squad, charge. | Take that position. | Fire by squads. | Strike the enemy. | Advance and fire.
+fire = Many are hit! | Pinned down here! | Squad taking losses! | Hold your ground!
+low = Heavy losses. | We need relief. | Medic requested. | Squad weakened.
+ready = Training complete. | Reporting for duty. | New squad, present. | Assign our post. | Formed up.
+lost = Loss reported. | Fill the line. | One has fallen. | Post vacant. | Remain in formation.
+taken = Objective taken. | Guards are posted. | Captured as ordered. | Flag raised.
+rank = Promotion acknowledged. | The squad salutes. | Honor accepted. | We serve.
 
 [korea-sniper]
-select = Sharpshooter ready. | Hidden and waiting. | Watching through the scope. | Rifle is steady. | In position, concealed.
-move = Moving unseen. | Finding a better place. | Quietly now. | Low, and without noise. | Leaving no tracks.
-attack = Target is clear. | One bullet is enough. | Holding my breath. | Aiming, and firing. | Shooting from here.
-fire = They have seen me! | Shots all around me! | I must change position!
+select = Sharpshooter ready. | Hidden and waiting. | Rifle is steady. | Fully concealed. | Observation continues. | Awaiting the target. | Sights are true. | I hear you.
+move = Moving unseen. | Quietly now. | Leaving no tracks. | Changing my post. | Crawling forward. | No noise. | Advancing alone. | New cover.
+attack = Target is clear. | Holding my breath. | Aiming. Firing. | Shooting from here. | Range is known. | Firing once. | Sight set. | One bullet.
+fire = Position is known! | Shots around me! | Changing position! | Cover is broken!
+low = I am injured. | My sight fails. | Treatment requested. | Aim is unsteady.
+ready = Sharpshooter, present. | Rifle inspected. | Trained and tested. | Assign my lookout.
+lost = A loss. Confirmed. | I will remember. | One rifle less. | Someone fell.
+taken = It is held. | Captured silently. | I guard it. | No one remains.
+rank = Honor received. | Rank acknowledged. | My duty grows. | Aim improves.
 
 [korea-eng]
-select = Builders ready. | Ready to build. | Shovels in hand. | Work crew present. | Materials are stacked.
-move = Marching to the site. | Carrying materials. | We are going there. | Bringing the equipment. | Over there, everyone.
-work = Building it now. | Dig here first. | Everyone, lift together.
-fire = Builders under fire! | Send soldiers to us! | Drop the tools, take cover!
+select = Builders ready. | Ready to build. | Shovels in hand. | Work crew present. | Materials are stacked. | Assign the work. | Hands are ready. | Plan in hand.
+move = Carrying materials. | Bringing equipment. | Over there, everyone. | Builders, march. | Tools on shoulders. | Moving the crew. | Next site. | Marching over.
+work = As ordered. | Work begins. | All hands, work. | By hand, quickly. | Lift together. | Starting at once.
+fire = Builders under fire! | Send soldiers! | Into the ditch! | Get down!
+low = Many are injured. | Doctor requested. | Crew exhausted. | Work has stopped.
+ready = Builders, reporting. | Shovels issued. | Ready for labor. | Assign our site.
+lost = We carry on. | One has died. | Mark the place. | Crew reduced.
+taken = Ground occupied. | Taken by order. | Site held. | Fortifying it.
+rank = Labor rewarded. | Work commended. | Crew praised. | We build faster.
+built = Work complete. | It is finished. | Building stands. | Ready for inspection. | Ahead of time. | Order fulfilled.
+built_power = Power supplied. | Furnace burning. | Turbine is turning. | Lamps are lit.
+built_depot = Storehouse finished. | Depot is ready. | Supplies may enter. | Storage open.
+built_barracks = Barracks finished. | Soldiers may enter. | Bunks in rows. | Yard is swept.
+built_factory = Factory finished. | Workers, begin. | Line is moving. | Machines in place.
+built_airfield = Airfield finished. | Runway is level. | Aircraft may start. | Strip clear.
+built_tech = Academy finished. | Scholars may begin. | Instruments installed. | Study begins.
+built_guard = Guard post finished. | Guns are set. | Side guarded. | No enemy will pass.
 
 [korea-veh]
-select = Vehicle in line, ready. | Engine and brakes checked. | At the wheel. | Waiting to drive. | Name the road.
-move = Driving there. | Column, follow. | Taking the road there. | Route is understood. | Leaving now.
-attack = Gunner, open fire. | Fire on that one. | Drive at them. | Enemy found, firing. | Loaded and firing.
-fire = The vehicle is hit! | We are losing the engine! | Smoke in the cabin!
+select = At the wheel. | Waiting to drive. | Name the road. | Vehicle in line. | Engine checked. | Driver present. | Crew, seated. | Fuel is measured.
+move = Driving there. | Column, follow. | Route is understood. | Leaving now. | Engine, start. | In good order. | Advance by road. | Crew, proceed.
+attack = Gunner, open fire. | Drive at them. | Enemy found. | Loaded and firing. | Cannon, fire. | Halt. Fire. | Fire without pause. | Bring them down.
+fire = Vehicle hit! | Smoke inside! | Engine is hit! | Crew, stay inside!
+low = Vehicle is failing. | Request a mechanic. | Damage reported. | Engine barely turns.
+ready = Vehicle, reporting. | Inspected and fueled. | Crew assigned. | Joining the column. | Brakes tested.
+lost = Do not halt. | Pass around, continue. | One destroyed. | No reply.
+rank = Crew is promoted. | Rank advanced. | Good driving. | With gratitude.
 
 [korea-tank]
-select = Tank crew present. | Tracks are tight. | Armor standing by. | Shell is loaded. | Name the enemy.
-move = Tanks, advance. | Driver, forward. | Tracks are rolling. | Straight through. | We go first.
-attack = Load and fire. | Shell away. | Turn the turret, fire. | Roll over them. | On target, firing.
-fire = The armor is broken! | Direct hit, still fighting! | Turret hit, turret hit!
+select = Tank crew present. | Tracks are tight. | Armor standing by. | Shell is loaded. | Name the enemy. | Gunner, present. | Hatches shut. | In battle order.
+move = Tanks, advance. | Driver, forward. | Tracks are rolling. | Straight through. | We go first. | Armor, march. | Keep the line. | Full speed forward.
+attack = Load and fire. | Shell away. | Roll over them. | On target, firing. | Crush the enemy. | One shell. | Fire again. | Turret, fire.
+fire = Armor broken! | Still fighting! | Turret hit! | Hold fast, crew!
+low = Hull is cracked. | Tank requires repair. | Armor is failing. | Cannon still works.
+ready = Tank, reporting. | Armor inspected. | Crew drilled. | Cannon tested. | Assign our position.
+lost = A brave end. | Keep your interval. | Gap in line. | Another destroyed.
+rank = We salute. | Higher rank, same duty. | Proud crew. | Merit confirmed.
 
 [korea-arty]
 select = Big guns ready. | Ammunition is counted. | Barrels are clean. | The battery waits. | Give the coordinates. | Which target first? | Artillery in position. | Gun crew present.
-move = Bringing up the guns. | Battery, on the road. | Pack up, and move. | Slowly, it is heavy. | New ground, same guns.
-attack = Every barrel, fire. | First shell, fire. | Range found, firing. | Battery, fire. | Guns loaded, shooting now.
-fire = They are shelling the guns! | Move the guns away, now! | Battery under fire!
+move = Battery, move. | Bring the guns. | Order understood. | Slowly now. | Pack and march. | Position changed. | Ammunition first. | New firing line.
+attack = Every barrel, fire. | First shell. | Range found. | Battery, fire. | Bombard them. | Salvo, now. | Target received. | Ready. Fire.
+fire = Battery under fire! | Save the guns! | Gunners, take cover! | Shells falling!
+low = Request repairs. | Our strength fails. | Guns are damaged. | Half remain.
+ready = Battery, present. | Loaders in place. | Sights adjusted. | Range table ready.
+lost = Loss recorded. | Fire for them. | One more silent. | Another was hit.
+taken = We occupy it. | Held as ordered. | Our post now. | Guns go here.
+rank = Promotion confirmed. | Accurate fire. | We aim better. | Gunners honored.
 
 [korea-heli]
-select = Flight crew ready. | Where do we fly? | Engine sounds good. | Clear view below. | Order us up.
-move = Flying under the radar. | Following the ground. | Nose down, faster. | Heading there now. | Up, and over.
-attack = Over the target. | Going in low. | Strike, then turn away. | Firing from the air. | Coming around behind them.
-fire = Bullets through the cabin! | They see us! | We are going down!
+select = Flight crew ready. | Engine sounds good. | Where do we fly? | Crew waiting. | Instruments checked. | Height is steady. | Airborne, as ordered. | Show the way.
+move = Following the ground. | Faster now. | Heading there now. | Up, and over. | Direction received. | Turning as ordered. | Flying at once. | We fly low.
+attack = Over the target. | Going in low. | Strike, then turn. | Crew, fire. | Descend and fire. | Guns on them. | Attack from above. | First pass.
+fire = Cabin is hit! | They see us! | Going down! | Climb, climb!
+low = We must land. | Cabin damaged. | Engine is coughing. | Height is falling.
+ready = Air crew, present. | Machine inspected. | Permission to fly. | Flight plan ready.
+lost = We fly on. | One is missing. | A loss below. | Formation broken.
+rank = Air crew, promoted. | Skill is rewarded. | Acknowledged with thanks. | Flying higher.
 
 [korea-jet]
-select = Fighter pilot ready. | Watching the sky. | Choose my target. | On patrol. | Instruments are good.
-move = Changing direction. | Climbing fast. | Maximum speed, forward. | Banking toward it. | New course, understood.
-attack = Attacking at once. | Missile released. | I see the target. | Diving on it now. | Radar lock. Firing.
-fire = They are behind me! | The wing is damaged! | Diving away!
+select = Fighter pilot ready. | Watching the sky. | Choose my target. | On patrol. | Instruments are good. | Pilot, present. | Missiles are armed. | Altitude held.
+move = Changing direction. | Climbing fast. | Maximum speed. | Banking toward it. | New course. | Flying as ordered. | Full power. | Straight on course.
+attack = Attacking at once. | Missile released. | Radar lock. | Cannon armed. | Turn and strike. | Striking from above. | Target seen. | Closing to fire.
+fire = Enemy behind me! | Wing damaged! | Diving away! | Flares, now!
+low = I request landing. | Engine loses power. | Wing is weak. | Aircraft damaged.
+ready = Fighter, present. | Engine heated. | Runway, make way. | Pilot, as ordered.
+lost = It is destroyed. | Formation thinned. | No answer. | Loss witnessed.
+rank = Pilot, advanced. | Skill acknowledged. | More flights, then. | Honored, command.
 
 [korea-drone]
-select = Drone unit ready. | Control is good. | Operator in place. | Batteries are charged. | No interference. | Awaiting your order.
-move = Sending it there. | Turning the drone. | Steering by camera. | Map point confirmed. | Moving it across.
-attack = Target on the screen. | Drone, strike now. | Guiding until the end. | Aim is steady. | Attack command sent.
-fire = The drone is hit! | No picture, no picture! | Its wing is broken!
+select = Drone unit ready. | Control is good. | Operator in place. | Batteries are charged. | No interference. | Awaiting your order. | Screen is on. | Camera is aimed.
+move = Sending it there. | Turning the drone. | Steering by camera. | Map point confirmed. | Moving it across. | New point. | Command accepted. | Flight path set.
+attack = Drone, strike now. | Aim is steady. | Attack command sent. | Final approach. | Lock confirmed. | It will hit. | Target on screen. | Guiding it down.
+fire = Drone hit! | No picture! | Wing broken! | Control is slipping!
+low = Drone is failing. | Control is weak. | Picture trembles. | Workshop requested.
+ready = Drone, operational. | Operator trained. | Signal confirmed. | Wings attached.
+lost = Loss observed. | One has vanished. | Screen is dark. | Reporting one lost.
+rank = Operator commended. | Precise control. | Higher duty. | Steadier hand.
 
 [korea-ship]
-select = Boat crew ready. | Deck is clear. | Guns are manned. | Radar is turning. | Order the course.
-move = Over the waves, forward. | Engines, full ahead. | Turning the boat. | Clear water ahead. | We sail now.
-attack = Approach and fire. | Rockets on that one. | Straight at the enemy. | All weapons, fire. | In range. Shoot.
-fire = Water in the hull! | The boat is burning! | Hit below the deck!
+select = Boat crew ready. | Deck is clear. | Guns are manned. | Radar is turning. | Order the course. | Captain, present. | All hands present. | The ship waits.
+move = Full ahead. | Turning the boat. | Clear water ahead. | We sail now. | Course, as ordered. | Out to sea. | Speed, increase. | Over the waves.
+attack = Approach and fire. | All weapons, fire. | In range. Shoot. | Deck guns, fire. | Attack the enemy. | Fire by turns. | Crew, to guns. | Rockets, fire.
+fire = Hull flooding! | Boat burning! | Hit below! | Seal the doors!
+low = Pumps at full. | Request a harbor. | Speed is failing. | Hull is bent.
+ready = Ship, reporting. | Sailors in line. | The fleet grows. | Hull painted.
+lost = Lower the flag. | We sail on. | Somebody is lost. | Salute them.
+rank = Stand proud. | Rank noted aboard. | Honored crew. | Ship decorated.

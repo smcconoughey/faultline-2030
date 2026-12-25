@@ -58,7 +58,7 @@ impl Lawn {
                 for j in span(c, d, sv) {
                     for i in span(a, b, sv) {
                         let t = (j * sv + i) * 4;
-                        (hi, open) = (hi.max(unhalf(texels[t + 1]) * 24.0 - 6.0), open.max(unhalf(texels[t + 2])));
+                        (hi, open) = (hi.max(unhalf(texels[t + 1]) * 40.0 - 6.0), open.max(unhalf(texels[t + 2])));
                     }
                 }
                 let ((a, b), (c, d)) = (uv(x, wide), uv(z, wide));

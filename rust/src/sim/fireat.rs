@@ -14,7 +14,7 @@
 //! Integer maths only, in tick order, so every peer agrees.
 use super::bridges::BRIDGE_TARGET;
 use super::{
-    aircraft, damage_multiplier_milli, distance_sq, naval, Entity, EntityId, EntityKind, Game,
+    aircraft, damage_multiplier_milli, distance_sq, elevation, naval, Entity, EntityId, EntityKind, Game,
     GameError, GameEvent, Order, UnitClass, TICKS_PER_SECOND,
 };
 use std::collections::BTreeMap;
@@ -146,7 +146,7 @@ impl Game {
                 continue;
             }
             let d = distance_sq(e.x, e.z, x, z);
-            let reach = i64::from(e.spec.range_milli);
+            let reach = elevation::range_down_to(self.terrain.as_ref(), e, x, z, f64::from(e.spec.range_milli)) as i64;
             let stalled = e.tac.clear_stall >= TICKS_PER_SECOND * 2 && d <= (reach * 3 / 2).pow(2);
             let e = self.entities.get_mut(&id).expect("listed above");
             if d > reach.pow(2) && !stalled {

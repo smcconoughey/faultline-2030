@@ -206,7 +206,8 @@ impl Game {
                             })
                             && {
                                 let d = distance_sq(u.x, u.z, sx, sz);
-                                d <= i64::from(u.spec.range_milli).pow(2)
+                                let reach = elevation::range_down_to(self.terrain.as_ref(), u, sx, sz, f64::from(u.spec.range_milli)) as i64;
+                                d <= reach.pow(2)
                                     && d > i64::from(u.spec.min_range_milli).pow(2)
                             }
                     })
