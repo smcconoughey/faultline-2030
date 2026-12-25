@@ -361,6 +361,9 @@ fn main() {
     let between: Vec<Vec<bool>> = (0..n).map(|i| g.objectives.iter().map(|o| (0..n).any(|q| teams[q] != teams[i] && site_gap(o, q) < site_gap(o, i) * 2.0)).collect()).collect();
     let mut first_site: Vec<[Option<(u64, String)>; 2]> = vec![[None, None]; n];
     let mut holds: Vec<Vec<String>> = vec![Vec::new(); n];
+    // Between 4:00 and 12:00: [site-samples held between the bases, with two or more standing by], taken from others.
+    let mut watched = vec![[0u32; 2]; n];
+    let mut swaps = 0u32;
     let mut on_whom = vec![0u32; n]; // seconds bots spent with each player as their target
     // [seconds under pressure, last tick of it, longest quiet stretch, site-seconds, by whom]
     let mut press = vec![(0u64, 7200u64, 0u64, 0u64); n];
@@ -445,7 +448,10 @@ fn main() {
                     first_site[q][0].get_or_insert((g.tick, format!("{:?}", o.kind)));
                     if between[q][k] { first_site[q][1].get_or_insert((g.tick, format!("{:?}", o.kind))); }
                     took[q] += 1;
-                    if let Some(p) = *was { gone[p] += 1; }
+                    if let Some(p) = *was {
+                        gone[p] += 1;
+                        swaps += u32::from(between[q][k] && between[p][k] && (7200..21600).contains(&g.tick));
+                    }
                 }
                 *was = o.owner;
             }
@@ -476,6 +482,14 @@ fn main() {
                 let own: Vec<(usize, &Objective)> = g.objectives.iter().enumerate().filter(|(_, o)| o.owner == Some(i)).collect();
                 let mid: Vec<String> = own.iter().filter(|(k, _)| between[i][*k]).map(|(_, o)| g.entities.values().filter(|e| e.owner == i && fights(e) && f64::from(e.x - o.x).hypot(f64::from(e.z - o.z)) < 25_000.0).count().to_string()).collect();
                 holds[i].push(format!("{}:{}/{} [{}]", g.tick / 1800, own.len(), mid.len(), mid.join(" ")));
+            }
+        }
+        if g.tick % 300 == 0 && (7200..21600).contains(&g.tick) {
+            for (k, o) in g.objectives.iter().enumerate() {
+                if let Some(i) = o.owner.filter(|i| between[*i][k]) {
+                    watched[i][0] += 1;
+                    watched[i][1] += u32::from(g.entities.values().filter(|e| e.owner == i && fights(e) && f64::from(e.x - o.x).hypot(f64::from(e.z - o.z)) < 25_000.0).count() >= 2);
+                }
             }
         }
         if g.tick % 60 == 0 {
@@ -534,6 +548,7 @@ fn main() {
     let alive = (0..n).filter(|&i| !g.players[i].defeated).map(|i| teams[i]).collect::<BTreeSet<_>>().len();
     let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
     println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0} at tick {worst_at}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
+    println!("  sites between the bases changed hands {swaps} times from 4 to 12 min");
     slow.sort_by(|a, b| b.0.total_cmp(&a.0));
     for w in slow.iter().take(8) {
         println!("  slow tick {} ({:.1} min): {:.0} ms, of it {:.0} seat {} thinking, {:.0} the game", w.1, m(w.1), w.0, w.2, w.3, w.4);
@@ -549,6 +564,7 @@ fn main() {
         );
         let secs = p.out_at.unwrap_or(g.tick) as f64 / 30.0;
         let first = |k: usize| first_site[i][k].as_ref().map_or("never".into(), |(t, what)| format!("{:.2} {what}", m(*t)));
+        println!("      guarded {} of {} | attacks 5 to 12 min: {}, biggest {:.1}k", watched[i][1], watched[i][0], raids[i].iter().filter(|r| (9000..21600).contains(&r.from)).count(), raids[i].iter().filter(|r| (9000..21600).contains(&r.from)).map(|r| r.peak).max().unwrap_or(0) as f64 / 1e3);
         println!("      first site {} | between the bases {} | held {}", first(0), first(1), holds[i].join(" | "));
         if let Some(r) = g.refused.get(&i).filter(|r| !r.is_empty()) {
             println!("      refused in a row: {}", r.iter().map(|(what, r)| format!("{what} {}", r.0)).collect::<Vec<_>>().join(", "));
