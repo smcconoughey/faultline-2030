@@ -290,8 +290,37 @@ fn cpu() -> f64 {
     t[0] as f64 * 1000.0 + t[1] as f64 / 1e6
 }
 
+/// `struggleprobe room [map]`: how many lots for a barracks and a factory each
+/// start has within 45 and 92 m, on every map.
+fn room(only: Option<&String>) {
+    let c = GameCatalog::embedded();
+    let maps = c.raw()["maps"].as_array().expect("maps");
+    for (id, d) in maps.iter().filter_map(|d| Some((d["id"].as_str()?, d))).filter(|(id, _)| only.is_none_or(|o| o == id)) {
+        let n = d["players"].as_u64().unwrap_or(2) as usize;
+        let players = (0..n).map(|i| PlayerConfig { faction: Faction::Meridian, team: i as u8, starting_credits: 5000 }).collect();
+        let Ok(g) = Game::new_on_map_at(Config { seed: 1, half_extent_milli: 1, players }, id, &(0..n).map(Some).collect::<Vec<_>>()) else {
+            println!("{id}: does not start");
+            continue;
+        };
+        for (i, at) in g.starts.iter().take(n).enumerate() {
+            let lots = |b: &str, far: i32| {
+                let d = c.building(b).expect("building");
+                let spots = (-far / 4..=far / 4).flat_map(|z| (-far / 4..=far / 4).map(move |x| (x * 4, z * 4)));
+                spots.filter(|p| p.0 * p.0 + p.1 * p.1 <= far * far && g.placement_facing(d, (at.0 / 1000 + p.0) * 1000, (at.1 / 1000 + p.1) * 1000, 0).is_some()).count()
+            };
+            let n = [lots("meridian_barracks", 45), lots("meridian_barracks", 92), lots("meridian_factory", 45), lots("meridian_factory", 92)];
+            println!("{id} start {i}: barracks {} and {}, factory {} and {}{}", n[0], n[1], n[2], n[3], if n[2] < 25 { "  <- tight" } else { "" });
+        }
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a[0] == "room" {
+        return room(a.get(1));
+    }
+    // WATCH=<seat>: what its builders are up to, every 20 s.
+    let watch: Option<usize> = std::env::var("WATCH").ok().and_then(|v| v.parse().ok());
     let (map, seed) = (&a[0], a[2].parse::<u32>().unwrap());
     let mins: u64 = a.get(3).and_then(|m| m.parse().ok()).unwrap_or(30);
     let trace: Option<usize> = std::env::var("TRACE").ok().and_then(|v| v.parse().ok());
@@ -333,6 +362,8 @@ fn main() {
     let mut rows: Vec<String> = Vec::new();
     let t0 = Instant::now();
     let (mut worst, mut worst_at) = (0f64, 0u64);
+    let mut first_hit: Vec<Option<u64>> = vec![None; n];
+    let mut whole: BTreeMap<EntityId, i32> = BTreeMap::new();
     let mut slow: Vec<(f64, u64, f64, usize, f64)> = Vec::new();
     let sent = std::env::var("SENT").is_ok();
     let mut errands = BTreeMap::new();
@@ -410,6 +441,26 @@ fn main() {
                     if let Some(p) = *was { gone[p] += 1; }
                 }
                 *was = o.owner;
+            }
+        }
+        if let Some(w) = watch.filter(|_| g.tick % 600 == 0) {
+            let own = || g.entities.values().filter(move |e| e.owner == w);
+            println!("  {:.1} ${} hq {:?}", g.tick as f64 / 1800.0, g.players[w].credits, g.starts[w]);
+            for e in own().filter(|e| role(e) == "builder" || e.kind == EntityKind::Building) {
+                println!("      {} at ({:.0}, {:.0}) {:?}{}", e.catalog_id.as_deref().unwrap_or("?"), at(e).0, at(e).1, e.order, if e.construction.is_some() { ", unfinished" } else { "" });
+            }
+            if let Some(b) = g.bots.get(&w) {
+                println!("      no room for {:?}, order {:?}", b.no_room, b.build_order);
+            }
+        }
+        if g.tick < 30 * 600 && g.tick % 6 == 0 {
+            // What gets hurt in the first ten minutes at home, and when a builder dies.
+            for e in g.entities.values().filter(|e| e.owner < n) {
+                let was = whole.insert(e.id, e.hp).unwrap_or(e.hp);
+                if e.hp < was && first_hit[e.owner].is_none() && e.kind == EntityKind::Building || e.hp < was && matches!(role(e), "builder" | "hauler") && sent {
+                    first_hit[e.owner] = first_hit[e.owner].or(Some(g.tick));
+                    println!("  {:.2} seat {}: {} hit, {} of {} left", g.tick as f64 / 1800.0, e.owner, e.catalog_id.as_deref().unwrap_or("?"), e.hp, e.spec.hp);
+                }
             }
         }
         if g.tick % 60 == 0 {

@@ -4,6 +4,7 @@
 //! holds which site, which is on everybody's screen.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use super::ai::{BotMemory, Seen, Stance};
 use super::levels::P;
@@ -118,6 +119,12 @@ pub(crate) fn truck(e: &Entity) -> bool {
     e.kind == EntityKind::Unit && e.spec.damage <= 0 && abilities::unit_def(e).is_some_and(|d| d["role"] == "hauler")
 }
 
+/// The first five minutes belong to building up; raids arrive after that.
+pub(super) const OPENING: f64 = 305.0;
+
+/// Until then raids keep to the edges, and nobody's last builder is shot at home.
+pub(super) const GENTLE: f64 = 480.0;
+
 /// Seconds without an enemy at the door after which somebody should go.
 pub(super) const QUIET: f64 = 100.0;
 
@@ -179,6 +186,18 @@ impl Game {
     /// Whether bots are to keep off this player's trucks for now.
     pub(super) fn trucks_safe(&self, q: usize) -> bool {
         self.tick < self.players[q].trucks_safe
+    }
+
+    /// Builders bots don't shoot at for now: somebody's only one, at home.
+    pub(crate) fn last_builders(&self) -> BTreeSet<EntityId> {
+        if self.bots.is_empty() || self.tick as f64 > GENTLE * f64::from(TICKS_PER_SECOND) {
+            return BTreeSet::new();
+        }
+        let mut by: BTreeMap<usize, Vec<&Entity>> = BTreeMap::new();
+        for e in self.entities.values().filter(|e| e.kind == EntityKind::Unit && abilities::unit_def(e).is_some_and(|d| d["role"] == "builder")) {
+            by.entry(e.owner).or_default().push(e);
+        }
+        by.iter().filter(|(q, b)| b.len() == 1 && self.bot_home(**q).is_some_and(|h| gap(at(b[0]), h) < 55.0)).map(|(_, b)| b[0].id).collect()
     }
 
     /// How long nobody has been at this player's door, seconds.

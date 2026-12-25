@@ -5,7 +5,7 @@ const BASE = 15, DESERT = 8;
 const both = f => [f(-1), f(1)];
 
 export const VALLEY = {
-  id: 'deathvalley', name: 'Death Valley', players: 8, N: 352, biome: 'desert', sym: 2, seed: 173, table: DESERT, desktop: true, banks: 16,
+  id: 'deathvalley', name: 'Death Valley', players: 8, N: 352, biome: 'desert', sym: 2, seed: 173, table: DESERT, desktop: true, banks: 16, salt: true,
   desc: 'Eight bases on high ground around a deep basin. A river runs through the bottom and parts around an island with a heavy battery on it. Two short bridges lead there, two long ones past it, and most of the oil on the map lies within its reach.',
   sector: {
     starts: [[-118, -264], [118, -264], [-274, -104], [274, -104]],
