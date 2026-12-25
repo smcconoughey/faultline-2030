@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { S } from '../kit.js';
 import { HP, PI } from '../util.js';
-import { HELI, foil, missile, spl, mix } from './air.js';
-import { TAU, lat, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, bar, rail, grow } from './west_kit.js';
-import { A, RED, GRN, at, hull, skin, rib, blades, tailBlades, chinook } from './west_air.js';
+import { HELI, foil, spl } from './air.js';
+import { TAU, lat, GUNM, HOLE, SENS, OPT, cv, cvm, bar, rail, grow } from './west_kit.js';
+import { A, RED, GRN, at, hull, rib, chinook } from './west_air.js';
 import { add, sub, dot, cross, len, unit } from './figure.js';
 
-const M = A(0x3e454d, .15, .62), D = A(0x292e33, .2, .6), L = A(0x515962, .15, .62), GL = [0x141f29, 0, 0, .25, 0, .08], OLD = A(0x4d5440, .1, .6);
+const M = A(0x3e454d, .15, .62), D = A(0x292e33, .2, .6), L = A(0x515962, .15, .62), OLD = A(0x4d5440, .1, .6);
 
 /* ---------------- Little Bird: a skin with holes in it, and what lies on that skin ---------------- */
 const FRM = A(0x33393f, .3, .5), PLEX = [0x4d606c, 0, 0, .6, 0, .1], GLOSS = [0x7f9dae, 0, 0, .75, 0, .08], TINT = [0x1c303e, 0, 0, .9, 0, .08], LENS = [0xc8c4b0, 0, 0, .3, 0, .15], CLAMP = A(0x8b8f90, .7, .45), WORN = A(0x7c7f80, .75, .42), BURNT = A(0x5b4334, .8, .42), RUBR = A(0x17181a, 0, .9), BALL = [0x151718, 0, 0, .4, 0, .25];
@@ -72,7 +72,7 @@ const cockpit = b => {
   cv(b, [[-.6, .9, .3], [.6, .9, .3], [-.52, 1.62, .06], [.52, 1.62, .06], [-.6, .9, .26], [.6, .9, .26], [-.52, 1.62, .02], [.52, 1.62, .02]], IN, { bv: 0 }); b.box(.9, .9, .02, 0, 1.4, -.688, IN, { bevel: 0 }); for (const x of [-.3, 0, .3]) b.box(.025, .88, .02, x, 1.4, -.675, FRM, { bevel: 0 });
   b.sym(s => {
     const x = s * .33; b.box(.42, .16, .5, x, .97, .6, P2, { bevel: 0 }); b.box(.42, .07, .46, x, 1.08, .6, Q, { bevel: .025, rx: -.08 }); b.box(.42, .66, .08, x, 1.42, .29, Q, { bevel: .03, rx: -.16 }); for (const k of [-.1, .1]) b.box(.045, .6, .085, x + k, 1.42, .294, WEB, { bevel: 0, rx: -.16 }); b.box(.24, .16, .07, x, 1.82, .22, P2, { bevel: .025, rx: -.16 });
-    bar(b, [x, .9, 1.02], [x, 1.18, .93], .013, P2, 5); bar(b, [x, 1.18, .93], [x, 1.34, .9], .024, RUBR, 6); bar(b, [x + .235, 1.05, .45], [x + .235, 1.24, .8], .016, P2, 5); bar(b, [x + .235, 1.24, .8], [x + .235, 1.28, .88], .025, RUBR, 6); for (const k of [-.1, .1]) b.box(.09, .1, .02, x + k, 1.02, 1.36, CLAMP, { bevel: 0, rx: .5 });
+    bar(b, [x, .9, 1.02], [x, 1.18, .93], .013, P2, 5); bar(b, [x, 1.18, .93], [x, 1.34, .9], .024, RUBR, 6); bar(b, [x + .235, 1.05, .45], [x + .235, 1.24, .8], .016, P2, 5); bar(b, [x + .235, 1.24, .8], [x + .235, 1.272, .86], .025, RUBR, 6); for (const k of [-.1, .1]) b.box(.09, .1, .02, x + k, 1.02, 1.36, CLAMP, { bevel: 0, rx: .5 });
   });
   /* panel on its column in a quilted cover, its face to the crew; console between the seats */
   cvm(b, [[.1, 1.36, 1.33], [.17, 1.36, 1.2], [.15, 1.6, 1.33], [.2, 1.6, 1.2], [.14, 1.69, 1.28], [.19, 1.7, 1.19]], A(0x3a3f44, 0, .95), { bv: .03 }); cvm(b, [[.08, .95, 1.36], [.11, .95, 1.22], [.08, 1.4, 1.31], [.11, 1.4, 1.2]], P2, { bv: .02 }); for (const x of [-.06, .06]) b.box(.008, .22, .008, x, 1.48, 1.336, P2, { bevel: 0 }); cvm(b, [[.12, .88, 1.3], [.12, 1.08, 1.24], [.12, .88, .5], [.12, 1.0, .5]], P2, { bv: .015 }); b.box(.37, .02, .11, 0, 1.705, 1.2, RUBR, { bevel: 0, rx: .12 });
@@ -82,11 +82,12 @@ const cockpit = b => {
 const pilot = (b, x, turn, suit) => {
   const VST = A(0x3d3b2c, 0, .95), HLM = A(0x3e4438, .1, .6), GLV = A(0x7a6a4c, 0, .95), BT = A(0x54452f, 0, .95), BLK = A(0x18191b, .1, .6);
   b.loft([[1.1, .37, .28, .52], [1.24, .36, .27, .47], [1.4, .4, .26, .43], [1.56, .46, .24, .4], [1.66, .36, .2, .39], [1.72, .15, .14, .4]].map(([y, w, d, z]) => ({ at: y, pts: S.sup(w, d, 2.6, z, x, 10) })), 0, 0, 0, suit, { axis: 'y', crease: 1.1 });
-  b.loft([[1.2, .385, .31, .49], [1.34, .42, .32, .455], [1.5, .42, .3, .42], [1.58, .34, .26, .41]].map(([y, w, d, z]) => ({ at: y, pts: S.sup(w, d, 3, z, x, 10) })), 0, 0, 0, VST, { axis: 'y', crease: .9 }); for (const k of [-.11, 0, .11]) b.box(.085, .11, .05, x + k, 1.3, .62, OLDD, { bevel: 0, rx: -.15 }); for (const k of [-1, 1]) ribbon(b, [[1.668, .425, .15], [1.61, .505, .5], [1.565, .543, .8], [1.47, .572, .95], [1.36, .605, .95]].map(([y, z, w], i) => [[x + k * (.1 - i * .01), y, z], unit([0, 1 - w, w])]), .04, .006, STRAP, { on: 1 });
+  b.loft([[1.2, .385, .31, .49], [1.34, .42, .32, .455], [1.5, .42, .3, .42], [1.58, .34, .26, .41]].map(([y, w, d, z]) => ({ at: y, pts: S.sup(w, d, 3, z, x, 10) })), 0, 0, 0, VST, { axis: 'y', crease: .9 }); for (const k of [-.11, 0, .11]) b.box(.085, .11, .05, x + k, 1.3, .62, OLDD, { bevel: 0, rx: -.15 }); for (const k of [-1, 1]) ribbon(b, [[1.665, .435, .3], [1.61, .488, .6], [1.565, .534, .8], [1.47, .572, .95], [1.36, .605, .95]].map(([y, z, w], i) => [[x + k * (.1 - i * .01), y, z], unit([0, 1 - w, w])]), .04, .006, STRAP, { on: 1 });
   const c = Math.cos(turn), s = Math.sin(turn), h = (u, v, w) => [x + u * c + w * s, 1.88 + v, .43 - u * s + w * c], R = { ry: turn };
+  const fist = (x, y, z, s) => { cv(b, [[.026, .03, -.06], [.034, .042, -.01], [.03, .04, .024]].flatMap(([u, v, w]) => [[x - u, y - v, z + w], [x + u, y - v, z + w], [x - u, y + v, z + w], [x + u, y + v, z + w]]), GLV, { bv: 0 }); for (let i = 0; i < 4; i++) b.box(.07, .017, .034, x, y + .031 - i * .021, z + .026, GLV, { bevel: 0, ry: s * .15 }); b.box(.02, .022, .06, x + s * .036, y + .034, z + .008, GLV, { bevel: 0, ry: -s * .4 }); };
   b.cyl(.06, .12, x, 1.76, .41, GLV, { seg: 6 }); b.sph(.088, ...h(0, -.035, .05), A(0xb08a6c, 0, .8), { seg: 9, sy: 1.2, ...R }); b.sph(.138, ...h(0, .03, -.01), HLM, { seg: 11, sy: .98, sz: 1.12, ...R }); for (const k of [-1, 1]) b.cyl(.058, .05, ...h(k * .118, -.015, .0), BLK, { rz: HP, ry: turn, seg: 8 }); b.box(.19, .05, .06, ...h(0, .05, .125), BLK, { bevel: 0, ...R });
   for (const k of [-1, 1]) { b.cyl(.021, .1, ...h(k * .034, -.005, .185), BLK, { rx: HP, ry: turn, seg: 7 }); b.cyl(.019, .006, ...h(k * .034, -.005, .237), [0x4f8f66, 0, 0, .7, 0, .1], { rx: HP, ry: turn, seg: 7 }); } b.box(.03, .06, .03, ...h(0, .035, .155), BLK, { bevel: 0, ...R }); b.box(.02, .012, .1, ...h(.09, -.09, .08), BLK, { bevel: 0, ...R });
-  hose(b, [[x - .1, 1.645, .4], [x - .2, 1.6, .4], [x - .265, 1.44, .45], [x - .25, 1.325, .57], [x - .18, 1.31, .69], [x - .05, 1.31, .85]], [.04, .078, .066, .062, .055, .038], suit, 7); b.sph(.045, x - .01, 1.31, .9, GLV, { seg: 6 }); hose(b, [[x + .1, 1.645, .4], [x + .2, 1.6, .4], [x + .275, 1.44, .44], [x + .28, 1.31, .53], [x + .265, 1.275, .65], [x + .238, 1.27, .79]], [.04, .078, .066, .062, .055, .038], suit, 7); b.sph(.045, x + .235, 1.27, .84, GLV, { seg: 6 });
+  hose(b, [[x - .1, 1.645, .4], [x - .2, 1.6, .4], [x - .265, 1.44, .45], [x - .25, 1.325, .57], [x - .18, 1.31, .69], [x - .05, 1.31, .85]], [.04, .078, .066, .062, .055, .038], suit, 7, { ref: [1, 0, 0] }); fist(x - .01, 1.305, .895, 1); hose(b, [[x + .1, 1.645, .4], [x + .2, 1.6, .4], [x + .275, 1.44, .44], [x + .28, 1.31, .53], [x + .265, 1.275, .65], [x + .238, 1.27, .79]], [.04, .078, .066, .062, .055, .038], suit, 7, { ref: [1, 0, 0] }); fist(x + .235, 1.268, .835, -1);
   for (const k of [-1, 1]) { hose(b, [[x + k * .09, 1.17, .5], [x + k * .13, 1.24, .76], [x + k * .15, 1.27, .97], [x + k * .14, 1.18, 1.07], [x + k * .115, 1.02, 1.2]], [.095, .085, .07, .066, .052], suit, 7, { ref: [1, 0, 0] }); b.box(.085, .11, .2, x + k * .11, .975, 1.27, BT, { bevel: .025, rx: -.35 }); }
 };
 
@@ -161,6 +162,8 @@ Object.assign(HELI, {
     b.sym(s => { b.box(.012, .22, .34, s * .291, 2.36, -.42, D, { bevel: 0 }); b.box(.014, .16, .22, s * .29, 2.35, -1.12, D, { bevel: 0 }); for (let i = 0; i < 5; i++) b.box(.016, .012, .19, s * .294, 2.29 + i * .03, -1.12, HOLE, { bevel: 0 }); b.box(.02, .03, .05, s * .297, 2.36, -.585, CLAMP, { bevel: 0 }); });
     /* formation light strips, one on each shoulder of the fairing and of the boom */
     { const F = body(dg, [0, 2.26, -.5]); both(s => { ribbon(b, side([-.4, -.58, -.76].map(z => F.pt(z, 1.07)), s), .065, .005, FORM, { on: 1 }); ribbon(b, side([-3.0, -3.16, -3.32].map(z => K.pt(z, .8)), s), .06, .005, FORM, { on: 1 }); }); }
+    /* oil cooler's vent below the exhaust */
+    ribbon(b, [-1.5, -1.6, -1.7].map(z => K.pt(z, -HP)), .26, 0, HOLE, { flat: 1, lift: .003 }); for (const z of [-1.54, -1.6, -1.66]) { const [p, n] = K.pt(z, -HP); b.box(.26, .008, .012, ...add(p, n, .003), D, { bevel: 0, rx: -.5 }); }
     /* engine: one short pipe under the root of the boom, blued and burnt, in a dark gap */
     lat(b, [[.001, .12], [.215, .12], [.215, -.03], [.2, -.03], [.001, .02]], 0, 1.165, -1.88, HOLE, { seg: 20, rx: .1 }); lat(b, [[.16, .15], [.178, 0], [.182, -.13], [.172, -.145], [.158, -.13], [.15, .02], [.001, .02]], 0, 1.165, -1.9, BURNT, { seg: 20, crease: .6, rx: .1 }); b.cyl(.15, .012, 0, 1.17, -1.93, HOLE, { rx: HP + .1, seg: 16 });
     b.sym(s => { for (const [z, y] of [[-1.5, 1.0], [-.95, 1.0], [-1.2, 1.38], [-.79, 1.2], [-.79, 1.75]]) { const [q, m] = side([sy(z, y)], s)[0]; b.box(.018, .045, .06, ...add(q, m, .004), CLAMP, { bevel: 0, ry: s * Math.atan2(-m[2], Math.abs(m[0])) * -1 }); } const [p, n] = side([sy(-1.0, 1.64)], s)[0]; bar(b, add(p, n, -.01), add(p, n, .012), .055, D, 12); bar(b, add(p, n, -.01), add(p, n, .018), .03, CLAMP, 8); });
@@ -196,7 +199,7 @@ Object.assign(HELI, {
       const x0 = .69, x1 = 1.32; cv(b, [[x0, .84], [x1 - .04, .84], [x1, .8], [x1, -1.06], [x1 - .04, -1.1], [x0, -1.1]].flatMap(([x, z]) => [[s * x, .965, z], [s * x, .998, z]]), D, { bv: .01 });
       for (const [z0, z1] of [[.78, .42], [.38, -.1], [-.14, -.62], [-.66, -1.04]]) { sheet(b, (u, v) => [s * (.75 + .5 * u), 1.0 + .004 * (u > 0 && u < 1 && v > 0 && v < 1 ? 1 : 0), z0 + (z1 - z0) * v], 5, 4, [0, 1, 0], PAD); rubbed(b, s); }
       b.box(.02, .045, 1.86, s * 1.325, .98, -.13, WORN, { bevel: 0 }); for (const z of [.62, .1, -.42, -.94]) { cv(b, [[.52, .7], [.6, .7], [.66, .965], [1.28, .965], [1.28, .945]].flatMap(([x, y]) => [[s * x, y, z - .012], [s * x, y, z + .012]]), D, { bv: 0 }); b.box(.03, .012, .05, s * 1.345, .972, z + .1, CLAMP, { bevel: 0 }); }
-      for (let i = 0; i < 5; i++) { const z = .7 - i * .4; bar(b, [s * 1.3, .95, z], [s * .57, .7, z - .36], .005, CLAMP, 3); bar(b, [s * 1.3, .95, z - .36], [s * .57, .7, z], .005, CLAMP, 3); }
+      for (let i = 0; i < 5; i++) { const z = .74 - i * .36; bar(b, [s * 1.3, .95, z], [s * .57, .7, z - .36], .005, CLAMP, 3); bar(b, [s * 1.3, .95, z - .36], [s * .57, .7, z], .005, CLAMP, 3); }
       for (const z of [.42, -.62]) { ribbon(b, [[.71, 1.012], [.82, 1.03], [1.0, 1.026], [1.2, 1.018], [1.33, 1.0], [1.36, .93], [1.352, .84]].map(([x, y], i) => [[s * x, y, z + .26 - i * .012], [i > 4 ? s : 0, i > 4 ? 0 : 1, 0]]), .035, .006, STRAP, { d0: 0 }); b.box(.02, .05, .05, s * 1.355, .83, z + .188, CLAMP, { bevel: 0 }); }
       /* rope arm: three tubes to one head, rope through it and down into the cabin */
       const H = [s * 1.38, 2.42, -.14]; rail(b, [[s * .28, 2.38, -.12], [s * .5, 2.42, -.12], H], .028, D, 8); bar(b, [s * .63, 1.78, -.72], H, .026, D, 8); bar(b, [s * .56, 2.0, .16], H, .026, D, 8); cv(b, [[1.3, 2.38], [1.3, 2.46], [1.4, 2.5], [1.46, 2.43], [1.42, 2.35]].flatMap(([x, y]) => [[s * x, y, -.2], [s * x, y, -.08]]), D, { bv: .01 }); b.cyl(.055, .03, s * 1.4, 2.31, -.14, WORN, { rx: HP, seg: 11 }); for (const z of [-.18, -.1]) b.box(.05, .16, .012, s * 1.4, 2.33, z, D, { bevel: 0 }); hose(b, [[1.36, 2.49, -.1], [1.1, 2.4, -.06], [.8, 2.41, -.07], [.5, 2.36, -.06], [.28, 2.42, -.1]].map(q => [s * q[0], q[1], q[2]]), .009, RUBR, 4, { ref: [0, 1, 0] }); b.box(.07, .06, .03, s * .64, 1.79, -.72, CLAMP, { bevel: 0 });
@@ -214,7 +217,11 @@ Object.assign(HELI, {
       bar(b, q(.3, .1, .0), q(.46, .1, .0), .034, D, 7); bar(b, q(.46, .1, 0), q(.475, .1, 0), .03, BRASS, 7); bar(b, q(.24, -.09, -.02), q(.18, -.09, -.27), .01, CLAMP, 4);
     }
     /* tail rotor: drive shaft out of the gearbox, bellows, two pairs of blades one outside the other */
-    tailBlades(b, .45, 1.72, -5.0, .73, 4, .13, 1, { angs: [0, 1.05, PI, PI + 1.05] });
+    b.part('tailrotor', [.45, 1.72, -5.0]); b.cyl(.032, .2, .44, 1.72, -5.0, STEELD, { rz: HP, seg: 8 });
+    for (const [a, o] of [[.3, .035], [.3 + PI, .035], [1.35, -.035], [1.35 + PI, -.035]]) {
+      const c = Math.cos(a), k = Math.sin(a), at = (r, w, t) => [.45 + o + t + w * .16, 1.72 + r * c - w * k, -5.0 + r * k + w * c], sec = (r, w, t) => [at(r, -w * .5, 0), at(r, -w * .25, t), at(r, -w * .25, -t), at(r, w * .1, t * .8), at(r, w * .1, -t * .8), at(r, w * .5, 0)];
+      cv(b, [at(-.03, .035, .022), at(-.03, .035, -.022), at(-.03, -.035, .022), at(-.03, -.035, -.022), at(.2, .035, .018), at(.2, .035, -.018), at(.2, -.035, .018), at(.2, -.035, -.018)], GUNM, { bv: 0 }); cv(b, [...sec(.17, .1, .011), ...sec(.25, .135, .01)], [0x26292d, 0, 0, .5, 0, .5], { bv: 0 }); cv(b, [...sec(.25, .135, .01), ...sec(.73, .135, .008)], [0x26292d, 0, 0, .5, 0, .5], { bv: 0 }); bar(b, at(.12, .055, .03), at(.12, .055, -.03), .012, CLAMP, 4);
+    }
     b.bare = true;
     b.meta.muzzle = [.99, .78, .85]; b.meta.muzzle2 = [-.99, .78, .85]; b.meta.muzzleB = [1.42, .76, .56]; b.meta.mh = 3;
     b.meta.seats = [[-.93, 1.14, .42], [.93, 1.14, .42], [-.93, 1.14, -.62], [.93, 1.14, -.62]]; b.meta.doors = [[1.4, 2.34, -.14], [-1.4, 2.34, -.14]]; b.meta.man = .95; grow(b, .9);
