@@ -111,7 +111,7 @@ times more lethal.
 | --- | --- |
 | Faction | Veterans with 10% more health (unchanged); now counted as a drone user. |
 | Land | New 20-40-40 Strike Drones upgrade at the Signals Hub: every M270 salvo launches two loitering munitions and drones see 25% farther. |
-| High ground | Commando Battery, an upgrade of the Firebase: three quick rounds from an L118, light enough to be laid steeply, so its dead ground grows only half as fast with the height. |
+| High ground | Commando Battery, an upgrade of the Firebase: two L118 light guns firing in turn, light enough to be laid steeply, so their dead ground grows only half as fast with the height. |
 | Logistics | MAN SV lift 100 to 110 (it was the weakest truck among the conventional armies). |
 | Bot | Fewer Challengers (5 to 4), more Archer, M270 and Protector; prefers RAF Precision doctrine. |
 

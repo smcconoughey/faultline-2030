@@ -64,7 +64,7 @@ impl Faces {
         let model = &m.list[model];
         let mut tris = Vec::new();
         // Not what turns or leaves, nor flags, nets and what is painted on.
-        let loose = |n: &str| matches!(n, "turret" | "barrel" | "radar" | "ship" | "booster" | "missile" | "armL" | "armR" | "beam" | "flag" | "cargo");
+        let loose = |n: &str| matches!(n, "turret" | "turret2" | "barrel" | "barrel2" | "radar" | "ship" | "booster" | "missile" | "armL" | "armR" | "beam" | "flag" | "cargo");
         for p in model.parts.iter().filter(|p| !loose(&p.name) && !p.parent.is_some_and(|k| loose(&model.parts[k].name))) {
             for t in m.indices[p.first as usize..][..p.count as usize].chunks_exact(3) {
                 let v = [0, 1, 2].map(|k| &m.vertices[(p.base + t[k] as i32) as usize]);

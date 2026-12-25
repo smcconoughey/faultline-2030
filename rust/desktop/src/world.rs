@@ -1559,6 +1559,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if building {
             // One number for all its parts, however they turn.
             inst.tint[3] = 3.001 + 0.018 * crate::rubble::own(Vec3::new(x, y, z));
+            // All of a gun position is as low as the dust lies: spare the gun and its crew.
+            if cid.ends_with("_hillgun") {
+                inst.pb[3] -= 0.3;
+            }
             if scale == 1.0 {
                 inst.pc[3] = slab_of(model);
             }
@@ -1629,6 +1633,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let slide = if (0.0..0.5).contains(&rs) { (1.0 - rs / 0.5).powi(2) } else { 0.0 } * m3("recoil");
         v.muzzle = muzzle_of(model, base, turret, elev, v.shots);
         let tube = model.part("tube").is_some();
+        // Of two guns side by side, only the one that fired runs back.
+        let idle = model.part("tube2").map(|_| if v.shots % 2 == 0 { "tube" } else { "tube2" });
         v.roof_gun = model.meta["roof_gun"].is_array().then(|| base.transform_point3(point(&model.meta["roof_gun"])));
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
@@ -1664,10 +1670,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // and vehicles below them through their wings.
         push_model(if xray || airborne { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
-            "turret" => Some(Mat4::from_rotation_y(turret)),
+            "turret" | "turret2" => Some(Mat4::from_rotation_y(turret)),
             // A tube of its own runs back inside the cradle.
-            "barrel" if tube => Some(Mat4::from_rotation_x(-elev)),
-            "tube" => Some(Mat4::from_translation(Vec3::Z * -slide)),
+            "barrel" | "barrel2" if tube => Some(Mat4::from_rotation_x(-elev)),
+            _ if idle == Some(name) => None,
+            "tube" | "tube2" => Some(Mat4::from_translation(Vec3::Z * -slide)),
             "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
@@ -3932,12 +3939,13 @@ fn muzzle_of(model: &crate::assets3d::Model, base: Mat4, turret: f32, elev: f32,
     if !mz.is_array() {
         return None;
     }
+    let part = |one: &str, other: &str| two.then(|| model.part(other)).flatten().or_else(|| model.part(one));
     let mut p = point(mz);
-    if let Some(b) = model.part("barrel") {
+    if let Some(b) = part("barrel", "barrel2") {
         let at = model.parts[b].pivot;
         p = at + Quat::from_rotation_x(-elev) * (p - at);
     }
-    if let Some(t) = model.part("turret") {
+    if let Some(t) = part("turret", "turret2") {
         let at = model.parts[t].pivot;
         p = at + Quat::from_rotation_y(turret) * (p - at);
     }
