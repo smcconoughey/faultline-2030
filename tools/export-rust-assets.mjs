@@ -1,6 +1,6 @@
 // Render assets for the Rust desktop client, built with the browser game's own code.
 // Run from the repository root: node tools/export-rust-assets.mjs
-// (add `models` to stop after models.bin.gz, or `maps [id]` to write only the maps: no browser needed)
+// (add `models` to stop after models.bin.gz, or `maps [ids]` to write only the maps: no browser needed)
 // Needs esbuild (devDependency) and Playwright with Chromium (for the canvas-painted textures).
 // Writes rust/desktop/assets/:
 //   models.bin.gz        every unit, building, tree, rock, clutter tuft, pile and prop model,
@@ -22,12 +22,15 @@ await mkdir(new URL('maps/', out), { recursive: true }); await mkdir(new URL('te
 const alias = { 'three/addons': 'three/examples/jsm' };
 
 /* models and maps, in Node */
-const geoJs = join(tmp, 'fl-rust-geo.mjs');
+const geoJs = join(tmp, `fl-rust-geo.${process.pid}.mjs`); // its own: other checkouts may export at the same time
 await build({ entryPoints: [new URL('tools/rust-geo-entry.js', root).pathname], bundle: true, platform: 'node', format: 'esm', alias, outfile: geoJs, logLevel: 'warning' });
-const geo = await import(geoJs);
+const geo = await import(geoJs); await unlink(geoJs);
 const onlyModels = process.argv[2] === 'models', onlyMaps = process.argv[2] === 'maps';
-for (const m of geo.exportMaps(onlyMaps ? process.argv[3] : '', onlyModels)) { await writeFile(new URL(`maps/${m.id}.world.gz`, out), m.world); await writeFile(new URL(`maps/${m.id}.mini`, out), m.mini); }
-if (!onlyModels) console.log('maps written');
+/* `maps` alone writes all of them, `maps a b c` only those */
+const ids = onlyMaps ? process.argv.slice(3) : [], done = (ids.length ? ids : ['']).flatMap(id => geo.exportMaps(id, onlyModels));
+for (const m of done) { await writeFile(new URL(`maps/${m.id}.world.gz`, out), m.world); await writeFile(new URL(`maps/${m.id}.mini`, out), m.mini); }
+if (!onlyModels) console.log(`${done.length} maps written: ${done.map(m => m.id).join(' ')}`);
+if (done.length < ids.length) { console.log(`no such map: ${ids.filter(id => !done.some(m => m.id === id)).join(' ')}`); process.exitCode = 1; }
 if (onlyMaps) {
   /* a house whose model isn't packed yet would be missing from the game */
   const b = await readFile(new URL('models.bin.gz', out)), n = b.readUInt32LE(4), packed = []; let at = 8 + n * 12;
