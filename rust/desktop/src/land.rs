@@ -887,10 +887,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let dry = 0.52 + (m1 - 0.5) * 0.95 + (m2 - 0.5) * 0.3 + sstep(0.1, 2.0, pr) * 0.32 - sstep(-0.1, -1.4, pr) * 0.25 - wet * 0.45 - shade * 0.3;
             c = mix3([0.78, 0.9, 0.82], [1.2, 1.06, 0.9], sstep(-0.1, 1.1, dry));
             if temperate {
+                c = mix3(c, [1.0, 0.98, 0.9], 0.45);
                 // Gone to straw on the dry ground, and needles and bare earth
                 // instead of grass where trees stand close.
                 let straw = sstep(0.46, 0.7, no.fbm(x / 27.0, z / 27.0, 101) * 0.75 + m3 * 0.25) * (1.0 - wet) * (1.0 - shade);
-                c = mul3(c, mix3([1.0; 3], [1.34, 1.02, 1.0], straw * 0.85));
+                c = mul3(c, mix3([1.0; 3], [1.24, 1.02, 0.98], straw * 0.6));
                 let litter = sstep(0.018, 0.075, wood.at(u, t) + (m3 - 0.5) * 0.03);
                 c = mix3(c, [1.12, 0.6, 1.02], litter * 0.62);
             }

@@ -201,7 +201,7 @@ fn grass_patch(tall: bool) -> Mesh {
     if tall {
         for k in 0..3 {
             let a = k as f32 * 2.1 + 0.4;
-            m.leaf_card(Vec3::new(a.cos() * 0.25, 0.05, a.sin() * 0.25), 0.8, 1.1, 1.57 - a, 0.3, 0.0, UV_WEED, 0xa09a68, 145);
+            m.leaf_card(Vec3::new(a.cos() * 0.25, 0.05, a.sin() * 0.25), 0.8, 1.1, 1.57 - a, 0.3, 0.0, UV_WEED, 0x949460, 145);
         }
     }
     m
@@ -234,7 +234,8 @@ fn crop(h: f32, cols: [u32; 3]) -> Mesh {
     for i in 0..14 {
         let (row, k) = ((i / 2) as f32, (i % 2) as f32);
         let c = Vec3::new(-0.75 + k * 1.5 + (row % 2.0) * 0.4 - 0.35 + dice(i, 1) * 0.3, h * (0.94 + dice(i, 5) * 0.13), -1.29 + row * 0.43 + dice(i, 2) * 0.1);
-        m.pad(c, 1.7, 0.86 + dice(i, 3) * 0.16, dice(i, 4) * 0.24 - 0.12, 0.26 + dice(i, 6) * 0.14, [u0, v1 - 0.115, u1, v1], cols[i % 3], (0.74, 1.06), 110);
+        let (l, r) = if dice(i, 7) < 0.5 { (u0, u1) } else { (u1, u0) };
+        m.pad(c, 1.8, 0.86 + dice(i, 3) * 0.16, dice(i, 4) * 0.3 - 0.15, 0.24 + dice(i, 6) * 0.14, [l, v1 - 0.115, r, v1], cols[i % 3], (0.84, 1.04), 110);
     }
     m
 }
@@ -255,9 +256,39 @@ fn blossom(cols: [u32; 3]) -> Mesh {
         let c = Vec3::new(((i % 3) as f32 - 1.0) * 1.02 + dice(i, 1) * 0.3 - 0.15, 0.3 + dice(i, 2) * 0.08, ((i / 3) as f32 - 1.0) * 1.02 + dice(i, 3) * 0.3 - 0.15);
         m.pad(c, 1.5, 1.5, i as f32 * 2.4, 0.16, UV_SMALL, 0x5f7a34, (0.8, 0.8), 80);
     }
-    for i in 0..16 {
+    for i in (0..16).filter(|i| i % 5 != 2) {
         let c = Vec3::new(((i % 4) as f32 - 1.5) * 0.77 + dice(i, 4) * 0.36 - 0.18, 0.5 + dice(i, 5) * 0.16, ((i / 4) as f32 - 1.5) * 0.77 + dice(i, 6) * 0.36 - 0.18);
         m.pad(c, 1.12, 1.12, i as f32 * 2.4, 0.1 + dice(i, 7) * 0.22, UV_BLOOM, cols[i % 3], (0.94, 1.06), 110);
+    }
+    m
+}
+
+/// Four rows of maize along x, 3 m square, dark earth between them.
+fn maize() -> Mesh {
+    let mut m = Mesh::default();
+    for row in 0..4 {
+        let z = row as f32 * 0.75 - 1.125;
+        for k in 0..5 {
+            let i = row * 5 + k;
+            let x = (k as f32 - 2.0) * 0.62 + dice(i, 1) * 0.2 - 0.1;
+            m.pad(Vec3::new(x, 1.0 + dice(i, 2) * 0.22, z + dice(i, 3) * 0.1 - 0.05), 0.98, 0.72, (k % 2) as f32 * 3.14 + dice(i, 4) * 0.5 - 0.25, 0.1 + dice(i, 5) * 0.2, UV_BIG, [0x7e8850, 0x727c48, 0x8a9058][i % 3], (0.82, 1.06), 110);
+        }
+        m.pad(Vec3::new(0.0, 0.55, z), 3.2, 0.62, 0.0, 0.0, UV_CROP, 0x4c5432, (0.7, 0.7), 40);
+    }
+    m
+}
+
+/// Where a field runs out: strays along x that thin out toward +z.
+fn hem(h: f32, uv: [f32; 4], leaf: u32, cols: [u32; 3]) -> Mesh {
+    let mut m = Mesh::default();
+    for i in 0..11 {
+        let out = dice(i, 1).powf(1.7);
+        let (x, z) = ((i as f32 + dice(i, 2)) / 11.0 * 3.1 - 1.55, out * 2.5 - 0.3);
+        let k = 1.0 - out * 0.55;
+        m.pad(Vec3::new(x, h * 0.55 * k, z), 1.05 * k, 1.05 * k, i as f32 * 2.4, 0.12, UV_SMALL, leaf, (0.8, 0.9), 60);
+        if i % 3 != 1 {
+            m.pad(Vec3::new(x + 0.1, h * k, z - 0.08), 0.86 * k, 0.86 * k, i as f32 * 1.9, 0.2, uv, cols[i % 3], (0.92, 1.04), 100);
+        }
     }
     m
 }
@@ -742,7 +773,7 @@ fn bale() -> Mesh {
         for w in side.windows(2) {
             let ((x0, r0, c0), (x1, r1, c1)) = (w[0], w[1]);
             let (a, b) = (round(k), round(k + 1));
-            face([at(k, r0, x0), at(k + 1, r0, x0), at(k + 1, r1, x1), at(k, r1, x1)], [a, b, b, a], [c0, c1], false);
+            face([at(k, r0, x0), at(k + 1, r0, x0), at(k + 1, r1, x1), at(k, r1, x1)], [a, b, b, a], [c0, c1], true);
         }
         for s in [-1.0f32, 1.0] {
             let rings = [(0.0, 0xb8954e), (0.17, 0xf0d48c), (0.2, 0xb4924c), (0.36, 0xf2d892), (0.39, 0xb8964e), (0.54, 0xf0d48c), (0.57, 0xba9850), (0.68, 0xecd088)];
@@ -751,7 +782,7 @@ fn bale() -> Mesh {
                 let n = Vec3::X * s;
                 // A spiral, not rings: each turn starts where the last one ended.
                 let turn = |k: usize, r: f32| at(k, if (0.1..0.6).contains(&r) { r + 0.19 * (k as f32 / N as f32 - 0.5) } else { r }, 0.62 * s);
-                face([turn(k, r0), turn(k + 1, r0), turn(k + 1, r1), turn(k, r1)], [n; 4], [c0, c1], s > 0.0);
+                face([turn(k, r0), turn(k + 1, r0), turn(k + 1, r1), turn(k, r1)], [n; 4], [c0, c1], s < 0.0);
             }
         }
     }
@@ -911,11 +942,15 @@ pub fn add_models(out: &mut Models) {
     flowers(0xd8604a).into_model(out, "env:flowers_red");
     crop(0.78, [0xc2a860, 0xb49a55, 0xccb46c]).into_model(out, "env:crop");
     crop_side(0.78, 0xb49a55).into_model(out, "env:crop_side");
-    crop(1.3, [0x8c9a48, 0x7e8e42, 0x97a452]).into_model(out, "env:corn");
-    crop_side(1.3, 0x728240).into_model(out, "env:corn_side");
+    maize().into_model(out, "env:corn");
+    hem(0.6, UV_BLOOM, 0x6a7a42, [0xc8b84e, 0xb0aa4c, 0x98a04a]).into_model(out, "env:rape_hem");
+    hem(0.55, UV_BLOOM, 0x6a7a42, [0x8c9cd0, 0x808fc0, 0x96a0c8]).into_model(out, "env:flax_hem");
+    hem(0.6, UV_SMALL, 0x6c7646, [0x7e8850, 0x727c48, 0x8a9058]).into_model(out, "env:corn_hem");
+    hem(0.5, UV_WEED, 0x8a8a54, [0xb8a460, 0xac9a5a, 0xa09a5c]).into_model(out, "env:crop_hem");
+    crop_side(1.3, 0x6c744a).into_model(out, "env:corn_side");
     greens().into_model(out, "env:greens");
-    blossom([0xf2d21e, 0xe6c41a, 0xf6dc3a]).into_model(out, "env:rape");
-    blossom([0x8ea4f0, 0x7f94e4, 0xa2b4f4]).into_model(out, "env:flax");
+    blossom([0xc8b84e, 0xb0aa4c, 0x98a04a]).into_model(out, "env:rape");
+    blossom([0x8c9cd0, 0x808fc0, 0x96a0c8]).into_model(out, "env:flax");
     reeds().into_model(out, "env:reeds");
     lily().into_model(out, "env:lily");
     car(0xd8d6cc, false).into_model(out, "env:car_white");
