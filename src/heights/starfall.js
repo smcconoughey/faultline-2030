@@ -34,5 +34,5 @@ export const STARFALL = {
     derricks: [at(158, 37), at(208, 24), at(66, 0).map((v, i) => v + (i ? 0 : 14))],
     pads: [at(97, 47)],
   },
-  center: { basins: [[0, 0, 116, 116, 0]], towns: [[0, 0, 42, 22]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.2]] },
+  center: { basins: [[0, 0, 116, 116, 0]], towns: [[0, 0, 42, 22]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.2]], marks: [[0, 31, .6, 'meteor']] },
 };

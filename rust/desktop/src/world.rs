@@ -91,6 +91,7 @@ pub struct WorldCache {
     fittings: std::collections::HashMap<usize, Arc<crate::night::Fittings>>,
     /// Boats and buoys lying in a night map's bay.
     moorings: Vec<crate::moorings::Mooring>,
+    rotors: Vec<(glam::Vec3, f32, f32)>,
     /// How each building model goes up, those being taken down, those brought
     /// down, and what lies round the ruins of a town, by site.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
@@ -405,6 +406,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.digs = Arc::default();
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
+        m.world.rotors = m.world.map3d.as_ref().map(|(id, w)| crate::marks::rotors(id, w)).unwrap_or_default();
         m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
         m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
@@ -1181,6 +1183,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
             let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
+            if let Some(mi) = models.get("mark:rotor") {
+                for &(at, yaw, turn) in &m.world.rotors {
+                    let base = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_z(turn + time * 1.1), at);
+                    push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
+                }
+            }
             for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };

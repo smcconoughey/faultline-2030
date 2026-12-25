@@ -1,0 +1,341 @@
+//! What a map is known by, seen from afar: wind turbines, the wheel excavator
+//! in the mine, an iron meteorite, a freighter in the dock. Maps name them
+//! under `marks` (src/maps.js). Also what stands along the water where it is
+//! built up: quay walls round the docks and the ways off the bridges.
+use crate::assets3d::{Models, World, RAMP};
+use crate::props::{hull, Mesh};
+use crate::roadside::Prop;
+use glam::Vec3;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+const PLAIN: u8 = 0;
+const STEEL: u8 = 3;
+const CONCRETE: u8 = 5;
+/// Height of a turbine's hub, and of a quay over the water.
+const HUB: f32 = 25.0;
+const QUAY: f32 = 2.3;
+
+fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+/// A square bar from one point to another.
+fn beam(m: &mut Mesh, a: Vec3, b: Vec3, t: f32, col: u32) {
+    let z = (b - a).normalize_or(Vec3::Z);
+    let x = if z.y.abs() > 0.95 { Vec3::X } else { Vec3::Y.cross(z).normalize() } * t * 0.5;
+    let y = z.cross(x).normalize() * t * 0.5;
+    let p = |e: Vec3, sx: f32, sy: f32| e + x * sx + y * sy;
+    for [(ax, ay), (bx, by)] in [[(-1.0, 1.0), (1.0, 1.0)], [(1.0, 1.0), (1.0, -1.0)], [(1.0, -1.0), (-1.0, -1.0)], [(-1.0, -1.0), (-1.0, 1.0)]] {
+        m.quad(p(a, ax, ay), p(b, ax, ay), p(b, bx, by), p(a, bx, by), col, 150, 60, 0, STEEL);
+    }
+}
+
+/// A lattice girder `w` wide and `h` high in `n` bays, its middle on the line.
+fn truss(m: &mut Mesh, a: Vec3, b: Vec3, w: f32, h: f32, n: usize, col: u32) {
+    let z = (b - a).normalize_or(Vec3::Z);
+    let x = Vec3::Y.cross(z).normalize_or(Vec3::X) * w * 0.5;
+    let y = z.cross(x).normalize() * h * 0.5;
+    let at = |k: usize, sx: f32, sy: f32| a + (b - a) * (k as f32 / n as f32) + x * sx + y * sy;
+    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        beam(m, at(0, sx, sy), at(n, sx, sy), 0.3, col);
+    }
+    for k in 0..n {
+        let up = if k % 2 == 0 { 1.0 } else { -1.0 };
+        for sx in [-1.0, 1.0] {
+            beam(m, at(k, sx, -up), at(k + 1, sx, up), 0.18, col);
+        }
+        beam(m, at(k, -up, 1.0), at(k + 1, up, 1.0), 0.16, col);
+    }
+}
+
+fn turbine() -> Mesh {
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -1.5, 0.35, 2.3, 2.1, 20, 0xa8a59c, 220, 0, CONCRETE);
+    m.cyl(0.0, 0.0, 0.35, HUB - 0.8, 0.95, 0.55, 24, 0xe4e6e4, 130, 20, PLAIN);
+    m.cube(v(0.0, 1.35, 0.93), v(0.7, 1.6, 0.12), 0.0, 0.0, 0x6d7478, 160, 40, 0, PLAIN);
+    m.cube(v(0.0, HUB, -0.9), v(1.5, 1.5, 4.4), 0.0, 0.0, 0xe4e6e4, 130, 20, 0, PLAIN);
+    m.cube(v(0.0, HUB + 0.82, -1.9), v(1.1, 0.16, 1.7), 0.0, 0.0, 0x9aa0a2, 150, 40, 0, PLAIN);
+    m.cube(v(0.0, HUB + 1.05, -2.8), v(0.22, 0.32, 0.22), 0.0, 0.0, 0xd8301e, 90, 0, 170, PLAIN);
+    m
+}
+
+/// Three blades on their hub, turning about z.
+fn rotor() -> Mesh {
+    let mut m = Mesh::default();
+    let (n, col) = (12, 0xe4e6e4);
+    for k in 0..n {
+        let (a, b) = (k as f32 / n as f32 * TAU, (k + 1) as f32 / n as f32 * TAU);
+        let ring = |t: f32, r: f32, z: f32| v(t.cos() * r, t.sin() * r, z);
+        m.quad(ring(a, 0.72, -0.5), ring(b, 0.72, -0.5), ring(b, 0.62, 0.5), ring(a, 0.62, 0.5), col, 130, 20, 0, PLAIN);
+        m.tri(ring(a, 0.62, 0.5), ring(b, 0.62, 0.5), v(0.0, 0.0, 1.15), col, 130, PLAIN);
+    }
+    for k in 0..3 {
+        let turn = glam::Quat::from_rotation_z(k as f32 * TAU / 3.0);
+        // Along the blade: (metres out, chord, thickness, twist).
+        let ribs = [(0.5, 0.55, 0.5, 0.35), (2.2, 1.35, 0.3, 0.3), (6.0, 0.95, 0.17, 0.12), (9.5, 0.6, 0.1, 0.04), (11.8, 0.18, 0.05, 0.0)];
+        let sec = |(r, c, t, tw): (f32, f32, f32, f32)| {
+            let (s, co) = f32::sin_cos(tw);
+            [(-0.3 * c, 0.0), (0.1 * c, t * 0.5), (0.7 * c, 0.0), (0.1 * c, -t * 0.5)].map(|(x, z)| turn * v(x * co - z * s, r, x * s + z * co))
+        };
+        for w in ribs.windows(2) {
+            let (a, b) = (sec(w[0]), sec(w[1]));
+            for i in 0..4 {
+                let j = (i + 1) % 4;
+                m.quad(a[i], b[i], b[j], a[j], if w[1].0 > 11.0 { 0xc8402e } else { col }, 130, 20, 0, PLAIN);
+            }
+        }
+    }
+    m
+}
+
+/// A bucket-wheel excavator, wheel to +x, standing on its three crawlers.
+fn excavator() -> Mesh {
+    let mut m = Mesh::default();
+    let (paint, dark, grey) = (0xb98434, 0x3a3936, 0x86888a);
+    for (x, z) in [(4.6, -4.4), (4.6, 4.4), (-5.6, 0.0)] {
+        for s in [-1.25f32, 1.25] {
+            m.cube(v(x, 0.95, z + s), v(8.4, 1.3, 1.5), 0.0, 0.0, dark, 220, 60, 0, STEEL);
+            m.cube(v(x, 0.95, z + s), v(9.4, 0.8, 1.3), 0.0, 0.0, 0x4a4844, 220, 60, 0, STEEL);
+        }
+        m.cube(v(x, 1.75, z), v(4.4, 0.9, 1.3), 0.0, 0.0, paint, 170, 40, 0, STEEL);
+        beam(&mut m, v(x, 2.1, z), v(0.0, 3.4, 0.0), 1.1, paint);
+    }
+    m.cyl(0.0, 0.0, 2.9, 4.3, 4.3, 4.3, 24, grey, 150, 90, STEEL);
+    m.cube(v(-1.0, 5.2, 0.0), v(11.0, 1.7, 6.4), 0.0, 0.0, paint, 170, 40, 0, STEEL);
+    m.cube(v(-4.0, 7.4, 0.0), v(5.0, 2.8, 5.0), 0.0, 0.0, 0xc9c4b4, 170, 20, 0, PLAIN);
+    m.cube(v(-4.0, 7.7, 0.0), v(5.06, 0.8, 5.06), 0.0, 0.0, 0x1c2430, 60, 0, 0, PLAIN);
+    // Mast, booms and the stays between them.
+    let (tip, tail, top) = (v(23.0, 0.9, 0.0), v(-19.0, 9.6, 0.0), v(-1.0, 18.5, 0.0));
+    for s in [-2.3f32, 2.3] {
+        beam(&mut m, v(3.4, 6.0, s), top + v(0.0, 0.0, s * 0.45), 0.5, paint);
+        beam(&mut m, v(-4.6, 6.0, s), top + v(0.0, 0.0, s * 0.45), 0.5, paint);
+        beam(&mut m, v(1.4, 11.2, s * 0.8), v(-2.8, 11.2, s * 0.8), 0.3, paint);
+        for t in [tip + v(-2.0, 1.2, s * 0.4), tip + v(-11.0, 1.0, s * 0.4), tail + v(1.5, 1.2, s * 0.4), tail + v(8.0, 0.8, s * 0.4)] {
+            beam(&mut m, top + v(0.0, 0.0, s * 0.45), t, 0.14, 0x55575a);
+        }
+    }
+    beam(&mut m, top + v(0.0, 0.0, -1.2), top + v(0.0, 0.0, 1.2), 0.5, paint);
+    truss(&mut m, v(3.0, 6.0, 0.0), tip, 2.4, 2.2, 9, paint);
+    truss(&mut m, v(-4.0, 6.6, 0.0), tail, 2.6, 2.0, 7, paint);
+    m.cube(tail + v(-0.6, -0.2, 0.0), v(3.6, 3.0, 4.6), 0.0, 0.0, 0x8d8a82, 220, 0, 0, CONCRETE);
+    // The belt along the boom, and the arm that lays the spoil down.
+    beam(&mut m, v(3.0, 6.9, 0.0), tip + v(-3.0, 0.9, 0.0), 0.9, 0x2c2b29);
+    truss(&mut m, v(-3.0, 4.6, 2.0), v(-13.0, 6.2, 13.5), 1.8, 1.5, 7, paint);
+    beam(&mut m, v(-3.0, 5.4, 2.0), v(-13.0, 7.0, 13.5), 0.9, 0x2c2b29);
+    m.cube(tip + v(-4.0, 0.2, 2.6), v(2.6, 2.2, 1.9), 0.0, 0.0, 0xc9c4b4, 170, 20, 0, PLAIN);
+    m.cube(tip + v(-3.6, 0.5, 2.62), v(2.0, 0.9, 1.94), 0.0, 0.0, 0x1c2430, 60, 0, 0, PLAIN);
+    // The wheel: rims, spokes, buckets.
+    let (n, r, c) = (24, 4.7, tip + v(1.6, -0.4, 0.0));
+    let on = |k: usize, r: f32, z: f32| { let (s, co) = (k as f32 / n as f32 * TAU).sin_cos(); c + v(co * r, s * r, z) };
+    for k in 0..n {
+        for z in [-0.7f32, 0.7] {
+            beam(&mut m, on(k, r, z), on(k + 1, r, z), 0.42, 0x9a6a2a);
+            if k % 3 == 0 {
+                beam(&mut m, on(k, r, z), c + v(0.0, 0.0, z * 0.6), 0.28, 0x9a6a2a);
+            }
+        }
+        m.quad(on(k, r - 0.5, -0.7), on(k, r - 0.5, 0.7), on(k + 1, r - 0.5, 0.7), on(k + 1, r - 0.5, -0.7), 0x7c5a2c, 200, 60, 0, STEEL);
+        m.quad(on(k, r - 0.5, -0.7), on(k + 1, r - 0.5, -0.7), on(k + 1, r - 0.5, 0.7), on(k, r - 0.5, 0.7), 0x7c5a2c, 200, 60, 0, STEEL);
+        if k % 2 == 0 {
+            let (a, d) = (on(k, r + 0.2, 0.0), (on(k + 1, r, 0.0) - on(k, r, 0.0)).normalize());
+            let out = (a - c).normalize();
+            beam(&mut m, a + out * 0.4 - d * 0.5, a + out * 0.4 + d * 0.5, 1.25, dark);
+            beam(&mut m, a + out * 1.0 + d * 0.1, a + out * 1.0 + d * 0.8, 0.5, 0xb8b4aa);
+        }
+    }
+    m.cube(c, v(1.3, 1.3, 2.2), 0.0, 0.0, grey, 150, 90, 0, STEEL);
+    m
+}
+
+/// The iron that made the crater: a black lump pitted like a thumbed clay ball.
+fn meteor() -> Mesh {
+    let mut m = Mesh::default();
+    let (nu, nv) = (26usize, 15usize);
+    let p = |i: usize, j: usize| {
+        let (s, c) = ((i % nu) as f32 / nu as f32 * TAU).sin_cos();
+        let (h, w) = (j as f32 / nv as f32 * PI).sin_cos();
+        let d = v(c * h, w, s * h);
+        let q = d * 2.1 + Vec3::splat(9.0);
+        let n = |f: f32, k: u32| crate::dressing::vnoise(q.x * f + q.y * 1.7 * f, q.z * f - q.y * 1.3 * f, k);
+        let pits = (n(1.9, 71) - 0.5).abs() * 0.5 + (n(3.3, 73) - 0.5).abs() * 0.22;
+        d * v(5.4, 4.0, 4.3) * (0.72 + n(0.7, 72) * 0.42 + pits) + v(0.0, 1.5, 0.0)
+    };
+    for j in 0..nv {
+        for i in 0..nu {
+            let q = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
+            let k = crate::dressing::vnoise(i as f32 * 0.6, j as f32 * 0.6, 74);
+            let col = if k > 0.62 { 0x5b4636 } else if k > 0.4 { 0x3d3834 } else { 0x2f2d2c };
+            m.quad(q[0], q[1], q[2], q[3], col, 110, 120, 0, PLAIN);
+        }
+    }
+    m
+}
+
+/// A coaster at her berth, bow to +x, afloat at y = 0.
+fn freighter() -> Mesh {
+    let mut m = Mesh::default();
+    let (red, blue) = (0x7c2f26, 0x274a63);
+    let up = [[-24.0, 3.6, 3.4, 4.0, 0.7], [-20.0, 4.9, 4.7, 3.8, 0.7], [12.0, 5.0, 4.8, 3.8, 0.7], [18.0, 3.9, 3.2, 4.5, 0.7], [23.0, 1.7, 0.9, 5.3, 0.7], [25.5, 0.1, 0.05, 5.9, 1.0]];
+    let low = up.map(|[z, _, b, _, y]| [z, b, b * 0.92, y, -1.6]);
+    hull(&mut m, &up, (blue, PLAIN), (0x8f8d86, PLAIN), (0xd8d4c8, PLAIN));
+    hull(&mut m, &low, (red, PLAIN), (red, PLAIN), (red, PLAIN));
+    m.quad(v(-3.6, 4.0, -24.0), v(3.6, 4.0, -24.0), v(3.4, 0.7, -24.0), v(-3.4, 0.7, -24.0), blue, 170, 20, 0, PLAIN);
+    m.quad(v(-3.4, 0.7, -24.0), v(3.4, 0.7, -24.0), v(3.0, -1.6, -24.0), v(-3.0, -1.6, -24.0), red, 170, 20, 0, PLAIN);
+    for w in up.windows(2) {
+        let ([z0, a, ..], [z1, b, ..]) = (w[0], w[1]);
+        let y = |z: f32| if z > 17.0 { 4.0 } else { 3.1 };
+        m.quad(v(-a * 0.95, y(z0), z0), v(-b * 0.95, y(z1), z1), v(b * 0.95, y(z1), z1), v(a * 0.95, y(z0), z0), 0x6a4038, 200, 10, 0, PLAIN);
+    }
+    // Bridge aft, funnel, masts, and what she carries.
+    m.cube(v(0.0, 5.0, -19.6), v(8.2, 4.0, 5.0), 0.0, 0.0, 0xe6e3d8, 160, 0, 0, PLAIN);
+    m.cube(v(0.0, 8.0, -19.2), v(9.6, 2.2, 3.8), 0.0, 0.0, 0xe6e3d8, 160, 0, 0, PLAIN);
+    m.cube(v(0.0, 8.3, -19.0), v(9.7, 0.8, 3.86), 0.0, 0.0, 0x1c2430, 50, 0, 0, PLAIN);
+    m.cube(v(0.0, 9.2, -19.2), v(9.0, 0.2, 3.4), 0.0, 0.0, 0x7b8488, 170, 0, 0, PLAIN);
+    m.cube(v(0.0, 9.2, -22.6), v(2.2, 4.6, 1.8), 0.0, 0.0, 0xb8402e, 160, 0, 0, PLAIN);
+    m.cube(v(0.0, 11.2, -22.6), v(2.24, 0.7, 1.84), 0.0, 0.0, 0x1f1f20, 200, 0, 0, PLAIN);
+    m.cyl(0.0, -18.6, 9.2, 12.6, 0.14, 0.08, 6, 0xd8d4c8, 130, 60, STEEL);
+    m.cyl(0.0, 20.5, 4.0, 9.0, 0.16, 0.08, 6, 0xd8d4c8, 130, 60, STEEL);
+    let paints = [0x2f5d8a, 0xa23b2c, 0x3f7a4c, 0xc7c3b8, 0xb98a2e, 0x7a8a94];
+    for bay in 0..4usize {
+        for row in 0..3usize {
+            let h = [3, 2, 3, 2][(bay + row * 2) % 4] - usize::from(bay == 3);
+            for t in 0..h {
+                let col = paints[(bay * 5 + row * 7 + t * 3) % paints.len()];
+                m.cube(v((row as f32 - 1.0) * 2.7, 4.3 + t as f32 * 2.45, -12.4 + bay as f32 * 7.4), v(2.5, 2.4, 6.9), 0.0, 0.0, col, 170, 20, 0, STEEL);
+            }
+        }
+    }
+    m
+}
+
+/// Four metres of quay: a coping broad enough to hide the bank behind it, the
+/// wall down into the water (+z), a fender. The bank's edge is at z = 0.
+fn quay(bollard: bool) -> Mesh {
+    let mut m = Mesh::default();
+    let (face, cap) = (0x8f8b80, 0xa9a598);
+    m.cube(v(0.0, -2.4, 0.55), v(4.02, 9.0, 1.3), 0.0, 0.0, face, 225, 0, 0, CONCRETE);
+    m.cube(v(0.0, QUAY - 0.2, -0.35), v(4.02, 0.5, 3.3), 0.0, 0.0, cap, 220, 0, 0, CONCRETE);
+    m.cube(v(0.0, QUAY + 0.13, 1.12), v(4.02, 0.2, 0.3), 0.0, 0.0, 0xc9a23a, 200, 0, 0, CONCRETE);
+    m.cube(v(1.0, 0.9, 1.42), v(0.7, 1.7, 0.5), 0.0, 0.0, 0x222222, 235, 0, 0, PLAIN);
+    if bollard {
+        m.cyl(-0.9, 0.3, QUAY, QUAY + 0.45, 0.22, 0.2, 8, 0x3a3c3e, 150, 90, STEEL);
+        m.cyl(-0.9, 0.3, QUAY + 0.45, QUAY + 0.62, 0.34, 0.3, 8, 0x3a3c3e, 150, 90, STEEL);
+    }
+    m
+}
+
+/// The way off a bridge, running along +x from the end of the span with the
+/// road at y = 0, level here and sheared down to the ground where it is drawn:
+/// the road between solid walls, parapets that die away into kerbs, and the
+/// face of the abutment under the span.
+fn ramp() -> Mesh {
+    let mut m = Mesh::default();
+    let (con, dim, tar, rut) = (0x9d998e, 0x8b877c, 0x55565a, 0x48494d);
+    let flat = |m: &mut Mesh, x: [f32; 2], z: [f32; 2], y: f32, col: u32, kind: u8| {
+        m.quad(v(x[0], y, z[0]), v(x[0], y, z[1]), v(x[1], y, z[1]), v(x[1], y, z[0]), col, 225, 0, 0, kind);
+    };
+    flat(&mut m, [0.0, RAMP], [-3.97, 3.97], 0.04, tar, 10);
+    for z in [-2.65f32, -1.05, 1.05, 2.65] {
+        flat(&mut m, [0.0, RAMP], [z - 0.31, z + 0.31], 0.048, rut, 10);
+    }
+    for g in [-1.0f32, 1.0] {
+        flat(&mut m, [0.0, RAMP], [g * 3.62 - 0.065, g * 3.62 + 0.065], 0.052, 0xcfcabb, PLAIN);
+        flat(&mut m, [0.0, RAMP], [g * 0.13 - 0.05, g * 0.13 + 0.05], 0.052, 0xc39a30, PLAIN);
+        // Section of the parapet, from the road up and over to the outside.
+        let sec = |x: f32, k: f32| [[3.94, 0.03], [3.94, 0.1], [4.1, 0.1 + 0.26 * k], [4.17, 0.1 + 0.76 * k], [4.36, 0.1 + 0.76 * k], [4.42, 0.1 + 0.22 * k], [4.5, 0.1 + 0.2 * k], [4.5, -4.0]].map(|[z, y]| v(x, y, g * z));
+        let ribs = [(0.0, 1.0), (2.4, 1.0), (3.4, 0.8), (5.4, 0.16), (6.2, 0.04), (RAMP, 0.0)];
+        for w in ribs.windows(2) {
+            let (a, b) = (sec(w[0].0, w[0].1), sec(w[1].0, w[1].1));
+            for i in 0..7 {
+                let col = if i == 6 { dim } else { con };
+                if g > 0.0 { m.quad(a[i], a[i + 1], b[i + 1], b[i], col, 220, 0, 0, CONCRETE) } else { m.quad(a[i], b[i], b[i + 1], a[i + 1], col, 220, 0, 0, CONCRETE) }
+            }
+        }
+        // The pillar the parapet of the span ends in, and the rail let down behind it.
+        m.cube(v(0.35, -1.2, g * 4.33), v(0.9, 5.0, 0.62), 0.0, 0.0, con, 220, 0, 0, CONCRETE);
+        m.cube(v(0.35, 1.36, g * 4.33), v(1.06, 0.16, 0.78), 0.0, 0.0, 0xb0aca0, 215, 0, 0, CONCRETE);
+        beam(&mut m, v(0.7, 1.12, g * 4.27), v(2.2, 1.12, g * 4.27), 0.1, 0x8b9296);
+        beam(&mut m, v(2.2, 1.12, g * 4.27), v(3.0, 0.8, g * 4.27), 0.1, 0x8b9296);
+        beam(&mut m, v(1.7, 1.12, g * 4.27), v(1.7, 0.8, g * 4.27), 0.1, 0x8b9296);
+    }
+    m.quad(v(-0.05, -5.0, -4.5), v(-0.05, -5.0, 4.5), v(-0.05, -0.25, 4.5), v(-0.05, -0.25, -4.5), dim, 220, 0, 0, CONCRETE);
+    m
+}
+
+pub fn add_models(out: &mut Models) {
+    turbine().into_model(out, "mark:turbine");
+    rotor().into_model(out, "mark:rotor");
+    excavator().into_model(out, "mark:excavator");
+    meteor().into_model(out, "mark:meteor");
+    freighter().into_model(out, "mark:ship");
+    quay(true).into_model(out, "mark:quay");
+    quay(false).into_model(out, "mark:quay2");
+    ramp().into_model(out, "mark:ramp");
+}
+
+/// The map's own entries of one kind, turned to every sector: numbers as they
+/// stand in the list, the angle of the sector, and the first word if any.
+fn entries(id: &str, key: &str) -> Vec<(Vec<f32>, f32, String)> {
+    let Some(m) = crate::cat::map(id) else { return Vec::new() };
+    let sym = m["sym"].as_u64().unwrap_or(1).max(1);
+    let mut out = Vec::new();
+    for (part, n) in [("sector", sym), ("center", 1)] {
+        for p in m[part][key].as_array().into_iter().flatten().filter_map(|p| p.as_array()) {
+            for k in 0..n {
+                let a = k as f32 / sym as f32 * TAU;
+                let mut f: Vec<f32> = p.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect();
+                if f.len() < 2 {
+                    continue;
+                }
+                (f[0], f[1]) = (f[0] * a.cos() - f[1] * a.sin(), f[0] * a.sin() + f[1] * a.cos());
+                out.push((f, a, p.iter().find_map(|x| x.as_str()).unwrap_or("").to_owned()));
+            }
+        }
+    }
+    out
+}
+
+/// Hubs of the map's wind turbines, which way they look and where they are in their turn.
+pub fn rotors(id: &str, w: &World) -> Vec<(Vec3, f32, f32)> {
+    entries(id, "marks").into_iter().filter(|e| e.2 == "turbine").map(|(f, ..)| {
+        let yaw = WIND + (f[0] * 0.7).sin() * 0.12;
+        (v(f[0], w.height(f[0], f[1]) + HUB, f[1]) + v(yaw.sin(), 0.0, yaw.cos()) * 1.7, yaw, f[0] * 0.37 + f[1] * 0.21)
+    }).collect()
+}
+/// All of them face the same wind.
+const WIND: f32 = 0.9;
+
+pub fn all(id: &str, w: &World) -> Vec<Prop> {
+    let mut out = Vec::new();
+    let mut put = |id: &str, at: Vec3, yaw: f32| out.push(Prop { id: id.to_owned().into(), at, scale: Vec3::ONE, yaw, tint: [1.0, 1.0, 1.0, 3.0], dust: [0.0; 4] });
+    for (f, turn, what) in entries(id, "marks") {
+        let (y, yaw) = (w.height(f[0], f[1]), -(turn + f.get(2).copied().unwrap_or(0.0)));
+        let (y, yaw) = match what.as_str() {
+            "turbine" => (y, WIND + (f[0] * 0.7).sin() * 0.12),
+            // Her bow is at +z in the model.
+            "ship" => (0.0, yaw + FRAC_PI_2),
+            _ => (y - 0.1, yaw),
+        };
+        put(&format!("mark:{what}"), v(f[0], y, f[1]), yaw);
+    }
+    for (f, turn, _) in entries(id, "docks") {
+        let (s, c) = turn.sin_cos();
+        // Each side of the basin: its middle, half its length, and the way to the water.
+        for (mx, mz, l, face) in [(f[2], 0.0, f[3], PI), (-f[2], 0.0, f[3], 0.0), (0.0, f[3], f[2], -FRAC_PI_2), (0.0, -f[3], f[2], FRAC_PI_2)] {
+            let (wx, wz) = (face.cos(), face.sin());
+            let n = (l * 2.0 / 4.0).round() as i32;
+            for k in 0..n {
+                let t = (k as f32 + 0.5) * l * 2.0 / n as f32 - l;
+                let turned = |x: f32, z: f32| (f[0] + x * c - z * s, f[1] + x * s + z * c);
+                let (x, z) = turned(mx - wz * t, mz + wx * t);
+                // Open to the sea on that side.
+                let (bx, bz) = turned(mx - wz * t - wx * 5.0, mz + wx * t - wz * 5.0);
+                if w.height(bx, bz) < 1.4 {
+                    continue;
+                }
+                put(if k % 2 == 0 { "mark:quay" } else { "mark:quay2" }, v(x, 0.0, z), FRAC_PI_2 - (face + turn));
+            }
+        }
+    }
+    out
+}

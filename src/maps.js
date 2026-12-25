@@ -321,18 +321,21 @@ export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 MAPS.push(SF);
 
 /* places troops can take, besides oil and strongpoints */
+/* `marks` ([x, z, way it faces, kind]): what a map is known by, drawn by marks.rs. How much of it stands on the ground:
+   [along, across, forward of the middle], and how far trees and houses keep away. */
+const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]], 17], meteor: [[[10, 8, 0]], 9], ship: [[[50, 10, 0]], 5] };
 const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads'];
 function expand(def) {
-  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], docks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
+  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', ...SITES])
+    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
@@ -713,6 +716,7 @@ export function buildMap(def, opts = {}) {
     for (const s of X.refineries) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
     for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
     for (const s of sites) if (hyp(x - s[0], z - s[1]) < r + s[3]) return false;
+    for (const s of X.marks) if (hyp(x - s[0], z - s[1]) < r + MARKS[s[3]][1]) return false;
     if (onBridgeLine(x, z, r)) return false;
     return Math.abs(x) < HALF - 8 && Math.abs(z) < HALF - 8;
   };
@@ -726,6 +730,8 @@ export function buildMap(def, opts = {}) {
     for (const i of cells) blk[i] = val;
     return true;
   };
+
+  for (const [x, z, rot, kind, a] of X.marks) for (const [l, w, on] of MARKS[kind][0]) markRect(x + Math.cos(rot + a) * on, z + Math.sin(rot + a) * on, l, w, rot + a, 2);
 
   /* civilian buildings */
   M.civ = [];

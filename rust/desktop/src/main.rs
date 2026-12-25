@@ -46,6 +46,7 @@ mod hudshots;
 mod icons;
 mod keys;
 mod looks;
+mod marks;
 mod menu;
 mod meter;
 mod moorings;

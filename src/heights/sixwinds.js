@@ -33,6 +33,7 @@ export const SIXWINDS = {
     derricks: [at(150, 13), at(76, 16)],
     refineries: [at(146, 30)],
     forts: [at(56, 18)],
+    marks: [at(206, 14), at(206, -14), at(172, 13)].map(p => [...p, 0, 'turbine']),
   },
   center: {
     plateaus: [[0, 0, 80, 80, CROWN]],

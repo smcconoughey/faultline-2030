@@ -3,6 +3,8 @@
    floor. The road round the rim is the quick way to a neighbour, under a slag heap with a strongpoint on top. */
 const RIM = 8, STEP = 4;
 const at = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a))]; };
+/* the way in to the middle from a bearing */
+const facing = deg => (deg + 90) * Math.PI / 180;
 
 export const SLAGWORKS = {
   id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97, table: RIM, dry: 1.1,
@@ -30,5 +32,6 @@ export const SLAGWORKS = {
     refineries: [at(52, 0)],
     forts: [at(136, 45)],
   },
-  center: { basins: [[0, 0, 101, 101, STEP], [0, 0, 74, 74, 0]], towns: [[0, 0, 66, 60, 'industrial']], armsworks: [[0, 0]] },
+  center: { basins: [[0, 0, 101, 101, STEP], [0, 0, 74, 74, 0]], towns: [[0, 0, 66, 60, 'industrial']], armsworks: [[0, 0]],
+    marks: [[...at(123, 22), facing(22), 'excavator'], [...at(123, 202), facing(202), 'excavator']] },
 };

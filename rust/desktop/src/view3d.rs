@@ -1428,9 +1428,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     }
     meta.resize(out.len(), Meta::Shift);
     // Bridges: 6 m deck bays end to end with a pier under every second one,
-    // and a ramp bay from each end down into the ground.
-    if let Some(mi) = models.get("prop:bridge") {
-        let model = &models.list[mi];
+    // and a ramp from each end down into the ground.
+    if let (Some(span), Some(ramp)) = (models.get("prop:bridge"), models.get("mark:ramp")) {
         let deck = faultline_core::terrain::DECK_HEIGHT as f32;
         for b in &w.decks {
             let bays = (b.len / 6.0).ceil().max(1.0) as usize;
@@ -1439,7 +1438,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             let at = |s: f32, y: f32| Vec3::new(b.a.0 + b.dir.0 * s, y, b.a.1 + b.dir.1 * s);
             // `cell`: the deck cell under a span bay, whose parts (all but
             // the pier) come down when the sim drops the bridge.
-            let mut bay = |m: Mat4, pier: bool, lamp: bool, cell: Option<u32>| {
+            let mut bay = |model: usize, m: Mat4, pier: bool, lamp: bool, cell: Option<u32>| {
+                let model = &models.list[model];
                 for (k, part) in model.parts.iter().enumerate() {
                     if part.name == "pier" && !pier || part.name == "lamp" && !lamp {
                         continue;
@@ -1466,15 +1466,17 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                 }
                 // Turned about in pairs, so the lamps stand on alternate sides.
                 let turn = glam::Quat::from_rotation_y(if i / 2 % 2 == 1 { std::f32::consts::PI } else { 0.0 });
-                bay(Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0, i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
+                bay(span, Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0, i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
             }
-            for (foot, s, rise) in [(b.feet[0], -assets3d::RAMP / 2.0, 1.0), (b.feet[1], b.len + assets3d::RAMP / 2.0, -1.0)] {
+            for (foot, s, round) in [(b.feet[0], 0.0, std::f32::consts::PI), (b.feet[1], b.len, 0.0)] {
                 let drop = deck - foot;
                 if drop < 0.02 {
                     continue;
                 }
-                let pitch = glam::Quat::from_rotation_z((drop * rise).atan2(assets3d::RAMP));
-                bay(Mat4::from_scale_rotation_translation(Vec3::new(assets3d::RAMP.hypot(drop) / 6.0, 1.0, sz), yaw * pitch, at(s, deck - drop / 2.0)), false, false, None);
+                // Sheared, not turned, so the walls stay upright; the foot goes just under the ground.
+                let mut m = Mat4::from_rotation_translation(yaw * glam::Quat::from_rotation_y(round), at(s, deck)) * Mat4::from_scale(Vec3::new(1.0, 1.0, sz));
+                m.x_axis.y -= (drop + 0.12) / assets3d::RAMP;
+                bay(ramp, m, false, false, None);
             }
         }
     }
@@ -1731,6 +1733,24 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
                     let d2 = crate::dressing::vnoise(wx * 0.14, wz * 0.14, 712) - 0.5;
                     out[iz * sv + ix] = h0 + (d1 * 0.16 + d2 * 0.05) * edge_fade;
                 }
+            }
+        }
+    }
+    // The ground lies flat under a bridge's ramps and a little beyond, so that
+    // they run out into it in a straight line.
+    for d in &w.decks {
+        let r = assets3d::RAMP;
+        for iz in 0..sv {
+            for ix in 0..sv {
+                let (px, pz) = (ix as f32 * scs - half - d.a.0, iz as f32 * scs - half - d.a.1);
+                let (s, off) = (px * d.dir.0 + pz * d.dir.1, (pz * d.dir.0 - px * d.dir.1).abs());
+                let (past, foot) = if s < 0.0 { (-s, d.feet[0]) } else { (s - d.len, d.feet[1]) };
+                if past < 0.5 || past > r + 6.0 || off > d.half + 3.0 || foot < 0.3 {
+                    continue;
+                }
+                let h = &mut out[iz * sv + ix];
+                let k = sstep(d.half + 3.0, d.half + 0.6, off) * sstep(r + 6.0, r + 1.5, past) * sstep(0.2, 0.6, *h);
+                *h += ((d.level(s) - 0.15).min(foot + 0.05) - *h) * k;
             }
         }
     }

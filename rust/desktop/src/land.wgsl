@@ -472,7 +472,8 @@ fn mirrored(i: TV) -> vec4<f32> {
   let turf = land.a * (1.0 - sp.r);
   if (turf > 0.01) {
     let q = lay(3, p, gx.xz, gy.xz, near);
-    let w = smoothstep(0.05, 0.95, turf + (nb.g - 0.5) * 0.15);
+    let high = clamp(lumi(q.a) / max(lumi(tone(3)), 0.01) - 1.0, -0.6, 0.6);
+    let w = mix(smoothstep(0.05, 0.95, turf + (nb.g - 0.5) * 0.15), smoothstep(0.3, 0.7, turf + high * 0.5 + (nb.g - 0.5) * 0.35), 0.6);
     col = mix(col, q.a, w * 0.9);
     pn = mix(pn, q.n, w);
     rg = mix(rg, q.r, w);
@@ -483,8 +484,10 @@ fn mirrored(i: TV) -> vec4<f32> {
   let earth = max(sp.r, bed);
   if (earth > 0.01) {
     let q = lay(1, p, gx.xz, gy.xz, near);
-    // One ground runs out into the other over a few metres.
-    let w = smoothstep(0.06, 0.94, earth + (nb.b - 0.5) * 0.14);
+    // One ground runs out into the other over a few metres, grain by grain:
+    // what lies high in either photo shows first.
+    let high = clamp(lumi(l0.a) / max(lumi(tone(0)), 0.01) - lumi(q.a) / max(lumi(tone(1)), 0.01), -0.6, 0.6);
+    let w = mix(smoothstep(0.06, 0.94, earth + (nb.b - 0.5) * 0.14), smoothstep(0.3, 0.7, earth + high * 0.55 + (nb.b - 0.5) * 0.3), 0.75 * f32(!is_snow));
     if (is_snow) {
       // Snow blown thin over frozen ground.
       let thin = mix(l0.a * vec3(0.84, 0.89, 0.97), q.a * vec3(0.72, 0.78, 0.9), 0.5);
@@ -584,26 +587,30 @@ fn mirrored(i: TV) -> vec4<f32> {
   // Where asphalt gives way to a base's dirt drive (bases.rs) both lie here.
   let worn = rd.w < 0.0 && rd.y < 0.0;
   if (built && e0 > -4.2 && rd.w < 0.0) {
-    // Dirt track: two ruts, a crown between them, soft edges.
+    // Dirt track: two wheel lines trodden into the ground, deep in one place
+    // and nearly grown over in the next, and little else.
     let k = clamp(-rd.w, 0.0, 1.0);
     let q = lay(1, p, gx.xz, gy.xz, near);
-    let body = smoothstep(-0.9, 0.9, select(e0, 1.9 - lat, worn) + (na.b - 0.5) * 0.4) * k;
-    let rut = smoothstep(0.7, 0.1, abs(lat - 0.95));
-    let crown = smoothstep(0.6, 0.1, lat);
+    let used = smoothstep(0.3, 0.62, na.g * 0.7 + nb.a * 0.3);
+    let w = 0.2 + 0.2 * used + (nb.r - 0.5) * 0.3;
+    let from_rut = abs(lat + (nb.g - 0.5) * 0.35 - 0.92) - w;
+    let rut = smoothstep(0.1 + aa * 0.5, -0.06 - aa * 0.3, from_rut) * mix(0.55, 1.0, used);
+    let side = select(e0, 1.9 - lat, worn) + (na.b - 0.5) * 1.6 + (nb.r - 0.5) * 0.9;
+    let body = max(rut, smoothstep(0.1, 0.75, side) * (0.25 + 0.45 * used)) * k * smoothstep(-0.9, -0.2, side + 0.7);
+    let crown = smoothstep(0.62, 0.3, lat + (nb.r - 0.5) * 0.5);
     // Trodden earth in green country is grey-brown, not ochre.
-    let flat_a = even(q.a, 1, 0.5);
+    let flat_a = even(q.a, 1, 0.35);
     let clay = select(flat_a, mix(flat_a, vec3(lumi(flat_a)) * vec3(1.13, 1.0, 0.85), 0.6), green);
-    var c = clay * mix(land.rgb, vec3(lumi(land.rgb)), 0.5 * f32(green)) * mix(vec3(1.08, 1.06, 1.02), vec3(0.8, 0.78, 0.76), rut * 0.8);
+    var c = clay * mix(land.rgb, vec3(lumi(land.rgb)), 0.5 * f32(green)) * mix(vec3(1.05, 1.03, 1.0), vec3(0.84, 0.82, 0.8), rut);
     let r = q.r;
     if (is_snow) {
       c = mix(l0.a * vec3(0.84, 0.88, 0.95), mix(q.a * 0.75, l0.a * vec3(0.66, 0.73, 0.83), 0.65), rut);
-    } else if (green) {
-      // A strip of grass between the ruts.
-      c = mix(c, col, crown * 0.6);
+    } else {
+      // Grass, or loose sand, stays between the wheels.
+      c = mix(c, col, crown * select(0.6, 0.75, green));
     }
     col = mix(col, c, body);
-    let sgn = sign(lat - 0.95);
-    let lean = ax * (smoothstep(0.7, 0.35, abs(lat - 0.95)) * smoothstep(0.02, 0.3, abs(lat - 0.95)) * sgn * -0.24);
+    let lean = ax * (smoothstep(w + 0.22, w, abs(lat - 0.92)) * smoothstep(0.02, w, abs(lat - 0.92)) * sign(lat - 0.92) * -0.13);
     pert = mix(pert, vec3(q.n.x + lean.x, 0.0, q.n.y + lean.y), body);
     rg = mix(rg, r, body);
     on_road = body;
@@ -673,14 +680,23 @@ fn mirrored(i: TV) -> vec4<f32> {
   if (built && e0 > -4.2 && tar) {
     // A trodden shoulder, and a shallow ditch where nothing is built.
     let q = lay(4, p, gx.xz, gy.xz, near);
-    // Less than 1 where the road is running out.
-    let there = 1.0 - clamp(-rd.y, 0.0, 1.0);
-    let open = (1.0 - town) * smoothstep(0.3, 0.8, wp.y) * there * (1.0 - yard);
-    let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
-    pert += vec3(ax.x, 0.0, ax.y) * fall * 0.15;
-    if (green) {
-      let soil = lumi(even(col, 1, 1.0)) * vec3(1.13, 1.0, 0.8);
-      col = mix(col, soil, smoothstep(-2.4, 0.0, e0) * (1.0 - town) * (1.0 - yard) * there * 0.5);
+    // Less than 1 where the road is running out: it breaks up, it doesn't fade.
+    let left = 1.0 - clamp(-rd.y, 0.0, 1.0);
+    let there = smoothstep(0.42, 0.58, left + (na.b * 0.5 + nb.r * 0.5 - 0.5) * 1.6 * (1.0 - left) * step(left, 0.999));
+    let open = (1.0 - town) * smoothstep(0.3, 0.8, wp.y) * left * (1.0 - yard);
+    // Crumbled at the edge, but straight in town, where a kerb holds it.
+    let e1 = e0 + ((nb.r - 0.5) * 0.4 + (na.b - 0.5) * 0.3) * (1.0 - town);
+    let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open * smoothstep(0.35, 0.65, na.g);
+    pert += vec3(ax.x, 0.0, ax.y) * fall * select(0.15, 0.06, is_sand);
+    let tar4 = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;
+    let grit = lumi(q.a) / max(lumi(tar4), 0.01);
+    if (!is_snow) {
+      // Gravel thrown off the edge, stone by stone further out.
+      let reach = smoothstep(-1.7, -0.3, e1 + (na.r - 0.5) * 1.6);
+      let stones = smoothstep(0.95 - reach * 0.75, 1.15 - reach * 0.6, grit * 0.55 + nb.b * 0.85);
+      let bed = lumi(l0.a) * select(0.62, 0.8, is_sand);
+      let shoulder = mix(vec3(lumi(land.rgb)) * bed, l0.a * land.rgb * 0.9, select(0.4, 0.75, is_sand)) * (0.55 + 0.45 * grit);
+      col = mix(col, shoulder, reach * stones * (1.0 - town) * (1.0 - yard) * left * 0.75);
     }
     // Pavement and kerb through towns.
     if (town > 0.01) {
@@ -689,15 +705,28 @@ fn mirrored(i: TV) -> vec4<f32> {
       pert = mix(pert, vec3(0.0), walk * 0.8);
       rg = mix(rg, 0.8, walk);
     }
-    // The surface: one even tone, a shade darker where wheels run, and half
-    // a metre of blend into the ground.
-    let top = smoothstep(-0.3 - aa * 0.5, 0.25 + aa * 0.5, e0) * there;
+    // The surface: aged asphalt with its grain, darker where wheels run, dark
+    // where it was patched, cracked across every few metres.
+    let top = smoothstep(-0.07 - aa * 0.6, 0.07 + aa * 0.6, e1) * there;
     let off = abs(lat - hw * 0.5);
-    let wheel = smoothstep(0.55, 0.05, abs(off - 0.78));
-    var c = even(q.a, 4, 0.75) * (0.96 + 0.08 * na.g) * (1.0 - 0.09 * wheel);
+    let wheel = smoothstep(0.6, 0.15, abs(off - 0.78) + (nb.g - 0.5) * 0.2);
+    let sharp = smoothstep(0.3, 0.1, px);
+    var c = mix(q.a, tar4, 0.35) * (0.9 + 0.2 * na.g) * (1.0 - 0.13 * wheel);
+    let row = floor(rd.y / 6.4);
+    let lane = select(3.0, 7.0, rd.x > 0.0);
+    let pick = h31(vec3(row, lane, 11.0));
+    let mid_l = (h31(vec3(row, lane, 5.0)) * 0.5 + 0.25) * 6.4;
+    let half_l = 0.7 + 1.4 * h31(vec3(row, lane, 2.0));
+    let from_patch = max(abs(fract(rd.y / 6.4) * 6.4 - mid_l) - half_l, abs(lat - hw * 0.52) - hw * (0.2 + 0.18 * pick));
+    let patched = smoothstep(aa * 0.5 + 0.02, -aa * 0.5 - 0.02, from_patch) * step(0.72, pick) * step(1.2, hw);
+    c *= 1.0 - 0.17 * patched;
+    let cut = floor(rd.y / 8.0);
+    let across = abs(fract(rd.y / 8.0) * 8.0 - 2.0 - 4.0 * h31(vec3(cut, 1.0, 17.0)) + (nb.b - 0.5) * 1.5 + (na.a - 0.5) * 1.2);
+    let along = abs(lat - 0.45 - hw * 0.3 * na.b + (nb.a - 0.5) * 0.5) + step(na.g, 0.5) * 9.0;
+    c *= 1.0 - 0.4 * smoothstep(0.05 + aa * 0.35, 0.01, min(across, along)) * sharp * (1.0 - patched);
     // Aged asphalt is a warm grey; the open sky would turn it navy.
     c = c * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
-    var r = mix(q.r, 0.66, 0.6);
+    var r = mix(q.r, 0.66, 0.4) - 0.06 * wheel;
     let kind = rd.w;
     let slabs = smoothstep(1.62, 1.92, kind) * step(1.55, least);
     if (slabs > 0.0) {
@@ -717,7 +746,8 @@ fn mirrored(i: TV) -> vec4<f32> {
     // avenue's kind only passes through that value on its way to nothing.
     let bars = step(most, 1.5) * smoothstep(1.12, 1.24, kind) * smoothstep(1.5, 1.38, kind) * smoothstep(0.3, 0.45, e0)
       * smoothstep(0.24 - aa * 0.5, 0.24 + aa * 0.5, abs(fract(rd.x / 1.05) - 0.5));
-    c = mix(c, vec3(0.62, 0.6, 0.53), max(paint * (1.0 - smoothstep(1.05, 1.2, kind) * step(kind, 1.5)), bars * 0.9) * 0.68);
+    let chipped = mix(1.0, 0.35 + 0.65 * smoothstep(0.3, 0.46, nb.g * 0.6 + na.r * 0.4), sharp);
+    c = mix(c, vec3(0.62, 0.6, 0.53), max(paint * (1.0 - smoothstep(1.05, 1.2, kind) * step(kind, 1.5)), bars * 0.9) * 0.72 * chipped);
     // Snow and sand creep in from the side.
     if (is_snow) {
       c = mix(c, l0.a * vec3(0.78, 0.83, 0.9), 0.3 - 0.16 * wheel);
@@ -729,7 +759,10 @@ fn mirrored(i: TV) -> vec4<f32> {
     } else if (is_sand) {
       // Bleached by the sun and filmed with dust, never blue-black.
       c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6) * 1.25;
-      let creep = smoothstep(1.7, -0.1, e0 + (na.r - 0.5) * 0.8) * 0.75 + 0.1;
+      // Sand lies on it in tongues that reach in from the side, and thinly
+      // where no wheel sweeps it off.
+      let tongue = 0.05 + 1.5 * smoothstep(0.52, 0.8, na.r);
+      let creep = max(smoothstep(0.55, -0.45, e1 - tongue) * 0.9, (0.08 + 0.2 * smoothstep(0.4, 0.7, nb.a * 0.5 + na.g * 0.5)) * (1.0 - 0.6 * wheel));
       c = mix(c, l0.a * land.rgb * 0.95, creep);
       r = mix(r, 0.85, creep);
     }
