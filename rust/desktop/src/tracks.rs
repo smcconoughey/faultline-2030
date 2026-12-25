@@ -297,7 +297,8 @@ fn run_out(ring: &mut [Stretch], count: u64, v: &Live) -> bool {
 /// What the camera sees of the ground, x and z from, x and z to.
 fn seen(camera: &crate::view3d::Camera) -> [f32; 4] {
     let y = camera.target.y;
-    let c = [y - 3.0, y + 4.0].map(|y| camera.footprint(y));
+    // Down to the valleys and up to the plateaus round it.
+    let c = [y.min(3.0) - 3.0, y + 12.0].map(|y| camera.footprint(y));
     let far = Vec2::splat(300.0);
     let mid = Vec2::new(camera.target.x, camera.target.z);
     let lo = c.iter().flatten().fold(Vec2::MAX, |a, p| a.min(*p)).max(mid - far);
