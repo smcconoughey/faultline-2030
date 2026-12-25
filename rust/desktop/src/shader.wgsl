@@ -44,6 +44,7 @@ struct G {
   light_in: array<vec4<u32>, 64>,
   near: vec4<f32>,     // near light picture: corner x, z, texels a metre, texels across
   ruts: vec4<f32>,     // picture of the tracks: corner x, z, 1 / its size, metres to a texel (0 none)
+  dark: array<vec4<f32>, 2>, // power cut for now: middle x, z, radius, how far gone (0 none)
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -271,7 +272,29 @@ fn lamp_on(l: vec3<f32>, round: f32, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>
 // 1 where a strike has put the street's lights out: less than nothing is
 // painted there for how far up the light is thrown.
 fn struck(xz: vec2<f32>) -> f32 {
-  return smoothstep(0.35, 0.65, -textureSampleLevel(t_drift, s_clamp, lamp_page(xz), 0.0).w);
+  return max(smoothstep(0.35, 0.65, -textureSampleLevel(t_drift, s_clamp, lamp_page(xz), 0.0).w), blackout(xz));
+}
+// 0..1 where the power is cut for a while, with a torn, soft edge.
+fn blackout(xz: vec2<f32>) -> f32 {
+  var k = 0.0;
+  for (var n = 0; n < 2; n++) {
+    let d = g.dark[n];
+    let far = distance(xz, d.xy) / max(d.z, 0.1);
+    if (d.w > 0.0 && far < 1.5) {
+      let torn = textureSampleLevel(t_noise, s_rep, xz * 0.011, 0.0).g - 0.5;
+      k = max(k, d.w * smoothstep(1.2, 0.45, far + torn * 0.55));
+    }
+  }
+  return k;
+}
+// What is left of a street lamp's light: each goes at its own moment.
+fn lamps_left(xz: vec2<f32>) -> f32 {
+  let k = blackout(xz);
+  if (k <= 0.0) {
+    return 1.0;
+  }
+  let own = smoothstep(0.25, 0.75, textureSampleLevel(t_noise, s_rep, xz * 0.023 + 0.37, 0.0).r) * 0.75;
+  return 1.0 - smoothstep(own, own + 0.2, k);
 }
 fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
   if (g.fine.y < 0.01) {
@@ -280,7 +303,7 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
   // A wall is lit by what falls on the pavement before it.
   let at = wp.xz + n.xz * 1.1;
   let q = lamp_page(at);
-  let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0));
+  let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * vec4(vec3(lamps_left(at)), 1.0);
   let m = textureSampleLevel(t_drift, s_clamp, near_page(at), 0.0);
   if (max(max(lamp.r, max(lamp.g, lamp.b)), m.x) < 1e-4) {
     return vec3(0.0);
@@ -677,6 +700,8 @@ fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   return mix(c, col, min(k, fog_most));
 }
 
+// 0 for what gives light itself.
+var<private> p_dusk: f32 = 1.0;
 fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   var o = max(c, vec3(0.0));
   let view_dir = normalize(wp - g.eye.xyz);
@@ -701,6 +726,12 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   if (fog_k > 0.001) {
     let fog_col = srgb_to_hdr(g.fog.rgb) + g.sun_col.rgb * 0.035 * sun_scat;
     o = mix(o, fog_col, fog_k);
+  }
+  // A power cut takes the shine off everything but fire and lamps.
+  let dusk = blackout(wp.xz) * p_dusk;
+  if (dusk > 0.0) {
+    let hot = smoothstep(1.6, 5.0, max(o.r, max(o.g, o.b)));
+    o *= mix(vec3(1.0), mix(vec3(0.58, 0.63, 0.74), vec3(0.5, 0.55, 0.66), g.fine.y), dusk * (1.0 - hot));
   }
   // Fog of war darkens and remembers without blacking the map out: ground
   // never scouted reads as a dim, cold relief map; ground scouted before
@@ -1824,7 +1855,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // The glow of a pane is its room's, on or off.
   var em_k = select(emis * em_boost, 0.0, is_civ_win_lit || is_civ_win_dark);
   if (em_k > 0.0 && g.fine.y > 0.0 && mode > 2.5 && mode < 3.5 && abs(i.dust.w - 0.5) > 0.05) {
-    em_k *= 1.0 - struck(i.w.xz);
+    em_k *= min(1.0 - struck(i.w.xz), lamps_left(i.w.xz));
   }
   em_k *= 1.0 - smoothstep(0.5, 0.85, hurt);
   if (skylight) {
@@ -2245,6 +2276,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     return o;
   }
   o.col = tint;
+  p_dusk = select(1.0, 0.0, (kind > 0.5 && kind < 4.5) || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 13.5) || (kind > 16.5 && kind < 17.5));
   // Haze and fog are straight mixes: work them out once for the sprite.
   o.fog_c = finish(vec3(0.0), depth, fw, ctr);
   o.fog_k = finish(vec3(1.0), depth, fw, ctr) - o.fog_c;
@@ -2267,7 +2299,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     // Lamps and fires light smoke too, up to about their own height.
     let q = lamp_page(ctr.xz);
     let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
-    let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0));
+    let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * lamps_left(ctr.xz);
     let m = textureSampleLevel(t_drift, s_clamp, near_page(ctr.xz), 0.0);
     let high = max(ctr.y - d.w - 4.5, 0.0);
     let e = lamp.rgb * (exp(-high * mix(0.32, 0.055, lamp.w)) * g.fine.y * 0.55);
