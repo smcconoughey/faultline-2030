@@ -509,7 +509,7 @@ impl Match {
                     let g = self.game();
                     let d = cat::cat().building(id)?;
                     let at = |v: i32| ((f64::from(v) / 2000.0).round() * 2000.0) as i32;
-                    let block = g.placement_blocker(self.team(), d, at(*x), at(*z), *rot);
+                    let block = g.placement_blocker(me, d, at(*x), at(*z), *rot);
                     block.map(|b| world::block_text(g, self.team(), b)).or_else(|| {
                         let up = d["needUp"].as_str()?;
                         (!g.players[me].upgrades.contains(up)).then(|| {

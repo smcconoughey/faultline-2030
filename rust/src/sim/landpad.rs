@@ -245,11 +245,7 @@ impl Game {
 
     /// The map edge behind the holder's base, seen from the pad.
     fn lift_from(&self, owner: usize, o: &Objective) -> (i32, i32) {
-        let hq = self
-            .entities
-            .values()
-            .find(|b| b.owner == owner && b.kind == EntityKind::Building && unit_def(b).is_some_and(|d| d["role"] == "hq"))
-            .map(|b| (b.x, b.z));
+        let hq = self.nearest_hq(owner, o.x, o.z).map(|b| (b.x, b.z));
         let (hx, hz) = hq.or_else(|| self.starts.get(owner).copied()).unwrap_or((o.x, o.z));
         let (mut dx, mut dz) = (f64::from(hx - o.x), f64::from(hz - o.z));
         if exact_hypot(dx, dz) < 20_000.0 {

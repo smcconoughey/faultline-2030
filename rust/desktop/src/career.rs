@@ -489,7 +489,7 @@ impl CareerFile {
             names: m.seats.iter().map(|s| s.name.clone()).collect(),
             brutal: foes.iter().filter(|&&i| level(i) == Some(3)).map(|&i| m.seats[i].name.clone()).collect(),
             foes: foes.len() as u32,
-            hq_clean: !trk.lost_hq && !hqs.is_empty() && hqs.iter().all(|e| e.hit_at == 0),
+            hq_clean: !trk.hq_hit && !hqs.is_empty() && hqs.iter().all(|e| e.hit_at == 0),
             low,
             held: g.objectives.iter().filter(|o| o.owner == Some(me)).count() as u32,
         };
@@ -800,8 +800,11 @@ impl CareerFile {
             }
         }
         if k.victim == me && k.hq && !k.wipe {
-            trk.lost_hq = true;
-            trk.lost_hq_at = now;
+            trk.hq_hit = true;
+            if k.last_hq {
+                trk.lost_hq = true;
+                trk.lost_hq_at = now;
+            }
             trk.moment(now, "hq", "Headquarters lost".into());
         }
         let mut out = trk.check(now);
@@ -945,6 +948,7 @@ pub fn observe(m: &mut Match, ev: &faultline_core::GameEvent) {
                 wipe: by.is_none() && g.players.get(*owner).is_some_and(|p| p.defeated),
                 building: *building,
                 hq: def.is_some_and(|d| cat::s(d, "role") == "hq"),
+                last_hq: def.is_some_and(|d| cat::s(d, "role") == "hq") && g.headquarters(*owner).next().is_none(),
                 cost: def.map_or(0, |d| cat::n(d, "cost") as i32),
                 class: def.map_or('v', |d| {
                     if *building {
@@ -1007,6 +1011,8 @@ pub struct Kill {
     pub wipe: bool,
     pub building: bool,
     pub hq: bool,
+    /// A headquarters, and its owner has no other.
+    pub last_hq: bool,
     pub cost: i32,
     /// 'i' infantry, 'v' vehicle, 'a' aircraft, 's' ship, 'b' building.
     pub class: char,
@@ -1140,6 +1146,9 @@ pub struct Tracker {
     pub hq_k: u32,
     pub medals: Vec<String>,
     live: BTreeMap<String, u8>,
+    /// One of the headquarters fell.
+    hq_hit: bool,
+    /// The last one fell.
     pub lost_hq: bool,
     pub lost_hq_at: f64,
     pub first_blood: Option<usize>,
@@ -1212,6 +1221,7 @@ impl Tracker {
             hq_k: 0,
             medals: Vec::new(),
             live: BTreeMap::new(),
+            hq_hit: false,
             lost_hq: false,
             lost_hq_at: 0.0,
             first_blood: None,
