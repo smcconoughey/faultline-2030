@@ -256,9 +256,9 @@ fn blossom(cols: [u32; 3]) -> Mesh {
         let c = Vec3::new(((i % 3) as f32 - 1.0) * 1.02 + dice(i, 1) * 0.3 - 0.15, 0.3 + dice(i, 2) * 0.08, ((i / 3) as f32 - 1.0) * 1.02 + dice(i, 3) * 0.3 - 0.15);
         m.pad(c, 1.5, 1.5, i as f32 * 2.4, 0.16, UV_SMALL, 0x5f7a34, (0.8, 0.8), 80);
     }
-    for i in (0..16).filter(|i| i % 5 != 2) {
+    for i in 0..16 {
         let c = Vec3::new(((i % 4) as f32 - 1.5) * 0.77 + dice(i, 4) * 0.36 - 0.18, 0.5 + dice(i, 5) * 0.16, ((i / 4) as f32 - 1.5) * 0.77 + dice(i, 6) * 0.36 - 0.18);
-        m.pad(c, 1.12, 1.12, i as f32 * 2.4, 0.1 + dice(i, 7) * 0.22, UV_BLOOM, cols[i % 3], (0.94, 1.06), 110);
+        m.pad(c, 1.3, 1.3, i as f32 * 2.4, 0.04 + dice(i, 7) * 0.1, UV_BLOOM, cols[i % 3], (0.96, 1.03), 110);
     }
     m
 }
@@ -270,25 +270,22 @@ fn maize() -> Mesh {
         let z = row as f32 * 0.75 - 1.125;
         for k in 0..5 {
             let i = row * 5 + k;
-            let x = (k as f32 - 2.0) * 0.62 + dice(i, 1) * 0.2 - 0.1;
-            m.pad(Vec3::new(x, 1.0 + dice(i, 2) * 0.22, z + dice(i, 3) * 0.1 - 0.05), 0.98, 0.72, (k % 2) as f32 * 3.14 + dice(i, 4) * 0.5 - 0.25, 0.1 + dice(i, 5) * 0.2, UV_BIG, [0x7e8850, 0x727c48, 0x8a9058][i % 3], (0.82, 1.06), 110);
+            let x = (k as f32 - 2.0) * 0.6 + dice(i, 1) * 0.16 - 0.08;
+            m.pad(Vec3::new(x, 1.0 + dice(i, 2) * 0.1, z), 1.5, 0.72 + dice(i, 3) * 0.2, dice(i, 4) * 0.3 - 0.15, dice(i, 5) * 0.24 - 0.12, UV_BIG, [0x7e8850, 0x78824c, 0x848c54][i % 3], (0.9, 1.0), 110);
         }
-        m.pad(Vec3::new(0.0, 0.55, z), 3.2, 0.62, 0.0, 0.0, UV_CROP, 0x4c5432, (0.7, 0.7), 40);
+        m.pad(Vec3::new(0.0, 0.6, z), 3.3, 0.6, 0.0, 0.0, UV_CROP, 0x5a6238, (0.7, 0.7), 40);
     }
     m
 }
 
-/// Where a field runs out: strays along x that thin out toward +z.
-fn hem(h: f32, uv: [f32; 4], leaf: u32, cols: [u32; 3]) -> Mesh {
+/// Where a field runs out: tufts of it along x, low and few toward +z.
+fn hem(h: f32, uv: [f32; 4], cols: [u32; 3]) -> Mesh {
     let mut m = Mesh::default();
-    for i in 0..11 {
-        let out = dice(i, 1).powf(1.7);
-        let (x, z) = ((i as f32 + dice(i, 2)) / 11.0 * 3.1 - 1.55, out * 2.5 - 0.3);
-        let k = 1.0 - out * 0.55;
-        m.pad(Vec3::new(x, h * 0.55 * k, z), 1.05 * k, 1.05 * k, i as f32 * 2.4, 0.12, UV_SMALL, leaf, (0.8, 0.9), 60);
-        if i % 3 != 1 {
-            m.pad(Vec3::new(x + 0.1, h * k, z - 0.08), 0.86 * k, 0.86 * k, i as f32 * 1.9, 0.2, uv, cols[i % 3], (0.92, 1.04), 100);
-        }
+    for i in 0..9 {
+        let out = dice(i, 1).powf(1.8);
+        let x = (i as f32 + dice(i, 2)) / 9.0 * 3.1 - 1.55;
+        let k = 1.0 - out * 0.5;
+        m.leaf_card(Vec3::new(x, -0.05, out * 1.7 - 0.25), 1.1 * k, h * k, dice(i, 3) - 0.5, 0.7 + out * 0.5, 0.0, uv, cols[i % 3], 100);
     }
     m
 }
@@ -943,13 +940,12 @@ pub fn add_models(out: &mut Models) {
     crop(0.78, [0xc2a860, 0xb49a55, 0xccb46c]).into_model(out, "env:crop");
     crop_side(0.78, 0xb49a55).into_model(out, "env:crop_side");
     maize().into_model(out, "env:corn");
-    hem(0.6, UV_BLOOM, 0x6a7a42, [0xc8b84e, 0xb0aa4c, 0x98a04a]).into_model(out, "env:rape_hem");
-    hem(0.55, UV_BLOOM, 0x6a7a42, [0x8c9cd0, 0x808fc0, 0x96a0c8]).into_model(out, "env:flax_hem");
-    hem(0.6, UV_SMALL, 0x6c7646, [0x7e8850, 0x727c48, 0x8a9058]).into_model(out, "env:corn_hem");
-    hem(0.5, UV_WEED, 0x8a8a54, [0xb8a460, 0xac9a5a, 0xa09a5c]).into_model(out, "env:crop_hem");
-    crop_side(1.3, 0x6c744a).into_model(out, "env:corn_side");
+    hem(0.75, UV_WEED, [0xa8a24c, 0x7a8646, 0x929648]).into_model(out, "env:rape_hem");
+    hem(0.7, UV_WEED, [0x8690a0, 0x74824e, 0x7c8a78]).into_model(out, "env:flax_hem");
+    hem(1.15, UV_FERN, [0x7e8850, 0x727c48, 0x747e4a]).into_model(out, "env:corn_hem");
+    hem(0.7, UV_WEED, [0xb8a460, 0xa09a5c, 0x8c9054]).into_model(out, "env:crop_hem");
     greens().into_model(out, "env:greens");
-    blossom([0xc8b84e, 0xb0aa4c, 0x98a04a]).into_model(out, "env:rape");
+    blossom([0xc4b450, 0xbab04e, 0xaca84c]).into_model(out, "env:rape");
     blossom([0x8c9cd0, 0x808fc0, 0x96a0c8]).into_model(out, "env:flax");
     reeds().into_model(out, "env:reeds");
     lily().into_model(out, "env:lily");

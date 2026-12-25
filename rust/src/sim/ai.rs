@@ -579,9 +579,10 @@ impl Game {
         }
         lots.sort_unstable();
         let ramps = !self.ramps().is_empty();
+        let team = self.players[owner].team;
         lots.into_iter().map(|l| (l.1, l.2)).find(|&(x, z)| {
             let p = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
-            self.placement_facing(def, x, z, q) == Some(q) && (!ramps || self.same_level(p, (cx, cz)) && self.off_ramps(p, w.max(d)))
+            self.placement_facing(def, x, z, q) == Some(q) && self.explored(team, x, z) && (!ramps || self.same_level(p, (cx, cz)) && self.off_ramps(p, w.max(d)))
         })
     }
 
@@ -640,7 +641,7 @@ impl Game {
                 let (dx, dz) = DIRS[(start + k) % 32];
                 let x = snap_map_coord(milli(cx + dx * r));
                 let z = snap_map_coord(milli(cz + dz * r));
-                if self.placement_facing(def, x, z, turn).is_none() {
+                if self.placement_facing(def, x, z, turn).is_none() || !self.explored(self.players[owner].team, x, z) {
                     continue;
                 }
                 let (wx, wz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
@@ -1271,10 +1272,13 @@ impl Game {
                                 .filter(|b| b.role == "depot")
                                 .map(|b| (b.x, b.z))
                                 .collect();
-                            let best = self
-                                .piles
-                                .iter()
-                                .filter(|p| p.amount > 1500)
+                            // The way is only worked out to the nearest few.
+                            let away = |p: &&super::ResourcePile| dist(f64::from(p.x) / 1000.0, f64::from(p.z) / 1000.0, base.0, base.1);
+                            let mut piles: Vec<&super::ResourcePile> = self.piles.iter().filter(|p| p.amount > 1500).collect();
+                            piles.sort_by(|p, q| away(p).total_cmp(&away(q)));
+                            piles.truncate(6);
+                            let best = piles
+                                .into_iter()
                                 .map(|p| {
                                     let (px, pz) =
                                         (f64::from(p.x) / 1000.0, f64::from(p.z) / 1000.0);
@@ -1346,6 +1350,11 @@ impl Game {
                             if ok && !a.build_order.contains(&role) {
                                 a.extra += 1;
                             }
+                            // Refused: don't ask for the same thing for ever.
+                            if !ok {
+                                a.no_room.insert(role, t + 20.0);
+                                a.no_room.insert(wanted, t + 20.0);
+                            }
                         } else {
                             // Get on with something else meanwhile.
                             a.no_room.insert(role, t + 60.0);
@@ -1374,7 +1383,7 @@ impl Game {
         if let (true, Some(gate)) = (smart && t <= a.misc_at, gate) {
             let free = |b: &&&Seen| !assigned.contains(&b.id) && self.entities.get(&b.id).is_some_and(|e| matches!(e.order, Order::Idle));
             if let Some(b) = builders.iter().find(free).map(|b| b.id) {
-                self.bot_hill_guns(owner, b, base, foe_home, &gate, t);
+                self.bot_hill_guns(owner, b, base, foe_home, &gate);
             }
         }
 
