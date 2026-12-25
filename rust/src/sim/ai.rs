@@ -2443,7 +2443,7 @@ impl Game {
                 let _ = self.command(owner, Command::Kit { ids: vec![id], id: kit.into() });
             }
         }
-        for u in inv.autos.iter().filter(|_| !robots) {
+        for u in inv.autos.iter().filter(|_| !robots && (level < 2 || t > super::threat::OPENING - 25.0)) {
             if u.mission && t <= a.mission_at.get(&u.id).copied().unwrap_or(0.0) {
                 continue;
             }
