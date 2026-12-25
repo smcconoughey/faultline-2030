@@ -314,6 +314,8 @@ fn main() {
     let mut peak = vec![(0i64, 0u64); n];
     let mut raids: Vec<Vec<Assault>> = vec![Vec::new(); n];
     let mut on_whom = vec![0u32; n]; // seconds bots spent with each player as their target
+    // [seconds under pressure, last tick of it, longest quiet stretch, site-seconds, by whom]
+    let mut press = vec![(0u64, 7200u64, 0u64, 0u64); n];
     let mut rows: Vec<String> = Vec::new();
     let t0 = Instant::now();
     let mut worst = 0f64;
@@ -361,6 +363,17 @@ fn main() {
             for i in 0..n {
                 if army[i] > peak[i].0 { peak[i] = (army[i], g.tick); }
                 if g.players[i].defeated { continue; }
+                let mut spots: Vec<P> = g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Building && cost(e) >= 300).map(at).collect();
+                let sites: Vec<P> = g.objectives.iter().filter(|o| o.owner == Some(i)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0)).collect();
+                press[i].3 += 2 * sites.len() as u64;
+                spots.extend(sites);
+                let near: i64 = g.entities.values().filter(|e| e.owner < n && teams[e.owner] != teams[i] && fights(e) && spots.iter().any(|s| gap(*s, at(e)) < 40.0)).map(cost).sum();
+                if near >= 700 {
+                    press[i].0 += 2;
+                    press[i].1 = press[i].1.max(g.tick);
+                } else if g.tick > 7200 {
+                    press[i].2 = press[i].2.max(g.tick - press[i].1);
+                }
                 if let Some(q) = g.bots.get(&i).and_then(|b| b.foe) { on_whom[q] += 2; }
                 let hq = g.entities.values().find(|e| e.owner == i && role(e) == "hq" && e.construction.is_none());
                 lowest[i] = lowest[i].min(hq.map_or(0, |e| e.hp * 100 / e.spec.hp.max(1)));
@@ -400,9 +413,10 @@ fn main() {
         let p = &g.players[i];
         let by = (0..n).max_by_key(|&q| hurt[i][q]).unwrap_or(0);
         println!(
-            "  {i} {:<9} {} {:<8} out {:<5} first bld lost {:<5} hq low {:>3}% | lost {:>4.0}k (most to {by}) | army peak {:.0}k at {:.0}, now {:.0}k | cash {:.0}k | targeted {:.1} bot-min",
+            "  {i} {:<9} {} {:<8} out {:<5} first bld lost {:<5} hq low {:>3}% | lost {:>4.0}k (most to {by}) | army peak {:.0}k at {:.0}, now {:.0}k | cash {:.0}k | targeted {:.1} bot-min | pressed {:.1} min, longest quiet {:.1}, sites {:.1}",
             seats[i].0.key(), seats[i].2, p.general, p.out_at.map_or("-".into(), |t| format!("{:.1}", m(t))), if first_bld[i] > 0 { format!("{:.1}", m(first_bld[i])) } else { "-".into() }, lowest[i],
-            lost[i] as f64 / 1e3, peak[i].0 as f64 / 1e3, m(peak[i].1), army[i] as f64 / 1e3, f64::from(bank[i]) / 1e3, f64::from(on_whom[i]) / 60.0
+            lost[i] as f64 / 1e3, peak[i].0 as f64 / 1e3, m(peak[i].1), army[i] as f64 / 1e3, f64::from(bank[i]) / 1e3, f64::from(on_whom[i]) / 60.0,
+            press[i].0 as f64 / 60.0, m(press[i].2), press[i].3 as f64 * 30.0 / p.out_at.unwrap_or(g.tick) as f64
         );
         if humans.contains_key(&i) || verbose {
             for r in &raids[i] {

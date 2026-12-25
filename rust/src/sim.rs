@@ -991,6 +991,12 @@ pub struct Player {
     /// Value lost to each other player's weapons so far.
     #[serde(default)]
     pub hurt_by: BTreeMap<usize, i64>,
+    /// When enemies last stood at their buildings or sites, and for how many
+    /// bots they have been the target so far (`threat.rs`).
+    #[serde(default)]
+    pub pressed_at: u64,
+    #[serde(default)]
+    pub hunted: u32,
 }
 
 impl Player {
@@ -1810,6 +1816,8 @@ impl Game {
                     orders: [0; 2],
                     out_at: None,
                     hurt_by: BTreeMap::new(),
+                    pressed_at: 0,
+                    hunted: 0,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -3585,6 +3593,7 @@ impl Game {
             self.update_fieldworks();
             self.update_autonomy();
             self.update_fleets();
+            self.watch_pressure();
         }
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
