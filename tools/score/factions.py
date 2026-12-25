@@ -780,7 +780,8 @@ def uk():
       21-22  rope drum and boots alone      35     boots alone
                                             36-40  the tune again, a turn"""
     s = Song(40, "United Kingdom")
-    s.top = {"calm": 0.4, "tension": 0.5, "battle": 0.55}
+    # The strokes of the engine need more room than the others leave.
+    s.top = {"calm": 0.55, "tension": 0.5, "battle": 0.55}
     n = s.n
     A1, A2 = "D . d D . d E = D . d D . d G =", "D . d D . d E = C . c C . c A ="
     A = A1 + " | " + A2
