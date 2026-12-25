@@ -364,6 +364,10 @@ fn main() {
     // Between 4:00 and 12:00: [site-samples held between the bases, with two or more standing by], taken from others.
     let mut watched = vec![[0u32; 2]; n];
     let mut swaps = 0u32;
+    // The prize in the middle: [half-minutes nobody of its holder's was there in a row, the most of them, changes of hand].
+    let prize = g.prize();
+    let (mut bare, mut barest, mut prized) = (0u32, 0u32, 0u32);
+    let posts = std::env::var("POSTS").is_ok();
     let mut on_whom = vec![0u32; n]; // seconds bots spent with each player as their target
     // [seconds under pressure, last tick of it, longest quiet stretch, site-seconds, by whom]
     let mut press = vec![(0u64, 7200u64, 0u64, 0u64); n];
@@ -445,6 +449,7 @@ fn main() {
         for (k, (o, was)) in g.objectives.iter().zip(&mut flag).enumerate() {
             if o.owner != *was {
                 if let Some(q) = o.owner {
+                    prized += u32::from(Some(o.id) == prize);
                     first_site[q][0].get_or_insert((g.tick, format!("{:?}", o.kind)));
                     if between[q][k] { first_site[q][1].get_or_insert((g.tick, format!("{:?}", o.kind))); }
                     took[q] += 1;
@@ -490,6 +495,19 @@ fn main() {
                     watched[i][0] += 1;
                     watched[i][1] += u32::from(g.entities.values().filter(|e| e.owner == i && fights(e) && f64::from(e.x - o.x).hypot(f64::from(e.z - o.z)) < 25_000.0).count() >= 2);
                 }
+            }
+        }
+        if g.tick % 300 == 0 && g.tick > 3600 {
+            if let Some(o) = g.objectives.iter().find(|o| Some(o.id) == prize) {
+                let there = o.owner.is_some_and(|q| g.entities.values().any(|e| e.owner == q && fights(e) && f64::from(e.x - o.x).hypot(f64::from(e.z - o.z)) < 25_000.0));
+                bare = if there { 0 } else { bare + 10 };
+                barest = barest.max(bare);
+            }
+        }
+        if posts && g.tick % 1800 == 0 {
+            for (q, b) in &g.bots {
+                let there = |ids: &mut dyn Iterator<Item = &EntityId>| ids.filter_map(|id| g.entities.get(id)).map(|e| e.catalog_id.clone().unwrap_or_default()).collect::<Vec<_>>().join(" ");
+                println!("  {} seat {q}: army {:.1}k, free {}, at posts [{}], out {:?}", g.tick / 1800, army[*q] as f64 / 1e3, g.entities.values().filter(|e| e.owner == *q && fights(e) && !b.stance.contains_key(&e.id)).count(), there(&mut b.sentries.keys()), b.parties.iter().map(|p| (p.site, p.hold, p.men.len(), p.escort.len())).collect::<Vec<_>>());
             }
         }
         if g.tick % 60 == 0 {
@@ -549,6 +567,7 @@ fn main() {
     let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
     println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0} at tick {worst_at}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
     println!("  sites between the bases changed hands {swaps} times from 4 to 12 min");
+    println!("  prize {:?} taken {prized} times, {barest} s at most without anybody of its holder's", g.objectives.iter().find(|o| Some(o.id) == prize).map(|o| format!("{:?} at {}, {}", o.kind, o.x / 1000, o.z / 1000)));
     slow.sort_by(|a, b| b.0.total_cmp(&a.0));
     for w in slow.iter().take(8) {
         println!("  slow tick {} ({:.1} min): {:.0} ms, of it {:.0} seat {} thinking, {:.0} the game", w.1, m(w.1), w.0, w.2, w.3, w.4);
