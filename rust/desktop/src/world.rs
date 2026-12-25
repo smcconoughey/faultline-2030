@@ -2085,6 +2085,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hull = dead_hull(g, w.id, w.amount).filter(|k| models.get(k).is_some());
             m.world.fx.cold_wreck(w.id, Vec3::new(x, ground(g, x, z), z), (120.0 - left).max(30.0), hull);
         }
+        let mut discs = Vec::new();
         let scale = crate::prefs::unit_scale();
         for w in m.world.fx.wrecks().iter().filter(|w| w.sunk < 1.0) {
             let (mi, sc) = match w.model.as_deref().and_then(|k| models.get(k)) {
@@ -2110,12 +2111,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let (dive, roll) = w.tumble();
             let lies = w.afloat().unwrap_or_else(|| Mat4::from_translation(w.p + Vec3::Y * (w.fall - low)) * Mat4::from_euler(glam::EulerRot::YXZ, w.rot, 0.04 + dive, w.skew * 0.06 + roll));
             let base = lies * Mat4::from_scale(Vec3::splat(sc));
-            push_model(if w.fall > 0.1 { &mut units } else { &mut draws }, &models.list[mi], base, inst, |n| match n {
+            let falls = w.fall > 0.1;
+            let out = if falls { &mut units } else { &mut draws };
+            let from = out.len();
+            // The blades of a pad's transport still turn on the way down, and
+            // break off short when it hits.
+            let lifter = !models.list[mi].meta["hook"].is_null();
+            push_model(out, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
                 "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
+                "rotor" | "rotor2" if lifter && !falls => Some(Mat4::from_rotation_z(w.skew * 0.25) * Mat4::from_scale(Vec3::new(0.36, 1.0, 0.36))),
+                _ if lifter && falls => crate::rotor::turn(n, w.age),
                 _ => None,
             });
+            if lifter && falls {
+                let spin = crate::rotor::Spin { k: (1.0 - w.age * 0.12).max(0.6), turned: w.age % std::f32::consts::TAU };
+                crate::rotor::blur(models, &mut out[from..], spin, false, &mut discs);
+            }
         }
+        m.world.fx.now.append(&mut discs);
     }
     if dark {
         // The bulbs of the bases' masts and gates; what they light is in night.rs.
