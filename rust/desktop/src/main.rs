@@ -61,6 +61,7 @@ mod soil;
 mod skin;
 mod observe;
 mod replays;
+mod riders;
 mod rotor;
 mod rubble;
 mod scaffold;

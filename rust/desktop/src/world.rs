@@ -64,6 +64,8 @@ pub struct WorldCache {
     pub fight: Option<Fight>,
     /// Shots and deaths since the last frame, for effects.
     pub fx_events: Vec<faultline_core::GameEvent>,
+    /// Soldiers seen on the helicopter they ride on.
+    riders: crate::riders::Riders,
     /// "+$32" over whatever just earned us money: where, text, born at.
     floats: Vec<(Vec3, String, f32)>,
     /// Soldiers on their way down a helicopter's rope: who, from where and since when.
@@ -896,6 +898,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         v.recoil_at = time;
                     }
                     v.shots += 1;
+                } else {
+                    m.world.riders.fired(by, target, time);
                 }
                 // A stick of bombs or a line charge: `strikes` shows those.
                 if g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| d["w"]["line"].is_object()) {
@@ -924,11 +928,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 // A shot leaves the weapon where it was last drawn.
                 let v = m.world.views.get(&by);
-                let cabin = g.entities.get(&by).filter(|e| e.tac.door > 0).and_then(|e| {
-                    let v = e.inside.and_then(|c| m.world.views.get(&c))?;
-                    let seat = Vec3::new(v.rot.sin(), 0.0, v.rot.cos()) * if by % 2 == 0 { 0.3 } else { -0.3 };
-                    Some(v.doors?[usize::from(e.tac.door - 1)] + seat)
-                });
+                let cabin = m.world.riders.muzzle(by, time);
                 let mz = if cabin.is_some() { cabin } else if inf { v.filter(|v| v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0) } else { v.and_then(|v| v.roof_gun.filter(|_| kind == faultline_core::DamageKind::Bullet).or(v.muzzle)) };
                 let dark = !in_sight(from.0, from.1);
                 let from = mz.map_or(f + Vec3::Y * if inf { 1.1 } else { sh }, |p| Vec3::new(p.x, p.y.max(f.y + 0.15), p.z));
@@ -1746,6 +1746,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 push_model(&mut units, &models.list[mi], at, mats.neutral(), |_| None);
             }
         }
+        if airborne && (!fogged || g.sees(team, e)) {
+            let spot = |id: EntityId| {
+                let t = g.entities.get(&id)?;
+                let (x, z) = (t.x as f32 / 1000.0, t.z as f32 / 1000.0);
+                Some(Vec3::new(x, ground(g, x, z) + if faultline_core::airborne(t) { 9.0 } else { 0.8 }, z))
+            };
+            for s in m.world.riders.aboard(g, models, e, model, base, moving, time, dt, spot) {
+                let own = view3d::Inst { tint: inst.tint, dust: inst.dust, ..mats.inst(e.owner, from, false) };
+                push_model(&mut units, &models.list[s.model], s.base, own, |n| s.pose.part(n));
+            }
+        }
         if lift.is_some() {
             for b in m.world.landing.sling(g, e.id, e.owner, base, camera.eye(), |x, z| ground(g, x, z)) {
                 let Some(mi) = models.get(&b.model) else { continue };
@@ -1957,6 +1968,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     m.world.views.retain(|id, _| seen.contains(id));
+    m.world.riders.forget(time);
     for (k, o) in g.objectives.iter().enumerate() {
         // The map shows every site; whose it is takes a look.
         let known = !fogged || g.explored(team, o.x, o.z);

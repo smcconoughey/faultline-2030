@@ -61,7 +61,8 @@ Object.assign(HELI, {
 
     blades(b, 'rotor', 0, 2.8, 0, 4.17, 6, .19, [[.55, 1, 0], [.9, 1, 0], [.94, 1, 0], [1, .72, -.3, .08]], { hub: .2, mast: .42, tip: L, cap: 2, droop: .022, a0: .3, parent: 'body' });
     tailBlades(b, -.24, 1.68, -5.02, .74, 4, .13, -1, { angs: [0, 1.05, PI, PI + 1.05] });
-    b.meta.muzzle = [.99, .78, .85]; b.meta.muzzle2 = [-.99, .78, .85]; b.meta.muzzleB = [1.42, .76, .56]; b.meta.mh = 3; grow(b, .9);
+    b.meta.muzzle = [.99, .78, .85]; b.meta.muzzle2 = [-.99, .78, .85]; b.meta.muzzleB = [1.42, .76, .56]; b.meta.mh = 3;
+    b.meta.seats = [[-.93, 1.14, .42], [.93, 1.14, .42], [-.93, 1.14, -.62], [.93, 1.14, -.62]]; b.meta.doors = [[1.4, 2.34, -.14], [-1.4, 2.34, -.14]]; b.meta.man = .95; grow(b, .9);
   },
   /* MH-47G: the Chinook with tanks half as high as its body, front wheels a metre further forward, a probe reaching six metres
      past the front rotor on the right and a radar pod on the left. Lengths off a side view, widths off one from the front. */
