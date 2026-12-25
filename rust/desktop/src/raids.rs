@@ -147,10 +147,11 @@ impl Staging {
     /// Burnt-out transformers: in daylight nobody would notice the lamps alone.
     fn smoulder(&self, fx: &mut Fx, dt: f32) {
         for &p in &self.fumes {
-            for _ in 0..fx.often(dt * 9.0) {
-                let j = Vec3::new(fx.rnd(0.3, 1.1), fx.rnd(1.6, 3.0), fx.rnd(-0.3, 0.5));
-                let (l, s, c) = (fx.rnd(2.8, 4.6), fx.rnd(1.8, 3.4), fx.rnd(0.09, 0.2));
-                fx.smoke(p, j, l, 0.35, s, [c, c, c * 1.05], 0.55, 0.2, 0.4);
+            // High enough to clear the roof next to it.
+            for _ in 0..fx.often(dt * 6.0) {
+                let j = Vec3::new(fx.rnd(0.9, 1.9), fx.rnd(3.4, 4.8), fx.rnd(0.0, 0.7));
+                let (l, s, c) = (fx.rnd(3.6, 5.6), fx.rnd(3.6, 5.6), fx.rnd(0.1, 0.17));
+                fx.smoke(p + Vec3::Y * 0.8, j, l, 0.9, s, [c, c * 0.97, c * 0.95], 0.7, 0.25, 0.3);
             }
             for _ in 0..fx.often(dt * 1.3) {
                 fx.star(p, 2.2, 0.08, [1.5, 1.9, 3.0]);
