@@ -153,14 +153,14 @@ impl Fx {
         self.star(p + d * 2.4, 11.0, 0.13, [1.0, 0.7, 0.35]);
         self.glow(p + d * 4.0, d * 4.0, 0.3, 6.0, 9.0, [1.5, 0.72, 0.24], 0.7);
         // One ball of burning gas, not a string of them.
-        for (at, on, l, s0, s1) in [(2.4, 6.0, 0.34, 3.2, 6.0), (5.2, 9.0, 0.44, 3.8, 7.8), (8.2, 11.0, 0.36, 2.6, 5.4)] {
+        for (at, on, l, s0, s1) in [(2.4, 6.0, 0.25, 3.2, 6.0), (5.2, 9.0, 0.32, 3.8, 7.8), (8.2, 11.0, 0.27, 2.6, 5.4)] {
             self.fire(p + d * at, d * on, l, s0, s1, 1.25, 0.3, 1.0);
         }
-        for k in 0..7 {
+        for k in 0..8 {
             let k = k as f32;
             let on = d * (4.0 + k * 3.6) + self.any() * 1.1 + Vec3::Y * self.rnd(0.0, 0.6);
-            let (l, s) = (self.rnd(3.4, 5.6), self.rnd(6.2, 8.8));
-            self.put(Kind::Smoke, p + d * (1.0 + k * 1.4), on, l, 2.6 + k * 0.35, s, mix([0.60, 0.55, 0.48], [0.76, 0.73, 0.68], k / 7.0), 0.66 - k * 0.04, 0.1, 1.75, 0.35);
+            let (l, s) = (self.rnd(4.2, 6.4), self.rnd(6.4, 9.0));
+            self.put(Kind::Smoke, p + d * (1.0 + k * 1.4), on, l, 3.2 + k * 0.35, s, mix([0.60, 0.55, 0.48], [0.76, 0.73, 0.68], k / 8.0), 0.85 - k * 0.05, 0.1, 1.75, 0.35);
         }
         let q = Vec3::new(p.x, v.feet.y, p.z) + ahead * 1.5;
         let a = match land {
