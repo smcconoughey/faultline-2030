@@ -578,6 +578,24 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 }
             }
         }
+
+        // A few bales side by side at the edge of a farmyard, where they fit.
+        if matches!(biome, "temperate" | "steppe") {
+            for [cx, cz] in crate::cat::map(id).map_or(Vec::new(), |m| crate::land::spots(m, "yards")) {
+                let a0 = hash(cx, cz, 451) * TAU;
+                let mut left = 3;
+                for k in 0..24 {
+                    let a = a0 + k as f32 * 0.21;
+                    let (x, z) = (cx + a.cos() * 11.0, cz + a.sin() * 11.0);
+                    if left > 0 {
+                        if let Some(y) = try_place(&mut placed, x, z, 1.0, 0.9, 2.0) {
+                            put(&mut out, "env:bale", x, y, z, 1.0, 1.0, -a + (hash(x, z, 453) - 0.5) * 0.4, [1.0; 4], [0.0; 4]);
+                            left -= 1;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Fields, parked cars, boats on the beach.
