@@ -141,7 +141,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                      dust: [f32; 4]| {
         // Above the snow line stand young spruces and bare twigs, no summer green.
         let (mut id, mut scale) = (id, scale);
-        if snows && matches!(id, "env:fern_cluster" | "env:fence_wood" | "env:bush" | "env:log") && land.snow(w, pos.x, pos.z) > 0.3 {
+        if snows && matches!(id, "env:fern_cluster" | "env:fence_wood" | "env:bush" | "env:log" | "env:grass" | "env:grass_patch" | "env:grass_tall") && land.snow(w, pos.x, pos.z) > 0.3 {
             if id != "env:bush" {
                 return;
             }

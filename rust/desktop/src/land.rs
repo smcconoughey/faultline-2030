@@ -998,18 +998,17 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     };
     let sun = look.sun_dir();
     // Above the snow line the snow is closed, but for a few broad places where
-    // it has thawed: at the lip of the cliffs, beside roads and under trees.
+    // it has thawed: beside roads and under trees.
     let line = crate::view3d::snowline(w);
     let white = |x: f32, z: f32, h: f32| -> f32 {
         if line <= 0.0 {
             return 0.0;
         }
         let up = sstep(line - 2.4, line + 0.2, h + (no.fbm(x / 36.0, z / 36.0, 161) - 0.5) * 2.0);
-        let lip = sstep(0.8, 3.6, h - h11.at(x, z));
         let road = sstep(-13.0, -2.0, at_road(x, z)) * 0.9;
         let timber = sstep(0.035, 0.09, wood.at(x, z)) * 0.8;
         let warm = sstep(0.46, 0.6, no.fbm(x / 33.0, z / 33.0, 165));
-        up * (1.0 - sstep(0.2, 0.75, lip.max(road).max(timber) * warm))
+        up * (1.0 - sstep(0.2, 0.75, road.max(timber) * warm))
     };
     let tint = |ix: usize, iz: usize| -> [f32; 4] {
         let (x, z) = ((ix as f32 + 0.5) * ts - ld, (iz as f32 + 0.5) * ts - ld);
