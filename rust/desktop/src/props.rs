@@ -283,8 +283,8 @@ fn stubble() -> Mesh {
     // Only the stalks of the picture, not the ears.
     let uv = [UV_CROP[0], UV_CROP[1], UV_CROP[2], UV_CROP[1] + 0.125];
     for i in 0..6 {
-        let (x, z) = ((i / 2) as f32 - 1.0, (i % 2) as f32 * 1.5 - 0.75 + dice(i, 2) * 0.12 - 0.06);
-        m.pad(Vec3::new(x + dice(i, 1) * 0.2 - 0.1, 0.16 + dice(i, 3) * 0.05, z), 1.3, 0.62 + dice(i, 5) * 0.2, dice(i, 4) * 0.16 - 0.08, 0.3, uv, [0xd2b87e, 0xc4a96e, 0xdcc48c][i % 3], (0.75, 1.05), 0);
+        let (x, z) = ((i / 2) as f32 - 1.0, (i % 2) as f32 * 1.5 - 0.75 + dice(i, 2) * 0.06 - 0.03);
+        m.pad(Vec3::new(x + dice(i, 1) * 0.2 - 0.1, 0.16 + dice(i, 3) * 0.05, z), 1.3, 0.66 + dice(i, 5) * 0.1, dice(i, 4) * 0.06 - 0.03, 0.3, uv, [0xd2b87e, 0xc4a96e, 0xdcc48c][i % 3], (0.75, 1.05), 0);
     }
     m
 }

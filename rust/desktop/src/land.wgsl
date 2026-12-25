@@ -450,8 +450,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     let beyond = smoothstep(-1.0, 40.0, out_m);
     col = dusk(col);
     col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
-    let sh = sunlit(wp, wn, i.p.xy);
-    let c = shade(col, wn, v, 0.86, 0.0, 0.65, sh) + point_lights(wp, wn, v, col, 0.86, 0.0);
+    let lamps = point_lights(wp, wn, v, col, 0.86, 0.0);
+    let sh = by_lamp(sunlit(wp, wn, i.p.xy), lamps, col);
+    let c = shade(col, wn, v, 0.86, 0.0, 0.65, sh) + lamps;
     out = vec4(mix(finish(c, i.w.w, fow_at(p), wp), border_haze(), smoothstep(6.0, 74.0, out_m)), 1.0);
   }
   if (under) {
@@ -687,10 +688,14 @@ fn mirrored(i: TV) -> vec4<f32> {
     let ey = yd.z + mix(chip, (na.b - 0.5) * 1.7 + (nb.r - 0.5) * 1.5 + (clamp(grit, 0.4, 1.6) - 1.0) * 2.4, loose);
     let ew = yd.x + chip * mix(1.0, 0.25, smoothstep(0.2, 0.9, yd.z - yd.x));
     let soft = 0.04 + aa * 0.6 + 0.08 * loose;
-    let way = smoothstep(-soft, soft, ew);
-    let all = max(smoothstep(-soft, soft, ey), way);
+    // A street that ends on a track wears away grain by grain.
+    let gone = clamp(fract(own.w + 0.002) * 2.6 - 0.02, 0.0, 1.0);
+    let thin = smoothstep(0.1, 0.95, gone + (na.b - 0.5) * 1.6 * gone * (1.0 - gone));
+    let kept = 1.0 - clamp(thin + (nb.r - 0.5) * 6.0 * thin * (1.0 - thin), 0.0, 1.0);
+    let way = smoothstep(-soft, soft, ew) * kept;
+    let all = max(smoothstep(-soft, soft, ey) * kept, way);
     // Around it the ground is trodden bare and strewn with grit.
-    let near_by = max(ey, ew);
+    let near_by = max(ey, ew) - 3.0 * thin;
     let back = drift(near_by + 0.12, mix(select(1.5, 2.4, is_sand), 0.4, white), p, nb.b) * (1.0 - 0.5 * loose);
     let foot = smoothstep(-2.8, -0.1, near_by + (na.r - 0.5) * 2.2);
     let strewn = foot * smoothstep(0.75, 1.0, nb.b * 0.7 + nb.a * 0.5 + foot * 0.3);
@@ -712,6 +717,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     let stain = smoothstep(0.52, 0.78, na.a * 0.65 + nb.a * 0.35);
     let seams = max(smoothstep(cell.x * 0.5 - 0.5, cell.x * 0.5, j.x), smoothstep(cell.y * 0.5 - 0.5, cell.y * 0.5, j.y));
     var c = mix(q.a, calm, 0.45) * mix(vec3(1.04, 1.03, 1.0), vec3(0.94, 0.94, 0.91), old) * mixed;
+    // Mixed from what lies there: grey on cinder, not the yellow of the fields.
+    let hue = land.rgb / max(lumi(land.rgb), 0.01);
+    c = c * mix(vec3(1.0), hue * 0.88, smoothstep(1.15, 1.4, hue.b / max(hue.r, 0.01)) * f32(!is_snow));
     c = c * (1.0 - (0.14 * stain + 0.08 * seams + 0.3 * crack) * (1.0 - loose));
     // The cast edge, scoured pale.
     c = c * (1.0 + 0.16 * smoothstep(0.34 + aa, 0.26, ey) * (1.0 - loose) * (1.0 - way));
@@ -729,7 +737,7 @@ fn mirrored(i: TV) -> vec4<f32> {
         s = sunned(s, l0.a);
       }
       // A line along either side, worn through in places.
-      let line = smoothstep(0.07 + aa * 0.5, 0.05, abs(yd.x - 0.28)) * smoothstep(0.32, 0.5, na.r * 0.5 + nb.b * 0.5) * smoothstep(0.6, 0.2, aa);
+      let line = smoothstep(0.07 + aa * 0.5, 0.05, abs(yd.x - 0.28)) * smoothstep(0.32, 0.5, na.r * 0.5 + nb.b * 0.5) * smoothstep(0.6, 0.2, aa) * (1.0 - smoothstep(0.0, 0.5, gone));
       s = mix(s, vec3(0.62, 0.6, 0.53), line * 0.5);
       let on = clamp(way / max(all, 0.001), 0.0, 1.0);
       c = mix(c, s, on);
@@ -908,15 +916,16 @@ fn mirrored(i: TV) -> vec4<f32> {
   let lift = mix(0.45, 1.45, smoothstep(0.1, 0.42, length(wn.xz)));
   let wl = normalize(vec3(wn.x * lift, wn.y, wn.z * lift));
   let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
-  let sh = sunlit(wp, wn, i.p.xy);
   // Beyond the border the land goes grey and sinks into haze.
   let beyond = smoothstep(-1.0, 40.0, out_m);
   col = dusk(col);
   col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
+  let lamps = point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
+  let sh = by_lamp(sunlit(wp, wn, i.p.xy), lamps, col);
   var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
   // Sunlit ground throws its own light up onto the cliffs above it.
   c += col * tone(0) * g.sun_col.rgb * (SUN / PI * g.sun.y * 0.55 * smoothstep(0.05, 0.6, 1.0 - wn.y) * (1.0 - 0.6 * sh)) * ao;
-  c += point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
+  c += lamps;
   if (is_snow) {
     // Shade on snow is a pale grey-blue, or blue soldiers are lost in it.
     c = mix(c, vec3(lumi(c)) * vec3(0.93, 0.99, 1.12), 0.6 * (1.0 - sh));
@@ -1078,6 +1087,12 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let murk = 1.0 - exp(-max(depth, 0.0) * 1.1);
   let pond = mix(g.shallow.rgb, g.deep.rgb, 0.35 + 0.5 * murk);
   col = mix(mix(pond, vec3(lumi(pond)) * vec3(1.0, 1.08, 0.72), 0.6) * mix(0.9, 0.5, murk) * (0.85 + 0.3 * c1.a), col, sea);
+  // Brown water is the sludge of a works: black and thick, a dull skin on it
+  // in patches, dried to a pale crust along the edge.
+  let sludge = (1.0 - sea) * smoothstep(1.0, 1.5, g.shallow.r / max(g.shallow.g, 0.001));
+  let skin = smoothstep(0.5, 0.62, c1.a * 0.6 + big.b * 0.4) * sludge;
+  let crust = sludge * smoothstep(0.34, 0.1, depth + (c1.r - 0.5) * 0.5 + (c2.b - 0.5) * 0.25);
+  col = mix(col, mix(g.deep.rgb * 0.35, g.deep.rgb * 0.8, skin), sludge);
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
   col = col * (1.0 + 0.1 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   // Ripples show from straight above too: lit on the side facing the sun.
@@ -1102,8 +1117,9 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   // Still water is dark and clear from above; only the sea takes on the sky.
   // It mirrors more where a breath of wind has ruffled it, in long lanes.
   let lane = smoothstep(0.34, 0.7, ns(vec2(dot(p, vec2(0.872, 0.49)) * 0.012, dot(p, vec2(-0.49, 0.872)) * 0.045) + vec2(t * 0.002, 0.0)).g + (c1.r - 0.5) * 0.25);
-  let sky_ref_k = clamp(fr * 1.4 + mix(0.035 + 0.06 * lane, 0.1, sea), 0.0, 0.72);
+  let sky_ref_k = clamp(fr * 1.4 + mix(0.035 + 0.06 * lane, 0.1, sea) + sludge * (0.2 - 0.14 * skin), 0.0, 0.72);
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
+  col = mix(col, vec3(0.3, 0.26, 0.19) * (0.7 + 0.6 * c2.g) * mix(0.75, 1.0, cl), crust * 0.85);
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
   // Flecks along the wave crests, only where a small tilt of the water would
@@ -1271,13 +1287,14 @@ struct GrassV {
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
-  let sh = sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy);
   let turf = dusk(i.col);
+  let lamps = point_lights(i.w.xyz, n, v, turf, 0.62, 0.0);
+  let sh = by_lamp(sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy), lamps, turf);
   var c = shade(turf, n, v, 0.62, 0.0, 0.58, sh);
   // Warm backlit subsurface translucency through sunlit grass tips!
   let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 2.5) * 0.45 + 0.12;
   c += turf * g.sun_col.rgb * (back * i.tip * 0.6 * sh / PI);
-  c += point_lights(i.w.xyz, n, v, turf, 0.62, 0.0);
+  c += lamps;
   let fw = fow_at(i.w.xz);
   return vec4(finish(c, i.w.w, fw, i.w.xyz), 1.0);
 }

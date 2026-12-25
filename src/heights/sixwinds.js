@@ -21,8 +21,9 @@ export const SIXWINDS = {
   sector: {
     starts: [[0, -188]],
     ramps: [
-      { pts: [at(136, 0), at(106, 0)], w: 16, h: [STEPPE, 0] },
-      { pts: [at(84, 0), at(46, 0)], w: 15, h: [0, CROWN] },
+      /* as steep as a straight 30 and 38 m, the ends rounded so that the road runs over them without a kink */
+      { pts: [at(144, 0), at(98, 0)], w: 16, h: [STEPPE, 0], soft: 16 },
+      { pts: [at(92, 0), at(38, 0)], w: 15, h: [0, CROWN], soft: 16 },
       { pts: [at(160, 15), at(156, 27)], w: 9, h: [STEPPE, 0] }, { pts: [at(160, 45), at(156, 33)], w: 9, h: [STEPPE, 0] },
     ],
     valleys: [{ pts: [at(96, 30), at(124, 31), at(148, 29), at(160, 30)], w: [30, 26, 46, 34], h: 0 }],

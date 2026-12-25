@@ -358,6 +358,12 @@ fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, ro
   // Many fires close together level off instead of bleaching the street.
   return lamps + acc / (1.0 + 0.4 * g.fine.y * max(acc.r, max(acc.g, acc.b)));
 }
+// Where lamps burn the moon hardly counts, and its shadows go soft.
+fn by_lamp(sh: f32, lamps: vec3<f32>, albedo: vec3<f32>) -> f32 {
+  let e = lumi(lamps) / max(lumi(albedo), 0.02);
+  let moon = lumi(g.sun_col.rgb) * SUN * g.sun.y / PI;
+  return mix(sh, 0.5, 0.85 * g.fine.y * smoothstep(0.12, 0.6, e / (e + moon)));
+}
 
 // Omnidirectional scattering of nearby fire/explosion lights inside volumetric smoke clouds.
 fn point_lights_smoke(wp: vec3<f32>, alb: vec3<f32>) -> vec3<f32> {
@@ -996,7 +1002,8 @@ fn foliage(i: MV) -> vec4<f32> {
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
   let l = g.sun.xyz;
-  let sh = sunlit(i.w.xyz, n, i.p.xy);
+  let lamps = point_lights(i.w.xyz, n, v, albedo, 0.82, 0.0);
+  let sh = by_lamp(sunlit(i.w.xyz, n, i.p.xy), lamps, albedo);
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, 0.55);
   var c = shade(albedo, n, v, 0.82, 0.0, 0.66, sh);
@@ -1005,7 +1012,7 @@ fn foliage(i: MV) -> vec4<f32> {
     let thru = 0.34 * max(0.35 - dot(n, l), 0.0) + 0.5 * pow(max(dot(v, -l), 0.0), 4.0);
     c += albedo * vec3(1.25, 1.12, 0.55) * g.sun_col.rgb * (thru * sh / PI);
   }
-  c += point_lights(i.w.xyz, n, v, albedo, 0.82, 0.0);
+  c += lamps;
   return vec4(finish(min(c, vec3(24.0)), i.w.w, fow_at(i.w.xz), i.w.xyz), alpha);
 }
 
@@ -1649,6 +1656,12 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   // Lamps and flames keep their colour.
   albedo = mix(dusk(albedo), albedo, max(0.75 * i.mat.x, step(0.01, emis)));
+  // Through a skylight one looks down on the lamps of the hall below.
+  let skylight = g.fine.y > 0.0 && mode > 2.5 && mode < 3.5 && i.kind == 0u && emis > 0.06 && emis < 0.1 && i.on.y > 0.5;
+  if (skylight) {
+    albedo = vec3(0.03, 0.036, 0.048);
+    rough = 0.3;
+  }
   var sh = sh_in;
   if (sh < 0.0) {
     sh = shadow(i.w.xyz, wn, i.p.xy);
@@ -1656,6 +1669,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (sh > 0.0) {
     sh *= clouds(i.w.xyz);
   }
+  let lamps = point_lights(i.w.xyz, n, v, albedo, rough, metal);
+  sh = by_lamp(sh, lamps, albedo);
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, select(0.0, 0.55, fol));
   var c = vec3(0.0);
@@ -1675,7 +1690,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     c += albedo * (1.0 - 0.5 * metal) * g.sun_col.rgb * (SUN / PI * 0.26 * back);
   }
   fog_most = select(0.62, 0.28, mode < 0.5);
-  c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
+  c += lamps;
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
   // turns flat grey/yellow window squares into recessed 3D rooms with ceilings,
@@ -1807,7 +1822,13 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     em_k *= 1.0 - struck(i.w.xz);
   }
   em_k *= 1.0 - smoothstep(0.5, 0.85, hurt);
-  c += albedo * em_k;
+  if (skylight) {
+    let at = (i.w.xz - v.xz / max(v.y, 0.3) * 1.6) / 2.1;
+    let off = fract(at) - 0.5;
+    c += vec3(1.0, 0.62, 0.28) * em_k * mix(0.05, 0.75, exp(-9.0 * dot(off, off)) * step(0.3, h31(vec3(floor(at), 3.0))));
+  } else {
+    c += albedo * em_k;
+  }
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
     let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
