@@ -1747,7 +1747,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         v.roof_gun = model.meta["roof_gun"].is_array().then(|| base.transform_point3(point(&model.meta["roof_gun"])));
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
-                m.world.fx.downwash(Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.75, v.hover.speed(), dt);
+                // Little of it while men are on the ropes: they have to be seen.
+                let less = if e.tac.hover_until > g.tick { 0.35 } else { 1.0 };
+                m.world.fx.downwash(Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.75, v.hover.speed(), dt * less);
                 if lift.is_some() {
                     m.world.landing.wash(&mut m.world.fx, g, e.id, Vec3::new(x, under, z), alt + gy - under, model.radius * scale * 0.6);
                 }
