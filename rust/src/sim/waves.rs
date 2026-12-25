@@ -3,6 +3,7 @@
 //! defences they have scouted; Easy keeps the plain "nearest building".
 
 use super::ai::{BotMemory, Seen, Stance};
+use super::levels::P;
 use super::*;
 
 /// Map units short of the target where a wave closes up.
@@ -126,21 +127,29 @@ impl Game {
             .map(|(_, x, z, id)| (x, z, id))
     }
 
-    /// Where a wave walking `from` -> `to` closes up, and how far it walks to
-    /// get there. None when the walk is short or there is no way over land.
-    pub(super) fn bot_stage(&self, from: (f64, f64), to: (f64, f64)) -> Option<(f64, f64, f64)> {
-        let terrain = self.terrain.as_ref()?;
-        let grid = BuildingGrid::new(Some(terrain), &self.entities);
-        let m = |p: (f64, f64)| ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32);
-        let path = find_path(terrain, &grid, VEHICLE_CLEARANCE, m(from), m(to), false);
+    /// The corners of the way over land from `from` toward `to`.
+    pub(super) fn bot_way(&self, from: P, to: P) -> Vec<P> {
         let mut legs = vec![from];
-        legs.extend(path.iter().map(|p| (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0)));
+        if let Some(terrain) = self.terrain.as_ref() {
+            let grid = BuildingGrid::new(Some(terrain), &self.entities);
+            let m = |p: P| ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32);
+            let path = find_path(terrain, &grid, VEHICLE_CLEARANCE, m(from), m(to), false);
+            legs.extend(path.iter().map(|p| (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0)));
+        }
+        legs
+    }
+
+    /// Where a wave walking `from` -> `to` closes up, how far it walks to get
+    /// there, and the ramp top it then climbs to, if any. None when the walk is
+    /// short or there is no way over land.
+    pub(super) fn bot_stage(&self, from: P, to: P) -> Option<(P, f64, Option<P>)> {
+        let legs = self.bot_way(from, to);
         if gap(*legs.last()?, to) > 24.0 {
             return None;
         }
         // Up a ramp together, not one by one: the wave closes up below it.
-        if let Some(foot) = self.bot_foot(&legs) {
-            return (foot.2 > 20.0).then_some(foot);
+        if let Some((at, walk, top)) = self.bot_foot(&legs) {
+            return (walk > 20.0).then_some((at, walk, Some(top)));
         }
         let total: f64 = legs.windows(2).map(|w| gap(w[0], w[1])).sum();
         if total < STAGE_BACK * 1.9 {
@@ -151,7 +160,7 @@ impl Game {
             let len = gap(w[0], w[1]);
             if len >= left && len > 0.0 {
                 let k = left / len;
-                return Some((w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k, total - STAGE_BACK));
+                return Some(((w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k), total - STAGE_BACK, None));
             }
             left -= len;
         }
@@ -185,15 +194,29 @@ impl Game {
         let Some((x, z, until)) = a.stage else {
             return false;
         };
-        let near = |e: &Seen| gap((e.x, e.z), (x, z)) < 17.0;
+        // Part of it may close up below another ramp.
+        let aside = a.flank_at.unwrap_or((x, z));
+        let goes = |e: &Seen| if a.flank.contains(&e.id) { aside } else { (x, z) };
+        let near = |e: &Seen| gap((e.x, e.z), goes(e)) < 17.0;
         let here = attackers.iter().filter(|e| near(e)).count();
         if t > until || here * 5 >= attackers.len() * 4 {
             a.stage = None;
+            if a.crest.is_some() {
+                // Armour and aircraft lead the way up, the rest is right behind.
+                let lead = attackers.iter().filter(|e| e.leads()).count();
+                a.surge = if lead >= 2 { t + 1.5 } else { t };
+                a.regroup_at = t + 40.0;
+            }
             return false;
         }
-        let ids: Vec<EntityId> = attackers.iter().filter(|e| e.idle() && !near(e)).map(|e| e.id).collect();
-        if !ids.is_empty() {
-            let _ = self.command(owner, Command::AttackMove { ids, x: (x * 1000.0) as i32, z: (z * 1000.0) as i32 });
+        for spot in [(x, z), aside] {
+            let ids: Vec<EntityId> = attackers.iter().filter(|e| e.idle() && !near(e) && goes(e) == spot).map(|e| e.id).collect();
+            if !ids.is_empty() {
+                let _ = self.command(owner, Command::AttackMove { ids, x: (spot.0 * 1000.0) as i32, z: (spot.1 * 1000.0) as i32 });
+            }
+            if aside == (x, z) {
+                break;
+            }
         }
         true
     }
@@ -206,18 +229,133 @@ impl Game {
         }
         let n = ground.len() as f64;
         let from = (ground.iter().map(|e| e.x).sum::<f64>() / n, ground.iter().map(|e| e.z).sum::<f64>() / n);
-        let Some((x, z, walk)) = self.bot_stage(from, to) else {
+        a.crest = None;
+        a.flank.clear();
+        a.flank_at = None;
+        let Some(((x, z), mut walk, crest)) = self.bot_stage(from, to) else {
             return;
         };
+        a.crest = crest;
+        // Now and then a big wave goes up two ramps at once, the quick ones round
+        // the far side.
+        if let Some(top) = crest.filter(|_| ground.len() >= 10 && self.players[owner].bot.is_some_and(|l| l >= 2)) {
+            if let Some(spot) = self.bot_other_way(from, to, top).filter(|_| self.bot_random() < 0.35) {
+                let mut quick = ground.clone();
+                let speed = |e: &Seen| e.def["speed"].as_f64().unwrap_or(6.0);
+                quick.sort_by(|p, q| speed(q).total_cmp(&speed(p)).then(p.id.cmp(&q.id)));
+                a.flank = quick.iter().take(ground.len() * 2 / 5).map(|e| e.id).collect();
+                a.flank_at = Some(spot);
+                walk = walk.max(self.bot_march(from, spot));
+            }
+        }
         let slowest = ground
             .iter()
             .map(|e| e.def["speed"].as_f64().unwrap_or(6.0))
             .fold(20.0, f64::min)
             .max(4.0);
         a.stage = Some((x, z, t + walk / slowest + STAGE_WAIT));
-        let ids: Vec<EntityId> = attackers.iter().filter(|e| !e.targeting()).map(|e| e.id).collect();
-        if !ids.is_empty() {
-            let _ = self.command(owner, Command::AttackMove { ids, x: (x * 1000.0) as i32, z: (z * 1000.0) as i32 });
+        let (aside, ids): (Vec<EntityId>, Vec<EntityId>) = attackers.iter().filter(|e| !e.targeting()).map(|e| e.id).partition(|id| a.flank.contains(id));
+        for (ids, spot) in [(ids, (x, z)), (aside, a.flank_at.unwrap_or((x, z)))] {
+            if !ids.is_empty() {
+                let _ = self.command(owner, Command::AttackMove { ids, x: (spot.0 * 1000.0) as i32, z: (spot.1 * 1000.0) as i32 });
+            }
+        }
+    }
+
+    /// Long-range squads on the rim of the own base and on free overlooks. They
+    /// stay out of the waves, and leave when it gets too hot out there.
+    pub(super) fn bot_hold(&mut self, owner: usize, level: u8, a: &mut BotMemory, army: &[&Seen], base: P, foe_home: P, t: f64) {
+        if level == 0 || self.ramps().is_empty() {
+            return;
+        }
+        if a.perches.is_none() {
+            a.perches = Some(self.bot_perches(base, foe_home));
+        }
+        let sharp = level >= 2;
+        let mut perches = a.perches.clone().unwrap_or_default();
+        if !sharp {
+            perches.truncate(2);
+        }
+        let team = self.players[owner].team;
+        // Whoever fell out there is not replaced at once.
+        let stance = &a.stance;
+        let held = a.posts.len();
+        a.posts.retain(|id, _| stance.get(id) == Some(&Stance::Hold));
+        if a.posts.len() < held {
+            a.perch_at = a.perch_at.max(t + 60.0);
+        }
+        let foes: Vec<(P, f64)> = self
+            .entities
+            .values()
+            .filter(|e| self.players[e.owner].team != team && e.spec.damage > 0 && self.sees(team, e))
+            .map(|e| (at(e), f64::from(e.spec.cost)))
+            .collect();
+        let threat = |p: P| foes.iter().filter(|f| gap(f.0, p) < 36.0).map(|f| f.1).sum::<f64>();
+        let milli = |p: P| ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32);
+        let back = a.gather.unwrap_or(base);
+        for (i, perch) in perches.iter().enumerate() {
+            let squad: Vec<(&Seen, P)> = army.iter().filter_map(|e| a.posts.get(&e.id).filter(|p| p.0 == i).map(|p| (*e, (p.1, p.2)))).collect();
+            let worth: f64 = squad.iter().map(|(e, _)| e.cost() * f64::from(e.hp) / f64::from(e.max_hp.max(1))).sum();
+            let lost = !perch.home && threat(perch.at) > worth * 2.5;
+            for (e, post) in squad {
+                let hurt = e.hp * 100 < e.max_hp * 35;
+                if hurt || lost {
+                    a.posts.remove(&e.id);
+                    if hurt {
+                        a.stance.insert(e.id, Stance::Fall);
+                    } else {
+                        a.stance.remove(&e.id);
+                        a.perch_at = t + 120.0;
+                    }
+                    let (x, z) = milli(back);
+                    let _ = self.command(owner, Command::Move { ids: vec![e.id], x, z });
+                } else if e.idle() && gap((e.x, e.z), post) > 5.0 {
+                    let (x, z) = milli(post);
+                    let _ = self.command(owner, Command::AttackMove { ids: vec![e.id], x, z });
+                }
+            }
+        }
+        if t < a.perch_at.max(150.0) {
+            return;
+        }
+        let long = |e: &Seen| {
+            let w = &e.def["w"];
+            let tag = |k: &str| e.def["tags"].as_array().is_some_and(|l| l.iter().any(|v| v == k));
+            let reach = w["range"].as_f64().unwrap_or(0.0);
+            (22.0..90.0).contains(&reach) && w["ag"] != false && (tag("arty") || tag("at") || e.flag("ghillie"))
+        };
+        let most = (army.len() / 3).min(if sharp { 7 } else { 4 });
+        for (i, perch) in perches.iter().enumerate() {
+            let have = a.posts.values().filter(|p| p.0 == i).count();
+            let room = (if sharp { 3usize } else { 2 }).saturating_sub(have).min(most.saturating_sub(a.posts.len()));
+            if room == 0 || !perch.home && threat(perch.at) > 0.0 {
+                continue;
+            }
+            let mut squad: Vec<&Seen> = army
+                .iter()
+                .copied()
+                .filter(|e| !a.stance.contains_key(&e.id) && !e.flag("fly") && !e.flag("auton") && !e.targeting() && e.hp * 10 > e.max_hp * 6 && long(e))
+                .collect();
+            squad.sort_by(|p, q| gap((p.x, p.z), perch.at).total_cmp(&gap((q.x, q.z), perch.at)).then(p.id.cmp(&q.id)));
+            squad.truncate(room);
+            // Nobody goes out there alone.
+            if !perch.home && have + squad.len() < 2 {
+                continue;
+            }
+            for (k, e) in squad.into_iter().enumerate() {
+                let k = have + k;
+                let side = 5.0 * k.div_ceil(2) as f64 * if k % 2 == 0 { 1.0 } else { -1.0 };
+                let deep = if e.def["w"]["minRange"].as_f64().is_some_and(|r| r > 0.0) { 9.0 } else { 1.5 };
+                let p = (perch.at.0 - perch.out.0 * deep - perch.out.1 * side, perch.at.1 - perch.out.1 * deep + perch.out.0 * side);
+                let (x, z) = milli(p);
+                let (x, z) = self.clear_spot(x, z, true);
+                let p = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
+                let p = if self.same_level(p, perch.at) && self.off_ramps(p, 1.0) { p } else { perch.at };
+                a.stance.insert(e.id, Stance::Hold);
+                a.posts.insert(e.id, (i, p.0, p.1));
+                let (x, z) = milli(p);
+                let _ = self.command(owner, Command::AttackMove { ids: vec![e.id], x, z });
+            }
         }
     }
 
