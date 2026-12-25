@@ -37,6 +37,7 @@ mod firewall;
 mod flights;
 mod fx;
 mod glyph;
+mod guns;
 mod gait;
 mod hosting;
 mod hud;
@@ -937,6 +938,7 @@ impl Match {
                 continue;
             }
             if matches!(ev, faultline_core::GameEvent::Fired { .. }
+                    | faultline_core::GameEvent::BatteryFired { .. }
                     | faultline_core::GameEvent::EntityDestroyed { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }

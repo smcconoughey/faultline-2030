@@ -43,7 +43,7 @@ const GROUND_SALVOS: u8 = 3;
 /// How far in front of the turret's middle the shells start, and how far
 /// apart the barrels are.
 const MUZZLE: i64 = 8_500;
-const SPACING: i64 = 1_150;
+const SPACING: i64 = 1_760;
 
 /// Target picked by the holder.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,9 +182,15 @@ impl Game {
         (f64::from(REACH) * k) as i64
     }
 
-    fn battery_covers(&self, o: &Objective, tx: i32, tz: i32) -> bool {
+    fn gun_covers(&self, o: &Objective, tx: i32, tz: i32) -> bool {
         let d = distance_sq(o.x, o.z, tx, tz);
         d >= i64::from(DEAD).pow(2) && d <= self.battery_reach(o.x, o.z, tx, tz).pow(2)
+    }
+
+    /// Whether the guns of site `site` reach the point: close enough, and
+    /// outside the dead ground.
+    pub fn battery_covers(&self, site: u32, x: i32, z: i32) -> bool {
+        self.objectives.get(site as usize).is_some_and(|o| o.gun.is_some() && self.gun_covers(o, x, z))
     }
 
     /// Enemy infantry stand where they could take it.
@@ -216,7 +222,7 @@ impl Game {
             && t.hp > 0
             && t.inside.is_none()
             && !airborne(t)
-            && self.battery_covers(o, t.x, t.z)
+            && self.gun_covers(o, t.x, t.z)
             && self.sees(team, t)
             && !self.disguised(team, o.x, o.z, t)
     }
@@ -299,7 +305,7 @@ impl Game {
         // The holder's own target stands until it is gone or out of reach.
         if let Some(f) = gun.order {
             let stands = match f.target {
-                Some(id) => self.entities.get(&id).is_some_and(|t| t.hp > 0 && self.players[t.owner].team != team && self.battery_covers(o, t.x, t.z)),
+                Some(id) => self.entities.get(&id).is_some_and(|t| t.hp > 0 && self.players[t.owner].team != team && self.gun_covers(o, t.x, t.z)),
                 None => f.salvos > 0,
             };
             if !stands {
@@ -428,7 +434,7 @@ impl Game {
                 Some(Fire { target, at: (t.x, t.z), salvos: 0 })
             }
             (None, Some((x, z))) => {
-                if !self.in_bounds(x, z) || !self.battery_covers(o, x, z) || !self.explored(team, x, z) {
+                if !self.in_bounds(x, z) || !self.gun_covers(o, x, z) || !self.explored(team, x, z) {
                     return Err(GameError::InvalidCommand);
                 }
                 Some(Fire { target: None, at: (x, z), salvos: GROUND_SALVOS })
