@@ -67,7 +67,7 @@ pub fn rows(m: &Match, o: &Objective) -> Vec<(String, Color32)> {
     let (warn, calm) = (theme::hex(0xffb0a0), theme::hex(0xa8c4a8));
     match g.battery_state(o.id) {
         Some(BatteryState::Hushed) => out.push((format!("Shut down for {} s", left(gun.hush_until.saturating_sub(g.tick))), warn)),
-        Some(BatteryState::Contested) => out.push((if ours { "Silent: enemy infantry at the guns" } else { "Silent: infantry at the guns" }.into(), warn)),
+        Some(BatteryState::Contested) => out.push((if ours { "Silent: enemy infantry are storming it" } else { "Silent while it is being stormed" }.into(), warn)),
         Some(BatteryState::Firing) if ours => out.push(("Firing".into(), theme::GOLD)),
         Some(BatteryState::Laying) if ours => out.push((if gun.ready > 0 { format!("Loading, {} s", left(u64::from(gun.ready))) } else { "Turning to its target".into() }, theme::GOLD)),
         Some(BatteryState::Quiet) if ours => out.push(("No target in sight".into(), calm)),

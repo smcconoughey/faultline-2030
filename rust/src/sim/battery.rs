@@ -9,9 +9,8 @@
 //! defence can stop them, and whoever keeps moving can walk out from under
 //! them.
 //!
-//! It holds its fire where its own side stands in the blast, while enemy
-//! infantry stand in the capture circle, and while a commander power has
-//! blinded or shut it down. It cannot be destroyed, only taken.
+//! It holds its fire where its own side stands in the blast, while an enemy
+//! squad storms it, and while a commander power has blinded or shut it down. It cannot be destroyed, only taken.
 use super::ai::{BotMemory, Seen, Stance, DIRS};
 use super::*;
 use std::collections::BTreeSet;
@@ -44,6 +43,10 @@ const GROUND_SALVOS: u8 = 3;
 /// apart the barrels are.
 const MUZZLE: i64 = 8_500;
 const SPACING: i64 = 1_760;
+
+fn tune(k: &str, v: f64) -> f64 {
+    std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(v)
+}
 
 /// Target picked by the holder.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,7 +88,7 @@ pub enum BatteryState {
     /// Has a target: turning or loading.
     Laying,
     Firing,
-    /// Enemy infantry stand at the guns.
+    /// An enemy squad is storming it.
     Contested,
     /// Blinded or shut down by a commander power.
     Hushed,
@@ -135,11 +138,13 @@ fn spec() -> UnitSpec {
 
 /// Share of a shell's damage a target takes, in thousandths. Buildings stand
 /// up to it: it wears down an outpost, but no base falls to it in a minute.
+/// Men on foot, who have to walk in to take the guns, die of two or three
+/// shells close by, not of one.
 pub(super) fn bite(target: UnitClass) -> i32 {
-    if target == UnitClass::Building {
-        500
-    } else {
-        damage_multiplier_milli(DamageKind::Arty, target)
+    match target {
+        UnitClass::Building => 500,
+        UnitClass::Infantry => 200,
+        _ => damage_multiplier_milli(DamageKind::Arty, target),
     }
 }
 
@@ -188,8 +193,9 @@ impl Game {
     /// mountain, like every gun that lobs its shells.
     pub fn battery_reach(&self, x: i32, z: i32, tx: i32, tz: i32) -> i64 {
         let h = |x, z| self.terrain_height_at(x, z).unwrap_or(0.0).max(0.0);
-        let k = elevation::reach_mult(&spec(), f64::from(REACH), h(x, z) - h(tx, tz));
-        (f64::from(REACH) * k) as i64
+        let far = tune("FL_BAT_REACH", f64::from(REACH));
+        let k = elevation::reach_mult(&spec(), far, h(x, z) - h(tx, tz));
+        (far * k) as i64
     }
 
     fn gun_covers(&self, o: &Objective, tx: i32, tz: i32) -> bool {
@@ -203,16 +209,21 @@ impl Game {
         self.objectives.get(site as usize).is_some_and(|o| o.gun.is_some() && self.gun_covers(o, x, z))
     }
 
-    /// Enemy infantry stand where they could take it.
+    /// An enemy squad is storming it: enough men told to take it, and more
+    /// than the holder has standing there. One or two don't stop the crew.
     fn battery_contested(&self, o: &Objective, team: u8) -> bool {
-        let reach = i64::from(o.radius + 4500);
-        self.entities.values().any(|e| {
-            e.spec.class == UnitClass::Infantry
-                && e.hp > 0
-                && e.inside.is_none()
-                && self.players[e.owner].team != team
-                && distance_sq(e.x, e.z, o.x, o.z) <= reach * reach
-        })
+        let reach = i64::from(o.radius + 4500).pow(2);
+        let near = |e: &&Entity| e.spec.class == UnitClass::Infantry && e.hp > 0 && e.inside.is_none() && distance_sq(e.x, e.z, o.x, o.z) <= reach;
+        let (mut own, mut foes) = (0, BTreeSet::new());
+        for e in self.entities.values().filter(near) {
+            let t = self.players[e.owner].team;
+            if t == team {
+                own += 1;
+            } else if (e.order == Order::Capture { objective: o.id }) {
+                foes.insert(t);
+            }
+        }
+        foes.into_iter().any(|t| self.squad_at(o, t) >= SQUAD.max(own + 1))
     }
 
     /// Whether `team` has anything of its own in the blast at (x, z).
@@ -484,7 +495,7 @@ impl Game {
     /// The crew's own eyes: (team, x, z, sight, height it sees up to) of
     /// every held battery.
     pub(super) fn battery_sight(&self) -> Vec<(u8, i32, i32, f64, f32)> {
-        let sight = || crate::data::GameCatalog::embedded().building("battery").and_then(|d| d["sight"].as_f64()).unwrap_or(0.0) * 1000.0;
+        let sight = || crate::data::GameCatalog::embedded().building("battery").and_then(|d| d["sight"].as_f64()).map_or(0.0, |s| tune("FL_BAT_SIGHT", s)) * 1000.0;
         let cap = |o: &Objective| (self.terrain.as_ref().map_or(0.0, |t| elevation::ground(t, o.x, o.z)) + vision::BLIND_UP) as f32;
         self.objectives.iter().filter(|o| o.gun.is_some()).filter_map(|o| Some((self.players[o.owner?].team, o.x, o.z, sight(), cap(o)))).collect()
     }
