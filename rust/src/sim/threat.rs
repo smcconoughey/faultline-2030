@@ -125,6 +125,11 @@ pub(super) const OPENING: f64 = 305.0;
 /// Until then raids keep to the edges, and nobody's last builder is shot at home.
 pub(super) const GENTLE: f64 = 480.0;
 
+/// When the first attack is to reach a person's base, and how long after one the
+/// next.
+const FIRST_CALL: f64 = 318.0;
+const CALLS: f64 = 115.0;
+
 /// Seconds without an enemy at the door after which somebody should go.
 pub(super) const QUIET: f64 = 100.0;
 
@@ -145,6 +150,13 @@ impl Game {
         let mut held: BTreeMap<usize, Vec<P>> = BTreeMap::new();
         for e in self.entities.values().filter(|e| e.kind == EntityKind::Building && e.spec.cost >= 300 && !civ::is_civ(e)) {
             held.entry(e.owner).or_default().push(at(e));
+        }
+        for (&q, spots) in &held {
+            let team = self.players[q].team;
+            let force: i32 = armed.iter().filter(|a| a.0 != team && spots.iter().any(|s| gap(*s, a.1) < 40.0)).map(|a| a.2).sum();
+            if force >= 1000 {
+                self.players[q].door_at = self.tick;
+            }
         }
         for o in &self.objectives {
             if let Some(q) = o.owner {
@@ -198,6 +210,79 @@ impl Game {
             by.entry(e.owner).or_default().push(e);
         }
         by.iter().filter(|(q, b)| b.len() == 1 && self.bot_home(**q).is_some_and(|h| gap(at(b[0]), h) < 55.0)).map(|(_, b)| b[0].id).collect()
+    }
+
+    /// Whose turn it is to visit a person's base, and how strong at most: until
+    /// the finish somebody comes every two minutes or so, with less than what
+    /// stands there to meet him, a little more each time. The nearest goes, the
+    /// next one if he can't. The last number is how long it has been due.
+    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, t: f64) -> Option<(usize, f64, f64)> {
+        if level < 2 || t > late(level) {
+            return None;
+        }
+        let sec = |tick: u64| tick as f64 / f64::from(TICKS_PER_SECOND);
+        let mut best: Option<(usize, f64, f64)> = None;
+        for (&q, &home) in homes.iter().filter(|h| self.players[*h.0].bot.is_none()) {
+            let p = &self.players[q];
+            let others = || self.bots.iter().filter(|&(&o, _)| o != owner && self.players[o].team != p.team && !self.players[o].defeated && self.players[o].bot.is_some_and(|l| l >= 2));
+            if others().any(|(_, b)| b.call == Some(q)) {
+                continue;
+            }
+            let way = a.rivals.get(&q).map_or(0.0, |r| r.way).max(gap(start, home));
+            let march = way / 5.5;
+            let due = if p.calls == 0 { FIRST_CALL + (q * 23 % 50) as f64 } else { sec(p.door_at).max(sec(p.called_at) + march) + CALLS } - march;
+            let nearer = others().filter(|(o, _)| self.bot_start(**o).is_some_and(|s| gap(s, home) < gap(start, home))).count();
+            let over = t - due - nearer as f64 * 12.0;
+            if over < if nearer == 0 { -35.0 } else { 0.0 } || best.is_some_and(|b| b.2 >= over) {
+                continue;
+            }
+            let (mut whole, mut there, mut guns) = (0.0, 0.0, 0.0);
+            for e in self.entities.values().filter(|e| e.owner == q && e.spec.damage > 0 && e.construction.is_none()) {
+                if e.kind == EntityKind::Building {
+                    guns += force(e);
+                } else {
+                    whole += force(e);
+                    there += if gap(at(e), home) < 75.0 { force(e) } else { 0.0 };
+                }
+            }
+            let share = (0.6 + 0.1 * f64::from(p.calls)).min(0.9);
+            best = Some((q, ((there + guns * 0.3).max(whole * 0.6) * share).max(1100.0), over));
+        }
+        best
+    }
+
+    /// Whether a raid may go to this player's now. A person gets a minute to
+    /// himself after an attack, and not two things at once.
+    pub(super) fn calm_at(&self, owner: usize, a: &BotMemory, q: usize, level: u8, t: f64) -> bool {
+        self.players[q].bot.is_some() || level < 2 || t > late(level) || t - self.players[q].door_at as f64 / f64::from(TICKS_PER_SECOND) > 60.0 && a.call != Some(q) && !self.bots.iter().any(|(&o, b)| o != owner && b.call == Some(q))
+    }
+
+    /// Somebody who is as good as beaten: less than a quarter of the strongest
+    /// army left and nothing that trains units away from home. The nearest
+    /// strong bot goes and ends it, at a person's not before minute fourteen.
+    pub(super) fn bot_prey(&self, owner: usize, level: u8, homes: &BTreeMap<usize, P>, start: P, t: f64) -> Option<usize> {
+        if level < 2 || t < late(level) {
+            return None;
+        }
+        let mut army: BTreeMap<usize, f64> = BTreeMap::new();
+        for e in self.entities.values().filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && !self.players[e.owner].defeated) {
+            *army.entry(e.owner).or_default() += force(e);
+        }
+        let of = |q: usize| army.get(&q).copied().unwrap_or(0.0);
+        let top = army.values().copied().fold(0.0, f64::max);
+        if of(owner) < top * 0.5 {
+            return None;
+        }
+        let works = |q: usize, home: P| self.entities.values().any(|e| e.owner == q && e.kind == EntityKind::Building && gap(at(e), home) > 90.0 && abilities::unit_def(e).is_some_and(|d| matches!(d["role"].as_str(), Some("barracks" | "factory" | "airfield"))));
+        homes
+            .iter()
+            .filter(|&(&q, &home)| (self.players[q].bot.is_some() || t > 840.0) && of(q) < top * 0.25 && !works(q, home))
+            .filter(|&(&q, &home)| {
+                let nearer = |o: usize| self.bot_start(o).is_some_and(|s| gap(s, home) < gap(start, home));
+                !self.bots.keys().any(|&o| o != owner && o != q && self.players[o].team != self.players[q].team && !self.players[o].defeated && of(o) >= top * 0.5 && nearer(o))
+            })
+            .min_by(|p, q| gap(*p.1, start).total_cmp(&gap(*q.1, start)))
+            .map(|h| *h.0)
     }
 
     /// How long nobody has been at this player's door, seconds.
@@ -280,6 +365,12 @@ impl Game {
         if homes.len() < 2 {
             return homes.keys().next().copied();
         }
+        // People have their turns (`bot_call`): in between, bots are at each other.
+        let bots: BTreeMap<usize, P> = homes.iter().filter(|h| level >= 2 && t < late(level) && self.players[*h.0].bot.is_some()).map(|(q, h)| (*q, *h)).collect();
+        if bots.len() == 1 {
+            return bots.keys().next().copied();
+        }
+        let homes = if bots.is_empty() { homes } else { &bots };
         let team = self.players[owner].team;
         // (their side is ours, whom they are after, whether they are there)
         let others: Vec<(bool, usize, bool)> = self

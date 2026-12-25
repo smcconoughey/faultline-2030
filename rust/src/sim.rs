@@ -1012,6 +1012,14 @@ pub struct Player {
     pub pressed_at: u64,
     #[serde(default)]
     pub hunted: u32,
+    /// When enemies last stood in their base itself, when a bot last set out
+    /// for it, and how often one has: people get their attacks by turns.
+    #[serde(default)]
+    pub door_at: u64,
+    #[serde(default)]
+    pub called_at: u64,
+    #[serde(default)]
+    pub calls: u32,
     /// Supply trucks bots have shot lately, the tick of the last one, and
     /// until when bots leave the rest alone.
     #[serde(default)]
@@ -1843,6 +1851,9 @@ impl Game {
                     hurt_by: BTreeMap::new(),
                     pressed_at: 0,
                     hunted: 0,
+                    door_at: 0,
+                    called_at: 0,
+                    calls: 0,
                     trucks_shot: (0, 0),
                     trucks_safe: 0,
                 })

@@ -492,7 +492,7 @@ impl Game {
         if lonely && a.raid_until > 0.0 {
             a.raid_next = a.raid_next.min(a.raid_until + 20.0);
         }
-        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) {
+        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) || !self.calm_at(owner, a, foe, level, t) {
             return;
         }
         let (every, first) = [(0.0, 0.0), (150.0, 270.0), (90.0, 225.0), (75.0, 205.0)][usize::from(level.min(3))];
