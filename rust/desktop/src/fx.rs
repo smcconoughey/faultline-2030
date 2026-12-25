@@ -1480,11 +1480,11 @@ impl Fx {
             Land::Paved => 0.08,
             Land::Snow => 0.28,
             // Grass holds on to its soil.
-            Land::Soil if !matches!(self.cover, Some((Cover::Sand | Cover::Ash, _))) => 0.17,
-            Land::Soil => 0.26,
+            Land::Soil if !matches!(self.cover, Some((Cover::Sand | Cover::Ash, _))) => 0.26,
+            Land::Soil => 0.28,
         };
         let c = if water { dust } else { mix(dust, [0.95, 0.89, 0.79], 0.45) };
-        for _ in 0..self.few(p, dt * 2.6) {
+        for _ in 0..self.few(p, dt * 4.0) {
             let (l, s) = (self.rnd(1.4, 1.9), r * self.rnd(2.9, 3.7));
             let x = if water { -1.0 } else { self.rnd(0.4, 1.0) };
             self.put(Kind::Skirt, p + Vec3::Y * 0.13, Vec3::ZERO, l, r, s, c, a * k, 0.0, 0.0, x);
