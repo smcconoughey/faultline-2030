@@ -20,7 +20,7 @@ pub fn terms() -> String {
 /// is being taken. `at` turns ground (x, z) into a screen point.
 pub fn rings(m: &Match, p: &Painter, shown: Option<u32>, at: impl Fn(f32, f32) -> Option<Pos2>) {
     let g = m.game();
-    for o in g.objectives.iter().filter(|o| o.gun.is_some()) {
+    for o in g.objectives.iter().filter(|o| o.guns.is_some()) {
         let taking = o.capture_ticks > 0 && o.capture_ticks < o.capture_ticks_required && (m.sees_all() || g.sees_point(m.team(), o.x, o.z));
         if shown != Some(o.id) && !taking {
             continue;
@@ -57,7 +57,7 @@ pub fn rings(m: &Match, p: &Painter, shown: Option<u32>, at: impl Fn(f32, f32) -
 /// The lines under its name: what it does, and what it is doing.
 pub fn rows(m: &Match, o: &Objective) -> Vec<(String, Color32)> {
     let g = m.game();
-    let Some(gun) = o.gun.as_ref() else { return Vec::new() };
+    let Some(gun) = o.guns.as_ref() else { return Vec::new() };
     let mut out = vec![(terms(), theme::hex(0xd8e0e8))];
     if crate::sites::unseen(m, o) {
         return out;
@@ -83,7 +83,7 @@ pub fn rows(m: &Match, o: &Objective) -> Vec<(String, Color32)> {
 /// nothing else selected.
 pub fn chosen(m: &Match) -> Option<&Objective> {
     let o = m.world.site.and_then(|id| m.game().objectives.get(id as usize))?;
-    (o.gun.is_some() && o.owner == Some(m.me) && !m.spectate && m.sel.is_empty()).then_some(o)
+    (o.guns.is_some() && o.owner == Some(m.me) && !m.spectate && m.sel.is_empty()).then_some(o)
 }
 
 /// A right click with a battery chosen. False if none is.

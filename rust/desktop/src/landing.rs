@@ -7,8 +7,8 @@ use crate::fx::{Fx, Kind};
 use crate::strikes::{aim, Body};
 use crate::weather::Cover;
 use crate::world::point;
-use faultline_core::landpad::{Lift, LOWER, UNHOOK};
-use faultline_core::{Entity, EntityId, Game, GameEvent, TICKS_PER_SECOND};
+use faultline_core::landpad::{Lift, Pad, LOWER, UNHOOK};
+use faultline_core::{Entity, EntityId, Game, GameEvent, ObjectiveKind, TICKS_PER_SECOND};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
@@ -304,6 +304,18 @@ impl Landing {
     }
 }
 
+/// Developer hook: with FL_PAD=<secs>[,<seat>] that side (0) holds every pad
+/// from the start, and its first vehicle is due so soon.
+pub fn dev(g: &mut Game) {
+    let Ok(v) = std::env::var("FL_PAD") else { return };
+    let mut n = v.split(',').filter_map(|s| s.trim().parse::<u32>().ok());
+    let (wait, seat) = (n.next().unwrap_or(20) * TICKS_PER_SECOND, n.next().unwrap_or(0) as usize);
+    for o in g.objectives.iter_mut().filter(|o| o.kind == ObjectiveKind::Pad) {
+        o.owner = Some(seat);
+        g.pads.insert(o.id, Pad { owner: Some(seat), wait, span: wait, ..Pad::default() });
+    }
+}
+
 /// Dark while nobody holds the pad, steady once somebody does, and running
 /// round its edge while a helicopter is close.
 pub struct Lights {
@@ -315,7 +327,7 @@ pub struct Lights {
 impl Lights {
     pub fn part(&self, name: &str) -> Option<Mat4> {
         let on = match name {
-            "flag" | "flood" | "crew" => self.held,
+            "flag" | "side" | "flood" | "crew" => self.held,
             "beacon" => self.near && self.now.fract() < 0.55,
             _ => {
                 let k: i32 = name.strip_prefix("run")?.parse().ok()?;

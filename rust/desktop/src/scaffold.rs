@@ -206,7 +206,7 @@ impl Plan {
             // It stands before the walls do, and comes down as the work ends,
             // sooner round what is lower than the rest.
             let tall = b.top + 0.7;
-            let grown = ease(0.0, 0.05, k).min(1.0 - ease(0.9, 0.99, k)).min(if b.top < self.mass - 0.5 { 1.0 - ease(b.top + 0.6, b.top + 2.0, up) } else { 1.0 });
+            let grown = (0.3 + 0.7 * ease(0.0, 0.05, k)).min(1.0 - ease(0.9, 0.99, k)).min(if b.top < self.mass - 0.5 { 1.0 - ease(b.top + 0.6, b.top + 2.0, up) } else { 1.0 });
             if grown < 0.02 {
                 continue;
             }
@@ -303,6 +303,13 @@ impl Plan {
 pub fn rising(inst: &mut Inst, floor: f32, up: f32) {
     inst.team[3] = floor + up;
     inst.tint[3] = RISING;
+}
+
+/// The same at a share `k` of the work: before the first concrete is dry the
+/// site is bare earth (`fresh` in shader.wgsl).
+pub fn begun(inst: &mut Inst, floor: f32, up: f32, k: f32) {
+    rising(inst, floor, up);
+    inst.tint[3] -= 0.12 * (1.0 - ease(0.0, 0.07, k));
 }
 
 /// A building sold, while it is taken down. (Brought down: rubble.rs.)

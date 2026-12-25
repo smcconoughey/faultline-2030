@@ -122,7 +122,7 @@ pub fn show(m: &mut Match, k: usize) {
             "battery" => {
                 let g = m.game();
                 let far = |o: &&faultline_core::Objective| (f64::from(o.x) / 1000.0 - f64::from(m.cam.x)).hypot(f64::from(o.z) / 1000.0 - f64::from(m.cam.z)) as i64;
-                m.world.site = g.objectives.iter().filter(|o| o.gun.is_some()).min_by_key(far).map(|o| o.id);
+                m.world.site = g.objectives.iter().filter(|o| o.guns.is_some()).min_by_key(far).map(|o| o.id);
                 m.sel.clear();
             }
             "hurt" | "foe" => {
@@ -313,8 +313,8 @@ fn happening(m: &Match, what: &str, warned: Option<u64>) -> Option<(i32, i32)> {
         "capture" => site(&|o| o.capture_by == Some(m.me) && o.capture_ticks * 3 > o.capture_ticks_required),
         "taken" => site(&|o| o.owner == Some(m.me)),
         // A heavy battery in the middle of a salvo, and one of your own.
-        "guns" => site(&|o| o.gun.as_ref().is_some_and(|n| n.salvo > 0)),
-        "mine" => site(&|o| o.owner == Some(m.me) && o.gun.as_ref().is_some_and(|n| n.salvo > 0)),
+        "guns" => site(&|o| o.guns.as_ref().is_some_and(|n| n.salvo > 0)),
+        "mine" => site(&|o| o.owner == Some(m.me) && o.guns.as_ref().is_some_and(|n| n.salvo > 0)),
         "contested" => site(&|o| o.owner == Some(m.me) && g.vp.contested.contains(&o.id)),
         "hit" => (m.warned != warned).then_some(m.alert_at).flatten().map(|(x, z)| ((x * 1000.0) as i32, (z * 1000.0) as i32)),
         // Where the most of both sides stand close together.

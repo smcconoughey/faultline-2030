@@ -245,7 +245,7 @@ impl Game {
     fn bot_hill_gun(&self, owner: usize) -> Option<(String, UnitSpec)> {
         let f = self.players[owner].faction.key();
         let catalog = crate::data::GameCatalog::embedded();
-        let lists = |v: &Value| v.as_array().is_some_and(|l| l.iter().any(|r| r == "hillgun"));
+        let lists = |v: &serde_json::Value| v.as_array().is_some_and(|l| l.iter().any(|r| r == "hillgun"));
         if !lists(&catalog.building(&format!("{f}_turret"))?["ups"]) && !lists(&catalog.faction(f)?["builds"]) {
             return None;
         }
