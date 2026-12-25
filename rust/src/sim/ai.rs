@@ -1750,12 +1750,13 @@ impl Game {
         } else {
             a.wave as usize
         };
-        // Whoever has a full army and the money for the next one does not rest.
-        let gap = d.gap * if strained || smart && full && credits > 9000 { 0.5 } else { 1.0 };
+        let late = t > super::threat::late(level);
+        // Whoever has a full army and the money for the next one does not rest,
+        // and nobody rests long once it is about finishing.
+        let gap = d.gap * if strained || smart && full && credits > 9000 { 0.5 } else if smart && late { 0.65 } else { 1.0 };
         // How long it has been able to go again.
         let waited = t - a.first.max(a.last_wave + gap);
         let beaten = |a: &BotMemory, q: usize| a.rivals.get(&q).is_some_and(|r| r.army < 1800.0);
-        let late = t > super::threat::late(level);
         let mut launched = false;
         if attackers.is_empty() && smart && enemies.len() > 1 && t >= a.judge_at {
             // Nobody out: a good time to look round again.

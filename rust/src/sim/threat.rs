@@ -113,6 +113,7 @@ impl Game {
                 n.3[1] += u32::from(self.sees(team, e));
             }
         }
+        let mine = self.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Building).count().max(4) as f64;
         let points = self.bot_points();
         let ground = |q: usize| points.get(&q).copied().unwrap_or(0) as f64 + 5.0;
         for (q, (seen, guns, big, [known, open])) in now {
@@ -122,8 +123,11 @@ impl Game {
             r.army -= (killed - r.killed) as f64 * 0.7;
             r.killed = killed;
             // With their base in sight it is what we see there. Otherwise they
-            // are taken to build as we do, or more with more ground.
-            let more = (ground(q) / ground(owner)).clamp(0.9, 1.7);
+            // are taken to build as we do, more of it with more ground and less
+            // with what little we left standing.
+            let found = self.starts.get(q).is_none_or(|p| self.explored(team, p.0, p.1));
+            let size = if found { (f64::from(known + 3) / mine).clamp(0.1, 1.0) } else { 1.0 };
+            let more = (ground(q) / ground(owner)).clamp(0.9, 1.7) * size;
             let (guess, soon) = if open >= 3 && open * 3 >= known { (seen * 1.15, 12.0) } else { (own * 0.9 * more, 150.0) };
             r.army = (r.army + (guess - r.army) * dt / soon).max(seen);
             r.was += (r.army - r.was) * dt / 120.0;
