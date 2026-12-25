@@ -316,8 +316,9 @@ impl Game {
             let mut score = -0.5 * (away / near - 1.0).min(3.0);
             score += keen * (ahead * 1.6 + (r.grudge / 4000.0).min(1.0) * 0.8);
             // The beaten ones go first when it is about finishing.
-            if t > late(level) {
-                score += keen * (1.0 - lead).clamp(0.0, 0.7) * 1.2;
+            let last = t > late(level);
+            if last {
+                score += keen * (1.0 - lead).clamp(0.0, 0.7) * 2.4;
             }
             if r.spared(level, strike / 0.75, t) {
                 score -= 1.2;
@@ -326,7 +327,7 @@ impl Game {
             // much more than his share, short of the leader.
             score += (self.quiet(q, t) / QUIET).clamp(0.0, 3.0) * 0.7;
             let share = (f64::from(self.players[q].hunted) / hunted.max(30.0) - 1.0).clamp(-0.6, 1.0);
-            score -= share * if ahead > LED { 0.5 } else { 1.8 };
+            score -= share * if ahead > LED || last { 0.5 } else { 1.8 };
             // Nobody storms a fortress alone, and an open door invites.
             let odds = strike / (r.army * 0.7 + r.guns * DUG_IN).max(1.0);
             score += keen * ((odds - 1.3).clamp(0.0, 0.8) * 0.5 - (0.9 - odds).clamp(0.0, 0.9));
@@ -339,6 +340,7 @@ impl Game {
                         // Everybody may join in against the leader.
                         (false, _) if ahead > LED => 0.4 * keen,
                         (false, _) if there && t < ALONE => -3.0,
+                        (false, _) if last => -0.3,
                         (false, _) => -1.3,
                     };
                 }

@@ -1976,7 +1976,11 @@ impl Game {
             // into the endgame does everything go that can.
             let paced = t < super::threat::late(level) + 240.0;
             let out: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
-            if paced && out > 0.0 && t - a.sent_at < 80.0 {
+            // Far stronger than they are when it is about finishing: no waiting.
+            let open = late && attackers.is_empty() && strike.len() >= 5 && strike.iter().map(|e| super::threat::strength(e)).sum::<f64>() > 1.6 * self.bot_need(team, foe, self.bot_match(a, foe), homes[&foe]);
+            if open {
+                true
+            } else if paced && out > 0.0 && t - a.sent_at < 80.0 {
                 false
             } else if waited > 0.0 && defenders.len() >= wave_size && ready || due || late && waited > -gap / 2.0 && beaten(a, foe) && strike.len() >= 4 {
                 let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();

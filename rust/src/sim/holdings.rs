@@ -47,7 +47,7 @@ pub struct Claim {
 const SORE: f64 = 240.0;
 
 /// Seconds until a lost one is answered, and the span over which that varies.
-const ANSWER: (f64, f64) = (32.0, 25.0);
+const ANSWER: (f64, f64) = (38.0, 27.0);
 
 /// After two tries for a lost one it is left alone for this long.
 const ENOUGH: f64 = 120.0;
@@ -110,7 +110,7 @@ impl Game {
 
     /// The big one in the middle everybody wants: worth the most, and about as
     /// far from one start as from the next.
-    fn prize(&self) -> Option<u32> {
+    pub fn prize(&self) -> Option<u32> {
         let starts: Vec<P> = (0..self.players.len()).filter_map(|q| self.bot_start(q)).collect();
         self.objectives
             .iter()
@@ -126,7 +126,7 @@ impl Game {
     /// The sites a bot means to keep: the best of its own that lie nearer to
     /// somebody else than its own back yard. A squad stands at each.
     fn site_posts(&self, owner: usize, level: u8, base: P, t: f64) -> Vec<(u32, P)> {
-        let most = [0, 0, 3, 4][usize::from(level.min(3))];
+        let most = [0, 0, 5, 6][usize::from(level.min(3))];
         if most == 0 || t < 100.0 {
             return Vec::new();
         }
@@ -192,6 +192,8 @@ impl Game {
             self.bot_flags(owner, a, army, base, t);
             return;
         }
+        // Shots fired somewhere are no reason to call everybody home.
+        let hot = hot && t - a.danger_at < 12.0;
         let by_id: BTreeMap<EntityId, &Seen> = army.iter().map(|e| (e.id, *e)).collect();
         // Sentries whose time is up, and those from before there were parties.
         a.sentries.retain(|id, _| by_id.contains_key(id));
@@ -232,7 +234,7 @@ impl Game {
         let open = self.objectives.iter().any(|o| o.owner != Some(owner) && a.on_foot.get(&o.id).is_none_or(|w| *w));
         let men = army.iter().filter(|e| e.flag("capt")).count();
         a.men_short = open && men < ([2, 4, 6, 8][k]).min(2 + (t / 60.0) as usize);
-        if t < [90.0, 60.0, 35.0, 25.0][k] + owner as f64 * 2.0 || a.parties.len() >= most {
+        if t < [90.0, 60.0, 35.0, 25.0][k] + owner as f64 * 2.0 {
             return;
         }
         let all: f64 = army.iter().map(|e| strength(e)).sum();
@@ -242,17 +244,17 @@ impl Game {
         let room = all * if hot { 0.15 } else { 0.35 } - out;
         let prize = self.prize();
         // A squad for the best of ours that hasn't got one.
-        if !hot && !a.parties.iter().any(|p| p.hold) {
+        if !hot && a.parties.iter().filter(|p| p.hold).count() < 2 {
             for (rank, &(site, to)) in posts.iter().enumerate() {
                 if a.parties.iter().any(|p| p.site == site) || a.claims.get(&site).is_some_and(|c| t < c.wait) {
                     continue;
                 }
                 let have: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0).collect();
-                let want = (if level >= 3 { 6usize } else { 5 }).saturating_sub(rank).max(3) + usize::from(Some(site) == prize);
+                let want = (if level >= 3 { 6usize } else { 5 }).saturating_sub(rank).max(2) + usize::from(Some(site) == prize);
                 if have.len() * 2 > want {
                     continue;
                 }
-                let squad = self.post_squad(owner, a, army, &have, want, to, all * 0.3 - still);
+                let squad = self.post_squad(owner, a, army, &have, want, to, all * if t > super::threat::late(level) { 0.22 } else { 0.35 } - still, rank > 1);
                 if squad.len() + have.len() < 2 {
                     continue;
                 }
@@ -261,6 +263,9 @@ impl Game {
                 a.parties.push(p);
                 break;
             }
+        }
+        if a.parties.iter().filter(|p| !p.hold).count() >= most {
+            return;
         }
         // One that was taken from us comes before a new one, and the prize
         // before all others, whoever has it.
@@ -308,7 +313,7 @@ impl Game {
     /// Who goes to stand at a site: something against armour, something
     /// against aircraft, and more of what this general does best.
     #[allow(clippy::too_many_arguments)]
-    fn post_squad(&self, owner: usize, a: &BotMemory, army: &[&Seen], have: &[&Seen], want: usize, to: P, mut room: f64) -> Vec<EntityId> {
+    fn post_squad(&self, owner: usize, a: &BotMemory, army: &[&Seen], have: &[&Seen], want: usize, to: P, mut room: f64, small: bool) -> Vec<EntityId> {
         let general = &self.players[owner].general;
         let gun = |e: &Seen| e.def["w"]["minRange"].as_f64().unwrap_or(0.0) > 0.0;
         let hits = |e: &Seen, class: usize| {
@@ -336,9 +341,10 @@ impl Game {
                     * if armour < 2 && hits(e, 2) { 2.0 } else { 1.0 }
                     * if flak < 1 && hits(e, 3) { 1.8 } else if e.def["w"]["ag"] == false { 0.2 } else { 1.0 }
                     / (1.0 + twins * 0.5)
+                    / if small { 1.0 + strength(e) / 700.0 } else { 1.0 }
                     / (1.0 + gap((e.x, e.z), to) / 150.0)
             };
-            let best = pool.iter().enumerate().filter(|(_, e)| strength(e) <= room && (guns < 1 || !gun(e))).max_by(|p, q| score(p.1).total_cmp(&score(q.1)).then(q.1.id.cmp(&p.1.id))).map(|b| b.0);
+            let best = pool.iter().enumerate().filter(|(_, e)| strength(e) <= room && (guns < 1 + squad.len() / 3 || !gun(e))).max_by(|p, q| score(p.1).total_cmp(&score(q.1)).then(q.1.id.cmp(&p.1.id))).map(|b| b.0);
             let Some(i) = best else { break };
             let e = pool.swap_remove(i);
             room -= strength(e);
