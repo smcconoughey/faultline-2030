@@ -663,10 +663,11 @@ export function buildMap(def, opts = {}) {
     let pad = apron;
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, def.rows ? 1 - sstep(16, 22, d) : 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
-    for (const s of wells) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
+    for (const s of wells) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; if (X.derricks.includes(s)) pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
     if (def.paved && land) for (const r of def.paved) { const d = ringIn(x, z, r); if (d > -9) { const k = sstep(-9, -3, d); h = lerp(h, 2.15 + rise, k); pad = Math.max(pad, k * .8); } }
     for (const s of sites) { const d = hyp(x - s[0], z - s[1]); if (d < Math.max(s[2] + 8, s[3] + 5)) { h = lerp(h, 2.2 + s[4] * .9, 1 - sstep(s[2], s[2] + 8, d)); pad = Math.max(pad, 1 - sstep(s[3], s[3] + 5, d)); } }
-    for (const s of works) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + (def.rows ? 0 : wob * 4))); } }
+    for (const s of works) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; if (X.refineries.includes(s)) pad = Math.max(pad, 1 - sstep(8, 17, d + (def.rows ? 0 : wob * 4))); } }
+    for (const s of X.yards) { const d = hyp(x - s[0], z - s[1]), r = s[2] ? 15 : 11; if (d < r + 5) pad = Math.max(pad, .4 * (1 - sstep(r - 7, r, d + (vnoise(x * .15 + 9, z * .15) - .5) * 9))); }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; if (fSite) fSite[i] = Math.max(fSite[i], pad); pad = Math.max(pad, k * .45); } }
     if (wet < 1) { h = lerp(-4, h, sstep(-1, 1, wet)); if (wet < -2) pad = 0; }
@@ -756,10 +757,20 @@ export function buildMap(def, opts = {}) {
   M.bridges = X.bridges;
 
   const inFarm = M.inFarm = (x, z, r = 0) => (def.sector?.farms || []).some(f => inPlot(f, x, z) > -r);
+  /* from each yard to the nearest road (farm_tracks in land.rs) */
+  const drives = X.yards.map(y => {
+    let to = null, near = 1e9;
+    for (const r of X.roads) for (let i = 1; i < r.pts.length; i++) {
+      const [a, b] = [r.pts[i - 1], r.pts[i]], dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((y[0] - a[0]) * dx + (y[1] - a[1]) * dz) / (dx * dx + dz * dz), 0, 1), p = [a[0] + dx * t, a[1] + dz * t], d = hyp(p[0] - y[0], p[1] - y[1]);
+      if (d < near) { near = d; to = p; }
+    }
+    return [[y[0], y[1]], to];
+  });
   const clearOf = (x, z, r) => {
     if (inFarm(x, z, r)) return false;
     for (const s of X.starts) if (hyp(x - s[0], z - s[1]) < r + 36) return false;
     for (const s of X.piles) if (hyp(x - s[0], z - s[1]) < r + 9) return false;
+    for (const s of drives) if (polyDist(x, z, s) < r + 1.5) return false;
     for (const s of wells) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
     for (const s of works) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
     for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
@@ -783,7 +794,7 @@ export function buildMap(def, opts = {}) {
   for (const [x, z, rot, kind, a] of X.marks) for (const [l, w, on] of MARKS[kind][0]) markRect(x + Math.cos(rot + a) * on, z + Math.sin(rot + a) * on, l, w, rot + a, 2);
 
   /* civilian buildings */
-  M.civ = [];
+  M.civ = []; M.lots = [];
   const CIV = { house: [6, 6], house2: [6, 8], shop: [8, 6], apt: [8, 10], warehouse: [10, 14], tower: [4, 4], station: [10, 8], silo: [4, 4], ruin: [8, 8], containers: [8, 14], tank: [8, 8] };
   for (const f of X.forts) { markRect(f[0], f[1], 6, 6, 0, 4); M.civ.push({ x: f[0], z: f[1], rot: 0, type: 'fort', w: 6, d: 6, seed: 1, y: getH(f[0], f[1]) }); }
   const KIND = { airfield: ['warehouse', 'warehouse', 'warehouse', 'tank', 'station', 'tower', 'containers'], port: ['containers', 'containers', 'containers', 'containers', 'warehouse', 'warehouse', 'tank', 'station', 'tower'], industrial: ['warehouse', 'warehouse', 'warehouse', 'tank', 'tank', 'silo', 'apt', 'ruin', 'station', 'containers'], tankfarm: ['tank', 'tank', 'tank', 'tank', 'warehouse', 'station', 'silo'] };
@@ -791,8 +802,8 @@ export function buildMap(def, opts = {}) {
   /* `rows` in a map: its towns stand along their streets. Blocks of three or four houses face the road, smaller ones
      behind them, and after every block a lane that tanks fit through. Laid out once and turned, the same for every side. */
   /* What stands on a lot differs from side to side, so that no town shows it was copied. The ground is the same, and
-     where troops can move in so is their number, give or take one. */
-  const LOTS = { shop: ['shop', 'house', 'shop'], station: ['station', 'shop', 'house'], tower: ['silo', 'garden'], silo: ['silo', 'garden'], ruin: ['ruin', 'garden', 'tank'], tank: ['tank', 'ruin', 'garden'], containers: ['containers', 'containers', 'garden'] };
+     where troops can move in so is their number, give or take one. `park` and `yard` are paved lots without a house. */
+  const LOTS = { shop: ['shop', 'house', 'shop'], station: ['station', 'shop', 'house'], tower: ['silo', 'garden'], silo: ['silo', 'garden'], ruin: ['ruin', 'park', 'tank', 'garden'], tank: ['tank', 'yard', 'ruin', 'park'], containers: ['containers', 'yard', 'containers', 'park'] };
   const gardens = [], corners = [], rowTown = ([tx, tz, tr, count, kind], isSector) => {
     const own = mkRng(def.seed * 97 + Math.round(tx * 7 + tz * 13)), own2 = mkRng(def.seed * 61 + Math.round(tx * 5 + tz * 11)), looks = Array.from({ length: def.sym }, (_, k) => k % 4), span = TAU / def.sym, big = tr > 30, tall = { tower: 0, silo: 0, station: 0 };
     const mine = (x, z) => hyp(x - tx, z - tz) <= tr && (isSector || ((Math.atan2(z, x) + TAU / 4 + span / 2 + TAU * 2) % TAU) < span);
@@ -809,6 +820,7 @@ export function buildMap(def, opts = {}) {
       for (const [px, pz, r, k] of at) {
         const v = own2.int(0, 3), t = LOTS[type]?.[(k + from) % LOTS[type].length] || type; looks[k] = (looks[k] + 1 + v % 3) % 4; markRect(px, pz, w, d, r, 4);
         if (t === 'garden') { gardens.push([px, pz, w, d, r]); continue; }
+        if (!CIV[t]) { markRect(px, pz, w, d, r, 0); M.lots.push({ x: px, z: pz, rot: r, w, d, type: t }); continue; }
         const [tw, td] = CIV[t]; M.civ.push({ x: px, z: pz, rot: r + (tw === td ? [0, 1, 0, -1][v] * TAU / 4 : 0), type: t, w: tw, d: td, seed: ((seed + k * 977) % 2400) * 4 + looks[k], y: getH(px, pz) });
       }
       n++; return true;
@@ -861,12 +873,16 @@ export function buildMap(def, opts = {}) {
     }
   }
 
-  /* `yards` ([x, z, big]): warehouses, or one old tank, on ground levelled as for a refinery or a derrick. They pay nobody. */
-  for (const [x, z, big, rot] of X.yards) for (const [type, lx, lz] of big ? [['warehouse', -7, 0], ['containers', 7.5, -1], ['silo', -5, 10.5]] : [['tank', 0, 0]]) {
-    const [ox, oz] = rot2(lx, lz, rot), [w, d] = CIV[type], px = x + ox, pz = z + oz;
-    if (fieldAt(fRoad, px, pz) < Math.min(w, d) / 2 + 1 || !markRect(px, pz, w, d, rot, 0, true)) continue;
-    markRect(px, pz, w, d, rot, 4); M.civ.push({ x: px, z: pz, rot, type, w, d, seed: M.civ.length * 7 + 1, y: getH(px, pz) });
-  }
+  /* `yards` ([x, z, big]): a farmstead, or a cottage and a silo, open towards its road, on ground levelled as for a
+     refinery or a derrick. It pays nobody and is the same cover for every side. */
+  X.yards.forEach(([x, z, big], n) => {
+    const [, q] = drives[n], rot = Math.atan2(q[1] - z, q[0] - x);
+    for (const [type, lx, lz] of big ? [['house2', -8, 0], ['house', 1.5, -8.5], ['silo', 1.5, 8]] : [['house', -3.5, -1], ['silo', 0, 5.5]]) {
+      const [ox, oz] = rot2(lx, lz, rot), [w, d] = CIV[type], px = x + ox, pz = z + oz;
+      if (!markRect(px, pz, w, d, rot, 0, true)) continue;
+      markRect(px, pz, w, d, rot, 4); M.civ.push({ x: px, z: pz, rot, type, w, d, seed: M.civ.length * 7 + 1, y: getH(px, pz), yard: 1 });
+    }
+  });
 
   /* buildings a map places one by one: [{ x, z, rot, type, w, d }], `quay` ones close to a port */
   for (const { quay, ...l } of def.lots || []) {
@@ -875,7 +891,7 @@ export function buildMap(def, opts = {}) {
     /* four designs of each kind (seed % 4): not the one next door has */
     const next = [0, 0, 0, 0]; for (const c of M.civ) { const d = hyp(c.x - l.x, c.z - l.z); if (c.type === l.type && d < 45) next[c.seed % 4] += 1 / (d + 1); }
     let seed = Math.abs(Math.imul(Math.round(l.x * 8), 73856093) ^ Math.imul(Math.round(l.z * 8), 19349663)) % 9997; for (let k = seed, i = 1; i < 4; i++) if (next[(k + i) % 4] < next[seed % 4]) seed = k + i;
-    M.civ.push({ ...l, seed, y: getH(l.x, l.z) });
+    M.civ.push({ ...l, seed: l.seed ?? seed, y: getH(l.x, l.z) });
   }
 
   if (def.rows) pavings(M, fSite);
@@ -884,7 +900,7 @@ export function buildMap(def, opts = {}) {
   const treeTypes = def.trees || bio.trees, tw = treeTypes.reduce((s, t) => s + t[1], 0);
   const pickTree = nearWater => { if (nearWater && !def.trees && treeTypes.some(t => t[0] === 'palm') && rng() < .7) return 'palm'; let r = rng() * tw; for (const t of treeTypes) { r -= t[1]; if (r <= 0) return t[0]; } return treeTypes[0][0]; };
   const tryTree = (x, z, type, block) => {
-    if (!clearOf(x, z, 2)) return;
+    if (!clearOf(x, z, 2) || def.works?.some(w => hyp(x - w[0], z - w[1]) < w[2])) return;
     const i = cellOf(x, z); if (blk[i]) return;
     const h = getH(x, z); if (h < .9 || fieldAt(fRoad, x, z) < 2.5 || fieldAt(fPad, x, z) > .3 || slope[i] > 1.1) return;
     if (block) blk[i] = 3;
@@ -1052,11 +1068,12 @@ function clayAt(M, x, z) {
 }
 
 /* Towns in rows: a paved lot under every house, out to the street in front of it, and a pavement along the street from
-   the first house to the last. Between the blocks the ground stays open. */
+   the first house to the last. Between the blocks the ground stays open. Nothing is paved on the floor of a works. */
 function pavings(M, site) {
-  const { V, HALF, fPad, fRoad, civ, X } = M, streets = X.roads.filter(r => r.w >= 5.6), homes = civ.filter(c => c.type !== 'fort');
+  const { V, HALF, fPad, fRoad, civ, X, def } = M, streets = X.roads.filter(r => r.w >= 5.6), homes = civ.filter(c => c.type !== 'fort' && !c.yard).concat(M.lots);
   for (let i = 0; i < V * V; i++) {
     const x = (i % V) * CS - HALF, z = Math.floor(i / V) * CS - HALF, inTown = X.towns.some(t => hyp(x - t[0], z - t[1]) < t[2] + 10);
+    if (def.works?.some(w => hyp(x - w[0], z - w[1]) < w[2])) { fPad[i] = 0; continue; }
     let k = sstep(.28, .6, inTown ? site[i] : fPad[i]);
     let kerb = null;
     if (k < 1) for (const c of homes) {

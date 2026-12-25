@@ -112,6 +112,7 @@ pub struct Cover {
 pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
     let roads = crate::land::joined(id, w);
     let fields = crate::roadside::fields(w, &roads);
+    let pit = crate::land::works(id);
     let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();
     let low = crate::prefs::get().low();
@@ -578,6 +579,24 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 }
             }
         }
+
+        // A few bales side by side at the edge of a farmyard, where they fit.
+        if matches!(biome, "temperate" | "steppe") {
+            for [cx, cz] in crate::cat::map(id).map_or(Vec::new(), |m| crate::land::spots(m, "yards")) {
+                let a0 = hash(cx, cz, 451) * TAU;
+                let mut left = 3;
+                for k in 0..24 {
+                    let a = a0 + k as f32 * 0.21;
+                    let (x, z) = (cx + a.cos() * 11.0, cz + a.sin() * 11.0);
+                    if left > 0 {
+                        if let Some(y) = try_place(&mut placed, x, z, 1.0, 0.9, 2.0) {
+                            put(&mut out, "env:bale", x, y, z, 1.0, 1.0, -a + (hash(x, z, 453) - 0.5) * 0.4, [1.0; 4], [0.0; 4]);
+                            left -= 1;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Fields, parked cars, boats on the beach.
@@ -867,6 +886,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     || on_deck(x, z)
                     || hits_civ(w, x, z, 1.6)
                     || near_road(w, x, z, 1.6, 0.14)
+                    || pit.at(w, x, z) && hash(gx, gz, 616) > 0.1
                 {
                     continue;
                 }
@@ -987,7 +1007,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     if s4[1] > 0.36 || s4[2] > 0.22 {
                         continue;
                     }
-                    if land.slab(w, x, z) || land.trodden(w, x, z, s4[3]) {
+                    if land.slab(w, x, z) || land.trodden(w, x, z, s4[3]) || pit.at(w, x, z) && hash(gx, gz, 22) > 0.05 {
                         continue;
                     }
                     let verge_boost = if s4[2] > 0.008 { 1.65 } else { 1.0 };
