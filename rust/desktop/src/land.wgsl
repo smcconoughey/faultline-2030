@@ -450,8 +450,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     let beyond = smoothstep(-1.0, 40.0, out_m);
     col = dusk(col);
     col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
-    let sh = sunlit(wp, wn, i.p.xy);
-    let c = shade(col, wn, v, 0.86, 0.0, 0.65, sh) + point_lights(wp, wn, v, col, 0.86, 0.0);
+    let lamps = point_lights(wp, wn, v, col, 0.86, 0.0);
+    let sh = by_lamp(sunlit(wp, wn, i.p.xy), lamps, col);
+    let c = shade(col, wn, v, 0.86, 0.0, 0.65, sh) + lamps;
     out = vec4(mix(finish(c, i.w.w, fow_at(p), wp), border_haze(), smoothstep(6.0, 74.0, out_m)), 1.0);
   }
   if (under) {
@@ -915,15 +916,16 @@ fn mirrored(i: TV) -> vec4<f32> {
   let lift = mix(0.45, 1.45, smoothstep(0.1, 0.42, length(wn.xz)));
   let wl = normalize(vec3(wn.x * lift, wn.y, wn.z * lift));
   let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
-  let sh = sunlit(wp, wn, i.p.xy);
   // Beyond the border the land goes grey and sinks into haze.
   let beyond = smoothstep(-1.0, 40.0, out_m);
   col = dusk(col);
   col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
+  let lamps = point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
+  let sh = by_lamp(sunlit(wp, wn, i.p.xy), lamps, col);
   var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
   // Sunlit ground throws its own light up onto the cliffs above it.
   c += col * tone(0) * g.sun_col.rgb * (SUN / PI * g.sun.y * 0.55 * smoothstep(0.05, 0.6, 1.0 - wn.y) * (1.0 - 0.6 * sh)) * ao;
-  c += point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
+  c += lamps;
   if (is_snow) {
     // Shade on snow is a pale grey-blue, or blue soldiers are lost in it.
     c = mix(c, vec3(lumi(c)) * vec3(0.93, 0.99, 1.12), 0.6 * (1.0 - sh));
@@ -1285,13 +1287,14 @@ struct GrassV {
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
-  let sh = sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy);
   let turf = dusk(i.col);
+  let lamps = point_lights(i.w.xyz, n, v, turf, 0.62, 0.0);
+  let sh = by_lamp(sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy), lamps, turf);
   var c = shade(turf, n, v, 0.62, 0.0, 0.58, sh);
   // Warm backlit subsurface translucency through sunlit grass tips!
   let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 2.5) * 0.45 + 0.12;
   c += turf * g.sun_col.rgb * (back * i.tip * 0.6 * sh / PI);
-  c += point_lights(i.w.xyz, n, v, turf, 0.62, 0.0);
+  c += lamps;
   let fw = fow_at(i.w.xz);
   return vec4(finish(c, i.w.w, fw, i.w.xyz), 1.0);
 }

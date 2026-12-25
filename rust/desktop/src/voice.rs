@@ -410,9 +410,11 @@ struct Desk {
     report: Option<Report>,
     /// By speaker (the announcer or a class of unit) and topic.
     told: HashMap<(&'static str, &'static str), Told>,
-    /// When the last answer and the last unit's line of any kind end, and
-    /// when the last report began.
-    answered: Option<(Instant, &'static str)>,
+    /// When the last answer ends, and the order the units now selected
+    /// answered last.
+    answered: Option<Instant>,
+    obeyed: Option<&'static str>,
+    /// When the last unit's line of any kind ends, and the last report began.
     talked: Option<Instant>,
     reported: Option<Instant>,
     sel: Vec<EntityId>,
@@ -440,10 +442,9 @@ const REPORTS: f32 = 6.0;
 const BREATH: f32 = 1.0;
 /// A report comes after the chime for the same thing, or soon, or not at all.
 const REPORT_WAIT: (f32, f32) = (0.5, 3.0);
-/// Seconds after an answer before a selection is answered again, and between
-/// answers to one order after another.
-const REST_PICK: f32 = 4.0;
-const REST_ORDER: f32 = 1.5;
+/// Seconds after an answer before a selection is answered again, or a further
+/// order to the units that gave it.
+const REST: f32 = 4.0;
 /// The same units picked again within this time say nothing.
 const AGAIN: f32 = 40.0;
 
@@ -461,6 +462,7 @@ fn desk<R>(m: &Match, f: impl FnOnce(&mut Desk) -> R) -> R {
             report: None,
             told: HashMap::new(),
             answered: None,
+            obeyed: None,
             talked: None,
             reported: None,
             sel: m.sel.clone(),
@@ -604,25 +606,20 @@ impl Desk {
         }
     }
 
-    /// One of `ids` answers. An order cuts "yes?" short, but quick clicks one
-    /// after another get a single answer; a selection waits for a longer rest.
+    /// One of `ids` answers, and whoever was answering is cut short. The first
+    /// order to a selection is answered at once, and the first that is more than
+    /// a move; further orders, and the next selection, only after a rest.
     /// False if none of them can be heard.
     fn answer(&mut self, m: &Match, ids: &[EntityId], when: &'static str) -> bool {
         if !prefs::get().replies || self.closed {
             return false;
         }
         let Some((id, key)) = spokesman(m, ids, when) else { return false };
-        let now = Instant::now();
-        let replies = |t: &Talk| matches!(t.when, "select" | "move" | "attack" | "work");
-        let busy = self.talk.iter().any(|t| now < t.until && replies(t) && t.when != "select");
-        let rested = self.answered.is_none_or(|(t, last)| match (when, last) {
-            ("select", _) => age(t) > REST_PICK,
-            (_, "select") => true,
-            _ => age(t) > REST_ORDER,
-        });
-        if busy || !rested {
+        let first = when != "select" && self.obeyed.is_none_or(|last| last != when && when != "move");
+        if !first && self.answered.is_some_and(|t| age(t) < REST) {
             return true;
         }
+        let replies = |t: &Talk| matches!(t.when, "select" | "move" | "attack" | "work");
         self.talk.retain(|t| {
             let cut = replies(t) || t.id == id;
             if cut {
@@ -631,7 +628,8 @@ impl Desk {
             !cut
         });
         if self.call(m, id, &key, when) {
-            self.answered = self.talk.last().map(|t| (t.until, when));
+            self.answered = self.talk.last().map(|t| t.until);
+            self.obeyed = (when != "select").then_some(when);
         }
         true
     }
@@ -1095,6 +1093,7 @@ pub fn tend(m: Option<&Match>) {
             let fresh = m.sel.iter().any(|id| !d.sel.contains(id));
             d.sel.clone_from(&m.sel);
             if fresh && !m.spectate {
+                d.obeyed = None;
                 let now = Instant::now();
                 d.picked.retain(|_, t| now.duration_since(*t).as_secs_f32() < AGAIN);
                 let again = m.sel.iter().filter(|id| d.picked.contains_key(id)).count();

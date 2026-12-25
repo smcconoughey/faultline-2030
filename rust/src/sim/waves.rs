@@ -8,7 +8,7 @@ use super::threat::strength;
 use super::*;
 
 /// Map units short of the target where a wave closes up.
-const STAGE_BACK: f64 = 48.0;
+pub(super) const STAGE_BACK: f64 = 48.0;
 
 /// How long a wave waits for its slow half before going in anyway.
 const STAGE_WAIT: f64 = 14.0;
@@ -158,7 +158,7 @@ impl Game {
     /// Where a wave walking `from` -> `to` closes up, how far it walks to get
     /// there, and the ramp top it then climbs to, if any. None when the walk is
     /// short or there is no way over land.
-    pub(super) fn bot_stage(&self, from: P, to: P) -> Option<(P, f64, Option<P>)> {
+    pub(super) fn bot_stage(&self, from: P, to: P, back: f64) -> Option<(P, f64, Option<P>)> {
         let legs = self.bot_way(from, to);
         if gap(*legs.last()?, to) > 24.0 {
             return None;
@@ -168,15 +168,15 @@ impl Game {
             return (walk > 20.0).then_some((at, walk, Some(top)));
         }
         let total: f64 = legs.windows(2).map(|w| gap(w[0], w[1])).sum();
-        if total < STAGE_BACK * 1.9 {
+        if total < back * 1.9 {
             return None;
         }
-        let mut left = total - STAGE_BACK;
+        let mut left = total - back;
         for w in legs.windows(2) {
             let len = gap(w[0], w[1]);
             if len >= left && len > 0.0 {
                 let k = left / len;
-                return Some(((w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k), total - STAGE_BACK, None));
+                return Some(((w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k), total - back, None));
             }
             left -= len;
         }
@@ -222,6 +222,9 @@ impl Game {
                 let lead = attackers.iter().filter(|e| e.leads()).count();
                 a.surge = if lead >= 2 { t + 1.5 } else { t };
                 a.regroup_at = t + 40.0;
+            } else if self.players[owner].bot.is_some_and(|l| l >= 2) && attackers.iter().filter(|e| e.leads()).count() >= 2 {
+                // On open ground the armour draws the first shots as well.
+                a.surge = t + 1.5;
             }
             return false;
         }
@@ -248,7 +251,9 @@ impl Game {
         a.crest = None;
         a.flank.clear();
         a.flank_at = None;
-        let Some(((x, z), mut walk, crest)) = self.bot_stage(from, to) else {
+        // Out of reach of whoever stands in front of the base.
+        let back = if self.players[owner].bot.is_some_and(|l| l >= 2) { STAGE_BACK * 1.5 } else { STAGE_BACK };
+        let Some(((x, z), mut walk, crest)) = self.bot_stage(from, to, back) else {
             return;
         };
         a.crest = crest;
@@ -492,7 +497,7 @@ impl Game {
         if lonely && a.raid_until > 0.0 {
             a.raid_next = a.raid_next.min(a.raid_until + 20.0);
         }
-        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) {
+        if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) || !self.calm_at(owner, a, foe, level, t) {
             return;
         }
         let (every, first) = [(0.0, 0.0), (150.0, 270.0), (90.0, 225.0), (75.0, 205.0)][usize::from(level.min(3))];
@@ -576,6 +581,7 @@ impl Game {
         a.raid_next = t + way + every * (0.8 + self.bot_random() * 0.4);
         a.raid_until = t + way + if two || t > super::threat::late(level) { 60.0 } else { 35.0 };
         a.raid_at = Some(p);
+        self.players[foe].called_at = self.tick;
         a.raid_foe = Some(foe);
         a.front = two.then(|| fast.iter().map(|e| e.cost()).sum());
         a.raid_score = self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0);

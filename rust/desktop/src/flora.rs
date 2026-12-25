@@ -21,11 +21,13 @@ pub fn species(w: &World, ty: &str, x: f32, z: f32) -> &'static str {
         l.iter().find(|s| { t -= s.1; t <= 0.0 }).or(l.last()).map_or("oak", |s| s.0)
     };
     let snow = crate::view3d::snowline(w);
+    let white = snow > 0.0 && y > snow - 1.0 + (vnoise(x / 9.0, z / 9.0, 814) - 0.5) * 1.6;
     match ty {
+        "oak" | "birch" if white => pick(&[("snowpine2", 0.3), ("snowpine", 0.32), ("snowpine3", 0.16), ("dead", 0.12), ("dead2", 0.1)]),
         "oak" if y < 1.5 && odd < 0.6 => "willow",
         "oak" if odd < 0.05 => "poplar",
         "oak" => pick(&[("oak", 0.34), ("oak3", 0.18), ("oak2", 0.3), ("oak4", 0.18)]),
-        "pine" if snow > 0.0 && y > snow + (vnoise(x / 9.0, z / 9.0, 814) - 0.6) * 7.0 => pick(&[("snowpine2", 0.33), ("snowpine", 0.42), ("snowpine3", 0.25)]),
+        "pine" if white => pick(&[("snowpine2", 0.33), ("snowpine", 0.42), ("snowpine3", 0.25)]),
         "birch" => pick(&[("birch", 0.74), ("oak4", 0.14), ("poplar", 0.12)]),
         "pine" => pick(&[("pine", 0.42), ("pine2", 0.33), ("pine3", 0.25)]),
         "snowpine" => pick(&[("snowpine2", 0.33), ("snowpine", 0.42), ("snowpine3", 0.25)]),

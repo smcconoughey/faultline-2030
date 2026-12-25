@@ -1,9 +1,14 @@
 //! Guns that change position after every shot (`shift` in data.js, metres):
 //! they roll that far across the line of fire while they reload, first to one
-//! side and then to the other, and take up the same target again.
+//! side and then to the other, and take up the same target again. Shells in
+//! reply go to where the gun fired from, unless they are guided or somebody
+//! marks the gun.
 
 use super::abilities::unit_def;
 use super::*;
+
+/// How long after its shot the enemy's guns still aim at where it stood.
+const REPLY: u64 = TICKS_PER_SECOND as u64 / 2;
 
 impl Game {
     pub(super) fn update_shift(&mut self) {
@@ -52,6 +57,7 @@ impl Game {
             let e = self.entities.get_mut(&id).expect("live");
             e.tac.shifts = e.tac.shifts.wrapping_add(1);
             e.tac.shift = Some((target, x, z));
+            e.tac.stood = (e.x, e.z, tick + REPLY);
             e.order = Order::Move { x, z };
             e.path.clear();
             e.path_target = None;

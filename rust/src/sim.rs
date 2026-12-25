@@ -1012,6 +1012,14 @@ pub struct Player {
     pub pressed_at: u64,
     #[serde(default)]
     pub hunted: u32,
+    /// When enemies last stood in their base itself, when a bot last set out
+    /// for it, and how often one has: people get their attacks by turns.
+    #[serde(default)]
+    pub door_at: u64,
+    #[serde(default)]
+    pub called_at: u64,
+    #[serde(default)]
+    pub calls: u32,
     /// Supply trucks bots have shot lately, the tick of the last one, and
     /// until when bots leave the rest alone.
     #[serde(default)]
@@ -1843,6 +1851,9 @@ impl Game {
                     hurt_by: BTreeMap::new(),
                     pressed_at: 0,
                     hunted: 0,
+                    door_at: 0,
+                    called_at: 0,
+                    calls: 0,
                     trucks_shot: (0, 0),
                     trucks_safe: 0,
                 })
@@ -3192,10 +3203,12 @@ impl Game {
                 ),
                 Order::Idle => {
                     let limit = (range + 14_000.0) as i32;
+                    // In ambush it lets them come: driving up would give it away.
+                    let waits = arty || abilities::unit_def(e).is_some_and(|d| tactics::has(&d["ambush"]));
                     (
                         e.x,
                         e.z,
-                        if arty { range } else { range.max(sight * 0.9) },
+                        if waits { range } else { range.max(sight * 0.9) },
                         Some((e.x, e.z, limit)),
                         Order::Move { x: e.x, z: e.z },
                     )

@@ -6,6 +6,7 @@ from scipy.signal import butter, sosfilt
 
 import band
 import engine as E
+import front
 import players as P
 from band import Hit
 from engine import BEAT, SR, eq, hash_, hz
@@ -117,6 +118,9 @@ def howl(beats, m=76, seed=1):
 # ---------- drums ----------
 
 P.DRUMS.update({
+    # The anvil of a drop forge, with a rail that goes on ringing under it.
+    "great anvil": lambda: P.Stack(("anvil", 1.0, 0.72), ("great rail", 0.55, 1.0), ("brake drum", 0.35, 0.5)),
+    "great rail": lambda: P.Made(*[band.steel(246.9, 0.75, 0.55 + 0.1 * i, i + 30, 2.4) for i in range(3)]),
     # On F sharp, the fifth under a riff in B.
     "deep kick": lambda: P.Stack(("deep kick dry", 1.0, 1.0), heavy=0.9),
     "deep kick dry": lambda: P.Made(*band.kicks(46.25, 0.11, 2.6, 2.4, 190, real=0.65, long=0.23)),
@@ -131,6 +135,9 @@ P.DRUMS.update({
     "drill left": lambda: P.Made(*[band.boots(80, 0.0055, 1.0, 0, i + 60, 0.35) for i in range(5)], lead=0.06),
     "drill right": lambda: P.Made(*[band.boots(80, 0.0055, 1.0, 1, i + 60, 0.35) for i in range(5)], lead=0.06),
     "drill far": lambda: P.Made(*[band.boots(80, 0.011, 0.15, i % 2, i + 70) for i in range(6)], lead=0.06),
+    # Two dozen of the low drums and as many of the high ones, one stroke.
+    "corps low": lambda: P.Made(*[front.massed([eq(np.asarray(x, np.float32), "peak:65:4:1 peak:380:3:0.8 peak:2800:8:0.7") for x in band.toms("tom_22", 0.95)[-3:] + band.toms("tom_18", 0.88)[-3:]], 24, 0.006, seed=i, secs=0.5, drive=1.6 + 0.2 * i) for i in range(4)], lead=0.03),
+    "corps side": lambda: P.Made(*[front.massed(band.snares(1.18, 220, 1.1, 0.06, 0.06, 1.6, rattle=1.1, ring=0.09, seed=41), 28, 0.006, seed=i + 9, secs=0.3) for i in range(5)], lead=0.03),
     "massed hands": lambda: P.Made(*[band.clapping(70, 0.007, i + 30) for i in range(4)], lead=0.03),
     # A short hard kick on B, over a bass on E.
     "pile": lambda: P.Stack(("pile dry", 1.0, 1.0), heavy=0.8),

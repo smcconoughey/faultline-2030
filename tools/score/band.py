@@ -22,6 +22,7 @@ from engine import BEAT, SR, db, eq, hash_, hz, midi, ring
 GTR = "electric-guitar-FSBS-direct/samples/bridge/"
 BASS = "karoryfer.black-and-blue-basses/Samples/babyblue/reg/"
 KIT = "karoryfer.big-rusty-drums/Samples/"
+SEVEN = "carbonthief-seven/SampleData/"
 
 
 # ---------- strings ----------
@@ -62,6 +63,12 @@ def bank(name):
             m = re.match(r"([A-G]#?\d)_s\d_(\d+)\.wav", os.path.basename(p))
             if m:
                 out.setdefault(midi(m[1]), []).append(direct(GTR + os.path.basename(p), 5.0))
+    elif name == "seven":
+        # Single notes of a seven-string, one for every fret from the low B.
+        for p in glob.glob(os.path.join(samples.LIB, SEVEN, "*.wav")):
+            i = int(re.match(r"Sample(\d+)", os.path.basename(p))[1]) - 42
+            if 0 <= i < 46:
+                out[35 + i] = [direct(SEVEN + os.path.basename(p), 6.0)]
     else:
         for p in sorted(glob.glob(os.path.join(samples.LIB, BASS, "*.wav"))):
             m = re.match(r"babyblue_([a-g])(b?)(\d)_ff_rr\d\.wav", os.path.basename(p))
@@ -455,8 +462,8 @@ def shot(folder, match, tail=1.2):
     out = []
     for q in z:
         x = np.load(os.path.join(samples.CACHE, q["file"]))[max(0, int((q["rise"] - 0.004) * SR)):][:int(tail * SR)].copy()
-        n = min(len(x), int(0.05 * SR))
-        x[-n:] *= np.linspace(1, 0, n, dtype=np.float32)[:, None]
+        n = min(len(x), int(max(0.05, 0.4 * tail) * SR))
+        x[-n:] *= np.linspace(1, 0, n, dtype=np.float32)[:, None] ** 1.5
         out.append(x / (np.abs(x).max() + 1e-9))
     return out
 

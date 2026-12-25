@@ -921,9 +921,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let farms = crate::cat::map(id).map_or(Vec::new(), |m| spots(&m, "yards"));
     let walls: Vec<_> = w.civ.iter().map(|c| {
         let kind = c.model.split(':').nth(2).unwrap_or("");
-        let lone = in_rows && pad.at(c.x, c.z) < 0.55;
         // A silo in a green village stands on a farm, not on works.
-        let works = !lone && !(green && kind == "silo") && !farms.iter().any(|p| (p[0] - c.x).hypot(p[1] - c.z) < 12.0) && ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&kind);
+        let lone = in_rows && pad.at(c.x, c.z) < 0.55 || green && kind == "silo";
+        let works = !lone && !farms.iter().any(|p| (p[0] - c.x).hypot(p[1] - c.z) < 12.0) && ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&kind);
         (c.x, c.z, (-c.rot).sin_cos(), c.w * 0.5, c.d * 0.5, if works { Foot::Slab } else if lone { Foot::Earth } else { Foot::Curb })
     }).collect();
     let by_wall = |x: f32, z: f32| {
@@ -1073,18 +1073,17 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     };
     let sun = look.sun_dir();
     // Above the snow line the snow is closed, but for a few broad places where
-    // it has thawed: at the lip of the cliffs, beside roads and under trees.
+    // it has thawed: beside roads and under trees.
     let line = crate::view3d::snowline(w);
     let white = |x: f32, z: f32, h: f32| -> f32 {
         if line <= 0.0 {
             return 0.0;
         }
         let up = sstep(line - 2.4, line + 0.2, h + (no.fbm(x / 36.0, z / 36.0, 161) - 0.5) * 2.0);
-        let lip = sstep(0.8, 3.6, h - h11.at(x, z));
         let road = sstep(-13.0, -2.0, at_road(x, z)) * 0.9;
         let timber = sstep(0.035, 0.09, wood.at(x, z)) * 0.8;
         let warm = sstep(0.46, 0.6, no.fbm(x / 33.0, z / 33.0, 165));
-        up * (1.0 - sstep(0.2, 0.75, lip.max(road).max(timber) * warm))
+        up * (1.0 - sstep(0.2, 0.75, road.max(timber) * warm))
     };
     let tint = |ix: usize, iz: usize| -> [f32; 4] {
         let (x, z) = ((ix as f32 + 0.5) * ts - ld, (iz as f32 + 0.5) * ts - ld);
@@ -1319,7 +1318,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             // A track peters out where it leads nowhere.
             let end = lengths.get(r.road as usize).map_or(0.0, |l| r.along.min(l - r.along));
             // Halfway between two tracks the side changes, and no rut runs there.
-            let turn = if r.other_dirt { sstep(0.2, -0.5, a) * sstep(2.6, 1.5, (a - b).abs()) } else { 0.0 };
+            let turn = if r.other_dirt { sstep(1.3, 1.8, r.lat.abs()) * sstep(2.6, 1.5, (a - b).abs()) } else { 0.0 };
             (r.kind * sstep(0.0, 11.0, end).max(sstep(-7.0, -2.0, b.max(r.hard))) * (1.0 - turn)).min(-0.02)
         } else if r.kind > 1.5 {
             // Slabs and lines are gone before a side road comes in.

@@ -122,8 +122,9 @@ pub(crate) fn damage_multiplier(
     (m, era)
 }
 
-/// Seconds a tank with `ambush` stands before it is out of sight.
-pub const AMBUSH_STILL: f64 = 2.0;
+/// Seconds a tank with `ambush` stands before it is out of sight (and, with
+/// `hull`, hull down).
+pub const AMBUSH_STILL: f64 = 3.0;
 
 /// A tank in ambush that nobody has found: its next shot is the surprise.
 pub(super) fn in_ambush(e: &Entity, tick: u64) -> bool {
