@@ -75,7 +75,7 @@ fn the_plateau_has_four_ways_up_and_no_fifth() {
     let up = px(PLATEAU.0, PLATEAU.1);
     let has = |seen: &[bool], p: (i32, i32)| seen[((p.1 + n) / 2 * n + (p.0 + n) / 2) as usize];
     let starts: Vec<(i32, i32)> = [(285, 78), (408, 232), (428, 428), (222, 424), (68, 290)].map(|(x, y)| px(x, y)).to_vec();
-    let ramps = [(133, 120), (54, 152), (283, 230), (225, 298)].map(|(x, y)| (px(x, y).0, px(x, y).1, 24));
+    let ramps = [(133, 120), (41, 155), (283, 230), (225, 298)].map(|(x, y)| (px(x, y).0, px(x, y).1, 24));
     for k in 0..ramps.len() {
         // Any one ramp will do.
         let shut: Vec<_> = ramps.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, r)| *r).collect();
@@ -94,12 +94,12 @@ fn the_plateau_has_four_ways_up_and_no_fifth() {
 }
 
 #[test]
-fn rivers_are_crossed_at_the_gaps_of_the_sketch_only() {
+fn rivers_are_crossed_at_the_gaps_and_the_bridge_only() {
     let g = game(&[Faction::Coalition, Faction::Russia]);
     let n = g.terrain.as_ref().unwrap().n as i32;
     let has = |seen: &[bool], p: (i32, i32)| seen[((p.1 + n) / 2 * n + (p.0 + n) / 2) as usize];
     let [north, east, south_east, south, west] = [(285, 78), (408, 232), (428, 428), (222, 424), (68, 290)].map(|(x, y)| px(x, y));
-    let gaps = [(172, 70), (332, 236), (476, 330), (334, 466), (234, 345), (36, 198)].map(|(x, y)| (px(x, y).0, px(x, y).1, 45));
+    let gaps = [(172, 70), (332, 236), (476, 330), (334, 466), (234, 345), (36, 198), (345, 331)].map(|(x, y)| (px(x, y).0, px(x, y).1, 45));
     let seen = flood(&g, north, &gaps);
     assert!(has(&seen, east) && !has(&seen, south_east) && !has(&seen, south) && !has(&seen, west));
     let seen = flood(&g, south, &gaps);
