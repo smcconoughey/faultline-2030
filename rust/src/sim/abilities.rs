@@ -208,6 +208,10 @@ impl Game {
                 }
             }
         }
+        for (p, x, z) in self.radars() {
+            let far = super::strongholds::RADAR_DET;
+            found.extend(self.entities.values().filter(|t| teams[t.owner] != teams[p] && (distance_sq(x, z, t.x, t.z) as f64) < far * far).map(|t| (t.id, teams[p])));
+        }
         self.covert_detection(&mut found);
         for e in self.entities.values_mut() {
             e.detected.retain(|&(_, t)| t > self.tick);

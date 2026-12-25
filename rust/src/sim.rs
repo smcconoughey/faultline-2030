@@ -32,6 +32,7 @@ mod tactics;
 pub mod orders;
 mod rounds;
 pub mod battery;
+mod strongholds;
 mod scrap;
 mod tow;
 mod weapons;
@@ -600,6 +601,14 @@ pub enum ObjectiveKind {
     HeavyGun,
     /// Landing pad: a heavy vehicle of the holder's nation every so often.
     Pad,
+    // What these do for their holder is in strongholds.rs.
+    Airhead,
+    Battery,
+    Radar,
+    Hospital,
+    Armsworks,
+    Bunker,
+    Bank,
 }
 
 impl ObjectiveKind {
@@ -613,12 +622,22 @@ impl ObjectiveKind {
             Self::Depot => "depot",
             Self::HeavyGun => "heavygun",
             Self::Pad => "landpad",
+            Self::Airhead => "airhead",
+            Self::Battery => "battery",
+            Self::Radar => "radar",
+            Self::Hospital => "hospital",
+            Self::Armsworks => "armsworks",
+            Self::Bunker => "bunker",
+            Self::Bank => "bank",
         }
     }
     /// Kept clear of buildings round the middle, in milli-units.
     pub(crate) fn clear(self) -> i64 {
         match self {
             Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad => 7000,
+            Self::Airhead => 11_000,
+            Self::Armsworks => 9000,
+            Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank => 6000,
             _ => 4000,
         }
     }
@@ -632,6 +651,11 @@ impl ObjectiveKind {
             Self::Depot => (3500, 5, 25),
             Self::HeavyGun => (6000, 12, 0),
             Self::Pad => (6000, 8, 0),
+            Self::Airhead => (7000, 10, 0),
+            Self::Armsworks => (6000, 10, 0),
+            Self::Battery | Self::Bunker => (4500, 8, 0),
+            Self::Radar | Self::Hospital => (4500, 6, 0),
+            Self::Bank => (4500, 10, 150),
         }
     }
     /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
@@ -664,6 +688,15 @@ pub struct Objective {
     /// A battery's guns (see `battery.rs`).
     #[serde(default)]
     pub guns: Option<Gun>,
+    /// Ticks towards the next delivery, and how many there were
+    /// (strongholds.rs).
+    #[serde(default)]
+    pub timer: u32,
+    #[serde(default)]
+    pub flights: u32,
+    /// The gun on a battery while somebody holds it.
+    #[serde(default)]
+    pub gun: Option<EntityId>,
 }
 
 impl Objective {
@@ -1626,6 +1659,18 @@ pub enum GameEvent {
         at: (i32, i32),
         secs: u32,
     },
+    /// A transport is on its way to a held airfield with a squad
+    /// (strongholds.rs).
+    Airlanding {
+        owner: usize,
+        at: (i32, i32),
+    },
+    /// A held tank works finished a tank.
+    RolledOut {
+        owner: usize,
+        unit_id: String,
+        at: (i32, i32),
+    },
     /// A supply crate is parachuting in.
     CrateDropped {
         id: u32,
@@ -1842,6 +1887,13 @@ impl Game {
             (ObjectiveKind::Depot, map.depots.iter()),
             (ObjectiveKind::HeavyGun, map.heavyguns.iter()),
             (ObjectiveKind::Pad, map.pads.iter()),
+            (ObjectiveKind::Airhead, map.airheads.iter()),
+            (ObjectiveKind::Battery, map.batteries.iter()),
+            (ObjectiveKind::Radar, map.radars.iter()),
+            (ObjectiveKind::Hospital, map.hospitals.iter()),
+            (ObjectiveKind::Armsworks, map.armsworks.iter()),
+            (ObjectiveKind::Bunker, map.bunkers.iter()),
+            (ObjectiveKind::Bank, map.banks.iter()),
         ] {
             for point in points {
                 let (radius, secs, income) = kind.terms();
@@ -1859,6 +1911,9 @@ impl Game {
                     income_ticks: 0,
                     owner: None,
                     guns: None,
+                    timer: 0,
+                    flights: 0,
+                    gun: None,
                 });
             }
         }
@@ -4631,6 +4686,7 @@ impl Game {
                     id: objective,
                     owner,
                 });
+                self.stronghold_taken(objective as usize);
             }
         }
         for site in &mut self.objectives {
@@ -4864,6 +4920,7 @@ impl Game {
         self.update_generals();
         self.update_crates();
         self.update_bonus();
+        self.update_strongholds();
         if self.map.is_some() {
             self.update_cargo();
             self.update_pads();
@@ -5043,7 +5100,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 7;
+        const EDITION: u64 = 8;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5393,6 +5450,8 @@ impl Game {
             mix(&mut h, site.income as u64);
             mix(&mut h, site.owner.map_or(u64::MAX, |p| p as u64));
             mix(&mut h, u64::from(site.income_ticks));
+            mix(&mut h, u64::from(site.timer) << 32 | u64::from(site.flights));
+            mix(&mut h, site.gun.map_or(u64::MAX, u64::from));
             if let Some(gun) = &site.guns {
                 mix_text(&mut h, &format!("{gun:?}"));
             }

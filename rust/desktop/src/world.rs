@@ -150,7 +150,7 @@ pub fn mini_colors(map_id: &str) -> Option<&'static [u8]> {
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
         "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake",
-        "frozenisles", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley"
+        "frozenisles", "falkenjoch", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley"
     )
 }
 
@@ -352,7 +352,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         o.x as f32 / 1000.0,
                         o.z as f32 / 1000.0,
                         match o.kind {
-                            ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::HeavyGun | ObjectiveKind::Pad => 11.5,
+                            ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Airhead => 11.5,
                             _ => 8.5,
                         },
                     )
@@ -372,7 +372,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let r = match o.kind {
                     // Round, and set straight into the soil.
                     ObjectiveKind::HeavyGun => continue,
-                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad => 6.0,
+                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks => 6.0,
                     ObjectiveKind::Derrick => 2.4,
                     _ => 4.0,
                 };
@@ -1528,7 +1528,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         // What the map comes with is lit already.
-        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "heavygun" | "landpad") {
+        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "heavygun" | "landpad" | "fortgun") {
             let half = def.filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)).map(cat::halves);
             let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
             if let Some(p) = fit.door {
@@ -1925,8 +1925,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
                 _ if lights.is_some() => lights.as_ref().and_then(|l| l.part(name)),
                 "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
+                "spin" => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
                 _ => None,
             });
+        }
+        // A fortress gun nobody has manned yet; once held it is a building.
+        if let Some(mi) = models.get("b:fortgun").filter(|_| o.kind == ObjectiveKind::Battery && (o.gun.is_none() || !known)) {
+            let inst = mats.neutral();
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y((o.x as f32 * 0.37).sin() * 3.0), inst, |_| None);
         }
     }
     if let Some(mi) = models.get("pile") {
@@ -2883,6 +2889,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let head = line(crate::sites::name(o.kind), theme::W::Bold, 13.0, Color32::WHITE);
             let owner = line(&who, theme::W::Semi, 11.5, col);
             let mut rows = vec![line(&crate::sites::worth_now(m, o), theme::W::Semi, 11.5, theme::GOLD)];
+            if !crate::sites::does(o.kind).is_empty() && !o.kind.takes_squad() {
+                rows.push(line(crate::sites::does(o.kind), theme::W::Regular, 11.5, Color32::WHITE));
+            }
+            if let Some(s) = o.delivery_in().filter(|_| !theirs || m.spectate) {
+                let what = if o.kind == ObjectiveKind::Airhead { "Next flight" } else { "Next tank" };
+                rows.push(line(&format!("{what} in {}:{:02}", s / 60, s % 60), theme::W::Semi, 11.5, theme::sig(0x66ff99)));
+            }
             rows.extend(crate::pads::rows(m, o).iter().map(|(t, c)| line(t, theme::W::Semi, 11.5, *c)));
             if crate::pads::chosen(m) == Some(o.id) {
                 rows.push(line("Right click to choose where they drive", theme::W::Regular, 11.0, theme::DIM));
@@ -3752,7 +3765,22 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 crate::audio::play(crate::audio::Sfx::Deny);
                 return;
             }
-            m.submit(Command::Attack { ids, target: tid });
+            // A fortress gun is taken by walking up to it: whoever can capture
+            // does, the rest shoot.
+            let battery = g.battery_of(tid).map(|o| o.id);
+            let (cap, rest): (Vec<EntityId>, Vec<EntityId>) = units
+                .iter()
+                .map(|e| (e.id, battery.is_some() && cat::def_of(e).is_some_and(|d| d["capt"].as_bool() == Some(true))))
+                .fold((vec![], vec![]), |mut v, (id, c)| {
+                    if c { v.0.push(id) } else { v.1.push(id) }
+                    v
+                });
+            if let Some(objective) = battery.filter(|_| !cap.is_empty()) {
+                m.submit(Command::Capture { ids: cap, objective });
+            }
+            if !rest.is_empty() {
+                m.submit(Command::Attack { ids: rest, target: tid });
+            }
             m.ping(tx, tz, theme::sig(0xff5544));
             return;
         }

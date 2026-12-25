@@ -954,6 +954,13 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                 Some("depot") => "one of your tech campuses",
                 Some("heavygun") => "your heavy battery",
                 Some("landpad") => "your reinforcement pad",
+                Some("airhead") => "your mountain airfield",
+                Some("battery") => "one of your fortress guns",
+                Some("radar") => "your summit radar",
+                Some("hospital") => "your alpine hospital",
+                Some("armsworks") => "your tank works",
+                Some("bunker") => "your command bunker",
+                Some("bank") => "your gold reserve",
                 _ => "one of your oil derricks",
             };
             m.msg(&format!("The enemy took {what}."), MsgKind::Warn, None);

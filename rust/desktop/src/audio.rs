@@ -2416,6 +2416,7 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             }
         }
         GameEvent::PowerActivated { id, x, z, .. } => crate::soundscape::strike(id, g.tick, *x, *z, m.speed as f32),
+        GameEvent::Airlanding { at: p, .. } => crate::soundscape::strike("airdrop", g.tick, p.0, p.1, m.speed as f32),
         GameEvent::BuildingTurned { to, from, .. } => {
             if mine(*to) {
                 play(Sfx::Rank);
