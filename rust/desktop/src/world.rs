@@ -91,6 +91,7 @@ pub struct WorldCache {
     fittings: std::collections::HashMap<usize, Arc<crate::night::Fittings>>,
     /// Boats and buoys lying in a night map's bay.
     moorings: Vec<crate::moorings::Mooring>,
+    rotors: Vec<(glam::Vec3, f32, f32)>,
     /// How each building model goes up, those being taken down, those brought
     /// down, and what lies round the ruins of a town, by site.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
@@ -111,6 +112,8 @@ pub struct WorldCache {
     pub shot: crate::director::Shot,
     /// Placement: the turn (15 degree steps) the next building gets.
     pub place_rot: u8,
+    /// A Firebase and the upgrade under the pointer on its panel.
+    pub eyed_up: Option<(EntityId, String)>,
     /// Placement: a right-drag that started on the ghost pins it here and
     /// turns it; once let go it stays pinned until the pointer moves away
     /// (from where the button came up), so a left click puts it down there.
@@ -309,7 +312,8 @@ const PLAIN: f64 = 3.0;
 /// map whose plain is lifted by `table`.
 pub fn high_ground(e: &faultline_core::Entity, h: f64, table: f64) -> Option<HighGround> {
     use faultline_core::sim::elevation as el;
-    if e.kind != EntityKind::Unit || faultline_core::airborne(e) || e.inside.is_some() {
+    let gun = faultline_core::sim::hillguns::is_hill_gun(e);
+    if e.kind != EntityKind::Unit && !gun || faultline_core::airborne(e) || e.inside.is_some() {
         return None;
     }
     let dh = h.max(0.0) - PLAIN - table;
@@ -321,7 +325,7 @@ pub fn high_ground(e: &faultline_core::Entity, h: f64, table: f64) -> Option<Hig
     Some(HighGround {
         dmg: if direct { (el::damage_milli(e.spec.damage_kind, dh) - 1000) / 10 } else { 0 },
         range: ((reach - 1.0) * 100.0).round() as i64,
-        sight: ((el::sight_over(h, table) - 1.0) * 100.0).round() as i64,
+        sight: if gun { 0 } else { ((el::sight_over(h, table) - 1.0) * 100.0).round() as i64 },
     })
 }
 
@@ -396,6 +400,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.digs = Arc::default();
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
+        m.world.rotors = m.world.map3d.as_ref().map(|(id, w)| crate::marks::rotors(id, w)).unwrap_or_default();
         m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
         m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
@@ -968,6 +973,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     _ if building => cat::n(d, "size") as f32,
                     "tank" | "spg" | "plane" | "ship" => 3.2,
                     _ if cat::n(d, "r") < 1.5 => 1.7,
+                    "heli" => 2.4 + (cat::n(d, "r") as f32 - 2.4).max(0.0) * 0.95,
                     _ => 2.4,
                 });
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -1172,6 +1178,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
             let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
+            if let Some(mi) = models.get("mark:rotor") {
+                for &(at, yaw, turn) in &m.world.rotors {
+                    let base = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_z(turn + time * 1.1), at);
+                    push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
+                }
+            }
             for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };
@@ -1530,7 +1542,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             scene.camps.push(crate::near::Camp { id: u64::from(e.id), at: base, fit: fit.clone() });
         }
         if building && e.construction.is_none() {
-            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top * 0.85);
+            let roof = m.world.veil.roof(models, mi) * scale;
+            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), roof);
         }
         // How far any of it moved since the last frame, in ground units.
         let now = [x + jx, y, z + jz, rot, turret];
@@ -1582,7 +1595,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hid = m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), Vec3::new(x + jx, y, z + jz), rot, size);
             v.shade.ease(hid, dt);
             inst.team[3] += v.shade.k * 1000.0;
-            inst.pc[3] = y;
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
@@ -1609,6 +1621,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let elev = v.elev;
         let slide = if (0.0..0.5).contains(&rs) { (1.0 - rs / 0.5).powi(2) } else { 0.0 } * m3("recoil");
         v.muzzle = muzzle_of(model, base, turret, elev, v.shots);
+        let tube = model.part("tube").is_some();
         v.roof_gun = model.meta["roof_gun"].is_array().then(|| base.transform_point3(point(&model.meta["roof_gun"])));
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
@@ -1645,6 +1658,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         push_model(if xray || airborne { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" => Some(Mat4::from_rotation_y(turret)),
+            // A tube of its own runs back inside the cradle.
+            "barrel" if tube => Some(Mat4::from_rotation_x(-elev)),
+            "tube" => Some(Mat4::from_translation(Vec3::Z * -slide)),
             "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
@@ -2060,6 +2076,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         for w in m.world.fx.wrecks_mut() {
             let on = g.wrecks.iter().any(|s| near(w, s.x, s.z));
             w.spent |= w.scrap && !on;
+            // The next delivery needs the pad.
+            w.spent |= !on && w.age > 24.0 && g.objectives.iter().any(|o| o.kind == ObjectiveKind::Pad && (o.x as f32 / 1000.0 - w.p.x).hypot(o.z as f32 / 1000.0 - w.p.z) < 11.0);
             w.scrap = on;
         }
         let scrap = models.get("scrap");
@@ -2076,6 +2094,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hull = dead_hull(g, w.id, w.amount).filter(|k| models.get(k).is_some());
             m.world.fx.cold_wreck(w.id, Vec3::new(x, ground(g, x, z), z), (120.0 - left).max(30.0), hull);
         }
+        let mut discs = Vec::new();
         let scale = crate::prefs::unit_scale();
         for w in m.world.fx.wrecks().iter().filter(|w| w.sunk < 1.0) {
             let (mi, sc) = match w.model.as_deref().and_then(|k| models.get(k)) {
@@ -2101,12 +2120,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let (dive, roll) = w.tumble();
             let lies = w.afloat().unwrap_or_else(|| Mat4::from_translation(w.p + Vec3::Y * (w.fall - low)) * Mat4::from_euler(glam::EulerRot::YXZ, w.rot, 0.04 + dive, w.skew * 0.06 + roll));
             let base = lies * Mat4::from_scale(Vec3::splat(sc));
-            push_model(if w.fall > 0.1 { &mut units } else { &mut draws }, &models.list[mi], base, inst, |n| match n {
+            let falls = w.fall > 0.1;
+            let out = if falls { &mut units } else { &mut draws };
+            let from = out.len();
+            push_model(out, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
                 "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
+                _ if falls => crate::rotor::turn(n, w.age),
                 _ => None,
             });
+            if falls {
+                // Its rotors still turn on the way down, slower and slower.
+                let spin = crate::rotor::Spin { k: (1.0 - w.age * 0.12).max(0.6), turned: w.age % std::f32::consts::TAU };
+                crate::rotor::blur(models, &mut out[from..], spin, false, &mut discs);
+            } else {
+                crate::rotor::shatter(models, out, from, w.seed(), w.age, w.sunk, w.afloat().is_none().then_some(|x, z| ground(g, x, z)));
+            }
         }
+        m.world.fx.now.append(&mut discs);
     }
     if dark {
         // The bulbs of the bases' masts and gates; what they light is in night.rs.
@@ -2569,6 +2600,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             let t = format!("▲ +{:.0}% RANGE", (k - 1.0) * 100.0);
             theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), theme::GOLD).spaced(0.08), p + Vec2::new(0.0, -8.0), Align2::CENTER_BOTTOM);
+        }
+    }
+    // The same for a gun dug in on high ground, with the ground it can't hit:
+    // where one stands, where one is being placed, and what an upgrade gives.
+    {
+        use faultline_core::sim::UnitSpec;
+        let mut guns: Vec<(UnitSpec, (f32, f32), bool)> = Vec::new();
+        if let (Some(Mode::Place { def, .. }), Some(at)) = (&m.mode, place_at(m)) {
+            guns.extend(UnitSpec::from_building_catalog(def).map(|s| (s, at, true)));
+        } else if !aiming && !crowd {
+            let on = |e: &faultline_core::Entity| (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+            let eyed = m.world.eyed_up.take().and_then(|(id, up)| Some((UnitSpec::from_building_catalog(&up)?, on(g.entities.get(&id)?), true)));
+            let shown = sel.iter().copied().chain(hover.filter(|h| !sel.contains(h))).filter_map(|id| g.entities.get(&id)).filter(|e| marks.iter().any(|mk| mk.id == e.id));
+            guns.extend(shown.filter(|e| faultline_core::sim::hillguns::is_hill_gun(e)).take(6).map(|e| (e.spec.clone(), on(e), e.owner == me && !m.spectate)));
+            guns.extend(eyed);
+        }
+        for (spec, at, own) in guns {
+            crate::hillring::draw(&painter, g, &spec, at, own, |p| camera.project(p), |x, z| ground(g, x, z));
         }
     }
     let mut tagged: Vec<EntityId> = Vec::new();
@@ -3932,7 +3981,7 @@ pub struct View {
     sunk: f32,
     /// A building as last drawn.
     stood: Option<(usize, Mat4, view3d::Inst)>,
-    /// Its silhouette behind buildings and trees.
+    /// The line round it behind buildings and trees.
     shade: crate::veil::Shade,
 }
 

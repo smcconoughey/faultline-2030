@@ -73,9 +73,11 @@ impl Game {
     }
 
     /// `want` if the player's own force trains it, otherwise the first thing
-    /// it trains in the same place. A general may have a roster of their own.
+    /// it trains in the same place. A general may have a roster of their own;
+    /// one who only goes without some units still gets the nation's here.
     fn or_own(&self, owner: usize, place: &str, want: &str) -> Option<String> {
-        let list = self.force(owner)["trains"][place].as_array()?;
+        let p = &self.players[owner];
+        let list = crate::data::GameCatalog::embedded().whole_force(p.faction.key(), &p.general)?["trains"][place].as_array()?;
         list.iter().find(|u| *u == want).or(list.first())?.as_str().map(str::to_owned)
     }
 

@@ -6,6 +6,7 @@ import {
 } from '../models_bld.js';
 import { WF, FLAT, rect, oct, hex, slope, mast, golf, wheelOf, camnet, wrail, park, basketOf } from './parts.js';
 import { stand, sabre, lightgun, stormshadow } from './launchers.js';
+import { ukCommando } from './hillguns.js';
 import { t150 } from './airdrop.js';
 import { ukBase } from './airfields.js';
 import { skyDish, skyDome, skyRange, skyFence } from './satcom.js';
@@ -357,4 +358,4 @@ function uor(b) {
   b.meta.h = 3.6;
 }
 
-export const UK = { hq, barracks, factory, airfield: ukBase, power, depot, tech, relay, turret, aa, super: strike, intel, bunker, tower, traps, mine, sandbag, wire, mgnest, uor };
+export const UK = { hq, barracks, factory, airfield: ukBase, power, depot, tech, relay, turret, hillgun: Object.assign(ukCommando, { bare: true }), aa, super: strike, intel, bunker, tower, traps, mine, sandbag, wire, mgnest, uor };

@@ -486,6 +486,12 @@ impl Game {
                 _ => {}
             }
         }
+        // A side that has long been left in peace gets a visit from whoever is
+        // free, and does not wait for this bot's next turn.
+        let lonely = self.bot_home(foe).is_some_and(|h| self.lonely(foe, base, h, t));
+        if lonely && a.raid_until > 0.0 {
+            a.raid_next = a.raid_next.min(a.raid_until + 20.0);
+        }
         if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) {
             return;
         }
@@ -494,13 +500,11 @@ impl Game {
             a.raid_next = first + self.bot_random() * 25.0;
             return;
         }
-        // The quickest there are: two or three at first, more later on. To a side
-        // that has long been left in peace goes whoever is free.
-        let lonely = self.quiet(foe, t) > super::threat::QUIET;
+        // The quickest there are: two or three at first, more later on.
         let mut fast: Vec<&Seen> = army
             .iter()
             .copied()
-            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
+            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || lonely && t > 600.0 || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
             .collect();
         fast.sort_by(|p, q| q.def["speed"].as_f64().unwrap_or(6.0).total_cmp(&p.def["speed"].as_f64().unwrap_or(6.0)).then(p.id.cmp(&q.id)));
         let most = if t > super::threat::late(level) { 6 } else if level < 2 || t < 330.0 { 3 } else { 4 };
@@ -508,6 +512,15 @@ impl Game {
             // As much as half of what they have, and most of the army stays.
             let free: f64 = army.iter().filter(|e| !a.stance.contains_key(&e.id)).map(|e| strength(e)).sum();
             let room = (self.bot_match(a, foe) * 0.5).max(2500.0).min(free * 0.4);
+            let mut sum = 0.0;
+            fast.retain(|e| {
+                let more = sum < room;
+                sum += strength(e);
+                more
+            });
+        } else if lonely && t > 600.0 {
+            // Enough to be taken seriously.
+            let room = (self.bot_match(a, foe) * 0.3).clamp(1800.0, 5000.0);
             let mut sum = 0.0;
             fast.retain(|e| {
                 let more = sum < room;

@@ -279,6 +279,17 @@ struct Assault {
     lost_army: i64,
 }
 
+/// Processor time of this thread, ms: a busy machine doesn't count.
+fn cpu() -> f64 {
+    extern "C" {
+        fn clock_gettime(clock: i32, out: *mut [i64; 2]) -> i32;
+    }
+    let mut t = [0i64; 2];
+    // 3 is CLOCK_THREAD_CPUTIME_ID on Linux.
+    unsafe { clock_gettime(3, &mut t) };
+    t[0] as f64 * 1000.0 + t[1] as f64 / 1e6
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (map, seed) = (&a[0], a[2].parse::<u32>().unwrap());
@@ -322,13 +333,18 @@ fn main() {
     let mut rows: Vec<String> = Vec::new();
     let t0 = Instant::now();
     let (mut worst, mut worst_at) = (0f64, 0u64);
+    let mut slow: Vec<(f64, u64, f64, usize, f64)> = Vec::new();
     let sent = std::env::var("SENT").is_ok();
     let mut errands = BTreeMap::new();
     while !g.over && g.tick < mins * 1800 {
-        let t1 = Instant::now();
+        let t1 = cpu();
+        let mut think = (0f64, 0usize);
         for i in 0..n {
             if let Ok(level) = seats[i].2.parse::<u8>() {
+                let t2 = cpu();
                 g.ai_step(i, level).ok();
+                let ms = cpu() - t2;
+                if ms > think.0 { think = (ms, i); }
             }
         }
         if !humans.is_empty() {
@@ -336,8 +352,14 @@ fn main() {
                 h.play(&mut g, *i);
             }
         }
+        let t3 = cpu();
         g.step();
-        let ms = t1.elapsed().as_secs_f64() * 1000.0;
+        let ms = cpu() - t1;
+        slow.push((ms, g.tick, think.0, think.1, cpu() - t3));
+        if slow.len() > 400 {
+            slow.sort_by(|a, b| b.0.total_cmp(&a.0));
+            slow.truncate(8);
+        }
         if ms > worst { (worst, worst_at) = (ms, g.tick); }
         if sent {
             for (&q, b) in &g.bots {
@@ -446,6 +468,10 @@ fn main() {
     let alive = (0..n).filter(|&i| !g.players[i].defeated).map(|i| teams[i]).collect::<BTreeSet<_>>().len();
     let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
     println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0} at tick {worst_at}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
+    slow.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for w in slow.iter().take(8) {
+        println!("  slow tick {} ({:.1} min): {:.0} ms, of it {:.0} seat {} thinking, {:.0} the game", w.1, m(w.1), w.0, w.2, w.3, w.4);
+    }
     for i in 0..n {
         let p = &g.players[i];
         let by = (0..n).max_by_key(|&q| hurt[i][q]).unwrap_or(0);

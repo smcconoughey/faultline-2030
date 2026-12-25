@@ -17,7 +17,7 @@ MEASURES = dict(
     map_size=(MW, MH), map_glass=(17, 74, 229, 286), map_keys=(8, 31, 219, 59),
     card_size=(CW, CH), card_glass=(38, 44, 452, 174),
     lip=(LIP,), well=(17, 25, 17, 152),
-    pod_size=(PW, PH), pod_sink=(18,),
+    pod_size=(PW, PH), pod_sink=(23,),
     pod_power=(33, 46, 194, 72), pod_money=(223, 39, 417, 71), pod_supply=(446, 46, 607, 72),
     meter='bulbs', scan=(0,),
     text=0xf4ead2, dim=0xc9b896, line=0x6b4a30, gold=0xffcf5a, good=0xb7d45e, warn=0xf3a640, bad=0xf2563f,

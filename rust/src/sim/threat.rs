@@ -186,6 +186,13 @@ impl Game {
         t - (self.players[q].pressed_at as f64 / f64::from(TICKS_PER_SECOND)).max(130.0)
     }
 
+    /// Whether a raid from `base` is due at this player's: it should be there
+    /// before two and a half minutes have gone by in peace.
+    pub(super) fn lonely(&self, q: usize, base: P, home: P, t: f64) -> bool {
+        let quiet = self.quiet(q, t);
+        quiet > 45.0 && quiet + gap(base, home) * 1.3 / 6.0 > QUIET * 1.3
+    }
+
     /// Bring the picture of every enemy up to date. `own` is what the bot's
     /// army is worth.
     pub(super) fn bot_scan(&self, owner: usize, a: &mut BotMemory, enemies: &[usize], own: f64, t: f64) {

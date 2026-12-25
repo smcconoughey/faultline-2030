@@ -11,6 +11,7 @@ import { usBase } from './airfields.js';
 import { bunkerUS, guardTower, hedgehog } from './fieldworks.js';
 import { gscDish, geoDome, gscHall, tacDish } from './satcom.js';
 import { m3tripod, m2hb, ammoCan } from './crewguns.js';
+import { usHowitzer } from './hillguns.js';
 import { deckhand, rider as crewRider } from '../units/people.js';
 import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
@@ -256,4 +257,4 @@ function dropzone(b) {
 /* Starship pad at .12 units a metre: the stack stands 14.9 units, the tower 17.7 */
 const launch = b => stand(b, G, .12, 0, starship, { fixed: true });
 
-export const US = { slab: PAD, hq, power, depot, factory, turret: gun, barracks, airfield: usBase, tech, relay, power2, aa, fb_cram: cram, fb_tow: tow, fb_radar: radar, super: uplink, dropzone, intel: launch, bunker, tower, traps };
+export const US = { slab: PAD, hq, power, depot, factory, turret: gun, barracks, airfield: usBase, tech, relay, power2, aa, fb_cram: cram, fb_tow: tow, fb_radar: radar, hillgun: Object.assign(usHowitzer, { bare: true }), super: uplink, dropzone, intel: launch, bunker, tower, traps };

@@ -218,6 +218,27 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   return mix(sh_near, 1.0, 0.12 * g.fine.y);
 }
 
+// How much of the sun something overhead keeps from a unit. Looked up four
+// metres nearer the sun, so the shade of its own hull doesn't count.
+fn overhead(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  if (g.sun_col.w < 0.5) {
+    return 0.0;
+  }
+  let q = wp + g.sun.xyz * 4.0;
+  let p = (g.svp * vec4(q, 1.0)).xyz;
+  if (any(abs(p.xy) > vec2(0.97))) {
+    return 1.0 - shadow_far(q, g.sun.xyz, frag_xy);
+  }
+  let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
+  var d = vec2(cos(rot), sin(rot)) * (0.25 * length(vec3(g.svp[0].x, g.svp[1].x, g.svp[2].x)));
+  var s = 0.0;
+  for (var k = 0; k < 4; k++) {
+    s += textureSampleCompareLevel(t_shadow, s_cmp, vec2(p.x, -p.y) * 0.5 + 0.5 + d, p.z);
+    d = vec2(-d.y, d.x);
+  }
+  return 1.0 - 0.25 * s;
+}
+
 // Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,
 // burning wrecks, and warm town streetlamps).
 // The eye loses colour after dark, green first of all.
@@ -626,8 +647,10 @@ fn fog_tongue(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let puff = textureSampleLevel(t_noise, s_rep, p * vec2(0.008, 0.015) - vec2(t * 0.007, t * 0.0011), 0.0).g;
   let b = (p.y - g.bank.y - 16.0 - 9.0 * sin(p.x * 0.031 + t * 0.012)) / mix(38.0, 15.0, a);
   let thick = exp(-b * b * 1.6) * smoothstep(0.0, 0.3, a) * smoothstep(1.0, 0.45, a) * smoothstep(0.15, 0.7, puff);
+  let k = min(1.0 - exp(-run * thick * 0.28), 1.0) * 0.2;
+  if (k <= 0.0) { return c; }
   let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.8, 1.1, puff) + lamp_light(vec3(p.x, 2.0, p.y), vec3(0.0, 1.0, 0.0), -view, vec3(0.4), vec3(0.0), 1.0);
-  return mix(c, col, min(1.0 - exp(-run * thick * 0.28), 1.0) * 0.2);
+  return mix(c, col, k);
 }
 fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let top = 10.0;
@@ -932,6 +955,11 @@ fn flow_at(o: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
   return mix(mix(a * vec3(1.05, 1.5, 1.2), c * vec3(1.8, 2.6, 3.0), sand), b * vec3(1.2, 0.8, 1.4), dark);
 }
 
+// The one tile of the leaf sheet in true colours: a bough laden with snow.
+fn snow_tile(uv: vec2<f32>) -> bool {
+  return uv.x > 0.75 && uv.y > 0.5 && uv.y < 0.75;
+}
+
 // Trees, bushes and stems. The models carry the shade inside their crowns in
 // their vertex colours, and normals that swell with the crown, not the card.
 fn foliage(i: MV) -> vec4<f32> {
@@ -939,7 +967,7 @@ fn foliage(i: MV) -> vec4<f32> {
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
   let card = (i.kind & 31u) == 2u;
-  let snowy = card && min(i.col.r, min(i.col.g, i.col.b)) > 0.72;
+  let snowy = card && snow_tile(suv);
   var albedo = srgb_dec(i.col.rgb);
   var alpha = 1.0;
   if (card) {
@@ -949,7 +977,7 @@ fn foliage(i: MV) -> vec4<f32> {
       discard;
     }
     alpha = select(cov, 1.0, g.heat_n.w > -1000.0);
-    albedo = albedo * select(lf.rgb * 1.75, vec3(1.02, 1.05, 1.10) * (0.35 + 0.55 * lumi(lf.rgb)), snowy);
+    albedo = albedo * lf.rgb * select(1.75, 1.0, snowy);
   }
   if ((i.obj.y > i.team.w) || (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w)) {
     discard;
@@ -1217,9 +1245,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     skc = mix(max((s4.rgb - tk * vec3(1.0, 0.0, 1.0)) / max(1.0 - tk, 0.05), vec3(0.0)), i.team.rgb * 1.1, tk);
   }
   let card = i.kind == 2u;
-  // Detect white snow-laden bough cards on snowpines so they stay natural snow
-  // rather than getting recoloured teal/green by seasonal leaf tints.
-  let is_snow_card = fol && card && (min(i.col.r, min(i.col.g, i.col.b)) > 0.72);
+  // Boughs under snow keep their own colours, whatever the season tints the rest.
+  let is_snow_card = fol && card && snow_tile(suv);
   var out_alpha = 1.0;
   if (card) {
     let lf = textureSampleGrad(t_leaf, s_clamp, suv, duvx, duvy);
@@ -1231,9 +1258,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     out_alpha = select(cov, 1.0, g.heat_n.w > -1000.0);
     var lc = lf.rgb;
     if (is_snow_card) {
-      // Soften needle hue inside snow-covered pine cards and calibrate linear snow brightness.
-      let ll = lumi(lc);
-      lc = mix(lc, vec3(ll * 1.04, ll * 1.06, ll * 1.10), 0.72) * 0.84;
+      lc *= 0.571;
     } else if (fol && is_snow) {
       // Cool evergreen pine needles slightly toward natural Nordic alpine spruce.
       lc = mix(lc, lc * vec3(0.78, 0.92, 0.98), 0.38);
@@ -1398,7 +1423,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var soil = 0.0;
   var slab = 0.0;
-  if (over < 1.15 && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
+  if (over < select(0.8625, 1.15, building || site) && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
     // Ragged with the ground where it stands, with the hull on what drives.
     let rq = select(i.w.xyz, i.obj + own * 37.0, unit || (mode > 2.5 && mode < 2.95));
     let rag = fb3(vec3(rq.x, rq.y * 0.5, rq.z) * 1.7);
@@ -1431,7 +1456,14 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     sh_in = pit_sun(i.w.xyz, i.p.xy);
   }
   if (!fol && !card && !pit && i.mat.w < 0.01) {
-    sh_in = shadow(i.w.xyz, wn, i.p.xy);
+    // Turned from the sun a wall gets none, whatever stands between. Glints on
+    // glass and the outline of a unit still ask.
+    if (mode > 0.5 && i.dust.w > -0.5 && !fine && i.mat.z < 0.65 && dot(wn, g.sun.xyz) <= 0.0) {
+      p_open = openness(i.w.xyz);
+      sh_in = 0.0;
+    } else {
+      sh_in = shadow(i.w.xyz, wn, i.p.xy);
+    }
     let built = f32(mode > 2.5 && mode < 3.5);
     let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
     let run = dirt.r * mix(0.55, 1.0, odd) * mix(0.5, 1.0, built);
@@ -1480,7 +1512,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let amt = select(g.cover.y, 0.55, high > 0.5);
     let flat_up = smoothstep(0.32, 0.82, wn.y);
     var lying = 0.5;
-    if (flat_up > 0.0) {
+    if (flat_up > 0.0 && kind < 4.5) {
       lying = fb3(i.w.xyz * 0.55 + 3.0);
     }
     if (kind < 1.5) {
@@ -1588,6 +1620,11 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // After dark most of all where the moon doesn't reach.
   if (mode < 0.5 && !burnt && !pit) {
     c *= 1.1 + g.fine.y * mix(1.0, 0.12, sh);
+    // In the shade of trees and walls the sunlit ground round about still
+    // lights it from the side, its owner's paint most of all.
+    let side = max(dot(n, normalize(vec3(g.sun.x, 0.5, g.sun.z))), 0.0);
+    let back = overhead(i.w.xyz, i.p.xy) * p_open * (0.3 + 0.7 * side) * (1.0 + i.mat.x);
+    c += albedo * (1.0 - 0.5 * metal) * g.sun_col.rgb * (SUN / PI * 0.26 * back);
   }
   fog_most = select(0.62, 0.28, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
@@ -1758,28 +1795,61 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   return vec4(srgb_dec(i.tint.rgb) * own * l * mix(1.6, 0.6, g.fine.y), 0.55);
 }
 
-// Hidden behind a building or a tree: one flat shape in the side's colour, laid
-// on twice. What hides it is muted first (blend min), then lifted to the colour
-// (blend max). Neither adds up, so the many layers of a hull stay one shape.
-// How far it has come up, 0 to 1, rides on the build cut height.
-fn veil(i: MV) -> f32 {
-  let k = max(i.team.w - 1e4, 0.0);
-  return clamp((k - floor(k / 2000.0) * 2000.0) / 1000.0, 0.0, 1.0);
+// Units hidden behind a building or a tree, one flat shape each in the side's
+// colour. How far the line round it has come up, 0 to 1, rides on the build
+// cut height.
+struct Hid { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c: vec4<f32> };
+@vertex fn vs_hid(v: VIn) -> Hid {
+  let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
+  var o: Hid;
+  o.p = g.vp * m * vec4(swayed(v, m), 1.0);
+  let k = max(v.team.w - 1e4, 0.0);
+  let c = v.team.rgb / max(max(v.team.r, max(v.team.g, v.team.b)), 0.05);
+  o.c = vec4(sqrt(mix(vec3(lumi(c)), c, 0.8)), 1.0) * clamp((k - floor(k / 2000.0) * 2000.0) / 1000.0, 0.0, 1.0);
+  return o;
 }
-fn side(i: MV) -> vec3<f32> {
-  let c = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
-  return mix(vec3(lumi(c)), c, 0.8);
+@fragment fn fs_hid(i: Hid) -> @location(0) vec4<f32> {
+  return i.c;
 }
-@fragment fn fs_cap(i: MV) -> @location(0) vec4<f32> {
-  let cap = lin_to_hdr(side(i) * 0.34 + 0.05);
-  // Alpha: how still the scene is, as in fs_model.
-  return vec4(24.0 * pow(cap / 24.0, vec3(veil(i))), 1.0 - i.tz.w);
+
+// The screen in 40 by 24 squares (veil::squares).
+struct Square { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs_veil(@builtin(vertex_index) k: u32, @builtin(instance_index) n: u32) -> Square {
+  let c = vec2(f32(k % 2u), f32((k + 1u) / 3u % 2u));
+  var o: Square;
+  o.uv = (vec2(f32(n % 40u), f32(n / 40u)) + c) / vec2(40.0, 24.0);
+  o.p = vec4(o.uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+  return o;
 }
-@fragment fn fs_fill(i: MV) -> @location(0) vec4<f32> {
-  // The higher the lighter: a turret stands out from its hull. Never far
-  // under the cap, or what is in front shows through in patches.
-  let up = smoothstep(0.5, 2.7, i.w.y - i.pc.w);
-  return vec4(lin_to_hdr(side(i) * mix(0.25, 0.34, up) + mix(0.034, 0.05, up)) * veil(i), 0.0);
+
+// A thin line on the edge of the shape, a soft shade under it that keeps it
+// clear of bright ground, and a breath of colour inside. As bright in the sun
+// as in the shade and at night; smoke and fire are drawn over it.
+@fragment fn fs_veil(i: Square) -> @location(0) vec4<f32> {
+  let t = 1.0 / vec2<f32>(textureDimensions(t_frame));
+  let own = textureSampleLevel(t_frame, s_clamp, i.uv, 0.0);
+  var near = vec4(0.0);
+  var wide = 0.0;
+  var top = own.a;
+  for (var k = 0u; k < 8u; k++) {
+    let a = (f32(k) + 0.5) * 0.7853982;
+    let d = vec2(cos(a), sin(a)) * t;
+    let s = textureSampleLevel(t_frame, s_clamp, i.uv + d * 1.05, 0.0);
+    near += s;
+    top = max(top, s.a);
+    wide += textureSampleLevel(t_frame, s_clamp, i.uv + d * 2.9, 0.0).a;
+  }
+  if (near.a + wide < 0.004) {
+    discard;
+  }
+  let m = near.a / max(top * 8.0, 1e-3);
+  let within = own.a / max(top, 1e-3);
+  // Vehicles side by side share one outline: no lines in the gaps between them.
+  let alone = 1.0 - smoothstep(0.62, 0.88, wide / max(top * 8.0, 1e-3));
+  let line = max(smoothstep(0.35, 0.85, 4.0 * m * (1.0 - m)) * 0.9 * alone, 0.13 * within) * top;
+  let shade = smoothstep(0.0, 3.2, wide) * 0.34 * (1.0 - within) * max(top, wide / 8.0);
+  let c = (near.rgb + own.rgb) / max(near.a + own.a, 1e-3);
+  return vec4(lin_to_hdr(c * c * 0.33 + 0.035) * line, max(line, shade));
 }
 
 /* ---------- sun shadow map ---------- */
@@ -1788,6 +1858,7 @@ struct SV {
   @builtin(position) p: vec4<f32>,
   @location(0) uv: vec2<f32>,
   @location(1) @interpolate(flat) kind: u32,
+  @location(2) at: vec2<f32>,
 };
 @vertex fn vs_terrain_shadow(@location(0) pos: vec4<f32>, @location(1) nrm: vec4<f32>) -> @builtin(position) vec4<f32> {
   return g.svp * vec4(pos.xyz, 1.0);
@@ -1805,6 +1876,8 @@ struct SV {
   }
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
   o.kind = v.kind.x + 16u * v.kind.y;
+  // Where its shade falls on level ground.
+  o.at = wp.xz - g.sun.xz * (wp.y / g.sun.y);
   return o;
 }
 @fragment fn fs_shadow(i: SV) {
@@ -1814,6 +1887,13 @@ struct SV {
   }
   if (i.kind == 2u) {
     if (textureSampleLevel(t_leaf, s_rep, i.uv, 0.0).a < 0.36) {
+      discard;
+    }
+    // Sun finds its way through a crown in soft patches. They keep their place
+    // on the ground, the same for every leaf above it.
+    let w = i.at * 1.9;
+    let gap = sin(w.x + 1.6 * sin(w.y * 0.7 + 0.4)) * sin(w.y * 1.1 + 1.7 * sin(w.x * 0.6 + 2.1));
+    if (f32((u32(i.p.x) + 2u * u32(i.p.y)) % 5u) + 0.5 < 0.6 + 3.0 * smoothstep(0.1, 0.6, gap)) {
       discard;
     }
   }

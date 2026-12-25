@@ -340,7 +340,7 @@ pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f
             } else if (-0.35..0.7).contains(&h) && r(2) < 0.07 && free(x, z, 0.4) {
                 let s = 0.25 + r(3) * r(4) * 0.75;
                 let v = 0.7 + r(4) * 0.35;
-                put(["rock:0", "rock:1", "rock:2"][(r(3) * 3.0) as usize % 3], h - s * 0.3, Vec3::new(s, s * 0.7, s), [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
+                put(if s > 0.55 { crate::boulders::id(x, z) } else { ["rock:0", "rock:1", "rock:2"][(r(3) * 3.0) as usize % 3] }, h - s * 0.3, Vec3::new(s, s * 0.7, s), [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
             }
         }
     }
@@ -369,17 +369,40 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
     for f in fields {
         let yaw = -f.dir[1].atan2(f.dir[0]);
         let (nu, nv) = (((f.l * 2.0 - 1.0) / 3.0) as i32, ((f.d * 2.0 - 1.0) / 3.0) as i32);
+        // A track for the tractor down the middle of the wider ones.
+        let track = if nv > 3 && matches!(f.crop, Crop::Grain | Crop::Rape | Crop::Corn | Crop::Flax) { 0.4 } else { 0.0 };
         for a in 0..nu {
             for b in 0..nv {
-                let (u, v) = ((a as f32 - (nu - 1) as f32 / 2.0) * 3.0, (b as f32 - (nv - 1) as f32 / 2.0) * 3.0);
+                let r = hash(f.x + a as f32 * 3.1, f.z + b as f32 * 2.9, 971);
+                let aside = if b * 2 < nv { -track } else { track };
+                let (u, v) = ((a as f32 - (nu - 1) as f32 / 2.0) * 3.0 + (r - 0.5) * 0.3, (b as f32 - (nv - 1) as f32 / 2.0) * 3.0 + aside);
                 let (x, z) = f.point(u, v);
-                let r = hash(x, z, 971);
+                // Taller here, thinner there, in broad soft patches.
+                let lush = vnoise(x / 6.0, z / 6.0, 972);
+                let tone = 0.86 + 0.24 * vnoise(x / 9.0, z / 9.0, 975) + r * 0.06;
+                let turn = yaw + (r * 4.0).floor() * std::f32::consts::FRAC_PI_2;
+                let mut side = |id: &'static str, dust: [f32; 4]| {
+                    for (on, du, dv, by) in [(b == 0, 0.0, -1.5, 0.0), (b == nv - 1, 0.0, 1.5, 0.0), (a == 0, -1.5, 0.0, std::f32::consts::FRAC_PI_2), (a == nu - 1, 1.5, 0.0, std::f32::consts::FRAC_PI_2)] {
+                        if on {
+                            let (x, z) = f.point(u + du, v + dv);
+                            put(id, x, z, Vec3::new(1.0, 0.9 + lush * 0.25, 1.0), yaw + by, [1.0; 4], dust);
+                        }
+                    }
+                };
                 match f.crop {
-                    Crop::Grain if !f.closed || r < 0.93 => put("env:crop", x, z, Vec3::new(1.0, 0.8 + vnoise(x / 6.0, z / 6.0, 972) * 0.4, 1.0), yaw, [1.0; 4], [0.95 + r * 0.12, 0.95 + r * 0.1, 0.92, 2.0]),
-                    Crop::Greens if !f.closed || r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.75 + r * 0.4, 1.0), yaw, [1.0; 4], leafy(x, z)),
-                    Crop::Rape => put("env:rape", x, z, Vec3::new(1.0, 0.9 + vnoise(x / 6.0, z / 6.0, 972) * 0.3, 1.0), yaw, [1.0; 4], [1.5 + r * 0.2, 1.3 + r * 0.15, 0.8, 2.0]),
-                    Crop::Corn => put("env:crop", x, z, Vec3::new(1.0, 1.5 + vnoise(x / 6.0, z / 6.0, 972) * 0.35, 1.0), yaw, [1.0; 4], [0.36 + r * 0.06, 0.62 + r * 0.08, 0.3, 2.0]),
-                    Crop::Flax => put("env:flax", x, z, Vec3::new(1.0, 0.75 + vnoise(x / 6.0, z / 6.0, 972) * 0.25, 1.0), yaw, [1.0; 4], [1.2 + r * 0.15, 1.2 + r * 0.15, 2.1, 2.0]),
+                    Crop::Grain if !f.closed || r < 0.93 => {
+                        let dust = [1.02 * tone, 0.99 * tone, 0.92 * tone, 2.0];
+                        side("env:crop_side", dust);
+                        put("env:crop", x, z, Vec3::new(1.0, 0.9 + lush * 0.25, 1.0), yaw, [1.0; 4], dust);
+                    }
+                    Crop::Greens if !f.closed || r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.85 + r * 0.4, 1.0), yaw + if r < 0.5 { 0.0 } else { std::f32::consts::PI }, [1.0; 4], leafy(x, z)),
+                    Crop::Rape => put("env:rape", x, z, Vec3::new(1.0, 0.9 + lush * 0.3, 1.0), turn, [1.0; 4], [1.1 * tone, 1.06 * tone, 1.0, 2.0]),
+                    Crop::Corn => {
+                        let dust = [0.86 * tone, 1.02 * tone, 0.8 * tone, 2.0];
+                        side("env:corn_side", dust);
+                        put("env:corn", x, z, Vec3::new(1.0, 0.95 + lush * 0.2, 1.0), yaw, [1.0; 4], dust);
+                    }
+                    Crop::Flax => put("env:flax", x, z, Vec3::new(1.0, 0.75 + lush * 0.25, 1.0), turn, [1.0; 4], [tone, tone, 1.1, 2.0]),
                     Crop::Stubble if r < if f.closed { 0.16 } else { 0.09 } => put("env:bale", x + r * 4.0, z, Vec3::ONE, yaw + r * 30.0, solid, [0.0; 4]),
                     _ => {}
                 }

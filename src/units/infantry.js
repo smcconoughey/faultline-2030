@@ -99,7 +99,7 @@ export function infantry(b, o) {
   q.fem = fem;
 
   let gun = null; const parts = [];
-  if (o.crew) { for (const n of ['L', 'R']) { const h = o.crew.hands[n], f = unit(h.f), nn = unit(h.n); H[n] = { f, n: nn, curl: h.curl ?? .92, elbow: h.elbow, w: wrist(h.p, f, nn) }; } }
+  if (o.crew) { for (const n of ['L', 'R']) { const h = o.crew.hands[n], f = unit(h.f), nn = unit(h.n); H[n] = { f, n: nn, curl: h.curl ?? .92, elbow: h.elbow, w: h.w || wrist(h.p, f, nn) }; } }
   else if (K.gun) {
     /* builders report where the support hand goes, so measure on a scratch model first */
     gun = GUN[K.gun](scratch(b)); const s = gun.support; hold('R', G, [-.004, -.04, -.006], [.2, -.22, 1], [1, 0, -.12], .95); hold('L', G, [.004, s[1], K.aim ? s[2] - .02 : s[2]], [-.72, -.1, .72], [-.35, .93, .05], .72);
@@ -138,10 +138,10 @@ export function infantry(b, o) {
   if (!o.crew) rig(b, J, K.medic || K.work || K.sab || K.mortar || K.kornet ? 'pair' : 'both', { hold: K.aim ? 'scope' : K.gun ? 'gun' : K.launch ? 'tube' : 'tool', ...(K.pack || K.deep || K.medic ? { pack: +((K.pack ? K.pack.d : K.deep || .23) * 1.7).toFixed(2) } : {}), ...(K.mortar || K.kornet ? { kneel: 1, swing: [1, K.mortar ? .8 : 1] } : K.sab ? { swing: [.5, .15] } : K.medic ? { swing: [.45, .7] } : K.work ? { swing: [.4, K.work === 2 ? .1 : .3] } : {}) }); J.miss = Math.max(J.L.miss, J.R.miss);
 
   /* ---------- clothes ---------- */
-  const baggy = K.civ || K.tunic, tint = K.tint || 0xffffff;
-  body(b, J, { tile: CL, legTile: K.trou || T('legs'), top: tint, legs: K.legs || tint, seed: tex.length * 3 + (o.id ? o.id.length : 0), crease: K.gorka || K.sab ? .008 : .0055,
+  const baggy = K.civ || K.tunic, tint = K.tint || 0xffffff, cell = o.crew && o.crew.cell;   /* a crew drawn small needs no finer mesh */
+  body(b, J, { h: cell, lite: !!cell, tile: CL, legTile: K.trou || T('legs'), top: tint, legs: K.legs || tint, seed: tex.length * 3 + (o.id ? o.id.length : 0), crease: K.gorka || K.sab ? .008 : .0055,
     jacket: { girth: K.heavy ? 1.07 : 1, loose: baggy || K.sab ? .013 : .009, cut: !!K.work, hem: K.hem ?? (K.work ? .07 : K.civ ? .24 : K.tunic || K.gorka || K.sab || K.sapper ? .1 : .04), flare: K.flare || 1.1, cuff: .037 },
-    leg: { loose: K.civ ? .017 : .013, blouse: (K.boot.shaft ?? .17) > .1, cut: (K.boot.shaft ?? .17) > .1 ? .12 : .035, leg: K.civ ? .052 : .044, pocket: K.civ || K.tunic || K.work ? 0 : 1 }, boot: K.boot });
+    leg: { loose: K.civ ? .017 : .013, blouse: (K.boot.shaft ?? .17) > .1, cut: (K.boot.shaft ?? .17) > .1 ? .12 : .035, leg: K.civ ? .052 : .044, pocket: K.civ || K.tunic || K.work ? 0 : 1 }, boot: cell ? { ...K.boot, h: cell } : K.boot });
   const F = J.F, sk = J.skin; let on = sk;
   if (!K.sab && !K.sapper && !K.shawl) collar(b, J, tint, { tile: CL, open: .35 });
   /* hands */
@@ -151,7 +151,7 @@ export function infantry(b, o) {
   /* ---------- load-bearing kit ---------- */
   if (K.belt) belt(b, J, sk, F.pelvis, .075, .042, .012, K.belt);
   if (K.vest) {
-    on = vest(b, J, { tile: T('web'), girth: K.heavy ? 1.12 : 1, y0: K.heavy ? -.03 : .01, thick: K.heavy ? .04 : .032 }); if (!K.medic) mags(b, J, on, T('web'), { n: K.heavy ? 4 : 3, y: .085, sp: K.heavy ? .3 : .33 });
+    on = vest(b, J, { h: cell, tile: T('web'), girth: K.heavy ? 1.12 : 1, y0: K.heavy ? -.03 : .01, thick: K.heavy ? .04 : .032 }); if (!K.medic) mags(b, J, on, T('web'), { n: K.heavy ? 4 : 3, y: .085, sp: K.heavy ? .3 : .33 });
     pouch(b, J, on, .27, -.36, .1, .07, .03, T('web')); for (const a of [1.35, -1.35, 2.5, -2.5]) pouch(b, J, on, .08, a, .085, .12, .045, T('web'));
   }
   if (K.rig) { belt(b, J, sk, F.chest, .1, .11, .014, K.rig, { n: 22 }); on = sk; for (const s of [-1, 1]) strap(b, J, sk, s * .1, s * .06, .04, .012, K.rig, { a1: 3.9 }); mags(b, J, sk, null, { n: 4, y: .1, sp: .33, show: 0, h: .15, hex: K.rig }); }
@@ -170,7 +170,7 @@ export function infantry(b, o) {
 
   /* ---------- head ---------- */
   const helm = K.hel, bare = !helm && !K.wrap && !K.ushanka && !K.boonie && !K.beret && !K.visor && !K.work && !K.tablet && !K.cape, band = o.crew || real ? 1 : 0;
-  piece(b, J, 'head'); head(b, J, { skin: K.skin, face: K.head && u.kit !== 'ranger' ? K.head : K.face, fem, top: bare ? null : .085, noears: !!(K.ears || K.cups || K.wrap || K.face === 'bala' || K.cape) }); piece(b, J, 'head');
+  piece(b, J, 'head'); head(b, J, { skin: K.skin, lite: !!cell, face: K.head && u.kit !== 'ranger' ? K.head : K.face, fem, top: bare ? null : .085, noears: !!(K.ears || K.cups || K.wrap || K.face === 'bala' || K.cape) }); piece(b, J, 'head');
   if (K.face === 'bala') balaclava(b, J, 0x2c2c2a);
   if (helm) { const H = helmet(b, J, helm[0], { tile: helm[1].tile === 0 ? null : T('cover'), hex: helm[1].hex, ...helm[1], band }); if (K.net) X.scrim(b, J, H, K.net); piece(b, J, 'head'); }
   if (fem) bun(b, J, 0x3a261a);

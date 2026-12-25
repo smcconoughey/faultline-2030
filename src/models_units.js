@@ -11,6 +11,7 @@ import './units/east_air.js';
 import './units/real_air.js';
 import './units/real_ground.js';
 import './units/lifters.js';
+import './units/near2030.js';
 import { livery } from './units/livery.js';
 import { POWERS } from './units/powers_models.js';
 

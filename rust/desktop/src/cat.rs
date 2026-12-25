@@ -24,6 +24,11 @@ pub fn only(id: &str) -> Vec<&'static Value> {
     own.into_iter().map(|o| o.1).collect()
 }
 
+/// What general `g` goes without, in one line.
+pub fn gap_line(g: &Value) -> Option<String> {
+    Some(s(g, "lacks")).filter(|l| !l.is_empty()).map(|l| format!("Goes without {l}."))
+}
+
 pub fn cat() -> &'static GameCatalog {
     GameCatalog::embedded()
 }
@@ -226,6 +231,9 @@ pub fn stat_line(d: &Value) -> String {
         let burst = w["burst"].as_f64().map_or(String::new(), |b| format!("×{b}"));
         p.push(format!("{} {}{}", weapon_type(s(w, "type")), n(w, "dmg"), burst));
         p.push(format!("Range {}", n(w, "range")));
+        if n(w, "hill") > 0.0 {
+            p.push(format!("Dead ground {}", n(w, "minRange")));
+        }
     }
     if n(&d["w2"], "hard") > 0.0 {
         p.push(format!("Heavy missile {}", n(&d["w2"], "dmg")));

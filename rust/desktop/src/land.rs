@@ -338,6 +338,33 @@ fn yards(m: &Value) -> Vec<[f32; 2]> {
     spots(m, "starts")
 }
 
+/// Asphalt from the end of a bridge a little way along the track that leads to it.
+fn bridge_heads(roads: &[Road], w: &World) -> Vec<Road> {
+    let mut out = Vec::new();
+    for d in &w.decks {
+        for (at, o) in [(d.a, -1.0), ((d.a.0 + d.dir.0 * d.len, d.a.1 + d.dir.1 * d.len), 1.0)] {
+            let on = |s: f32| [at.0 + d.dir.0 * o * s, at.1 + d.dir.1 * o * s];
+            let p = on(crate::assets3d::RAMP + 4.0);
+            if roads.iter().any(|r| r.kind >= 0.0 && r.edge(p[0], p[1]) > -1.0) {
+                continue;
+            }
+            let Some(r) = roads.iter().find(|r| r.edge(p[0], p[1]) > -3.0) else { continue };
+            let nearest = |p: [f32; 2]| {
+                let foot = |s: &[[f32; 2]]| {
+                    let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+                    let t = (((p[0] - s[0][0]) * dx + (p[1] - s[0][1]) * dz) / (dx * dx + dz * dz).max(1e-4)).clamp(0.0, 1.0);
+                    [s[0][0] + dx * t, s[0][1] + dz * t]
+                };
+                let far = |q: [f32; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+                r.pts.windows(2).map(foot).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(p)
+            };
+            let pts = [on(2.0), on(crate::assets3d::RAMP + 2.0), nearest(on(22.0)), nearest(on(36.0))];
+            out.push(Road { pts: eased(&pts), half: (d.half - 0.9).min(3.6), kind: 0.5 });
+        }
+    }
+    out
+}
+
 /// Where a map has something of this kind, in every sector.
 fn spots(m: &Value, kind: &str) -> Vec<[f32; 2]> {
     let sym = m["sym"].as_u64().unwrap_or(1).max(1);
@@ -545,6 +572,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let (desert, winter, tropical) = (biome == "desert", biome == "winter", biome == "tropical");
     // Meadows; a city at night keeps its worn parks.
     let green = !desert && !winter && !tropical && look.night == 0.0;
+    let temperate = green && biome == "temperate";
     let no = Noise::new();
     let inland = !w.sea && !winter;
     let half = w.half;
@@ -570,7 +598,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let pond = pond.blurred(3);
     let pond = Grid { v: pond.v.iter().map(|&v| sstep(0.01, 0.09, v)).collect(), ..pond };
     let flow = runoff(w, &no);
-    let list = joined(id, w);
+    let mut list = joined(id, w);
+    list.extend(bridge_heads(&list, w));
+    let list = list;
     let fields = crate::roadside::fields(w, &list);
     let paths = paths(w, &list);
     let country = crate::roadside::Country::new(w, &list, &fields);
@@ -856,6 +886,14 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let shade = sstep(0.004, 0.05, wood.at(u, t));
             let dry = 0.52 + (m1 - 0.5) * 0.95 + (m2 - 0.5) * 0.3 + sstep(0.1, 2.0, pr) * 0.32 - sstep(-0.1, -1.4, pr) * 0.25 - wet * 0.45 - shade * 0.3;
             c = mix3([0.78, 0.9, 0.82], [1.2, 1.06, 0.9], sstep(-0.1, 1.1, dry));
+            if temperate {
+                // Gone to straw on the dry ground, and needles and bare earth
+                // instead of grass where trees stand close.
+                let straw = sstep(0.46, 0.7, no.fbm(x / 27.0, z / 27.0, 101) * 0.75 + m3 * 0.25) * (1.0 - wet) * (1.0 - shade);
+                c = mul3(c, mix3([1.0; 3], [1.34, 1.02, 1.0], straw * 0.85));
+                let litter = sstep(0.018, 0.075, wood.at(u, t) + (m3 - 0.5) * 0.03);
+                c = mix3(c, [1.12, 0.6, 1.02], litter * 0.62);
+            }
             c = mul3(c, mix3([1.0; 3], [0.92, 0.91, 0.86], run * 0.5));
             turf = sstep(0.3, 0.7, m2 * 0.75 + m3 * 0.25 + wet * 0.2);
             let k = |v: f32| ((v + half) / px).clamp(0.0, sp as f32 - 1.0) as usize;

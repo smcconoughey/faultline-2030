@@ -43,6 +43,16 @@ impl Game {
         self.players.get(owner).and_then(|p| p.choice.as_deref())
     }
 
+    /// Whether doctrine `o` is one for `owner`'s general, and does anything
+    /// for the units they have.
+    pub fn choice_open(&self, owner: usize, o: &serde_json::Value) -> bool {
+        o["gen"].as_str().is_none_or(|g| g == self.players[owner].general)
+            && (!self.lean(owner)
+                || o["fx"].as_array().is_none_or(|fx| {
+                    fx.iter().any(|x| x["tags"].as_array().is_none_or(|t| self.fields_any(owner, t, x, false)))
+                }))
+    }
+
     /// Pick (or swap) a doctrine.
     pub(crate) fn choose(&mut self, owner: usize, id: &str) -> Result<(), GameError> {
         let faction = self.players[owner].faction.key();
@@ -50,7 +60,7 @@ impl Game {
         let opt = c["opts"]
             .as_array()
             .and_then(|o| o.iter().find(|o| o["id"] == id))
-            .filter(|o| o["gen"].as_str().is_none_or(|g| g == self.players[owner].general))
+            .filter(|o| self.choice_open(owner, o))
             .ok_or(GameError::InvalidCommand)?;
         let req = c["req"].as_str().unwrap_or("");
         let swap = c["swap"].as_f64().unwrap_or(0.0);

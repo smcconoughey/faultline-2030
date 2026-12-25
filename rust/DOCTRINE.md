@@ -22,6 +22,7 @@ close battle and endurance over long distances.
 | --- | --- |
 | Faction | Everything sees 10% farther (ISR network); aircraft build 15% faster (sortie generation). |
 | Land | Datalinked marking, Excalibur and guided rockets; Abrams now carries Trophy active protection (M1A2 SEPv3). |
+| High ground | Howitzer Firebase, an upgrade of the Firebase: an M777A2 that fires guided shells at targets a datalink has painted, 20% farther. |
 | Air | Raptor is now stealthy like every other 5th-gen fighter in the game; widest aircraft roster. |
 | Sea | Aegis Burke, Virginia, Zumwalt shore fire. |
 | Logistics | Chinook lift raised 80 to 110; second depot comes earlier in every bot build order. At 95 the US bot still won 5 of 20 scan seats (8 of 20 at 110). |
@@ -73,6 +74,7 @@ shipbuilding industry in the world.
 | --- | --- |
 | Faction | Ships build 20% faster; air defense vehicles and ships reach 10% farther; units gain veterancy 25% slower. |
 | Land | Command Track aura, PHL-16 weighted higher in the bot's mix, fewer pure tank spam picks (Type 96B weight 6 to 4.5, ZBL-08 2 to 2.5). |
+| High ground | Mountain Gun, an upgrade of the Bastion Gun: PL-66 howitzers that reload faster for every other one within 30 m, a battery rather than a gun. |
 | Powers | Rocket Force general now speeds Dongfeng and hypersonic strikes too, no longer a copy of Russia's artillery general. |
 | Sea | Maritime militia swarms, Houbei packs, Renhai. |
 | Air | High-Altitude Balloon (`data/airships.json`), after the balloon that crossed North America in 2023: unarmed, slow and high, its payload hacks enemy buildings it drifts over (shut down, or with upgrades drain credits, or both). Information-first systems warfare from the stratosphere. |
@@ -94,6 +96,7 @@ the main striking arm, tunnels, ATGMs and anti-ship harassment.
 | --- | --- |
 | Faction | No grid, rubble rebuilds, scrap, tunnels (unchanged). |
 | Buildings | Inflatable decoys no longer block movement. Bots used to ring their own base with them and wall their own vehicles in. |
+| High ground | Hidden Howitzer, an upgrade of the Gun Nest: a captured D-30 under netting that nobody without a detector sees until it fires. |
 | Bot | Attacks earlier with smaller waves (first wave x0.85, wave size x0.9); prefers AP Rockets and Camo Netting over EMP. |
 
 ## United Kingdom (`uk`)
@@ -108,6 +111,7 @@ times more lethal.
 | --- | --- |
 | Faction | Veterans with 10% more health (unchanged); now counted as a drone user. |
 | Land | New 20-40-40 Strike Drones upgrade at the Signals Hub: every M270 salvo launches two loitering munitions and drones see 25% farther. |
+| High ground | Commando Battery, an upgrade of the Firebase: three quick rounds from an L118, light enough to be laid steeply, so its dead ground grows only half as fast with the height. |
 | Logistics | MAN SV lift 100 to 110 (it was the weakest truck among the conventional armies). |
 | Bot | Fewer Challengers (5 to 4), more Archer, M270 and Protector; prefers RAF Precision doctrine. |
 
@@ -122,6 +126,7 @@ assault groups take the ground. Armor use has fallen sharply since 2023.
 | --- | --- |
 | Faction | Infantry 15% cheaper (was 10%); the 10% health cut was dropped in the Dec 19 balance pass; artillery fires 15% faster; units gain veterancy 20% faster (battle-hardened). |
 | Generals | Guards Tank Army is now cope cages and ERA (tanks +15% health, 10% cheaper) and Rocket Troops add Iskander recharge, no longer copies of China's. |
+| High ground | Giatsint Position, an upgrade of the Gun Emplacement: the longest gun of all in the deepest pit, with the widest dead ground in front of it. |
 | Bot | Counts as a mass army; more Shturm, Msta, Lancet, Orlan and Krasukha, fewer tanks; prefers Fire Superiority, then Glide Bombs. |
 | Air | Atlant-B armored bombardment airship (`data/airships.json`), a fictional 2030 military build of RosAeroSystems' Atlant heavy-lift airship: crawls in at 4.5 m/s, armor plate cuts rifle and autocannon damage by 65%, carpet-bombs the ground beneath (pins infantry) and falls in a fireball. Massed fires, delivered from the sky. |
 
@@ -135,6 +140,7 @@ large coastal submarine fleet. Kursk taught it small-team tactics and drones.
 | Domain | How it shows |
 | --- | --- |
 | Faction | Cheaper and faster infantry, weaker vehicles and aircraft (unchanged); submarines build 20% faster. |
+| High ground | The M-46 battery it always had now gains reach from a cliff; no new gun. |
 | Bot | Counts as a mass army; attacks earlier with smaller waves; prefers Artillery Belt. |
 
 ## Openings: the first five minutes

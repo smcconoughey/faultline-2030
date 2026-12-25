@@ -30,6 +30,7 @@ mod motion;
 pub mod naval;
 mod logistics;
 pub mod elevation;
+pub mod hillguns;
 mod tactics;
 pub mod orders;
 mod rounds;
@@ -39,6 +40,7 @@ mod walls;
 mod scrap;
 mod tow;
 mod weapons;
+mod wingmen;
 pub mod covert;
 mod airships;
 pub mod bridges;
@@ -243,6 +245,10 @@ pub struct UnitSpec {
     pub secondary_hard: bool,
     pub splash_milli: i32,
     pub min_range_milli: i32,
+    /// Dug in to fire downhill (see `hillguns.rs`): how far the dead ground
+    /// grows for each unit of height. 0 for everything else.
+    #[serde(default)]
+    pub hill_milli: i32,
     pub burst: u16,
     pub burst_gap_ticks: u32,
     pub aa: bool,
@@ -281,6 +287,7 @@ impl UnitSpec {
             secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
+            hill_milli: 0,
             burst: 1,
             burst_gap_ticks: 0,
             aa: true,
@@ -316,6 +323,7 @@ impl UnitSpec {
             secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
+            hill_milli: 0,
             burst: 1,
             burst_gap_ticks: 0,
             aa: false,
@@ -471,6 +479,7 @@ impl UnitSpec {
             damage_kind,
             splash_milli,
             min_range_milli: (weapon["minRange"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
+            hill_milli: (weapon["hill"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
             burst: weapon["burst"].as_u64().unwrap_or(1).clamp(1, 255) as u16,
             burst_gap_ticks: (weapon["burstGap"].as_f64().unwrap_or(0.0)
                 * f64::from(TICKS_PER_SECOND))
@@ -2670,12 +2679,7 @@ impl Game {
                 .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
         let buildable = buildable && !field_work;
         if let Some(max) = def["max"].as_u64() {
-            let n = self
-                .entities
-                .values()
-                .filter(|e| e.owner == owner && e.catalog_id.as_deref() == Some(building_id))
-                .count();
-            if n as u64 >= max {
+            if self.owned_count(owner, building_id) >= max {
                 return Err(GameError::InvalidBuilding);
             }
         }
@@ -3400,6 +3404,12 @@ impl Game {
     /// Scripted missions and armies without a general have the whole roster,
     /// signature units aside.
     pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
+        if self.lean(owner) {
+            let general = crate::data::GameCatalog::embedded().general(&self.players[owner].general);
+            if general.and_then(|g| g["without"].as_array()).is_some_and(|w| w.contains(&def["id"])) {
+                return false;
+            }
+        }
         let Some(g) = def["gen"].as_str() else { return true };
         // A general with a force of his own fields whatever it lists.
         if self.smart(owner) {
@@ -3592,6 +3602,7 @@ impl Game {
             return;
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
+        SEARCH_LEFT.set(SEARCH_BUDGET);
         // Last player to hit each entity this tick, for kill experience.
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
@@ -3605,6 +3616,7 @@ impl Game {
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
+            self.update_wingmen();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -3625,6 +3637,12 @@ impl Game {
                 e.order = Order::Attack { target };
                 e.resume = Some(resume);
                 e.leash = leash;
+            }
+        }
+        for (id, target) in self.hill_targets(&snapshot, &spot) {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.order = Order::Attack { target };
+                e.resume = Some(Order::Idle);
             }
         }
         self.refresh_power();
@@ -4048,6 +4066,12 @@ impl Game {
                         range = range * spot.link_range(entity, other) / 1000;
                         let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
                         let range = range.max(i64::from(arm.min_range_milli));
+                        let close = hillguns::too_close(terrain, entity, other);
+                        if hillguns::is_hill_gun(entity) && !(close * close..=range * range).contains(&(dx * dx + dz * dz)) {
+                            entity.order = Order::Idle;
+                            entity.resume = None;
+                            continue;
+                        }
                         if (entity.dig.trench.is_some()
                             || (entity.spec.min_range_milli > 0
                                 && matches!(entity.resume, Some(Order::Move { .. }))))
@@ -4091,7 +4115,7 @@ impl Game {
                                     damage_multiplier_milli(weapon.damage_kind, target_class);
                                 if valid_class
                                     && scale > 0
-                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).pow(2)
+                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).max(close).pow(2)
                                 {
                                     let mut amount =
                                         i64::from(weapon.damage) * i64::from(scale) / 1000;
@@ -4420,7 +4444,7 @@ impl Game {
                                         arm.burst_gap_ticks.max(1)
                                     } else {
                                         entity.tac.salvo = 0;
-                                        arm.reload_ticks
+                                        hillguns::reload(entity, &snapshot, arm.reload_ticks)
                                     };
                                     entity.fired_at = Some(tick);
                                     shot_events.push(GameEvent::Fired {
@@ -4466,7 +4490,7 @@ impl Game {
                     }
                 }
                 Order::Idle => {
-                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building {
+                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building && !hillguns::is_hill_gun(entity) {
                         let powered_off = power_snapshot
                             .get(entity.owner)
                             .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
@@ -5129,7 +5153,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 9;
+        const EDITION: u64 = 10;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5159,6 +5183,7 @@ impl Game {
                 u64::from(spec.secondary_ag),
                 spec.splash_milli as u64,
                 spec.min_range_milli as u64,
+                spec.hill_milli as u64,
                 u64::from(spec.burst),
                 u64::from(spec.burst_gap_ticks),
                 u64::from(spec.aa),
@@ -5741,7 +5766,11 @@ fn move_unit(
         let (cx, cz) = terrain.world_cell(*wx, *wz);
         !walkable_with_buildings(terrain, snapshot, need, cx, cz, infantry)
     });
-    if entity.path_target != Some(goal_cell) || next_blocked {
+    let spent = SEARCH_LEFT.get() <= 0;
+    if spent && (next_blocked || entity.path.is_empty()) {
+        return;
+    }
+    if (entity.path_target != Some(goal_cell) && !spent) || next_blocked {
         entity.path = find_path(
             terrain,
             snapshot,
@@ -5955,7 +5984,14 @@ thread_local! {
     #[allow(clippy::type_complexity)]
     static LAST_GRID: std::cell::RefCell<Option<((usize, i32), Vec<footprint::Footprint>, std::rc::Rc<BuildingGrid>)>> = const { std::cell::RefCell::new(None) };
     static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::default());
+    /// What this tick may still spend on looking for ways. Set anew at the
+    /// start of every step, so it is the same on every machine.
+    static SEARCH_LEFT: std::cell::Cell<i64> = const { std::cell::Cell::new(SEARCH_BUDGET) };
 }
+
+/// Cells looked at for ways in one tick. A big army sent off at once finds
+/// its ways over a few ticks instead of holding up one of them.
+const SEARCH_BUDGET: i64 = 25_000;
 
 fn find_path(
     terrain: &crate::terrain::TerrainMap,
@@ -6156,6 +6192,7 @@ fn search_path(
                 open.push(Reverse((next_cost + h, ni, next_cost)));
             }
         }
+        SEARCH_LEFT.set(SEARCH_LEFT.get() - expanded as i64 - 300);
         let mut cursor = if found { gi } else { best };
         let mut cells = vec![cursor];
         while cursor != si {

@@ -5,6 +5,7 @@ import {
 } from '../models_bld.js';
 import { FLAT, rect, mast, park } from './parts.js';
 import { stand } from './launchers.js';
+import { ashHowitzer } from './hillguns.js';
 import { ammoCan, dshkBarrel, dshkTripod, dshkm } from './crewguns.js';
 import { hedgehog } from './fieldworks.js';
 import { zu23, trolley, launchBox, hexa, fab500 } from './ashkit.js';
@@ -283,4 +284,4 @@ function traps(b) {
   hog(-1.0, .9, .3, 't', 0x6f402c); hog(1.05, .95, 1.4, LIM, 0x84583c); hog(1.0, -1.0, 2.4, 't', 0x6f402c); hog(-1.0, -.95, -.9, LIM, 0x84583c); b.at(1.5, 0, .1, .3, () => { b.torus(.3, .13, 0, .14, 0, 'k', { rx: HP, seg: 10 }); b.torus(.3, .13, .05, .38, .03, 'k', { rx: HP, seg: 10 }); }); b.at(.05, 0, .05, .4, () => { b.loft([{ at: 0, pts: rect(.8, .8) }, { at: .75, pts: rect(.34, .34) }], 0, 0, 0, 0x9b9588, { axis: 'y', crease: .3, surf: 'concrete' }); b.torus(.12, .025, 0, .78, 0, 'm', { ry: .4, seg: 8 }); }); b.at(.25, 0, 1.6, 0, () => b.torus(.3, .13, 0, .14, 0, 'k', { rx: HP, seg: 10 })); b.meta.h = 1.3;
 }
 
-export const ASHFALL = { slab: false, hq, barracks, factory, depot, tech, market, super: foundry, intel: tower2, turret: nest, aa: flak, bunker: dugout, tower: lookout, traps };
+export const ASHFALL = { slab: false, hq, barracks, factory, depot, tech, market, super: foundry, intel: tower2, turret: nest, hillgun: Object.assign(ashHowitzer, { bare: true }), aa: flak, bunker: dugout, tower: lookout, traps };

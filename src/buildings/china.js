@@ -4,6 +4,7 @@ import { G, P, rod, bar, rb, arc, corr, vault, shell, spanel, wins, mdoor, roll,
 import { hi, batter, fin, crest, hipRoof, missile, carrier, grid, pipe, tooth, smooth, stand } from './eastkit.js';
 import { chunk } from '../units/east_kit.js';
 import { carry, t96 } from './guns.js';
+import { chMountain } from './hillguns.js';
 import { hq9, HQ9_TOP } from './hq9.js';
 import { chinaBase } from './airfields.js';
 import { pad94, changzheng } from './jiuquan.js';
@@ -179,6 +180,7 @@ export const CHINA = {
     const at = stand(b, hq9, .48, PI / 4, -1.0); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.box(.68, .06, .98, s * .56, .03, -2.5 + i * 1.0, i % 2 ? PAV2 : PAV, { bevel: .012, rough: .95 }); });
     b.meta.muzzle = at(...HQ9_TOP); b.meta.recoil = 0; b.meta.h = HQ9_TOP[1] * .48;
   }, { bare: true }),
+  hillgun: Object.assign(chMountain, { bare: true }),
   turret(b) {
     /* Type 96B turret on a plain low concrete block with sloped faces */
     batter(b, 3.84, 3.84, .46, .5, .5, 0, G, 0, PAV); b.box(2.86, .02, 2.86, 0, G + .46, 0, PAV2, { bevel: 0, rough: .95 }); b.lathe([[1.02, 0], [1.02, .04], [.86, .06], [.86, 0]], 0, G + .47, 0, WP3, { axis: 'y', seg: 28, crease: .4 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; b.cyl(.025, .02, Math.sin(a) * .97, G + .52, Math.cos(a) * .97, 'm', { seg: 6 }); }
