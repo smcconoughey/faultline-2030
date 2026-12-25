@@ -831,7 +831,7 @@ fn strike(id: &str) -> Option<&'static str> {
         | "brimstone" | "harm" | "dronestrike" | "barracuda" => "in_missile",
         "mop" | "carpet" | "strike" | "paveway" => "in_bomber",
         "shahedwave" | "swarm" | "kamikazes" | "lancets" => "in_drones",
-        "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" => "in_airborne",
+        "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" | "nightraid" => "in_airborne",
         "barrage" | "mortars" | "firestorm" | "kn25salvo" => "in_guns",
         _ => return None,
     })
@@ -885,6 +885,7 @@ fn field(m: &Match, ev: &GameEvent) {
             (alike.or_else(|| nearest(m, *at, 25.0, |_| true)), "lost")
         }
         GameEvent::Promoted { owner, id, vet, .. } if mine(owner) && *vet >= 2 => (g.entities.get(id).filter(|e| talks(m, e)), "rank"),
+        GameEvent::ChargeSet { by, .. } => (g.entities.get(by).filter(|e| talks(m, e)), "charge"),
         GameEvent::ObjectiveCaptured { id, owner } if mine(owner) => {
             let Some(o) = g.objectives.iter().find(|o| o.id == *id) else { return };
             let took = |e: &Entity| matches!(e.order, Order::Capture { objective } if objective == *id);
@@ -956,7 +957,7 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                 return;
             } else {
                 // What has no warning on screen is called out only if seen.
-                let warned = cat::power(id).is_some_and(|p| p.get("dmg").is_some());
+                let warned = cat::power(id).is_some_and(|p| p.get("dmg").is_some() || p.get("warn").is_some());
                 if !warned && !g.sees_point(team, *x, *z) {
                     return;
                 }

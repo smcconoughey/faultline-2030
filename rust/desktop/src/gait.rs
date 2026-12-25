@@ -693,6 +693,23 @@ pub fn sit(r: &Rig, d: &Seated, time: f32) -> Pose {
     Pose::solve(r, &s, false)
 }
 
+/// Going down a rope: it runs past the chest, held between hands and boots.
+pub fn slide(r: &Rig, id: u32, time: f32) -> Pose {
+    let seed = (id % 977) as f32 * 0.713;
+    let swing = (time * 3.1 + seed).sin() * 0.05;
+    let mut s = Stance::rest(r);
+    s.hip = Vec3::new(0.0, 0.92, -0.2);
+    s.body = Quat::from_rotation_x(-0.06 - r.lean) * Quat::from_rotation_y(swing);
+    s.head = ypr(swing, 0.35, 0.0);
+    s.arms = ypr(0.12, -1.15, 0.0);
+    s.lift = Vec3::new(0.0, 0.05, 0.02);
+    s.arm = [ypr(0.0, -2.3, -0.15), ypr(0.0, -2.1, 0.15)];
+    for (k, x) in [(0, 1.0f32), (1, -1.0)] {
+        s.foot[k] = Foot { at: Vec3::new(0.05 * x, 0.24 + 0.05 * x, 0.02 + 0.06 * x), plant: 0.0, turn: Quat::from_rotation_y(0.4 * x) * Quat::from_rotation_x(0.35), knee: Vec3::new(0.35 * x, 0.2, 1.0) };
+    }
+    Pose::solve(r, &s, false)
+}
+
 /* ---------- falling ---------- */
 
 /// How long the dead lie before they sink away, how long that takes, and

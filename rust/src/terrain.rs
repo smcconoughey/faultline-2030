@@ -6,6 +6,23 @@ mod generated {
     include!("generated_terrain.rs");
 }
 
+/// How somebody gets about: on wheels or tracks, on foot (through woods too),
+/// or on foot and swimming.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Foot {
+    Wheels,
+    Boots,
+    Fins,
+}
+
+impl From<bool> for Foot {
+    fn from(infantry: bool) -> Self {
+        if infantry { Foot::Boots } else { Foot::Wheels }
+    }
+}
+
+/// Blocker code of open water.
+const WATER: u8 = 1;
 /// Blocker code of a bridge deck cell.
 pub const BRIDGE: u8 = 5;
 /// Height of a bridge deck above the water, metres.
@@ -161,12 +178,22 @@ impl TerrainMap {
         Some(self.blockers[cz * self.n + cx])
     }
 
-    pub fn walkable_cell(&self, cx: i32, cz: i32, infantry: bool) -> bool {
+    pub fn walkable_cell(&self, cx: i32, cz: i32, foot: impl Into<Foot>) -> bool {
+        let foot = foot.into();
         if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 {
             return false;
         }
         let blocker = self.blockers[cz as usize * self.n + cx as usize];
-        blocker == 0 || blocker == BRIDGE || blocker == FELLED || (infantry && blocker == FOREST)
+        blocker == 0
+            || blocker == BRIDGE
+            || blocker == FELLED
+            || (foot != Foot::Wheels && blocker == FOREST)
+            || (foot == Foot::Fins && (blocker == WATER || blocker == BROKEN))
+    }
+
+    /// Open water, nothing to stand on.
+    pub fn water_cell(&self, cx: i32, cz: i32) -> bool {
+        self.navigable_cell(cx, cz) && !self.bridge_cell(cx, cz)
     }
 
     /// A bridge deck: ground units cross on top, boats pass underneath.
@@ -259,7 +286,7 @@ impl TerrainMap {
             && cz >= 0
             && cx < self.n as i32
             && cz < self.n as i32
-            && matches!(self.blockers[cz as usize * self.n + cx as usize], 1 | BRIDGE | BROKEN)
+            && matches!(self.blockers[cz as usize * self.n + cx as usize], WATER | BRIDGE | BROKEN)
     }
 
     /// Connected bodies of water and distance to shore.
@@ -457,13 +484,14 @@ impl TerrainMap {
         lerp(lerp(a, b, u), lerp(c, d, u), v)
     }
 
-    pub fn line_clear(&self, x0: i32, z0: i32, x1: i32, z1: i32, infantry: bool) -> bool {
+    pub fn line_clear(&self, x0: i32, z0: i32, x1: i32, z1: i32, foot: impl Into<Foot>) -> bool {
+        let foot = foot.into();
         let dx = f64::from(x1 - x0);
         let dz = f64::from(z1 - z0);
         let length = hypot(dx, dz);
         if length < 10.0 {
             let (cx, cz) = self.world_cell(x1, z1);
-            return self.walkable_cell(cx, cz, infantry);
+            return self.walkable_cell(cx, cz, foot);
         }
         let samples = (length / 900.0).ceil() as usize;
         let ox = -dz / length * 800.0;
@@ -484,7 +512,7 @@ impl TerrainMap {
                 ),
             ] {
                 let (cx, cz) = self.world_cell(px, pz);
-                if !self.walkable_cell(cx, cz, infantry) {
+                if !self.walkable_cell(cx, cz, foot) {
                     return false;
                 }
             }
@@ -496,10 +524,11 @@ impl TerrainMap {
         &self,
         cx: i32,
         cz: i32,
-        infantry: bool,
+        foot: impl Into<Foot>,
         max_radius: i32,
     ) -> Option<(i32, i32)> {
-        if self.walkable_cell(cx, cz, infantry) {
+        let foot = foot.into();
+        if self.walkable_cell(cx, cz, foot) {
             return Some((cx, cz));
         }
         for radius in 1..=max_radius {
@@ -510,7 +539,7 @@ impl TerrainMap {
                     }
                     let x = cx + dx;
                     let z = cz + dz;
-                    if self.walkable_cell(x, z, infantry) {
+                    if self.walkable_cell(x, z, foot) {
                         return Some((x, z));
                     }
                 }

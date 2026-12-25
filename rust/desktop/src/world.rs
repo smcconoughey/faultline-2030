@@ -854,6 +854,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     m.world.fx.stun(Vec3::new(x, stand(id, x, z), z));
                 }
             }
+            faultline_core::GameEvent::ChargeSet { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.floats.push((Vec3::new(x, ground(g, x, z) + 4.0, z), "C4".to_owned(), time));
+            }
             faultline_core::GameEvent::Exited { id, carrier } => {
                 if let Some(d) = m.world.views.get(&carrier).filter(|v| v.alt > 2.0).and_then(|v| v.doors) {
                     m.world.ropes.push((id, d[id as usize % 2], time));
@@ -928,7 +932,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 // A shot leaves the weapon where it was last drawn.
                 let v = m.world.views.get(&by);
-                let cabin = m.world.riders.muzzle(by, time);
+                // From the seat of someone riding outside, or at least from that door.
+                let cabin = m.world.riders.muzzle(by, time).or_else(|| {
+                    let u = g.entities.get(&by).filter(|u| u.tac.door > 0)?;
+                    m.world.views.get(&u.inside?)?.doors.map(|d| d[usize::from(u.tac.door - 1)])
+                });
                 let mz = if cabin.is_some() { cabin } else if inf { v.filter(|v| v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0) } else { v.and_then(|v| v.roof_gun.filter(|_| kind == faultline_core::DamageKind::Bullet).or(v.muzzle)) };
                 let dark = !in_sight(from.0, from.1);
                 let from = mz.map_or(f + Vec3::Y * if inf { 1.1 } else { sh }, |p| Vec3::new(p.x, p.y.max(f.y + 0.15), p.z));
@@ -1520,6 +1528,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let off = crate::digs::out_of(&slots, (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0), t.stage() as u8, (x, z));
                     deep * (1.0 - ((off - 0.45) / 0.6).clamp(0.0, 1.0))
                 }
+                // Swimmers: head and shoulders out of the water.
+                _ if e.tac.swimming => gy + 1.15 + (time * 1.7 + e.id as f32).sin() * 0.06,
                 _ => 0.0,
             };
             v.sunk += (sunk - v.sunk) * (dt * 5.0).min(1.0);
@@ -1664,7 +1674,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }),
                 scale,
             };
-            let p = v.gait.pose(r, &what, time, dt);
+            let roping = m.world.ropes.iter().any(|r| r.0 == e.id);
+            let p = if roping { crate::gait::slide(r, e.id, time) } else { v.gait.pose(r, &what, time, dt) };
             (v.gait.model, v.gait.muzzle) = (mi, base.transform_point3(p.muzzle));
             p
         });

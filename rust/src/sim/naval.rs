@@ -338,7 +338,7 @@ pub(super) fn passable(t: &TerrainMap, e: &Entity, cx: i32, cz: i32) -> bool {
     if is_naval(e) {
         t.navigable_cell(cx, cz)
     } else {
-        t.walkable_cell(cx, cz, e.spec.class == UnitClass::Infantry)
+        t.walkable_cell(cx, cz, commandos::foot_of(e))
     }
 }
 
