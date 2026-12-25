@@ -545,6 +545,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let (desert, winter, tropical) = (biome == "desert", biome == "winter", biome == "tropical");
     // Meadows; a city at night keeps its worn parks.
     let green = !desert && !winter && !tropical && look.night == 0.0;
+    let temperate = green && biome == "temperate";
     let no = Noise::new();
     let inland = !w.sea && !winter;
     let half = w.half;
@@ -856,6 +857,14 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let shade = sstep(0.004, 0.05, wood.at(u, t));
             let dry = 0.52 + (m1 - 0.5) * 0.95 + (m2 - 0.5) * 0.3 + sstep(0.1, 2.0, pr) * 0.32 - sstep(-0.1, -1.4, pr) * 0.25 - wet * 0.45 - shade * 0.3;
             c = mix3([0.78, 0.9, 0.82], [1.2, 1.06, 0.9], sstep(-0.1, 1.1, dry));
+            if temperate {
+                // Gone to straw on the dry ground, and needles and bare earth
+                // instead of grass where trees stand close.
+                let straw = sstep(0.46, 0.7, no.fbm(x / 27.0, z / 27.0, 101) * 0.75 + m3 * 0.25) * (1.0 - wet) * (1.0 - shade);
+                c = mul3(c, mix3([1.0; 3], [1.34, 1.02, 1.0], straw * 0.85));
+                let litter = sstep(0.018, 0.075, wood.at(u, t) + (m3 - 0.5) * 0.03);
+                c = mix3(c, [1.12, 0.6, 1.02], litter * 0.62);
+            }
             c = mul3(c, mix3([1.0; 3], [0.92, 0.91, 0.86], run * 0.5));
             turf = sstep(0.3, 0.7, m2 * 0.75 + m3 * 0.25 + wet * 0.2);
             let k = |v: f32| ((v + half) / px).clamp(0.0, sp as f32 - 1.0) as usize;
