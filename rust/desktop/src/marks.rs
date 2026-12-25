@@ -11,6 +11,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 const PLAIN: u8 = 0;
 const STEEL: u8 = 3;
 const CONCRETE: u8 = 5;
+const TIN: u8 = 6;
 /// Height of a turbine's hub, and of a quay over the water.
 const HUB: f32 = 25.0;
 const QUAY: f32 = 2.3;
@@ -91,7 +92,7 @@ fn rotor() -> Mesh {
 /// A bucket-wheel excavator, wheel to +x, standing on its three crawlers.
 fn excavator() -> Mesh {
     let mut m = Mesh::default();
-    let (paint, dark, grey) = (0xb98434, 0x3a3936, 0x86888a);
+    let (paint, dark, grey) = (0xa67a3c, 0x3a3936, 0x7c7e80);
     for (x, z) in [(4.6, -4.4), (4.6, 4.4), (-5.6, 0.0)] {
         for s in [-1.25f32, 1.25] {
             m.cube(v(x, 0.95, z + s), v(8.4, 1.3, 1.5), 0.0, 0.0, dark, 220, 60, 0, STEEL);
@@ -184,7 +185,7 @@ fn meteor() -> Mesh {
 /// A coaster at her berth, bow to +x, afloat at y = 0.
 fn freighter() -> Mesh {
     let mut m = Mesh::default();
-    let (red, blue) = (0x7c2f26, 0x274a63);
+    let (red, blue) = (0x6f3228, 0x2c4353);
     let up = [[-24.0, 3.6, 3.4, 4.0, 0.7], [-20.0, 4.9, 4.7, 3.8, 0.7], [12.0, 5.0, 4.8, 3.8, 0.7], [18.0, 3.9, 3.2, 4.5, 0.7], [23.0, 1.7, 0.9, 5.3, 0.7], [25.5, 0.1, 0.05, 5.9, 1.0]];
     let low = up.map(|[z, _, b, _, y]| [z, b, b * 0.92, y, -1.6]);
     hull(&mut m, &up, (blue, PLAIN), (0x8f8d86, PLAIN), (0xd8d4c8, PLAIN));
@@ -201,17 +202,30 @@ fn freighter() -> Mesh {
     m.cube(v(0.0, 8.0, -19.2), v(9.6, 2.2, 3.8), 0.0, 0.0, 0xe6e3d8, 160, 0, 0, PLAIN);
     m.cube(v(0.0, 8.3, -19.0), v(9.7, 0.8, 3.86), 0.0, 0.0, 0x1c2430, 50, 0, 0, PLAIN);
     m.cube(v(0.0, 9.2, -19.2), v(9.0, 0.2, 3.4), 0.0, 0.0, 0x7b8488, 170, 0, 0, PLAIN);
-    m.cube(v(0.0, 9.2, -22.6), v(2.2, 4.6, 1.8), 0.0, 0.0, 0xb8402e, 160, 0, 0, PLAIN);
+    m.cube(v(0.0, 9.2, -22.6), v(2.2, 4.6, 1.8), 0.0, 0.0, 0x8f4032, 160, 0, 0, PLAIN);
     m.cube(v(0.0, 11.2, -22.6), v(2.24, 0.7, 1.84), 0.0, 0.0, 0x1f1f20, 200, 0, 0, PLAIN);
     m.cyl(0.0, -18.6, 9.2, 12.6, 0.14, 0.08, 6, 0xd8d4c8, 130, 60, STEEL);
     m.cyl(0.0, 20.5, 4.0, 9.0, 0.16, 0.08, 6, 0xd8d4c8, 130, 60, STEEL);
-    let paints = [0x2f5d8a, 0xa23b2c, 0x3f7a4c, 0xc7c3b8, 0xb98a2e, 0x7a8a94];
+    // Hatches under the boxes, a deck crane amidships, a boat on the poop.
+    for bay in 0..4 {
+        m.cube(v(0.0, 3.15, -12.4 + bay as f32 * 7.4), v(8.5, 0.5, 7.0), 0.0, 0.0, 0x5a5f60, 190, 20, 0, STEEL);
+    }
+    m.cyl(3.9, 17.0, 3.8, 9.6, 0.5, 0.4, 10, 0xc2bda8, 150, 20, PLAIN);
+    m.cube(v(3.9, 9.9, 17.0), v(1.5, 1.4, 1.7), 0.0, 0.0, 0xc2bda8, 150, 20, 0, PLAIN);
+    beam(&mut m, v(3.4, 10.2, 16.4), v(-1.8, 12.2, 5.0), 0.34, 0xb08a3c);
+    beam(&mut m, v(-1.8, 12.1, 5.0), v(-1.8, 9.4, 5.0), 0.07, 0x333333);
+    m.cube(v(-3.2, 7.4, -23.0), v(1.0, 0.8, 2.6), 0.0, 0.0, 0xc8602c, 150, 0, 0, PLAIN);
+    let paints = [0x3a566c, 0x7c4034, 0x4b6350, 0x9f9b8e, 0x8c7340, 0x64707a, 0x6e4a3a];
     for bay in 0..4usize {
         for row in 0..3usize {
             let h = [3, 2, 3, 2][(bay + row * 2) % 4] - usize::from(bay == 3);
             for t in 0..h {
-                let col = paints[(bay * 5 + row * 7 + t * 3) % paints.len()];
-                m.cube(v((row as f32 - 1.0) * 2.7, 4.3 + t as f32 * 2.45, -12.4 + bay as f32 * 7.4), v(2.5, 2.4, 6.9), 0.0, 0.0, col, 170, 20, 0, STEEL);
+                let col = paints[(bay * 4 + row * 3 + t * 5) % paints.len()];
+                let at = v((row as f32 - 1.0) * 2.7, 4.3 + t as f32 * 2.45, -12.4 + bay as f32 * 7.4);
+                m.cube(at, v(2.46, 2.36, 6.8), 0.0, 0.0, col, 190, 20, 0, TIN);
+                for z in [-3.4f32, 3.4] {
+                    m.cube(at + v(0.0, 0.0, z), v(2.54, 2.44, 0.16), 0.0, 0.0, col, 190, 40, 0, STEEL);
+                }
             }
         }
     }
