@@ -472,11 +472,12 @@ impl Game {
     }
 
     /// The crew's own eyes: (team, x, z, sight, height it sees up to) of
-    /// every held battery.
-    pub(super) fn battery_sight(&self) -> Vec<(u8, i32, i32, f64, f32)> {
-        let sight = || crate::data::GameCatalog::embedded().building("battery").and_then(|d| d["sight"].as_f64()).unwrap_or(0.0) * 1000.0;
+    /// every held battery and reinforcement pad.
+    pub(super) fn site_sight(&self) -> Vec<(u8, i32, i32, f64, f32)> {
+        let sight = |o: &Objective| crate::data::GameCatalog::embedded().building(o.kind.id()).and_then(|d| d["sight"].as_f64()).unwrap_or(0.0) * 1000.0;
         let cap = |o: &Objective| (self.terrain.as_ref().map_or(0.0, |t| elevation::ground(t, o.x, o.z)) + vision::BLIND_UP) as f32;
-        self.objectives.iter().filter(|o| o.gun.is_some()).filter_map(|o| Some((self.players[o.owner?].team, o.x, o.z, sight(), cap(o)))).collect()
+        let manned = |o: &&Objective| matches!(o.kind, ObjectiveKind::Battery | ObjectiveKind::Pad);
+        self.objectives.iter().filter(manned).filter_map(|o| Some((self.players[o.owner?].team, o.x, o.z, sight(o), cap(o)))).collect()
     }
 
     /// A bot and the batteries: a few riflemen go and take one, more if it

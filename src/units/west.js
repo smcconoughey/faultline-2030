@@ -3,4 +3,5 @@ import './west_air.js';
 import './west_us.js';
 import './west_ash.js';
 import './west_sig.js';
+import './west_pad.js';
 export { DOZER } from './west_ground.js';
