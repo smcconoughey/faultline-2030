@@ -79,6 +79,9 @@ impl Setup {
     /// The skirmish started last, if it still fits its map.
     pub fn last() -> Option<Self> {
         let mut s: Self = serde_json::from_str(&std::fs::read_to_string(Self::last_path()?).ok()?).ok()?;
+        if cat::map(&s.map).is_some_and(|m| m["old"] == true) {
+            s.map.push('2');
+        }
         if !s.fits() || s.slots.iter().any(|o| o.kind == SlotKind::Guest) {
             return None;
         }
@@ -704,7 +707,7 @@ const CASH: [i32; 5] = [3000, 5000, 8000, 12000, 20000];
 /// map clicked.
 fn map_list(ui: &mut egui::Ui, list: Rect, current: &str) -> Option<String> {
     let mut picked = None;
-    let mut maps = cat::maps();
+    let mut maps = cat::open_maps();
     maps.sort_by_key(|d| d["players"].as_u64());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
     child.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();

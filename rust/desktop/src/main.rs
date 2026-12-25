@@ -1290,7 +1290,7 @@ impl App {
         // FL_POWER=<id>@<x>,<z> calls a commander power there (see strikes::dev, with FL_STEP and FL_FILM).
         let play = std::env::var("FL_PLAY").ok();
         if let Some(map) = std::env::var("FL_OBSERVE").ok().or(play.clone()) {
-            let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
+            let mut s = menu::Setup::new(if map.is_empty() { "dustdevil2" } else { &map });
             // FL_UPG=<faction>: play seat 0 yourself as that faction, with
             // a factory and tech building, its unit-upgrade page open.
             let upg = std::env::var("FL_UPG").ok();
