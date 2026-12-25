@@ -1419,7 +1419,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   let building = mode > 2.5 && mode < 3.5;
   if (building && i.mat.w < 0.01 && i.kind < STONE) {
-    base = aged(base, i.dust.rgb, i.mat.x, dirt, panel, onp, px, own, odd, an.y > 0.75);
+    // Less of it where the soil share is below a wall's 0.5.
+    base = aged(base, i.dust.rgb, max(i.mat.x, 1.0 - i.dust.w * 2.0), dirt, panel, onp, px, own, odd, an.y > 0.75);
   } else if (unit && i.mat.w < 0.01) {
     base *= 1.0 - 0.16 * own * (1.0 - i.mat.x);
     if (i.kind != 1u && fract(odd * 3.7 + own * 2.3) < 0.055) {

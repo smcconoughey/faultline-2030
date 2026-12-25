@@ -20,7 +20,6 @@ const KIND_WOOD: u8 = 8;       // SURF::wood = 5
 const KIND_FABRIC: u8 = 11;    // SURF::fabric = 8
 const KIND_ADOBE: u8 = 12;     // SURF::adobe = 9
 const KIND_SANDBAG: u8 = 13;   // SURF::sandbag = 10
-const KIND_THATCH: u8 = 14;    // SURF::thatch = 11
 
 // Exact UV rects inside `leaf.rgba.gz` (matching `models.bin.gz` flipped-V convention):
 const UV_GRASS: [f32; 4] = [0.505, 0.753, 0.745, 0.997];
@@ -274,6 +273,18 @@ fn maize() -> Mesh {
             m.pad(Vec3::new(x, 1.0 + dice(i, 2) * 0.1, z), 1.5, 0.72 + dice(i, 3) * 0.2, dice(i, 4) * 0.3 - 0.15, dice(i, 5) * 0.24 - 0.12, UV_BIG, [0x7e8850, 0x78824c, 0x848c54][i % 3], (0.9, 1.0), 110);
         }
         m.pad(Vec3::new(0.0, 0.6, z), 3.3, 0.6, 0.0, 0.0, UV_CROP, 0x5a6238, (0.7, 0.7), 40);
+    }
+    m
+}
+
+/// Stubble, a 3 m square: two rows of cut stalks along x.
+fn stubble() -> Mesh {
+    let mut m = Mesh::default();
+    // Only the stalks of the picture, not the ears.
+    let uv = [UV_CROP[0], UV_CROP[1], UV_CROP[2], UV_CROP[1] + 0.125];
+    for i in 0..6 {
+        let (x, z) = ((i / 2) as f32 - 1.0, (i % 2) as f32 * 1.5 - 0.75 + dice(i, 2) * 0.12 - 0.06);
+        m.pad(Vec3::new(x + dice(i, 1) * 0.2 - 0.1, 0.16 + dice(i, 3) * 0.05, z), 1.3, 0.62 + dice(i, 5) * 0.2, dice(i, 4) * 0.16 - 0.08, 0.3, uv, [0xd2b87e, 0xc4a96e, 0xdcc48c][i % 3], (0.75, 1.05), 0);
     }
     m
 }
@@ -751,7 +762,7 @@ fn wheel(m: &mut Mesh, x: f32, z: f32, r: f32, col: u32) {
     }
 }
 
-/// A round bale of straw on its side: rolled up in the ends, bound twice.
+/// A round bale of straw on its side: rolled up in the ends, held by a net.
 fn bale() -> Mesh {
     let mut m = Mesh::default();
     const N: usize = 18;
@@ -761,19 +772,22 @@ fn bale() -> Mesh {
         Vec3::new(x, (0.7 + a.sin() * r).max(0.02), a.cos() * r)
     };
     let mut face = |p: [Vec3; 4], n: [Vec3; 4], c: [u32; 2], flip: bool| {
-        let v = [0, 1, 2, 3].map(|i| m.vert(p[i], n[i], c[i / 2], 245, 0, 0, [0.0, 0.0], KIND_THATCH));
+        let v = [0, 1, 2, 3].map(|i| m.vert(p[i], n[i], c[i / 2], 245, 0, 0, [0.0, 0.0], KIND_PLAIN));
         m.i.extend(if flip { [v[0], v[2], v[1], v[0], v[3], v[2]] } else { [v[0], v[1], v[2], v[0], v[2], v[3]] });
     };
-    let side = [(-0.62, 0.68, 0xe2c47a), (-0.52, 0.745, 0xf4dc98), (-0.24, 0.73, 0xd2b268), (-0.2, 0.745, 0xf0d690), (0.2, 0.745, 0xf4dc98), (0.24, 0.73, 0xd2b268), (0.52, 0.745, 0xf0d690), (0.62, 0.68, 0xe2c47a)];
+    let side = [(-0.62, 0.67, 0xb89a60), (-0.54, 0.735, 0xcaac74), (-0.2, 0.75, 0xc2a46c), (0.2, 0.745, 0xceb07a), (0.54, 0.735, 0xc6a870), (0.62, 0.67, 0xb89a60)];
     for k in 0..N {
         let round = |k: usize| at(k, 1.0, 0.0) - Vec3::Y * 0.7;
+        // Straw never lies even: some lengths are paler.
+        let worn = |c: u32| if dice(k, 1) < 0.4 { c - 0x0c0c0a } else { c };
         for w in side.windows(2) {
             let ((x0, r0, c0), (x1, r1, c1)) = (w[0], w[1]);
+            let (c0, c1) = (worn(c0), worn(c1));
             let (a, b) = (round(k), round(k + 1));
             face([at(k, r0, x0), at(k + 1, r0, x0), at(k + 1, r1, x1), at(k, r1, x1)], [a, b, b, a], [c0, c1], true);
         }
         for s in [-1.0f32, 1.0] {
-            let rings = [(0.0, 0xb8954e), (0.17, 0xf0d48c), (0.2, 0xb4924c), (0.36, 0xf2d892), (0.39, 0xb8964e), (0.54, 0xf0d48c), (0.57, 0xba9850), (0.68, 0xecd088)];
+            let rings = [(0.0, 0x8a6e3e), (0.17, 0xd0b27a), (0.2, 0x8c7040), (0.36, 0xd2b47c), (0.39, 0x90743f), (0.54, 0xd0b27a), (0.57, 0x947844), (0.68, 0xc8aa72)];
             for w in rings.windows(2) {
                 let ((r0, c0), (r1, c1)) = (w[0], w[1]);
                 let n = Vec3::X * s;
@@ -786,7 +800,7 @@ fn bale() -> Mesh {
     // Loose straw round its foot.
     for k in 0..5 {
         let a = k as f32 * 1.26 + 0.4;
-        m.pad(Vec3::new(a.cos() * 0.75, 0.03, a.sin() * 0.85), 0.9, 0.9, a * 2.0, 0.05, UV_WEED, 0xd8bc78, (0.8, 1.0), 0);
+        m.pad(Vec3::new(a.cos() * 0.75, 0.03, a.sin() * 0.85), 0.9, 0.9, a * 2.0, 0.05, UV_WEED, 0xc0a468, (0.8, 1.0), 0);
     }
     m
 }
@@ -954,6 +968,7 @@ pub fn add_models(out: &mut Models) {
     car(0x3f5f7c, false).into_model(out, "env:car_blue");
     car(0xa89a80, true).into_model(out, "env:pickup");
     bale().into_model(out, "env:bale");
+    stubble().into_model(out, "env:stubble");
     boat().into_model(out, "env:boat");
     yacht(0xeae8e0, 0x24405e).into_model(out, "env:yacht");
     yacht(0x22384e, 0x8c3228).into_model(out, "env:yacht_navy");

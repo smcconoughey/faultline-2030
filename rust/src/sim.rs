@@ -17,6 +17,7 @@ mod vision;
 mod field;
 mod bonus;
 mod doctrine;
+mod playbook;
 mod fieldworks;
 pub use fieldworks::{Dig, DigStage, Trench};
 mod economy;
@@ -1365,6 +1366,10 @@ pub struct Game {
     /// Memory of the computer opponents, by seat.
     #[serde(default)]
     pub bots: BTreeMap<usize, BotMemory>,
+    /// What a bot asked for and was refused, by seat: how often in a row and
+    /// until which second it leaves that alone.
+    #[serde(default)]
+    pub refused: BTreeMap<usize, BTreeMap<String, (u32, f64)>>,
     /// Fog of war per team. Empty for games without a map.
     #[serde(default)]
     pub vision: Vision,
@@ -1853,6 +1858,7 @@ impl Game {
             over: false,
             win_team: None,
             bots: BTreeMap::new(),
+            refused: BTreeMap::new(),
             vision: Vision::default(),
             fog: true,
             pending: Vec::new(),
@@ -2216,7 +2222,14 @@ impl Game {
         }
         // Units a mission script puts down are nobody's orders.
         let counts = !cmd.is_debug();
+        let wish = if self.players[owner].bot.is_some() { cmd.wish() } else { None };
+        if wish.as_ref().is_some_and(|w| self.left_alone(owner, w)) {
+            return Err(GameError::InvalidCommand);
+        }
         let done = self.take_order(owner, cmd);
+        if let Some(w) = wish {
+            self.bot_answer(owner, w, done);
+        }
         if done.is_ok() && counts {
             let p = &mut self.players[owner];
             p.orders[usize::from(p.bot.is_some())] += 1;
@@ -3431,7 +3444,7 @@ impl Game {
     /// Whether `owner` may start another one: the right general, and under
     /// the limit for units an army has only so many of (`one`).
     pub fn may_field(&self, owner: usize, def: &serde_json::Value) -> bool {
-        if !self.commands(owner, def) {
+        if !self.commands(owner, def) || def["id"].as_str().is_some_and(|id| self.left_alone(owner, id)) {
             return false;
         }
         let (Some(max), Some(id)) = (def["one"].as_u64(), def["id"].as_str()) else {
@@ -3650,8 +3663,8 @@ impl Game {
         }
         for (id, target) in self.hill_targets(&snapshot, &spot) {
             if let Some(e) = self.entities.get_mut(&id) {
-                e.order = Order::Attack { target };
-                e.resume = Some(Order::Idle);
+                e.order = target.map_or(Order::Idle, |target| Order::Attack { target });
+                e.resume = target.map(|_| Order::Idle);
             }
         }
         self.refresh_power();
@@ -4303,6 +4316,9 @@ impl Game {
                                         let marked = spot.marked(tgt.id, self.players[entity.owner].team);
                                         aim_at = rounds::aim(entity, tgt, guided, marked, tick, r1, r2);
                                         let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at) + hillguns::hang(entity, tick);
+                                        if !guided {
+                                            aim_at = hillguns::ahead(entity, tgt, &snapshot, aim_at, tick, lands);
+                                        }
                                         let my_team = self.players[entity.owner].team;
                                         let link_arty = sdef.is_some_and(|d| {
                                             tactics::has(&d["link"])

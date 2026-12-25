@@ -92,6 +92,7 @@ pub struct WorldCache {
     /// Boats and buoys lying in a night map's bay.
     moorings: Vec<crate::moorings::Mooring>,
     rotors: Vec<(glam::Vec3, f32, f32)>,
+    vents: Vec<glam::Vec3>,
     /// How each building model goes up, those being taken down, those brought
     /// down, and what lies round the ruins of a town, by site.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
@@ -401,6 +402,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
         m.world.rotors = m.world.map3d.as_ref().map(|(id, w)| crate::marks::rotors(id, w)).unwrap_or_default();
+        m.world.vents = m.world.map3d.as_ref().map(|(id, w)| crate::marks::vents(id, w)).unwrap_or_default();
         m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
         m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
@@ -1184,6 +1186,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
                 }
             }
+            // Steam, thinner up close so that it never hangs before the eye.
+            let near = ((m.cam.dist - 55.0) / 40.0).clamp(0.0, 1.0);
+            for (k, &at) in m.world.vents.iter().enumerate().filter(|_| near > 0.0) {
+                m.world.fx.chimney(at, 6.0, 9.0, 0.9, 0.26 * near, (k as f32 * 0.37).fract());
+            }
             for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };
@@ -1552,6 +1559,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if building {
             // One number for all its parts, however they turn.
             inst.tint[3] = 3.001 + 0.018 * crate::rubble::own(Vec3::new(x, y, z));
+            // All of a gun position is as low as the dust lies: spare the gun
+            // and its crew, that and the soil a wall takes on.
+            if cid.ends_with("_hillgun") {
+                inst.pb[3] -= 0.3;
+                inst.dust[3] = 0.15;
+            }
             if scale == 1.0 {
                 inst.pc[3] = slab_of(model);
             }
@@ -1622,6 +1635,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let slide = if (0.0..0.5).contains(&rs) { (1.0 - rs / 0.5).powi(2) } else { 0.0 } * m3("recoil");
         v.muzzle = muzzle_of(model, base, turret, elev, v.shots);
         let tube = model.part("tube").is_some();
+        // Of two guns side by side, only the one that fired runs back.
+        let idle = model.part("tube2").map(|_| if v.shots % 2 == 0 { "tube" } else { "tube2" });
         v.roof_gun = model.meta["roof_gun"].is_array().then(|| base.transform_point3(point(&model.meta["roof_gun"])));
         if airborne && (!fogged || g.sees(team, e)) {
             if mk == "heli" {
@@ -1657,10 +1672,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // and vehicles below them through their wings.
         push_model(if xray || airborne { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
-            "turret" => Some(Mat4::from_rotation_y(turret)),
+            "turret" | "turret2" => Some(Mat4::from_rotation_y(turret)),
             // A tube of its own runs back inside the cradle.
-            "barrel" if tube => Some(Mat4::from_rotation_x(-elev)),
-            "tube" => Some(Mat4::from_translation(Vec3::Z * -slide)),
+            "barrel" | "barrel2" if tube => Some(Mat4::from_rotation_x(-elev)),
+            _ if idle == Some(name) => None,
+            "tube" | "tube2" => Some(Mat4::from_translation(Vec3::Z * -slide)),
             "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
@@ -1912,9 +1928,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 None if holder.is_none() => inst.team[3] = view3d::IDLE,
                 None => {}
             }
+            let turn = f32::from(g.site_facing(o)) * std::f32::consts::PI / 12.0;
+            let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn);
+            if dark && holder.is_some() {
+                let half = cat::cat().building(o.kind.id()).map(cat::halves);
+                let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
+                scene.camps.push(crate::near::Camp { id: 1 << 62 | k as u64, at: base, fit: fit.clone() });
+            }
             if let Some(gun) = &o.guns {
                 let model = &models.list[mi];
-                let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z));
                 let look = in_sight(o.x, o.z);
                 let state = g.battery_state(k as u32).filter(|_| known).unwrap_or(faultline_core::BatteryState::Neutral);
                 let t = m.world.turrets.entry(k).or_insert_with(|| crate::fx::battery::Turret::new(gun));
@@ -1931,15 +1953,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 });
                 continue;
             }
-            let turn = f32::from(g.site_facing(o)) * std::f32::consts::PI / 12.0;
             let lights = (o.kind == ObjectiveKind::Pad).then(|| {
                 inst.pc[3] = slab_of(&models.list[mi]);
                 m.world.landing.lights(g, o.id, holder.is_some(), in_sight(o.x, o.z))
             });
             let (held, earns) = (holder.is_some(), holder.is_some() && crate::sites::pay(o.kind) > 0);
-            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
+            push_model(&mut draws, &models.list[mi], base, inst, |name| match name {
                 _ if lights.is_some() => lights.as_ref().and_then(|l| l.part(name)),
                 "flag" | "side" | "sidebeam" if !held => Some(Mat4::from_scale(Vec3::ZERO)),
+                // A port turns to the water, its flag still blows across the view.
+                "flag" => Some(Mat4::from_rotation_y(-turn)),
                 "crew" | "flame" if !earns => Some(Mat4::from_scale(Vec3::ZERO)),
                 "beam" if earns => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
                 "spin" if held => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
@@ -1960,7 +1983,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             let (x, z) = (p.x as f32 / 1000.0, p.z as f32 / 1000.0);
             let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z) + 0.02, z)) * Mat4::from_rotation_y((i as f32 * 1.7) % std::f32::consts::TAU);
-            push_model(&mut draws, &models.list[mi], base, mats.neutral(), |_| None);
+            // No two dumps came from the same depot, and they shrink as they are hauled off.
+            let mut inst = mats.neutral();
+            let k = i % 4;
+            inst.tint[..3].copy_from_slice(&[[1.0, 1.0, 1.0], [1.24, 1.08, 0.84], [0.86, 0.95, 1.08], [1.1, 0.98, 0.86]][k]);
+            let left = p.amount as f32 / 16000.0;
+            push_model(&mut draws, &models.list[mi], base * Mat4::from_scale(Vec3::splat([1.0, 0.92, 1.06, 0.96][k])), inst, |name| {
+                let gone = match name { "s3" => 0.75, "s2" => 0.5, "s1" => 0.25, _ => -1.0 };
+                (left <= gone).then(|| Mat4::from_scale(Vec3::ZERO))
+            });
         }
     }
     // Supply crates: parachute while falling, a light beam once down.
@@ -3931,12 +3962,13 @@ fn muzzle_of(model: &crate::assets3d::Model, base: Mat4, turret: f32, elev: f32,
     if !mz.is_array() {
         return None;
     }
+    let part = |one: &str, other: &str| two.then(|| model.part(other)).flatten().or_else(|| model.part(one));
     let mut p = point(mz);
-    if let Some(b) = model.part("barrel") {
+    if let Some(b) = part("barrel", "barrel2") {
         let at = model.parts[b].pivot;
         p = at + Quat::from_rotation_x(-elev) * (p - at);
     }
-    if let Some(t) = model.part("turret") {
+    if let Some(t) = part("turret", "turret2") {
         let at = model.parts[t].pivot;
         p = at + Quat::from_rotation_y(turret) * (p - at);
     }

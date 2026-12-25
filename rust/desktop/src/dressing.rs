@@ -112,6 +112,7 @@ pub struct Cover {
 pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
     let roads = crate::land::joined(id, w);
     let fields = crate::roadside::fields(w, &roads);
+    let pit = crate::land::works(id);
     let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();
     let low = crate::prefs::get().low();
@@ -143,7 +144,11 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         for k in 0..model.parts.len() {
             let mut inst = Inst::new(m);
             inst.tint = tint;
-            inst.dust = dust;
+            // Without a colour of its own a thing weathers as the houses do;
+            // small stones stay dark, or they would show as specks.
+            if dust != [0.0; 4] || tint[3] < 2.5 || id.starts_with("rock:") {
+                inst.dust = dust;
+            }
             out.push(Draw {
                 part: model.first + k as u32,
                 inst,
@@ -198,7 +203,6 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             + (w.height(x, z + 1.0) - w.height(x, z - 1.0)).abs()
     };
 
-    let snow = crate::view3d::snowline(w);
     let living_trees: Vec<&str> = w
         .tree_types
         .iter()
@@ -575,6 +579,24 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 }
             }
         }
+
+        // A few bales side by side at the edge of a farmyard, where they fit.
+        if matches!(biome, "temperate" | "steppe") {
+            for [cx, cz] in crate::cat::map(id).map_or(Vec::new(), |m| crate::land::spots(m, "yards")) {
+                let a0 = hash(cx, cz, 451) * TAU;
+                let mut left = 3;
+                for k in 0..24 {
+                    let a = a0 + k as f32 * 0.21;
+                    let (x, z) = (cx + a.cos() * 11.0, cz + a.sin() * 11.0);
+                    if left > 0 {
+                        if let Some(y) = try_place(&mut placed, x, z, 1.0, 0.9, 2.0) {
+                            put(&mut out, "env:bale", x, y, z, 1.0, 1.0, -a + (hash(x, z, 453) - 0.5) * 0.4, [1.0; 4], [0.0; 4]);
+                            left -= 1;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Fields, parked cars, boats on the beach.
@@ -864,6 +886,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     || on_deck(x, z)
                     || hits_civ(w, x, z, 1.6)
                     || near_road(w, x, z, 1.6, 0.14)
+                    || pit.at(w, x, z) && hash(gx, gz, 616) > 0.1
                 {
                     continue;
                 }
@@ -984,7 +1007,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     if s4[1] > 0.36 || s4[2] > 0.22 {
                         continue;
                     }
-                    if land.slab(w, x, z) || land.trodden(w, x, z, s4[3]) {
+                    if land.slab(w, x, z) || land.trodden(w, x, z, s4[3]) || pit.at(w, x, z) && hash(gx, gz, 22) > 0.05 {
                         continue;
                     }
                     let verge_boost = if s4[2] > 0.008 { 1.65 } else { 1.0 };
@@ -1010,8 +1033,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     {
                         continue;
                     }
-                    // Above the snow line only the odd tussock looks out.
-                    if snow > 0.0 && y > snow - 3.0 && hash(gx, gz, 22) < 0.88 {
+                    // Above the snow line it grows where the snow has thawed.
+                    if land.snow(w, x, z) > 0.12 {
                         continue;
                     }
                     let bare = s4[0] > 0.62;
@@ -1069,7 +1092,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 let z = gz + (hash(gx, gz, 642) - 0.5) * step;
                 let y = w.height(x, z);
                 let rise = (0..8).map(|k| { let (s, c) = (k as f32 * TAU / 8.0).sin_cos(); w.height(x + c * 4.0, z + s * 4.0) - y }).fold(0.0, f32::max);
-                let p = sstep(1.8, 3.6, rise) * sstep(0.3, 0.62, vnoise(gx / 11.0, gz / 11.0, 643)) * 0.62;
+                // Where a wall runs out beside a ramp there is always some.
+                let low = 0.5 * (1.0 - sstep(4.0, 7.0, rise));
+                let p = sstep(1.8, 3.6, rise) * sstep(0.3, 0.62, vnoise(gx / 11.0, gz / 11.0, 643)).max(low) * 0.62;
                 if hash(gx, gz, 644) > p || y < 0.5 || slope(x, z) > 1.9 || !in_bounds(x, z, 5.0) || in_start(x, z, 40.0) || in_keepout(x, z, 1.5) || on_deck(x, z) || hits_civ(w, x, z, 1.4) || near_road(w, x, z, 1.8, 0.12) {
                     continue;
                 }

@@ -419,18 +419,18 @@ for (const g in OWN) { GENERALS[g].only = [GENERALS[g].sig, ...OWN[g]]; for (con
    empty. Everything stays in the game; an empty list gives a general the nation's whole roster back. The campaign
    and armies without a general never lose anything. `lacks` is what the lobby says about it. */
 const WITHOUT = {
-  c_air: ['c_medic', 'c_sniper', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas', 'c_altius'],
+  c_air: ['c_abrams', 'c_reaper', 'c_medic', 'c_sniper', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas', 'c_altius'],
   c_armor: ['c_sniper', 'c_avenger', 'c_himars', 'c_leonidas', 'c_raptor', 'c_reaper', 'c_altius'],
-  c_ops: ['c_abrams', 'c_paladin', 'c_jammer', 'c_leonidas', 'c_apache', 'c_raptor'],
-  m_tank: ['m_hacker', 'm_medic', 'm_sniper', 'm_phl', 'm_wingloong', 'm_flanker', 'm_wolf', 'wolfbay', 'cyber'],
+  c_ops: ['c_abrams', 'c_bradley', 'c_paladin', 'c_jammer', 'c_leonidas', 'c_apache', 'c_raptor'],
+  m_tank: ['m_hacker', 'm_medic', 'm_sniper', 'm_phl', 'm_wingloong', 'm_flanker', 'm_hind', 'm_balloon', 'airfield', 'm_wolf', 'wolfbay', 'cyber'],
   m_arty: ['m_brem', 'm_phl', 'm_hind', 'm_flanker', 'm_balloon', 'm_wolf', 'wolfbay'],
-  m_air: ['m_hacker', 'm_sniper', 'm_brem', 'm_msta', 'm_phl', 'm_wingloong', 'cyber'],
-  a_swarm: ['a_saboteur', 'a_breacher', 'a_grad', 'a_scud'],
-  a_demo: ['a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'],
-  a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_scud'],
+  m_air: ['m_t90', 'm_hacker', 'm_sniper', 'm_brem', 'm_msta', 'm_phl', 'm_wingloong', 'cyber'],
+  a_swarm: ['a_technical', 'a_saboteur', 'a_breacher', 'a_grad', 'a_scud'],
+  a_demo: ['a_fpv', 'a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'],
+  a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_fpv', 'a_scud'],
   b_armour: ['b_sniper', 'b_jackal', 'b_archer', 'b_wildcat', 'b_typhoon', 'b_protector'],
-  b_air: ['b_medic', 'b_sniper', 'b_dragonfire', 'b_archer'],
-  b_sf: ['b_challenger', 'b_dragonfire', 'b_apache', 'b_typhoon'],
+  b_air: ['b_jackal', 'b_challenger', 'b_medic', 'b_sniper', 'b_dragonfire', 'b_archer'],
+  b_sf: ['b_warrior', 'b_challenger', 'b_dragonfire', 'b_apache', 'b_typhoon'],
   r_tank: ['r_shturm', 'r_sniper', 'r_tigr', 'r_btr', 'r_krasukha', 'r_tornado', 'r_lancet', 'r_su34', 'r_su57'],
   r_arty: ['r_motor', 'r_sniper', 'r_tigr', 'r_bmp3', 'r_t90m', 'r_lancet', 'r_ka52', 'r_su57'],
   r_vdv: ['r_shturm', 'r_btr', 'r_bmp3', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tornado', 'r_su34'],
@@ -439,16 +439,19 @@ const WITHOUT = {
   k_missile: ['k_mortar', 'k_sniper', 'k_koksan', 'k_kamikaze'],
 };
 const LACKS = {
-  c_air: 'artillery, jammers, medics and snipers', c_armor: 'jets, drones and rocket launchers', c_ops: 'tanks except by airdrop, howitzers and fighters',
-  m_tank: 'jets, strike drones, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'artillery, hackers and recovery tanks',
-  a_swarm: 'rocket trucks, Scuds and saboteurs', a_demo: 'mortars, medics, saboteurs and snipers', a_ghost: 'tanks, mortars, Scuds and medics',
-  b_armour: 'jets, drones and scout cars', b_air: 'artillery, lasers, medics and snipers', b_sf: 'tanks, Apaches and jets',
+  c_air: 'tanks, artillery, strike drones and medics', c_armor: 'jets, drones, snipers and rocket launchers', c_ops: 'tanks except by airdrop, IFVs, howitzers and fighters',
+  m_tank: 'all aircraft, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'battle tanks, artillery and hackers',
+  a_swarm: 'Technicals, rocket trucks, Scuds and saboteurs', a_demo: 'drones, medics, saboteurs and snipers', a_ghost: 'tanks, drones, mortars and medics',
+  b_armour: 'jets, drones and scout cars', b_air: 'tanks, Jackals, artillery and snipers', b_sf: 'tanks, IFVs, Apaches and jets',
   r_tank: 'jets, attack drones and rocket launchers', r_arty: 'helicopters, stealth jets and heavy armor', r_vdv: 'tanks and artillery',
   k_arty: 'jets, suicide drones and modern tanks', k_storm: 'heavy guns, strike drones and modern tanks', k_missile: 'howitzers, mortars and suicide drones',
 };
 for (const g in WITHOUT) Object.assign(GENERALS[g], { without: WITHOUT[g], lacks: LACKS[g] });
 /* Where the nation's opening hands out something a general goes without. */
+GENERALS.a_demo.opening = { units: [{ id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_rpg' }], plan: OPENING.ashfall.plan.replace('an FPV drone start', 'an RPG team start').replace('cost half, drones 25% less, and infantry', 'cost half and infantry') };
+GENERALS.a_ghost.opening = GENERALS.a_demo.opening;
 GENERALS.b_armour.opening = { units: [{ id: 'b_rifle' }, { id: 'b_nlaw' }, { id: 'b_sapper' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'A Rifle Section, an NLAW team and a Royal Engineer start with you, all Elite.') };
+GENERALS.b_air.opening = GENERALS.b_armour.opening;
 GENERALS.r_arty.opening = { units: [{ id: 'r_orlan' }, { id: 'r_shturm' }, { id: 'r_shturm' }], plan: OPENING.russia.plan.replace('two motor riflemen', 'two assault teams') };
 GENERALS.k_missile.opening = { units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rpg' }], plan: OPENING.korea.plan.replace('a mortar team start', 'an RPG team start').replace('cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less', 'cost 25% less and Infiltration Tunnels 40% less') };
 
@@ -575,12 +578,12 @@ B.uk_aa.w = W('sam', 90, 40, 1.6, { aa: true, ag: false, proj: 'missile' }); B.u
 B.russia_aa.w = W('sam', 100, 40, 1.8, { aa: true, ag: false, proj: 'missile' }); B.russia_aa.desc = 'Long-range surface-to-air missiles. Hits aircraft hard and far.';
 B.korea_turret.w = W('arty', 110, 46, 5, { splash: 5, minRange: 10, proj: 'arc' }); Object.assign(B.korea_turret, { cost: 800, time: 12, hp: 3600, cls: 'Long-range artillery', desc: 'A gun dug into a hillside, firing from a hardened bunker. Outranges every other base defense, but cannot hit anything closer than 10 m.' });
 /* the guns that command the ground below: `hill` is how far the dead ground grows for each metre of height (rust/src/sim/hillguns.rs) */
-const HILL = 'From high ground it reaches 2.5% farther for every metre it stands above the target, up to 30%, sees that far down, and does double damage to whatever stands still there. It cannot hit the ground close below the cliff.';
-const hillgun = (f, w, o, desc) => Object.assign(B[f + '_hillgun'], { tags: ['bld', 'arty'], w: W('arty', w.dmg, w.range, w.reload, { proj: 'arc', hill: 1, ...w.o }), desc: desc + ' ' + HILL }, o);
+const HILL1 = 'Needs high ground: whatever stands still below it takes double damage.', HILL = 'Every metre of height adds 2.5% reach, up to 30%, and it sees that far down. It cannot hit the ground close below the cliff.';
+const hillgun = (f, w, o, desc) => Object.assign(B[f + '_hillgun'], { tags: ['bld', 'arty'], w: W('arty', w.dmg, w.range, w.reload, { proj: 'arc', hill: 1, ...w.o }), desc: HILL1 + '\n' + desc + ' ' + HILL }, o);
 hillgun('coalition', { dmg: 130, range: 40, reload: 5.5, o: { splash: 5, minRange: 10 } }, { hp: 3400, cost: 700, link: 1, excal: 3, opening: 3 },
   'An M777 in a HESCO ring. Its first three shells land at the same moment. Every third one is an Excalibur: it does not scatter and follows a vehicle. Answers enemy guns that a Radar Firebase finds.');
 hillgun('uk', { dmg: 50, range: 36, reload: 6.5, o: { burst: 3, burstGap: .6, splash: 3.5, minRange: 7, hill: .5 } }, { hp: 3000, cost: 350, time: 8, opening: 5 },
-  'An L118 light gun behind dry stone walls. Its first five shells land at the same moment, then it fires three at a time. It can be laid steeper than the big guns, so less of the ground below is safe from it.');
+  'Two L118 light guns side by side, firing in turn. The first five shells land at the same moment, then three at a time. They can be laid steeper than the big guns, so less of the ground below is safe from them.');
 hillgun('russia', { dmg: 165, range: 46, reload: 7.5, o: { splash: 5.5, minRange: 14 } }, { hp: 3800, cost: 550, power: -1, dugin: .67, opening: 2 },
   'A 2A36 Giatsint-B dug deep into the earth. The longest reach and the heaviest shell of any gun position, but it fires slowly. Its first two shells land together. Artillery, rockets and drones do it a third less damage.');
 hillgun('meridian', { dmg: 115, range: 40, reload: 6, o: { splash: 5, minRange: 11 } }, { hp: 3200, cost: 350, power: -1, mates: 15, opening: 3 },
@@ -589,7 +592,7 @@ hillgun('ashfall', { dmg: 85, range: 38, reload: 5.5, o: { splash: 4.5, minRange
   'A captured D-30 in a pit of rocks and tyres, under a net. Hidden from the enemy until it fires, then in plain sight for 6 seconds. Its first four shells land at the same moment. A lighter shell and thinner walls than the others.');
 /* the American gun is out; the other nations' gun turrets take theirs as an upgrade once they are listed here */
 const HILL_GUNS_OUT = ['uk', 'russia', 'meridian', 'ashfall', 'korea'];
-for (const f of HILL_GUNS_OUT) if (f === 'korea') { B.korea_turret.w.hill = 1; B.korea_turret.desc += ' ' + HILL; } else { B[f + '_turret'].ups = ['hillgun']; B[f + '_turret'].desc += ` Can be upgraded into a ${F[f].names.hillgun} that commands the ground below a hill.`; }
+for (const f of HILL_GUNS_OUT) if (f === 'korea') { B.korea_turret.w.hill = 1; B.korea_turret.desc = HILL1.replace('Needs', 'Best on') + '\n' + B.korea_turret.desc + ' ' + HILL; } else { B[f + '_turret'].ups = ['hillgun']; B[f + '_turret'].desc += ` Can be upgraded into a ${F[f].names.hillgun} that commands the ground below a hill.`; }
 B.korea_power.desc = 'An old coal-fired plant. Cheap and slow to build. Low power halves production and shuts down defenses.'; Object.assign(B.korea_power, { cost: 600, time: 14 });
 B.russia_heavy.desc = 'Vehicles and aircraft cost 15% less and the Armour Works builds 20% faster.';
 B.uk_relay.desc = 'Every enemy your team can see counts as marked for datalink. Enemy artillery that fires from the fog anywhere on the map is shown and marked for 15 seconds. General powers recharge 20% faster.';

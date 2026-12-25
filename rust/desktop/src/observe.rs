@@ -318,17 +318,18 @@ fn replay_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect,
     crate::menu::block_input(ui, r, "replay-bar");
     p.rect_filled(r, 0.0, hexa(0x0b1016e6));
     theme::ring(p, r, 0.0, 1.0, theme::LINE);
-    // Title.
-    txt(&format!("Replay · {}", ctl.title), font(W::Bold, 11.0), theme::ACC).spaced(0.08).upper().paint(p, pos2(r.left() + 12.0, r.top() + 7.0), Align2::LEFT_TOP);
     let status = match (target, desync) {
         (Some(_), _) => "Seeking…".to_owned(),
-        (None, Some(t)) => format!("Plays differently from {} on (recorded by another version)", replays::clock(t)),
+        (None, Some(t)) => format!("Another version: differs after {}", replays::clock(t)),
         _ if now >= end => "End of the recording".to_owned(),
         _ if m.paused => "Paused".to_owned(),
         _ => String::new(),
     };
-    txt(&status, font(W::Regular, 10.5), if desync.is_some() && target.is_none() { theme::MID } else { theme::DIM })
+    let said = txt(&status, font(W::Regular, 10.5), if desync.is_some() && target.is_none() { theme::MID } else { theme::DIM })
         .paint(p, pos2(r.right() - 12.0, r.top() + 8.0), Align2::RIGHT_TOP);
+    // Title, in what the status leaves free.
+    let title = txt(&format!("Replay · {}", ctl.title), font(W::Bold, 11.0), theme::ACC).spaced(0.08).upper();
+    theme::fit_line(title, said.left() - r.left() - 28.0, p.ctx()).paint(p, pos2(r.left() + 12.0, r.top() + 7.0), Align2::LEFT_TOP);
     // Buttons.
     let by = r.top() + 26.0;
     let mut bx = r.left() + 10.0;

@@ -23,7 +23,7 @@ const hose = (b, pts, r, col) => b.tube(pts, r, col, { seg: 4, n: pts.length * 2
 /* thin flat ring standing across the gun: handwheels */
 const wheel = (b, r, x, y, z, w = .02) => b.lathe([[r - w, -w / 2], [r + w, -w / 2], [r + w, w / 2], [r - w, w / 2], [r - w, -w / 2]], x, y, z, BLK, { axis: 'x', seg: 16, crease: .3 });
 /* 155 mm shell standing on its base */
-const round = (b, x, y, z, k, col = OD, tip = 'm') => { b.lathe([[.075, 0], [.0775, .42], [.06, .62], [.026, .76]], x, y, z, col, { axis: 'y', seg: 8, crease: .6, sx: k, sy: k, sz: k }); b.cyl(.026 * k, .08 * k, x, y + .8 * k, z, tip, { seg: 6, rt: .5 }); };
+const round = (b, x, y, z, k, col = OD, tip = 'm') => { b.lathe([[.075, 0], [.0775, .42], [.06, .62], [.026, .76]].map(q => [q[0] * k, q[1] * k]), x, y, z, col, { axis: 'y', seg: 8, crease: .6 }); b.cyl(.026 * k, .08 * k, x, y + .8 * k, z, tip, { seg: 6, rt: .5 }); };
 /* road wheel: ribbed tyre and a dished hub showing on side s */
 function tyre(b, s, x, y, z, r, w, h, rim) {
   b.lathe([[h, -w / 2], [r * .9, -w / 2], [r, -w * .36], [r, -.02], [r - .014, -.012], [r - .014, .012], [r, .02], [r, w * .36], [r * .9, w / 2], [h, w / 2]], s * x, y, z, RUBR, { axis: 'x', seg: 20, crease: .5 });
@@ -250,19 +250,38 @@ export function ashHowitzer(b) {
   b.at(-2.0, .3, -1.32, 0, () => flag(b, 1.5, .56)); b.meta.h = 2.8;
 }
 
-/* ---------- Commando Battery: the light gun of the UK Firebase on a hilltop ---------- */
+/* ---------- Commando Battery: two light guns in a line, their command post raised behind them ---------- */
 const DRY = [0x8e8b80, 0x7b786c, 0x9b978a, 0x6d6b60], TURF = [0x6f6c58, 0x6a6a45, 0x5c6b3c], MTP = [0x7c7555, 0x676446, 0x736c4e, 0x5c5b40];
+/* fewer sides on everything round and no tyre lugs: two guns at the price of one */
+function coarse(b, k, fn) {
+  const M = ['lathe', 'cyl', 'torus', 'tube', 'sph'], box = b.box; b.box = (w, h, d, ...a) => (Math.max(w, h, d) < .1 ? b : box.call(b, w, h, d, ...a)); for (const m of M) { const f = b[m]; b[m] = (...a) => { const o = a.at(-1); if (o && o.seg > 10) a[a.length - 1] = { ...o, seg: Math.max(10, Math.round(o.seg * k)) }; return f.apply(b, a); }; }
+  fn(); for (const m of [...M, 'box']) delete b[m];
+}
+/* dry stone wall along points on the ground, `n` courses */
+function drystone(b, pts, y, n, seed = 0) {
+  const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); const len = L.at(-1);
+  const at = d => { let i = 1; while (i < L.length - 1 && L[i] < d) i++; const u = (d - L[i - 1]) / (L[i] - L[i - 1]), p = pts[i - 1], q = pts[i]; return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, Math.atan2(q[0] - p[0], q[1] - p[1]) - HP]; };
+  for (let j = 0; j < n; j++) { const m = Math.round(len / .4) - (j % 2); for (let i = 0; i < m; i++) { const u = (i * 37 + j * 17 + seed * 5) % 11 / 11, [x, z, a] = at((i + .5) * len / m); b.at(x, y + .02 + j * .165, z, a + (u - .5) * .16, () => chunk(b, [-1, 1].flatMap(e => [[e * (.19 + u * .04), 0, -.14], [e * (.2 - u * .03), 0, .14], [e * (.17 + u * .03), .16 + u * .03, -.12], [e * .17, .17 - u * .02, .11]]), DRY[(i * 3 + j) % 4], .02)); } }
+}
 export function ukCommando(b) {
-  const k = .5, y = .05; pad(b, 1.86, 0x7a7458, 0x66603f, { seed: 14 });
-  bank(b, 1.62, 1.84, 2.34, a => .34 * smooth(2.75, 2.4, Math.abs(a)), TURF, { st: .24 });
-  /* dry stone wall in three rough courses, higher on the weather side */
-  for (let j = 0; j < 3; j++) { const n = 23 - j; for (let i = 0; i < n; i++) { const a = -2.5 + (i + .5 + (j % 2) * .4) * 5.0 / n, u = (i * 37 + j * 17) % 11 / 11, w = .36 + u * .12; if (j === 2 && Math.abs(a) < .75) continue; b.at(Math.sin(a) * (1.7 + u * .03), y + .02 + j * .175, Math.cos(a) * (1.7 + u * .03), a + (u - .5) * .14, () => chunk(b, [[-w / 2, 0, .13], [w / 2, .01, .13], [-w / 2 + .02, .17, .1], [w / 2 - .03, .185, .11], [-w / 2, 0, -.12], [w / 2, 0, -.12], [-w / 2 + .03, .18, -.1], [w / 2 - .02, .165, -.1]], DRY[(i * 5 + j * 3) % 4], .03, { rough: 1, rz: (u - .5) * .08 })); } }
-  stand(b, y, k, 0, q => lightgun(q, { tube: 1 }), { grime: .3 });
-  /* poncho shelter in the lee of the wall, ready rounds, charge boxes, jerrycans */
-  b.at(-1.3, y, -1.36, .75, () => { chunk(b, [[-.5, .62, -.24], [.5, .62, -.24], [-.52, .06, .36], [.52, .06, .36], [-.5, .59, -.24], [.5, .59, -.24], [-.52, .03, .36], [.52, .03, .36]], MTP[1], .004, { surf: 'fabric', rough: 1 }); for (const x of [-.48, .48]) b.cyl(.018, .62, x, .31, -.24, WOOD, { seg: 5 }); b.box(.62, .1, .26, 0, .06, -.02, 0x5c5a3c, { bevel: .03, surf: 'fabric' }); bx(b, .24, .2, .16, .3, .1, -.2, MTP[3], .03); });
-  for (const u of [-1.35, 1.35]) b.at(Math.sin(u) * 1.7, y + .565, Math.cos(u) * 1.7, u, () => { b.box(.44, .02, .34, 0, 0, 0, 't', { bevel: 0, surf: 'fabric' }); b.box(.44, .24, .02, 0, -.11, .165, 't', { bevel: 0, surf: 'fabric' }); });
-  b.at(1.34, y, -1.34, -.75, () => { b.box(.8, .05, .4, 0, .03, 0, WOOD, { bevel: 0 }); for (let i = 0; i < 10; i++) round(b, (i % 5 - 2) * .14, .055, i < 5 ? -.09 : .09, .4, OD, i % 4 ? 'm' : 0xc8b04a); });
-  b.at(1.42, y, -.86, .2, () => { bx(b, .3, .26, .3, 0, .13, 0, 0x4c5238, .02); b.box(.31, .04, .31, 0, .2, 0, 0xc9a93c, { bevel: 0 }); }); for (const x of [0, .15]) bx(b, .11, .28, .2, -1.45 + x, y + .14, -.8, 0x4e553c, .02);
-  b.part('turret'); const q = .56; hand(b, 'b_rifle', .44, y, -.42, 2.7, q, 2); hand(b, 'b_nlaw', -.4, y, -.6, .4, q, 1); hand(b, 'b_rifle', .16, y, -1.4, .1, q, 1); b.part('body');
-  whip(b, -1.62, .45, -.35, 1.1); b.at(1.72, .3, -.62, 0, () => flag(b, 1.5, .54)); b.meta.h = 2.6;
+  const k = .44, y = .05, X = .87, Z = -.04; pad(b, 2.12, 0x7a7458, 0x66603f, { seed: 14 });
+  bank(b, 1.98, 2.12, 2.6, a => .3 * smooth(1.5, 1.2, Math.abs(a)), TURF, { st: .24 });
+  /* one bay for each gun: a wall round the front, a low one between them */
+  drystone(b, Array.from({ length: 13 }, (_, i) => { const a = -1.32 + i * .22; return [Math.sin(a) * 1.96, Math.cos(a) * 1.93]; }), y, 2); drystone(b, [[-1.9, .5], [-1.66, 1.02], [-1.3, 1.46]], y + .33, 1, 3); drystone(b, [[1.3, 1.46], [1.66, 1.02], [1.9, .5]], y + .33, 1, 5); drystone(b, [[0, .72], [0, 1.86]], y, 2, 2);
+  /* the guns, each on its own platform, firing in turn */
+  const mz = ['', '2'].map((s, i) => { coarse(b, .62, () => stand(b, y, k, 0, q => lightgun(q, { tube: 1, s }), { x: i ? -X : X, z: Z, grime: .3 })); return b.meta.muzzle; }); [b.meta.muzzle, b.meta.muzzle2] = mz;
+  const q = .56, c = .085; b.part('turret'); hand(b, 'b_rifle', X + .4, y, Z - .36, 2.7, q, 2, c); hand(b, 'b_nlaw', X - .36, y, Z - .56, .4, q, 1, c); b.part('turret2'); hand(b, 'b_rifle', -X + .38, y, Z - .5, -.4, q, 1, c); hand(b, 'b_nlaw', -X - .36, y, Z - .34, 3.3, q, 2, c); b.part('body');
+  /* command post: ridge tent on a stone footing, its front open on a lit map table, a fly in the owner's colour */
+  const T = -1.02, B = -1.82, F = y + .34; drystone(b, [[T - .92, B + .44], [T + .92, B + .44]], y, 2, 4); drystone(b, [[T - .94, B - .42], [T - .94, B + .4]], y, 2, 6); drystone(b, [[T + .94, B + .4], [T + .94, B - .42]], y, 2, 7); b.box(1.8, .3, .8, T, y + .16, B, 0x7a7458, { rough: 1, bevel: 0 });
+  const w = .84, d = .4, top = .84, eave = .42; for (const s of [-1, 1]) { chunk(b, [[-w, top, 0], [w, top, 0], [-w, eave, s * d], [w, eave, s * d]].flatMap(p => [p, [p[0], p[1] - .025, p[2]]]).map(p => [p[0] + T, p[1] + F, p[2] + B]), MTP[s > 0 ? 0 : 1], .004, { surf: 'fabric', rough: 1 }); chunk(b, [[s * w, 0, -d], [s * w, 0, d], [s * w, eave, -d], [s * w, eave, d], [s * w, top - .02, 0]].flatMap(p => [p, [p[0] - s * .025, p[1], p[2]]]).map(p => [p[0] + T, p[1] + F, p[2] + B]), MTP[2], .004, { surf: 'fabric', rough: 1 }); }
+  chunk(b, [[-w, 0], [w, 0], [-w, eave], [w, eave]].flatMap(p => [[p[0] + T, p[1] + F, B - d], [p[0] + T, p[1] + F, B - d + .025]]), MTP[3], .004, { surf: 'fabric', rough: 1 });
+  for (const s of [-1, 1]) chunk(b, [[-.34, top + .02, 0], [.34, top + .02, 0], [-.34, eave + .1, s * .31], [.34, eave + .1, s * .31]].flatMap(p => [p, [p[0], p[1] - .02, p[2]]]).map(p => [p[0] + T, p[1] + F, p[2] + B]), 't', .004, { surf: 'fabric', rough: 1 });
+  for (const s of [-1, 0, 1]) b.cyl(.02, eave, T + s * w * .96, F + eave / 2, B + d, WOOD, { seg: 5 }); b.box(.8, .03, .34, T, F + .24, B + .02, 0x9b8a5f, { bevel: 0 }); b.box(.62, .006, .26, T, F + .26, B + .02, [0xe9e2c8, 0, 0, 0, .35, .9], { bevel: 0 }); for (const s of [-1, 1]) b.box(.03, .24, .3, T + s * .36, F + .12, B + .02, WOOD, { bevel: 0 }); bx(b, .2, .16, .14, T + .56, F + .1, B - .1, 0x4c5238, .015);
+  whip(b, T - .8, F + .3, B - .3, 1.5); whip(b, T + .74, F + .3, B - .34, 1.15);
+  /* net on poles over the ready rounds, its hem down behind */
+  const N = 1.12, C = -1.72, P = (u, v) => [N + u * 1.0 + .05 * Math.sin(v * 9), y + (v < .62 ? 1.08 - .1 * Math.cos(u * 5.2) - .16 * Math.abs(u) ** 3 - v * .22 : .94 - (v - .62) * 2.2 - .08 * Math.cos(u * 5.2)), C + .46 - v * 1.02 - .04 * Math.cos(u * 7)], V = [0, .32, .62, 1];
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { if (i === 3 && j === 0) continue; const u = -1 + i * .4; chunk(b, [P(u, V[j]), P(u + .4, V[j]), P(u, V[j + 1]), P(u + .4, V[j + 1])].flatMap(p => [p, [p[0], p[1] - .025, p[2]]]), CAMO, .004, { surf: 'fabric', rough: 1 }); }
+  for (const [u, v] of [[-.96, .02], [0, .02], [.96, .02], [-.96, .62], [.96, .62]]) { const p = P(u, v); b.cyl(.024, p[1] - y + .05, p[0], (p[1] + y) / 2, p[2], WOOD, { seg: 5 }); }
+  b.at(N - .3, y, C - .02, 0, () => { b.box(1.0, .05, .4, 0, .03, 0, WOOD, { bevel: 0 }); for (let i = 0; i < 12; i++) round(b, (i % 6 - 2.5) * .15, .055, i < 6 ? -.09 : .09, .4, OD, i % 4 ? 'm' : 0xc8b04a); }); b.at(N + .56, y, C, .15, () => { bx(b, .34, .26, .34, 0, .13, 0, 0x4c5238, .02); b.box(.35, .04, .35, 0, .2, 0, 0xc9a93c, { bevel: 0 }); bx(b, .3, .24, .3, .02, .38, 0, 0x555b3e, .02); });
+  b.at(.0, .3, -2.08, 0, () => flag(b, 1.5, .54)); b.meta.h = 2.6;
 }
