@@ -4960,6 +4960,7 @@ impl Game {
                 e.era_ready = tick + (secs * f64::from(TICKS_PER_SECOND)) as u64;
             }
         }
+        self.keep_station(&snapshot);
         for e in self.entities.values_mut() {
             if snapshot.get(&e.id).is_some_and(|s| s.x != e.x || s.z != e.z) {
                 e.still_since = tick;
