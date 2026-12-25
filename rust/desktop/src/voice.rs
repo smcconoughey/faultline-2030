@@ -27,7 +27,7 @@
 //! lines. `FL_VOICE_LOG=1` prints each line as it is spoken.
 
 use crate::{audio, cat, prefs, soundtrack, theme, Match, MsgKind};
-use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent, Order, TICKS_PER_SECOND};
+use faultline_core::{Command, Entity, EntityId, EntityKind, Faction, GameEvent, Order, TICKS_PER_SECOND};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
