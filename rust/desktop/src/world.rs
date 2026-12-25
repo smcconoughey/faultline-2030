@@ -1687,6 +1687,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
             "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
+            "quad" => {
+                let up = faultline_core::quad_up(e, g.tick);
+                let k = up * up * (3.0 - 2.0 * up);
+                let bob = Vec3::new((time * 0.7 + e.id as f32).sin() * 0.5, 7.5 + (time * 1.1).sin() * 0.25, 2.5);
+                (k > 0.0).then(|| Mat4::from_translation(bob * k))
+            }
             _ => crate::rotor::turn(name, spin.turned),
         });
         if spin.k > 0.0 {
@@ -1975,7 +1981,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             let (x, z) = (p.x as f32 / 1000.0, p.z as f32 / 1000.0);
             let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z) + 0.02, z)) * Mat4::from_rotation_y((i as f32 * 1.7) % std::f32::consts::TAU);
-            push_model(&mut draws, &models.list[mi], base, mats.neutral(), |_| None);
+            // No two dumps came from the same depot, and they shrink as they are hauled off.
+            let mut inst = mats.neutral();
+            let k = i % 4;
+            inst.tint[..3].copy_from_slice(&[[1.0, 1.0, 1.0], [1.24, 1.08, 0.84], [0.86, 0.95, 1.08], [1.1, 0.98, 0.86]][k]);
+            let left = p.amount as f32 / 16000.0;
+            push_model(&mut draws, &models.list[mi], base * Mat4::from_scale(Vec3::splat([1.0, 0.92, 1.06, 0.96][k])), inst, |name| {
+                let gone = match name { "s3" => 0.75, "s2" => 0.5, "s1" => 0.25, _ => -1.0 };
+                (left <= gone).then(|| Mat4::from_scale(Vec3::ZERO))
+            });
         }
     }
     // Supply crates: parachute while falling, a light beam once down.

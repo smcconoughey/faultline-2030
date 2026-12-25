@@ -233,6 +233,42 @@ pub(crate) struct HitMods {
     pub milli: i64,
     pub stun: u32,
     pub aps: bool,
+    /// Something active protection could stop at all.
+    pub guided: bool,
+}
+
+/// An escort whose active protection also covers the vehicles beside it
+/// (`guard` in data.js, metres).
+pub(crate) struct Guard {
+    id: EntityId,
+    owner: usize,
+    at: (i32, i32),
+    r: i64,
+}
+
+/// The guard that stops a guided hit on `t`: the first one near with its
+/// protection ready.
+pub(crate) fn guard_for(guards: &[Guard], t: &Entity, spent: &[EntityId]) -> Option<EntityId> {
+    if t.kind != EntityKind::Unit || t.spec.class == super::UnitClass::Infantry || super::airborne(t) {
+        return None;
+    }
+    guards
+        .iter()
+        .find(|g| g.owner == t.owner && g.id != t.id && !spent.contains(&g.id) && super::distance_sq(g.at.0, g.at.1, t.x, t.z) < g.r * g.r)
+        .map(|g| g.id)
+}
+
+impl Game {
+    pub(crate) fn aps_guards(&self) -> Vec<Guard> {
+        self.entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit && e.aps_ready <= self.tick && e.emp_ticks == 0 && e.inside.is_none())
+            .filter_map(|e| {
+                let r = unit_def(e)?["guard"].as_f64()?;
+                Some(Guard { id: e.id, owner: e.owner, at: (e.x, e.z), r: (r * 1000.0) as i64 })
+            })
+            .collect()
+    }
 }
 
 pub(crate) fn hit_mods(
@@ -280,6 +316,7 @@ pub(crate) fn hit_mods(
         milli: m,
         stun,
         aps,
+        guided: guided && !tandem,
     }
 }
 

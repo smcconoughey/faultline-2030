@@ -1380,7 +1380,18 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
         let Some(mi) = models.get(crate::boulders::id(p.x, p.z)) else { continue };
         let model = &models.list[mi];
         let rot = glam::Quat::from_rotation_y(p.rot) * glam::Quat::from_rotation_x(tilt_x) * glam::Quat::from_rotation_z(tilt_z);
-        let m = Mat4::from_scale_rotation_translation(Vec3::new(p.s, p.s * (0.85 + (i % 4) as f32 * 0.1), p.s), rot, Vec3::new(p.x, p.y - 0.25, p.z));
+        // On a cliff face it would hang in the air: it has rolled to the foot.
+        let mut at = Vec3::new(p.x, p.y, p.z);
+        for _ in 0..12 {
+            let (dx, dz) = ((w.height(at.x + 1.0, at.z) - w.height(at.x - 1.0, at.z)) * 0.5, (w.height(at.x, at.z + 1.0) - w.height(at.x, at.z - 1.0)) * 0.5);
+            let l = dx.hypot(dz);
+            let (x, z) = (at.x - dx / l.max(0.01) * 0.8, at.z - dz / l.max(0.01) * 0.8);
+            if l < 0.55 || w.height(x, z) < 0.7 {
+                break;
+            }
+            at = Vec3::new(x, w.height(x, z), z);
+        }
+        let m = Mat4::from_scale_rotation_translation(Vec3::new(p.s, p.s * (0.85 + (i % 4) as f32 * 0.1), p.s), rot, at - Vec3::Y * 0.25);
         for k in 0..model.parts.len() {
             let mut inst = Inst::new(m);
             // mode 3.0 + dust.w = 0.0 -> map boulders gather winter snow / desert sand seamlessly.
