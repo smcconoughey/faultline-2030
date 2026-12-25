@@ -488,10 +488,10 @@ struct Score {
 
 fn score(t: Track) -> Score {
     let (gain, rise, fall, overlap) = match t {
-        Track::Menu => (0.5, 4.0, 4.0, None),
+        Track::Menu => (0.7, 4.0, 4.0, None),
         Track::Ambient => (1.0, 8.0, 8.0, Some(2.6)),
-        Track::Calm | Track::Tension | Track::Battle => (0.55, EASE, EASE, None),
-        Track::Victory | Track::Defeat => (0.7, 0.0, 0.0, None),
+        Track::Calm | Track::Tension | Track::Battle => (0.78, EASE, EASE, None),
+        Track::Victory | Track::Defeat => (0.99, 0.0, 0.0, None),
     };
     Score {
         gain,

@@ -155,7 +155,12 @@ def thirds(x):
     return np.array([10 * np.log10(at(k * 2 ** (1 / 6)) - at(k * 2 ** (-1 / 6)) + 1e-12) for k in SHAPE])
 
 
-def finish(x, lufs, much=0.6, dense=1.0, shape=(), form=None, top=0.89, most=5.0):
+# The files stay 4 dB under full scale, because Vorbis adds up to 2.5 dB to a
+# peak; the mixer brings the level back.
+TOP = 0.63
+
+
+def finish(x, lufs, much=0.6, dense=1.0, shape=(), form=None, top=TOP, most=5.0):
     """Mastering: the balance goes `much` of the way to SHAPE (each of
     `shape` adds to that), the bottom is held level and mono, then glue, a parallel
     squeeze, soft clipping and a limiter. `dense` is how hard it is pushed,
@@ -179,6 +184,24 @@ def finish(x, lufs, much=0.6, dense=1.0, shape=(), form=None, top=0.89, most=5.0
     x = E.press(x, 0.45 * dense, -8, 6, 0.006, 0.08)
     if form is not None:
         x = x * form[:, None]
+    return level(weight(x), lufs, top)
+
+
+def weight(x, up=3.5, room=-3.5, over=0.5):
+    """More weight at the same loudness: kick, boots and bass come up between
+    45 and 110 Hz, the low mids where the guitars sit make room for it, and
+    the bottom gets overtones up to 240 Hz for speakers that have no bottom."""
+    lo = E.under(x, 110).mean(1)
+    r = np.sqrt((lo ** 2).mean()) * 1.5 + 1e-9
+    h = np.tanh(lo / r + 0.35) * r
+    h = E.ring(h, lambda f: 1 / (1 + (105 / f) ** 8) / (1 + (f / 230) ** 6))
+    p = ((30, -2), (42, 0.6 * up), (52, up), (95, up), (125, 0.3 * up), (165, 0), (220, 0.8 * room), (300, room), (400, 0.6 * room), (560, 0))
+    x = E.ring(x, lambda f: 10 ** (np.interp(np.log(f), np.log([q[0] for q in p]), [q[1] for q in p]) / 20))
+    return x + (over * h)[:, None].astype(np.float32)
+
+
+def level(x, lufs, top=TOP):
+    """To the loudness it is played at, soft clipping and a limiter."""
     for _ in range(3):
         x = x * np.float32(db(lufs - E.loud(x)))
         x = clip(x, top * 0.98, 0.72)
