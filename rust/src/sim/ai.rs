@@ -1167,6 +1167,7 @@ impl Game {
                 }
             }
             let mut want: Option<String> = None;
+            let mut post: Option<(f64, f64)> = None;
             if has("hq") == 0 {
                 want = Some("hq".into());
             } else if uses_power
@@ -1182,6 +1183,11 @@ impl Game {
                     }
                     None => want = Some("power".into()),
                 }
+            }
+            // Another depot for an army that has outgrown those there are,
+            // inside the base and not out at some pile.
+            if want.is_none() && level > 0 && bulk >= 8 && t > 200.0 && fits("depot") && self.short_of_depots(owner, has("depot")) && !sites.iter().any(|s| s.role == "depot") {
+                (want, post) = (Some("depot".into()), Some(base));
             }
             // Spare power and cash go into a bigger data center.
             if robots && credits > 4200 && spare >= 8 {
@@ -1270,7 +1276,6 @@ impl Game {
                 want = Some("super".into());
             }
             // With a full purse, a gun at each site it holds away from home.
-            let mut post: Option<(f64, f64)> = None;
             if want.is_none() && sharp && credits > FLUSH && t > 300.0 && has("turret") < 16 && fits("turret") {
                 let held = self.objectives.iter().filter(|o| o.owner == Some(owner)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0));
                 let safe = |p: (f64, f64)| !self.entities.values().any(|e| self.players[e.owner].team != team && e.spec.damage > 0 && dist(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, p.0, p.1) < 50.0 && self.sees(team, e));
@@ -1371,7 +1376,7 @@ impl Game {
                         let mut spot = None;
                         let kept = a.runway.iter().copied().find(|&(x, z, _)| role == "airfield" && self.explored(team, x, z));
                         let strips: &[Footprint] = if role == "airfield" { &[] } else { &strips };
-                        if role == "depot" {
+                        if role == "depot" && post.is_none() {
                             let depots: Vec<(f64, f64)> = buildings
                                 .iter()
                                 .filter(|b| b.role == "depot")

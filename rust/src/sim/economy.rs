@@ -193,6 +193,14 @@ impl Game {
         p.strain.acc -= (p.strain.acc / 1000) * 1000;
     }
 
+    /// Whether a bot does well to put up another depot. An army far past what
+    /// they carry costs it a third of its income and halves production, so one
+    /// more pays for itself in minutes.
+    pub(super) fn short_of_depots(&self, owner: usize, depots: usize) -> bool {
+        let minutes = (self.tick / (60 * u64::from(TICKS_PER_SECOND))) as usize;
+        self.players[owner].strain.over > 3_000 && depots < (1 + minutes * 5 / 8).min(7)
+    }
+
     /// Whether the match was decided by the strategic points meter rather
     /// than by knocking every other team out.
     pub fn won_on_points(&self) -> bool {
