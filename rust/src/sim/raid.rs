@@ -469,9 +469,10 @@ impl Game {
                 back.push(e.id);
             }
         }
-        // One by one: a group would line up over more ground than the ladder reaches.
+        // One by one: a group would line up over more ground than the ladder
+        // reaches. Through `command` it would count as the player's doing.
         for id in back {
-            self.command(r.owner, Command::Move { ids: vec![id], x: at.0, z: at.1 }).ok();
+            self.take_order(r.owner, Command::Move { ids: vec![id], x: at.0, z: at.1 }).ok();
         }
     }
 
