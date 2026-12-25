@@ -252,7 +252,7 @@ pub fn show(m: &mut Match, k: usize) {
                 let g = m.src.game_mut();
                 let done = if w == "raided" {
                     let p = &mut g.players[foe];
-                    p.rank = p.rank.max(1);
+                    p.rank = p.rank.max(5);
                     p.researched_powers.insert(what.to_owned(), true);
                     p.powers.iter_mut().filter(|s| s.id == what).for_each(|s| s.left = 0);
                     g.command(foe, faultline_core::Command::ActivatePower { power_id: what.to_owned(), x, z })
@@ -337,7 +337,7 @@ pub fn show(m: &mut Match, k: usize) {
                 let me = m.me;
                 let g = m.src.game_mut();
                 let p = &mut g.players[me];
-                p.rank = p.rank.max(1);
+                p.rank = p.rank.max(5);
                 let Some(s) = p.powers.iter_mut().find(|s| arg.is_empty() || s.id == arg) else { continue };
                 s.left = 0;
                 let id = s.id.clone();
