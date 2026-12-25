@@ -191,7 +191,9 @@ impl Staging {
                 let out = if (k + (now * 11.0) as usize) % 2 == 0 { side } else { -side };
                 let j = way * 0.5 + out * fx.rnd(6.0, 13.0) + Vec3::Y * fx.rnd(-1.0, 3.5);
                 let l = fx.rnd(1.0, 1.7);
-                fx.emit(Kind::Glow, p, j, l, 1.0, 0.45, [2.4, 1.9, 1.3], 1.0, -7.0, 0.8);
+                // A white-hot point in its own glare.
+                fx.emit(Kind::Glow, p, j, l, 0.5, 0.3, [4.2, 3.6, 2.8], 1.0, -7.0, 0.8);
+                fx.emit(Kind::Glow, p, j, l, 3.0, 1.6, [1.5, 1.0, 0.55], 0.5, -7.0, 0.8);
                 fx.smoke(p, j * 0.85, l * 1.7, 0.3, 1.7, [0.9, 0.9, 0.9], 0.42, -4.5, 1.0);
             }
             if night > 0.0 {
