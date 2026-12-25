@@ -61,8 +61,7 @@ function boot(b, J, n, o, s, ao) {
 }
 
 /* narrow band of worn cloth in the side's colour, laid on field f round the axis from a to c */
-// A trace of light in it: the game chips side paint to bare steel on tight curves, and this is cloth.
-const SIDE = [1, 0, 0, .014];
+const SIDE = [1, 0, 0, 0];
 function tape(b, f, a, c, cap = .09) {
   const d = unit(sub(c, a)), u = unit(cross(Math.abs(d[1]) > .9 ? [0, 0, 1] : [0, 1, 0], d)), v = cross(d, u), n = 16, P = [], N = [], I = [];
   for (const [t, e] of [[0, -.003], [.08, .005], [.92, .005], [1, -.003]]) for (let i = 0; i < n; i++) { const g = i / n * TAU, m = add([u[0] * Math.cos(g), u[1] * Math.cos(g), u[2] * Math.cos(g)], v, Math.sin(g)), q = mid(a, c, t + .12 * Math.sin(g * 2 + 1)), h = leave(f, q, m, cap); P.push(add(h.p, m, e)); N.push(unit(add(m, d, t ? (t === 1 ? .7 : 0) : -.7))); }
