@@ -535,7 +535,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         GameEvent::RankUp { owner, rank } => {
             if mine(owner) {
                 let slot = m.me_player().powers.get(rank as usize).map(|s| s.id.clone()).unwrap_or_default();
-                let p = cat::power(&slot);
+                let p = m.game().power_card(m.me, &slot);
                 let pname = p.map_or("", |p| cat::s(p, "name")).to_owned();
                 let bname = cat::role_name_for(m.game(), m.me, p.map_or("", |p| cat::s(p, "bld")));
                 m.msg(&format!("Command rank {rank} reached. {pname} can be researched at the {bname}."), MsgKind::Good, None);
@@ -547,7 +547,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                     let n = cat::upgrade(&id).map_or(id.as_str(), |u| cat::s(u, "name")).to_owned();
                     m.msg(&format!("{n} fitted to your forces."), MsgKind::Good, None);
                 } else {
-                    let n = cat::power(&id).map_or(id.as_str(), |u| cat::s(u, "name")).to_owned();
+                    let n = m.game().power_card(m.me, &id).map_or(id.as_str(), |u| cat::s(u, "name")).to_owned();
                     m.msg(&format!("{n} researched and ready."), MsgKind::Good, None);
                 }
             }
@@ -590,7 +590,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::PowerMarked { owner, power, mark } => {
             if mine(owner) {
-                let n = cat::power(&power).map_or(power.as_str(), |u| cat::s(u, "name")).to_owned();
+                let n = m.game().power_card(m.me, &power).map_or(power.as_str(), |u| cat::s(u, "name")).to_owned();
                 m.msg(&format!("{n} Mark {}.", if mark >= 3 { "III" } else { "II" }), MsgKind::Good, None);
             }
         }
@@ -776,7 +776,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
     if let Some(mode) = &m.mode {
         let (what, how) = match mode {
             Mode::Place { def, .. } => (format!("Place {}", cat::cat().building(def).map_or("", |d| cat::s(d, "name"))), "click where it goes"),
-            Mode::Power(id) => (cat::power(id).map_or("", |d| cat::s(d, "name")).to_owned(), "click the target"),
+            Mode::Power(id) => (m.game().power_card(m.me, id).map_or("", |d| cat::s(d, "name")).to_owned(), "click the target"),
             Mode::Guard => ("Guard area".into(), "click where"),
             Mode::Sweep => ("Sweep for mines".into(), "click an area"),
             Mode::Mission(doc) => (format!("{} zone", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")), "click where"),
@@ -1665,7 +1665,7 @@ pub fn arm_power(m: &mut Match, id: &str) {
         return;
     }
     if slot.left > 0 {
-        let n = cat::power(id).map_or(id, |p| cat::s(p, "name")).to_owned();
+        let n = g.power_card(m.me, id).map_or(id, |p| cat::s(p, "name")).to_owned();
         m.msg(&format!("{n} is not ready."), MsgKind::Warn, Some("pw"));
         return;
     }
@@ -1879,7 +1879,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             }
             // Research powers at this building.
             for s in &pl.powers {
-                let Some(p) = cat::power(&s.id) else { continue };
+                let Some(p) = g.power_card(me, &s.id) else { continue };
                 if p.get("gate").is_some() || cat::s(p, "bld") != role || pl.researched_powers.get(&s.id).copied().unwrap_or(false) {
                     continue;
                 }
@@ -1914,7 +1914,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             }
             // Power marks: Mark II and III for researched powers made here.
             for s in &pl.powers {
-                let Some(p) = cat::power(&s.id) else { continue };
+                let Some(p) = g.power_card(me, &s.id) else { continue };
                 let mk = s.mk.max(1);
                 if !p["mark"].as_f64().is_some_and(|v| v > 0.0)
                     || cat::s(p, "bld") != role
@@ -2601,7 +2601,7 @@ fn bottom_bar(
             let resp = ui.interact(r, ui.scope_id().with(("pw", i)), Sense::click());
             let (label, st) = power_state(m, s);
             let st = st.with(&label);
-            let name = cat::power(&s.id).map_or(s.id.as_str(), |d| cat::s(d, "name"));
+            let name = m.game().power_card(m.me, &s.id).map_or(s.id.as_str(), |d| cat::s(d, "name"));
             draw_power(p, &ctx, art, r, &s.id, name, i, st.locked, st.ready, st.armed, st.fresh, st.frac, st.label, resp.hovered(), acc);
             if resp.hovered() {
                 tip = Some((r, power_tip(m, i, s)));
@@ -2717,7 +2717,7 @@ fn power_state(m: &mut Match, s: &faultline_core::PowerSlot) -> (String, skin::P
 }
 
 fn power_tip(m: &Match, i: usize, s: &faultline_core::PowerSlot) -> Tip {
-    let pdef = cat::power(&s.id);
+    let pdef = m.src.game().power_card(m.me, &s.id);
     let cls = if pdef.is_some_and(|d| d.get("sw").is_some()) {
         "Superweapon"
     } else if pdef.is_some_and(|d| d.get("gate").is_some()) {
@@ -2781,7 +2781,7 @@ fn tray(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, sz: 
         m.hud.panels.push(hit);
         let resp = ui.interact(hit, ui.scope_id().with(("pw", i)), Sense::click());
         let (label, st) = power_state(m, slot);
-        let name = cat::power(&slot.id).map_or(slot.id.as_str(), |d| cat::s(d, "name"));
+        let name = m.game().power_card(m.me, &slot.id).map_or(slot.id.as_str(), |d| cat::s(d, "name"));
         s.power(p, art, r, &slot.id, name, i, &st.with(&label), resp.hovered(), resp.is_pointer_button_down_on(), acc);
         if resp.hovered() {
             tip = Some((hit, power_tip(m, i, slot)));
@@ -3343,7 +3343,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             chips.push(("On board".into(), format!("{} / {}", g.seats_used(o), seats)));
         }
         if let (Some(r), true) = (&o.research, o.owner == m.me) {
-            let n = if r.upgrade { cat::upgrade(&r.id).map_or("", |u| cat::s(u, "name")) } else { cat::power(&r.id).map_or("", |u| cat::s(u, "name")) };
+            let n = if r.upgrade { cat::upgrade(&r.id).map_or("", |u| cat::s(u, "name")) } else { g.power_card(m.me, &r.id).map_or("", |u| cat::s(u, "name")) };
             chips.push(("Researching".into(), format!("{}% {n}", ((1.0 - r.ticks_left as f32 / r.ticks_total.max(1) as f32) * 100.0) as i32)));
         }
         if let Some(c) = &o.construction {
