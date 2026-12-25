@@ -1053,12 +1053,13 @@ function clayAt(M, x, z) {
 }
 
 /* Towns in rows: a paved lot under every house, out to the street in front of it, and a pavement along the street from
-   the first house to the last. Between the blocks the ground stays open. Nothing is paved on the floor of a works. */
+   the first house to the last. Between the blocks the ground stays open. Nothing is paved on the floor of a works or up on
+   the rocks. */
 function pavings(M, site) {
   const { V, HALF, fPad, fRoad, civ, X, def } = M, streets = X.roads.filter(r => r.w >= 5.6), homes = civ.filter(c => c.type !== 'fort').concat(M.lots);
   for (let i = 0; i < V * V; i++) {
     const x = (i % V) * CS - HALF, z = Math.floor(i / V) * CS - HALF, inTown = X.towns.some(t => hyp(x - t[0], z - t[1]) < t[2] + 10);
-    if (def.works?.some(w => hyp(x - w[0], z - w[1]) < w[2])) { fPad[i] = 0; continue; }
+    if ([...def.works || [], ...def.crags || []].some(w => hyp(x - w[0], z - w[1]) < w[2])) { fPad[i] = 0; continue; }
     let k = sstep(.28, .6, inTown ? site[i] : fPad[i]);
     let kerb = null;
     if (k < 1) for (const c of homes) {

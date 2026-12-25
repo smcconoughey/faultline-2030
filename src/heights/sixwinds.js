@@ -6,8 +6,16 @@ const STEPPE = 6, CROWN = 12;
 const at = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a))]; };
 const round = (r, n) => Array.from({ length: n + 1 }, (_, i) => at(r, i * 360 / n));
 
+/* Two houses together on every second main road, at the edge of the Crown's flat top; the rest of it is open rock. */
+const SIZE = { house: [6, 6], house2: [6, 8], shop: [8, 6] };
+const lots = [['house2', 'shop'], ['shop', 'house'], ['house', 'house2']].flatMap((row, k) => row.map((type, n) => {
+  const a = k * 120 * Math.PI / 180, [w, d] = SIZE[type], x = 7.5 + d / 2, z = -30 - n * 9.5;
+  return { type, x: x * Math.cos(a) - z * Math.sin(a), z: x * Math.sin(a) + z * Math.cos(a), rot: a + Math.PI / 2, w, d };
+}));
+
 export const SIXWINDS = {
   id: 'sixwinds', name: 'Six Winds', players: 6, N: 240, biome: 'steppe', sym: 6, seed: 67, table: STEPPE, dry: 1.1, rows: 9, joints: true,
+  crags: [[0, 0, 78]], lots,
   homes: { at: [[31, -170, 2.4]], kinds: ['elevator', 'watertower', 'plane', 'cooler', 'memorial', 'dish'] },
   desc: 'Six camps on the open steppe round a sunken ring. On the table mountain in the middle stands the only refinery, and the main road from every base runs straight up to it. In a wooded ravine between every two neighbours lies an oil derrick that both can reach.',
   sector: {
@@ -27,9 +35,8 @@ export const SIXWINDS = {
       { pts: [[-31, -137], [-27, -141], [-1, -141]], w: 3.6 }, { pts: [[-71, -147], [-75, -127]], w: 3.6 }, { pts: [[35, -145], [1, -143]], w: 3.6 },
       { pts: [[35, -145], [39, -149], [53, -149], [71, -131], [73, -125]], w: 3.6 },
       { pts: [[-73, -127], [-59, -143], [-31, -137]], w: 3.6 },
-      { pts: [[0, -188], [0, -13]], w: 7 },
-      { pts: [0, 10, 20, 30, 40, 50, 60].map(d => at(90, d)), w: 6 },
-      { pts: [0, 15, 30, 45, 60].map(d => at(32, d)), w: 6 },
+      { pts: [[0, -188], [0, 0]], w: 7 },
+      { pts: [0, 10, 20, 30, 40, 50, 60].map(d => at(90, d)), w: 5 },
       { pts: [[0, -188], at(190, 15), at(198, 30), at(190, 45), at(188, 60)], w: 5 },
       { pts: [at(90, 30), at(124, 31), at(148, 29)], w: 4.5 },
       { pts: [[0, -188], [16, -199], [28, -207], [38, -205], at(206, 14)], w: 3.6 }, { pts: [[0, -188], [-16, -199], [-28, -207], [-38, -205], at(206, -14)], w: 3.6 },
@@ -44,7 +51,7 @@ export const SIXWINDS = {
   center: {
     plateaus: [[0, 0, 80, 80, CROWN]],
     valleys: [{ pts: round(92, 48), w: 52, h: 0 }],
-    towns: [[0, 0, 46, 36]],
+    towns: [[0, 0, 46, 0]],
     refineries: [[0, 0]],
   },
 };

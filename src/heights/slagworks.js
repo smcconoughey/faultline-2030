@@ -12,10 +12,10 @@ const facing = deg => (deg + 90) * Math.PI / 180;
    [kind, metres along the road, metres beside it, quarter turns, look], for the two roads a block lies on. */
 const SIZE = { warehouse: [10, 14], containers: [8, 14], tank: [8, 8], silo: [4, 4], station: [10, 8], ruin: [8, 8] };
 const BLOCKS = [
-  [[['warehouse', 31, 12, 0, 1932], ['silo', 41, 9.5, 0, 8589], ['warehouse', 43, 22, 1, 5955]], [['containers', 29, 11.5, 0, 3562], ['station', 43, 12, 0, 9329], ['tank', 39, 23, 0, 3718]]],
-  [[['station', 28, 12, 0, 1193], ['tank', 39, 12, 0, 1725], ['warehouse', 43, 24, 0, 1108]], [['warehouse', 31, 12.5, 0, 552], ['ruin', 44, 12, 0, 7807], ['tank', 39, 23, 0, 2564], ['tank', 49, 23, 0, 7117]]],
-  [[['containers', 29, 11.5, 0, 1553], ['warehouse', 43, 14, 1, 4560], ['ruin', 39, 26, 0, 2337]], [['containers', 29, 11.5, 0, 5520], ['station', 43, 12, 0, 2936], ['warehouse', 44, 24, 0, 6778], ['tank', 53, 12, 0, 2319]]],
-  [[['warehouse', 31, 12, 0, 6144], ['station', 44, 12, 0, 3187], ['tank', 39, 23, 0, 3224], ['tank', 49, 23, 0, 1852]], [['warehouse', 31, 12.5, 0, 1360], ['tank', 43.5, 12, 0, 9571], ['silo', 36, 21, 0, 8450], ['containers', 46, 23, 0, 7566]]],
+  [[['warehouse', 31, 12, 0, 1932], ['silo', 41, 9.5, 0, 8589], ['warehouse', 43, 22, 1, 5955]], [['containers', 29, 11.5, 0, 3562], ['station', 43, 12, 3, 9329], ['tank', 39, 23, 0, 3718]]],
+  [[['station', 28, 12, 1, 1193], ['tank', 39, 12, 0, 1725], ['warehouse', 43, 24, 0, 1108]], [['warehouse', 31, 12.5, 0, 552], ['ruin', 44, 12, 0, 7807], ['tank', 39, 23, 0, 2564], ['tank', 49, 23, 0, 7117]]],
+  [[['containers', 29, 11.5, 0, 1553], ['warehouse', 43, 14, 1, 4560], ['ruin', 39, 26, 0, 2337]], [['containers', 29, 11.5, 0, 5520], ['station', 43, 12, 3, 2936], ['warehouse', 44, 24, 0, 6778], ['tank', 53, 12, 0, 2319]]],
+  [[['warehouse', 31, 12, 0, 6144], ['station', 44, 12, 1, 3187], ['tank', 39, 23, 0, 3224], ['tank', 49, 23, 0, 1852]], [['warehouse', 31, 12.5, 0, 1360], ['tank', 43.5, 12, 0, 9571], ['silo', 36, 21, 0, 8450], ['containers', 46, 23, 0, 7566]]],
 ];
 const lots = BLOCKS.flatMap((two, k) => two.flatMap((row, side) => row.map(([type, s, o, q, seed]) => {
   const a = k * Math.PI / 2, [x, z] = side ? [s, -o] : [o, -s], [w, d] = SIZE[type];
