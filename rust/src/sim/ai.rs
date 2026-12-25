@@ -784,7 +784,7 @@ impl Game {
     }
 
     /// Where player `q` started (JS `pl.sx, pl.sz`), map units.
-    fn bot_start(&self, q: usize) -> Option<(f64, f64)> {
+    pub(super) fn bot_start(&self, q: usize) -> Option<(f64, f64)> {
         self.starts
             .get(q)
             .map(|&(x, z)| (f64::from(x) / 1000.0, f64::from(z) / 1000.0))
@@ -2189,6 +2189,13 @@ impl Game {
                 let _ = self.command(owner, Command::Attack { ids: ready, target });
             }
         }
+        // Between two waves the others help where a site is fought over.
+        if drilled && a.target.is_none() {
+            let ready: Vec<EntityId> = jets.iter().filter(|j| j.parked && j.armed_full && !j.hunts() && !j.flag("aloft")).map(|j| j.id).take(3).collect();
+            if let Some(target) = (!ready.is_empty()).then(|| self.site_prey(owner, a, t)).flatten() {
+                let _ = self.command(owner, Command::Attack { ids: ready, target });
+            }
+        }
         // Big bombers go out on their own as soon as they are loaded: power
         // and air defence first, the nearest of what is worth the trip.
         if let Some(j) = jets.iter().find(|j| j.flag("aloft") && j.parked && j.armed_full) {
@@ -3059,7 +3066,7 @@ impl Game {
 }
 
 /// How much more this general gets out of a unit than others would.
-fn general_edge(general: &str, def: &Value) -> f64 {
+pub(super) fn general_edge(general: &str, def: &Value) -> f64 {
     let of = |k: &str| super::powers::general_mod(general, k, def, None);
     of("dmg") * of("hp") * of("range") / (of("cost") * of("time"))
 }
