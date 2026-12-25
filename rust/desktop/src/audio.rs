@@ -608,7 +608,8 @@ impl Bank {
     /// Decode take `i` if nobody has.
     fn load(&self, i: usize) {
         if self.takes[i].get().is_none() {
-            if let Some(t) = ogg_tune(files::EFFECTS[i].1) {
+            let (name, b) = files::EFFECTS[i];
+            if let Some(t) = ogg_tune(crate::tour::asset(&format!("fx/{name}.ogg"), b)) {
                 let _ = self.takes[i].set(Arc::new(Take { pcm: t.pcm, ch: t.ch, rate: t.rate }));
             }
         }
@@ -694,7 +695,7 @@ fn ogg_tune(b: &[u8]) -> Option<Tune> {
 
 fn load_tune(name: &str) -> Option<Arc<Tune>> {
     let (_, b) = files::MUSIC.iter().find(|(n, _)| *n == name)?;
-    ogg_tune(b).map(Arc::new)
+    ogg_tune(crate::tour::asset(&format!("{name}.ogg"), b)).map(Arc::new)
 }
 
 /// Decodes what the mixer has been told to have ready, on a thread of its
