@@ -375,11 +375,11 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 let (x, z) = f.point(u, v);
                 let r = hash(x, z, 971);
                 match f.crop {
-                    Crop::Grain if r < 0.93 => put("env:crop", x, z, Vec3::new(1.0, 0.8 + vnoise(x / 6.0, z / 6.0, 972) * 0.4, 1.0), yaw, [1.0; 4], [0.95 + r * 0.12, 0.95 + r * 0.1, 0.92, 2.0]),
-                    Crop::Greens if r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.75 + r * 0.4, 1.0), yaw, [1.0; 4], leafy(x, z)),
-                    Crop::Rape if r < 0.97 => put("env:greens", x, z, Vec3::new(1.0, 1.1 + r * 0.4, 1.0), yaw, [1.0; 4], [3.3 + r * 0.4, 2.5 + r * 0.3, 0.35, 2.0]),
-                    Crop::Corn if r < 0.97 => put("env:crop", x, z, Vec3::new(1.0, 1.5 + vnoise(x / 6.0, z / 6.0, 972) * 0.35, 1.0), yaw, [1.0; 4], [0.36 + r * 0.06, 0.62 + r * 0.08, 0.3, 2.0]),
-                    Crop::Flax if r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.7 + r * 0.3, 1.0), yaw, [1.0; 4], [1.1 + r * 0.2, 1.2 + r * 0.2, 2.6, 2.0]),
+                    Crop::Grain if !f.closed || r < 0.93 => put("env:crop", x, z, Vec3::new(1.0, 0.8 + vnoise(x / 6.0, z / 6.0, 972) * 0.4, 1.0), yaw, [1.0; 4], [0.95 + r * 0.12, 0.95 + r * 0.1, 0.92, 2.0]),
+                    Crop::Greens if !f.closed || r < 0.95 => put("env:greens", x, z, Vec3::new(1.0, 0.75 + r * 0.4, 1.0), yaw, [1.0; 4], leafy(x, z)),
+                    Crop::Rape => put("env:rape", x, z, Vec3::new(1.0, 0.9 + vnoise(x / 6.0, z / 6.0, 972) * 0.3, 1.0), yaw, [1.0; 4], [1.5 + r * 0.2, 1.3 + r * 0.15, 0.8, 2.0]),
+                    Crop::Corn => put("env:crop", x, z, Vec3::new(1.0, 1.5 + vnoise(x / 6.0, z / 6.0, 972) * 0.35, 1.0), yaw, [1.0; 4], [0.36 + r * 0.06, 0.62 + r * 0.08, 0.3, 2.0]),
+                    Crop::Flax => put("env:flax", x, z, Vec3::new(1.0, 0.75 + vnoise(x / 6.0, z / 6.0, 972) * 0.25, 1.0), yaw, [1.0; 4], [1.2 + r * 0.15, 1.2 + r * 0.15, 2.1, 2.0]),
                     Crop::Stubble if r < if f.closed { 0.16 } else { 0.09 } => put("env:bale", x + r * 4.0, z, Vec3::ONE, yaw + r * 30.0, solid, [0.0; 4]),
                     _ => {}
                 }

@@ -929,7 +929,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 Crop::Stubble => mix3([1.05, 0.95, 0.74], [1.4, 1.26, 0.95], row),
                 Crop::Plough => mix3([0.42, 0.36, 0.31], [0.78, 0.68, 0.58], row),
                 Crop::Rape => mix3([0.8, 0.74, 0.36], [1.3, 1.15, 0.45], row),
-                Crop::Corn => mix3([0.42, 0.44, 0.3], [0.7, 0.72, 0.46], row),
+                Crop::Corn => mix3([0.6, 0.6, 0.4], [0.86, 0.88, 0.56], row),
                 Crop::Flax => mix3([0.6, 0.64, 0.7], [0.86, 0.92, 1.05], row),
             };
             c = mix3(c, t, k * 0.9);
