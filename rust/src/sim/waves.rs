@@ -581,6 +581,7 @@ impl Game {
         a.raid_next = t + way + every * (0.8 + self.bot_random() * 0.4);
         a.raid_until = t + way + if two || t > super::threat::late(level) { 60.0 } else { 35.0 };
         a.raid_at = Some(p);
+        self.players[foe].called_at = self.tick;
         a.raid_foe = Some(foe);
         a.front = two.then(|| fast.iter().map(|e| e.cost()).sum());
         a.raid_score = self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0);

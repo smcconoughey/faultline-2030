@@ -283,6 +283,9 @@ pub struct BotMemory {
     /// Due to set out for a person's base any moment.
     #[serde(default)]
     pub calling: bool,
+    /// What it could send right now.
+    #[serde(default)]
+    pub spare: f64,
     /// The enemy the wave was after is out.
     #[serde(default)]
     pub won: bool,
@@ -1997,6 +2000,7 @@ impl Game {
         let foe = call.filter(|c| c.2 >= 0.0).map_or(a.foe.unwrap_or(foe), |c| c.0);
         let ending = a.prey == Some(foe);
         a.calling = call.is_some();
+        a.spare = if attackers.is_empty() { defence_value * 0.75 } else { 0.0 };
         a.next_size = call.map_or_else(|| self.bot_match(a, foe) * 0.4, |c| c.1);
         // Early attacks break something at the edge of a base and go home.
         let phase = super::threat::phase(level, t);
@@ -2035,11 +2039,18 @@ impl Game {
             });
             strike.drain(..from.unwrap_or(0));
         };
-        let go = if let Some((_, most, over)) = call {
-            // The longer it has been due, the fewer have to do.
+        let mut aim = None;
+        let go = if let Some((_, most, over, pal)) = call {
+            // Decided here by what stands there: enough of us for the base, or
+            // after a while of waiting something weaker further out.
             trim(&mut strike, most);
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-            over >= 0.0 && t - a.danger_at > 3.0 && strike.len() >= 2 && force > most * (0.85 - over / 120.0).max(0.35)
+            // Somebody else comes along where one alone is too weak.
+            let enough = force > most * 0.8 || over > 6.0 && force > most * 0.4 && force + pal * 0.8 > most * 0.9;
+            if over >= 0.0 {
+                aim = self.soft_spot(foe, gather, (!enough).then_some(force));
+            }
+            over >= 0.0 && t - a.danger_at > 3.0 && strike.len() >= 2 && aim.is_some() && (enough || over > 45.0 && force > 1000.0)
         } else if ending {
             strike.len() >= 4 && self.tick % 60 < 15
         } else if drilled && !late && self.players[foe].bot.is_none() {
@@ -2107,7 +2118,7 @@ impl Game {
             a.call = Some(foe);
             a.foe = Some(foe);
             a.foe_at = t;
-            a.goal = self.soft_spot(foe, gather);
+            a.goal = aim;
             self.players[foe].called_at = self.tick;
             self.players[foe].calls += 1;
         }

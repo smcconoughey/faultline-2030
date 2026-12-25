@@ -215,13 +215,14 @@ impl Game {
     /// Whose turn it is to visit a person's base, and how strong at most: until
     /// the finish somebody comes every two minutes or so, with less than what
     /// stands there to meet him, a little more each time. The nearest goes, the
-    /// next one if he can't. The last number is how long it has been due.
-    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, able: f64, t: f64) -> Option<(usize, f64, f64)> {
+    /// next one if he can't. Then how long it has been due, and what somebody
+    /// else could add who is free as well.
+    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, able: f64, t: f64) -> Option<(usize, f64, f64, f64)> {
         if level < 2 || t > late(level) {
             return None;
         }
         let sec = |tick: u64| tick as f64 / f64::from(TICKS_PER_SECOND);
-        let mut best: Option<(usize, f64, f64)> = None;
+        let mut best: Option<(usize, f64, f64, f64)> = None;
         for (&q, &home) in homes.iter().filter(|h| self.players[*h.0].bot.is_none()) {
             let p = &self.players[q];
             let others = || self.bots.iter().filter(|&(&o, _)| o != owner && self.players[o].team != p.team && !self.players[o].defeated && self.players[o].bot.is_some_and(|l| l >= 2));
@@ -255,37 +256,43 @@ impl Game {
                     there += if gap(at(e), home) < 75.0 { force(e) } else { 0.0 };
                 }
             }
-            let share = (0.6 + 0.1 * f64::from(p.calls)).min(0.9);
+            let share = (0.7 + 0.07 * f64::from(p.calls)).min(0.9);
             let most = ((there + guns * 0.3).max(whole * 0.6) * share).max(1100.0);
             if there_too > most * 0.6 {
                 continue;
             }
             let most = most - there_too;
             // Too weak for it, and not for want of a minute: somebody else, later.
-            if over < 60.0 || able > most * 0.35 {
-                best = Some((q, most, over));
+            let pal = others().map(|o| o.1).filter(|b| out.is_empty() && b.call.is_none() && b.target.is_none() && t - b.danger_at > 10.0).map(|b| b.spare).fold(0.0, f64::max);
+            if over < 60.0 || able + pal > most * 0.5 {
+                best = Some((q, most, over, pal));
             }
         }
         best
     }
 
     /// Where a visit hurts and has a chance: the building with the fewest of
-    /// theirs about, not too far round, and not the headquarters.
-    pub(super) fn soft_spot(&self, foe: usize, from: P) -> Option<EntityId> {
+    /// theirs about, not too far round, and not the headquarters. With a small
+    /// group a truck will do or a pump, and only where `most` is too much for
+    /// whoever stands there.
+    pub(super) fn soft_spot(&self, foe: usize, from: P, most: Option<f64>) -> Option<EntityId> {
         let armed: Vec<(P, f64)> = self.entities.values().filter(|e| e.owner == foe && e.spec.damage > 0 && e.construction.is_none()).map(|e| (at(e), force(e) * if e.kind == EntityKind::Building { DUG_IN } else { 1.0 })).collect();
         self.entities
             .values()
-            .filter(|e| e.owner == foe && e.kind == EntityKind::Building && e.spec.damage <= 0 && e.spec.cost >= 300 && !civ::is_civ(e))
-            .filter(|e| abilities::unit_def(e).is_some_and(|d| d["role"] != "hq" && d["role"] != "derrick"))
-            .map(|e| (armed.iter().filter(|a| gap(a.0, at(e)) < 32.0).map(|a| a.1).sum::<f64>() / 100.0 + gap(from, at(e)) * 0.6, e.id))
+            .filter(|e| e.owner == foe && (e.kind == EntityKind::Building && e.spec.damage <= 0 && e.spec.cost >= 300 && !civ::is_civ(e) || most.is_some() && truck(e) && !self.trucks_safe(foe)))
+            .filter(|e| abilities::unit_def(e).is_some_and(|d| d["role"] != "hq" && (most.is_some() || d["role"] != "derrick")))
+            .map(|e| (e, armed.iter().filter(|a| gap(a.0, at(e)) < 32.0).map(|a| a.1).sum::<f64>()))
+            .filter(|(_, there)| most.is_none_or(|m| *there < m * 0.8))
+            .map(|(e, there)| (there / 100.0 + gap(from, at(e)) * 0.6 - if truck(e) { 25.0 } else { 0.0 }, e.id))
             .min_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)))
             .map(|b| b.1)
     }
 
-    /// Whether a raid may go to this player's now. A person gets a minute to
-    /// himself after an attack, and not two things at once.
+    /// Whether a raid may go to this player's now. All bots share one book for
+    /// a person: nothing sets out for him that would arrive with something else
+    /// or within a minute of it, and raids only fill a long gap between visits.
     pub(super) fn calm_at(&self, owner: usize, a: &BotMemory, q: usize, level: u8, t: f64) -> bool {
-        self.players[q].bot.is_some() || level < 2 || t > late(level) || t - self.players[q].door_at as f64 / f64::from(TICKS_PER_SECOND) > 60.0 && a.call != Some(q) && !self.bots.iter().any(|(&o, b)| o != owner && b.call == Some(q))
+        self.players[q].bot.is_some() || level < 2 || t > late(level) || t - self.players[q].door_at.max(self.players[q].called_at) as f64 / f64::from(TICKS_PER_SECOND) > 150.0 && t > FIRST_CALL + 60.0 && a.call != Some(q) && !self.bots.iter().any(|(&o, b)| o != owner && b.call == Some(q))
     }
 
     /// Somebody who is as good as beaten: less than a quarter of the strongest

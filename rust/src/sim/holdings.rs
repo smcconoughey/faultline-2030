@@ -129,9 +129,9 @@ impl Game {
             .map(|b| b.1)
     }
 
-    /// The sites a bot means to keep: the best of its own that lie nearer to
-    /// somebody else than its own back yard. A squad stands at each.
-    fn site_posts(&self, owner: usize, level: u8, base: P, t: f64) -> Vec<(u32, P)> {
+    /// The sites a bot stands guard at: the prize, and those of its own between
+    /// the bases that an enemy has been near a moment ago.
+    fn site_posts(&self, owner: usize, level: u8, a: &BotMemory, base: P, t: f64) -> Vec<(u32, P)> {
         let most = [0, 0, 5, 6][usize::from(level.min(3))];
         if most == 0 || t < 100.0 {
             return Vec::new();
@@ -143,6 +143,7 @@ impl Game {
             .objectives
             .iter()
             .filter(|o| o.owner == Some(owner))
+            .filter(|o| Some(o.id) == prize || a.claims.get(&o.id).is_some_and(|c| c.near_at > 0.0 && t - c.near_at < CALM))
             .map(|o| (o, spot(o), gap(spot(o), base)))
             .filter(|(_, p, far)| *far > 40.0 && foes.iter().any(|f| gap(*f, *p) < far * 2.0))
             .map(|(o, p, _)| (worth(o.kind) + super::economy::site_points(o.kind) as f64 * 0.3 + if Some(o.id) == prize { 9.0 } else { 0.0 }, o.id, p))
@@ -180,6 +181,8 @@ impl Game {
                 if saw.iter().sum::<f64>() > 0.0 {
                     c.saw = saw;
                     c.near_at = t;
+                } else if ours && self.entities.values().any(|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && self.players[e.owner].team != team && !civ::is_civ(e) && gap(at(e), spot(o)) < NEAR * 1.6 && self.sees(team, e)) {
+                    c.near_at = t;
                 } else if ours {
                     c.saw.iter_mut().for_each(|v| *v *= 0.8);
                 }
@@ -196,7 +199,8 @@ impl Game {
             }
             if ours {
                 (c.failed, c.tries) = (0, 0);
-                if !c.ours {
+                // The first ones, before there is a war, look after themselves.
+                if !c.ours && t > 150.0 {
                     c.near_at = t;
                 }
             }
@@ -211,7 +215,7 @@ impl Game {
         let by_id: BTreeMap<EntityId, &Seen> = army.iter().map(|e| (e.id, *e)).collect();
         // Sentries whose time is up, and those from before there were parties.
         a.sentries.retain(|id, _| by_id.contains_key(id));
-        let posts = self.site_posts(owner, level, base, t);
+        let posts = self.site_posts(owner, level, a, base, t);
         if !hot {
             for (id, until) in a.sentries.iter_mut().filter(|s| t > *s.1) {
                 if by_id.get(id).is_some_and(|e| e.hp * 3 > e.max_hp && posts.iter().any(|p| gap((e.x, e.z), p.1) < 40.0)) {
@@ -257,7 +261,7 @@ impl Game {
         let out = worth_of(&mut busy.iter()) - worth_of(&mut a.sentries.keys());
         // Guards come out of what is left over: with less than two waves in the
         // army they are the first to shrink.
-        let guards = (all - a.next_size * 2.0).clamp(all * 0.12, all * if t > super::threat::late(level) { 0.22 } else { 0.33 });
+        let guards = (all - a.next_size * 2.0).clamp(all * 0.1, all * 0.25);
         // Somebody's turn is about to come: nobody new goes out for sites until then.
         let room = if hot { all * 0.15 } else if a.calling { 0.0 } else { (all * 0.5 - still).min(all * 0.3) } - out;
         let prize = top;
@@ -292,14 +296,15 @@ impl Game {
             }
         }
         // Whoever has stood at a quiet site for a while goes for the next one of
-        // an enemy; one or two stay.
+        // an enemy; only the prize keeps somebody.
         if !hot {
-            for &(site, to) in &posts {
-                if !calm(a, site) || a.parties.iter().any(|p| p.site == site) {
+            let own: Vec<(u32, P)> = self.objectives.iter().filter(|o| o.owner == Some(owner)).map(|o| (o.id, spot(o))).collect();
+            for &(site, to) in &own {
+                if Some(site) != prize && posts.iter().any(|p| p.0 == site) || !calm(a, site) || a.parties.iter().any(|p| p.site == site) {
                     continue;
                 }
                 let mut there: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0).collect();
-                let stay = if Some(site) == prize { 3 } else { 2 };
+                let stay = if Some(site) == prize { 3 } else { 0 };
                 if there.len() <= stay {
                     continue;
                 }
@@ -516,6 +521,15 @@ impl Game {
         }
         let top = held.values().copied().max().unwrap_or(0);
         let leader = held.iter().find(|h| *h.1 == top && top >= 4).map(|h| *h.0);
+        // Whoever lives best off sites, person or bot, is everybody's business.
+        let mut pays: BTreeMap<usize, i32> = BTreeMap::new();
+        for o in &self.objectives {
+            if let Some(q) = o.owner {
+                *pays.entry(q).or_default() += o.income;
+            }
+        }
+        let total: i32 = pays.values().sum();
+        let rich = pays.iter().max_by_key(|p| (*p.1, std::cmp::Reverse(*p.0))).filter(|p| level >= 2 && t > 180.0 && *p.0 != owner && p.1 * 3 > total && total > 0).map(|p| *p.0);
         let guns: Vec<(u32, P)> = self.objectives.iter().filter(|o| o.guns.is_some() && o.owner.is_some_and(|q| self.players[q].team != team)).map(|o| (o.id, spot(o))).collect();
         let prize = self.prize().filter(|_| level >= 2);
         let mut best: Option<(f64, u32, bool)> = None;
@@ -540,6 +554,9 @@ impl Game {
             }
             if !ours && c.lost_at > 0.0 && t - c.lost_at < SORE {
                 v *= 1.8;
+            }
+            if rich.is_some() && o.owner == rich && o.income > 0 {
+                v *= 2.0;
             }
             if Some(o.id) == prize {
                 v *= 2.5;
@@ -686,7 +703,7 @@ impl Game {
                 }
                 return true;
             }
-            let post = holder == Some(owner) && self.site_posts(owner, level, base, t).iter().any(|q| q.0 == site);
+            let post = holder == Some(owner) && self.site_posts(owner, level, a, base, t).iter().any(|q| q.0 == site);
             if p.hold {
                 if !post {
                     return false;
