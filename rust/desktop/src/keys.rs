@@ -29,6 +29,8 @@ pub enum Action {
     Stop,
     /// Fold the console's tray away, or back up.
     Fold,
+    /// Let everybody out of the transports selected.
+    Unload,
     /// Command button, 0 to 11: two rows of six.
     Cmd(u8),
     /// Power tile, 0 to 8.
@@ -68,7 +70,7 @@ const fn d(act: Action, id: &'static str, label: &'static str, def: Option<Chord
 }
 
 use Action as A;
-const N: usize = 53;
+const N: usize = 54;
 /// Every action, in the order the Controls page lists them.
 #[rustfmt::skip]
 static DEFS: [Def; N] = [
@@ -126,6 +128,7 @@ static DEFS: [Def; N] = [
     d(A::Perf, "show_performance", "Show frame rate", k(Key::F10)),
     // Last, so that a key someone had put on another action stays with it.
     d(A::Fold, "fold_console", "Fold the console away", k(Key::K)),
+    d(A::Unload, "unload", "Unload or rope down", k(Key::U)),
 ];
 
 /// Sections of the Controls page: title and how many of `DEFS` each takes.
@@ -136,7 +139,7 @@ const SECTIONS: [(&str, usize); 7] = [
     ("Command buttons", 12),
     ("Powers", 9),
     ("Control groups", 9),
-    ("Game", 4),
+    ("Game", 5),
 ];
 
 /// What each action is on, in the order of `DEFS`.

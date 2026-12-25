@@ -158,6 +158,8 @@ impl Game {
             || e.kind != EntityKind::Unit
             || e.inside.is_some()
             || (c.kind == EntityKind::Building && c.construction.is_some())
+            // A night raid's Little Birds leave the map without anybody.
+            || self.raids.iter().any(|r| r.birds.contains(&c.id))
         {
             return false;
         }
@@ -343,7 +345,29 @@ impl Game {
         t.nearest_walkable(cx, cz, foot, t.n as i32).map(|(x, z)| t.cell_center(x, z))
     }
 
-    /// Helicopters on their way to a shore with people to let out there. Any
+    /// Send loaded helicopters with ropes to (x, z), to let everyone down there.
+    pub(crate) fn unload_at(&mut self, owner: usize, ids: &[EntityId], x: i32, z: i32) -> Result<(), GameError> {
+        let h = self.half_extent_milli;
+        let (x, z) = (x.clamp(-h, h), z.clamp(-h, h));
+        let going: Vec<EntityId> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.entities.get(id).is_some_and(|c| c.owner == owner && airborne(c) && num(def(c), "ropes") > 0 && !self.occupants(c).is_empty()))
+            .filter(|&id| !self.raids.iter().any(|r| r.chinook == Some(id)))
+            .collect();
+        if going.is_empty() {
+            return Err(GameError::InvalidCommand);
+        }
+        for id in going {
+            let c = self.entities.get_mut(&id).expect("listed");
+            c.tac.ashore = Some((x, z, None));
+            c.order = Order::Move { x, z };
+            c.resume = None;
+        }
+        Ok(())
+    }
+
+    /// Helicopters on their way to a place or a shore with people to let out there. Any
     /// other order calls it off.
     pub(crate) fn land_ashore(&mut self) {
         let due: Vec<(EntityId, usize, bool, Option<EntityId>)> = self

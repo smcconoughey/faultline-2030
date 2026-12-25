@@ -4,7 +4,7 @@
 //! simulation who is aboard and who of them shoots.
 use crate::assets3d::{Model, Models};
 use crate::gait::{rig, sit, Pose, Seated};
-use faultline_core::{Entity, EntityId, Game};
+use faultline_core::{Entity, EntityId, Game, Order};
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
@@ -83,7 +83,12 @@ impl Riders {
             let side = if k % 2 == 0 { -1.0 } else { 1.0 };
             let at = base * Mat4::from_translation(crate::world::point(&seats[k])) * Mat4::from_rotation_y(side * FRAC_PI_2) * Mat4::from_scale(Vec3::splat(size));
             let me = self.0.entry(id).or_default();
-            let target = me.aim.filter(|a| time - a.1 < 2.4).and_then(|a| spot(a.0));
+            // The weapon comes up as soon as he has picked someone, not with the first shot.
+            let at_whom = match g.entities.get(&id).map(|u| &u.order) {
+                Some(Order::Attack { target }) => Some(*target),
+                _ => me.aim.filter(|a| time - a.1 < 2.4).map(|a| a.0),
+            };
+            let target = at_whom.and_then(&spot);
             if let Some(t) = target {
                 let d = at.inverse().transform_point3(t) - Vec3::Y * 0.5;
                 let k = (dt * 8.0).min(1.0);
@@ -93,8 +98,10 @@ impl Riders {
                 me.twist *= 1.0 - (dt * 3.0).min(1.0);
             }
             me.raise += (f32::from(u8::from(target.is_some())) - me.raise) * (dt * 9.0).min(1.0);
-            let pose = sit(r, &Seated { id, twist: me.twist, dip: me.dip, raise: me.raise, fired: me.aim.map_or(1e3, |a| time - a.1), wind: side * 0.12 * speed }, time);
-            me.muzzle = at.transform_point3(pose.muzzle);
+            let posed = |raise| sit(r, &Seated { id, twist: me.twist, dip: me.dip, raise, fired: me.aim.map_or(1e3, |a| time - a.1), wind: side * 0.12 * speed }, time);
+            let pose = posed(me.raise);
+            // A quick first shot still leaves from the shoulder, not from the lap.
+            me.muzzle = at.transform_point3(if me.raise > 0.9 { pose.muzzle } else { posed(1.0).muzzle });
             me.seen = time;
             out.push(Seat { id, model: mi, base: at, pose });
         }

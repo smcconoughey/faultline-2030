@@ -27,7 +27,9 @@ There are two kinds of speaker, and they do not wait for each other. The **comma
 | `start`, `victory`, `defeat` | the match begins and ends | once | 4 each |
 | `base_attack` | a new attack on your base, unseen | 20 s | 5, United States 7 |
 | `ally_attack` | a new attack on an ally's base, unseen | 30 s | 3 |
-| `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_guns`, `in_hyper` | an enemy strike is on its way | 20 s +, each | 3 each |
+| `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_raid`, `in_guns`, `in_hyper` | an enemy strike is on its way | 20 s +, each | 3 each |
+| `raided`, `raid_taken`, `raid_locked` | a night raid on you: raiders at your headquarters; they have your commander; your powers are locked | 5 to 20 s | 3 each |
+| `raid_hold`, `raid_got`, `raid_paid`, `raid_back`, `raid_home`, `raid_lost` | your own night raid (United States only) | 5 to 20 s | 3 each |
 | `super_enemy`, `built_super`, `super_ready` | an enemy has built a superweapon; yours is built; yours is charged | 5 s | 3 each |
 | `launch` | you fire your superweapon | 4 s | 3 |
 | `building_lost` | a building is destroyed, unseen | 45 s | 4 |
@@ -57,14 +59,14 @@ The times for units count for each class by itself. Every class has every key, e
 
 - `work` and `built`: only `eng`. Ashfall has no `built_power` and `built_airfield`, because it cannot build either.
 - `attack`: not `eng`, whose builders are unarmed, but in the United States and the United Kingdom, where some are.
-- `taken`: only classes with somebody on foot: `inf` and `sniper`, `eng` where it walks (not China and Russia), `arty` in Ashfall and North Korea, `drone` in the United States.
-- `delta`, `seal` and `littlebird` have no `taken`, `rank` and `low`: they keep silent then. `charge`: only `seal`.
+- `taken`: only classes with somebody on foot: `inf` and `sniper`, `eng` where it walks (not China and Russia), `arty` in Ashfall and North Korea, `drone`, `delta` and `seal` in the United States.
+- `charge`: only `seal`.
 
 ## How the game chooses
 
 - **Wording:** each situation is a shuffled pack of cards. Every wording is heard once before any comes again, the last one never twice in a row, and the packs carry on from match to match. The same words, whoever says them, are not heard twice within a minute if there are others.
 - **The commander** says one thing at a time. The lines wait in a queue, the most urgent first, and one that has waited too long is dropped. Strikes, `base_attack` and `super_enemy` cut in on whatever the commander is saying.
-- **Who answers:** the unit nearest to the middle of the view, of the classes that make up a fair part of the group by cost. An order cuts "yes?" short. Units that have just answered to being picked move off without another word; after that the first order is always answered. Quick clicks one after another get one answer.
+- **Who answers:** the unit nearest to the middle of the view, of the classes that make up a fair part of the group by cost. An order cuts "yes?" short. Units that have just answered to being picked move off without another word; after that the first order is always answered. Quick clicks one after another get one answer. A `move` that is taken without a word gets a faint click of the radio.
 - **Reports** (everything a unit says that is not an answer) are given into silence only, one in six seconds at most, and within three seconds or not at all. If two come together the one higher up in the table is given. In a fierce fight, when the battle music is on, only `lost` and `fire` are left.
 - **Earshot:** a unit is heard from where it stands: panned, quieter and duller with distance, fainter the higher the camera, and it is followed while it speaks. If it is too far off to be made out the line is not said at all, by anyone; the message on screen has to do. That is a little beyond the edge of the screen, and at the farthest zoom just at its sides.
 - **Loudness:** the commander is in front, and effects, music and units go down under that voice. Units lower nothing but the music, and that by a tenth. At most two units speak at once.

@@ -1,4 +1,4 @@
-/* Kit of Gen. Halden's men: what the assault team wears from helmet to boots, and the swimmers' breathing set, mask and fins.
+/* Kit of Gen. Halden's men: what the assault team wears from helmet to boots. The swimmers have ops_seal.js.
    Shapes and sizes from photos of the real things. J is the posed skeleton, f the surface a load rests on. */
 import { HP, TAU, lerp, sstep } from '../util.js';
 import { at, dirOf, aim, carry, cord, pillow, on, add, sub, unit, dot, cross, cone, blend, clipped, wrap, mesh, noise, leave, put, lin, tubeMesh, shell, rimAt, skullOf, torso, jacketField, legField, frame } from './figure.js';
@@ -184,26 +184,4 @@ export function quad(b, J) {
   const F = J.F.head, G = [0x1d1f21, 0, 0, .25, 0, .5], lens = [0x2b5a50, 0, 0, .55, 0, .08];
   for (const [x, z, yaw] of [[-.073, .131, -.46], [-.0275, .143, -.02], [.0275, .143, .02], [.073, .131, .46]]) carry(b, aim(at(F, x, .002, z), dirOf(F, Math.sin(yaw), -.04, Math.cos(yaw))), () => { b.lathe([[.001, -.03], [.0168, -.028], [.0175, .013], [.0212, .017], [.0212, .036], [.0172, .031]], 0, 0, 0, G, { seg: 10, crease: .6 }); b.lathe([[.0176, .031], [.001, .032]], 0, 0, 0, lens, { seg: 10 }); });
   carry(b, F, () => { for (const s of [-1, 1]) { box(b, .05, .02, .034, s * .049, .021, .129, G, { bevel: .004, ry: s * .26 }); box(b, .012, .02, .024, s * .02, .031, .133, G); } box(b, .062, .015, .022, 0, .038, .137, G, { bevel: .003 }); box(b, .024, .042, .016, 0, .06, .152, G, { bevel: .003, rx: -.12 }); box(b, .032, .022, .026, 0, .078, .149, G, { bevel: .003, rx: -.3 }); });
-}
-/* oxygen breathing set on the front: black shell, narrow at the top, the bottle across below it, hoses up to the mouthpiece */
-export function rebreather(b, J, f) {
-  const F = J.F.chest; let z = .1; carry(b, F, () => {
-    stack(b, [[-.17, .2, .06, z], [-.155, .29, .115, z], [-.07, .32, .135, z], [.03, .29, .135, z], [.11, .23, .115, z], [.14, .16, .06, z]], 0, RUB); b.cyl(.026, .012, 0, .05, z + .138, BK, { rx: HP, seg: 12 });
-    b.cyl(.045, .25, 0, -.215, z + .055, BK, { rz: HP, seg: 12 }); b.sph(.045, .125, -.215, z + .055, BK, { seg: 10 }); b.cyl(.0465, .025, .05, -.215, z + .055, 0xb89a2a, { rz: HP, seg: 12 }); b.box(.04, .04, .05, -.15, -.215, z + .055, STEEL, { bevel: 0 });
-    b.tube([[-.09, .1, z + .06], [-.17, .2, z + .07], [-.15, .33, z + .07], [-.06, .385, z + .085], [.06, .385, z + .085], [.15, .33, z + .07], [.17, .2, z + .07], [.09, .1, z + .06]], .021, RUB, { seg: 8, n: 26 }); b.box(.07, .045, .05, 0, .385, z + .085, BK, { bevel: .008 });
-  });
-  for (const s of [-1, 1]) strap(b, J, f, s * .1, s * .1, .045, .01, 0x24262a, { a0: -.2, a1: 3.4 });
-}
-/* pair of long fins strapped to the back, blades up, a band of the side's colour round each */
-export function fins(b, J, f) {
-  signal(b, J, f); const F = J.F.chest, z = backZ(J, f) - .07;
-  for (const s of [-1, 1]) carry(b, aim(at(F, s * .075, .02, z), dirOf(F, 0, 0, 1), dirOf(F, s * .16, 1, 0)), () => {
-    stack(b, [[-.17, .06, .05, -.025], [-.14, .105, .07, -.035], [0, .11, .075, -.038], [.05, .115, .035, -.018], [.12, .14, .02, -.01], [.5, .2, .014, -.007], [.56, .17, .01, -.005]], 0, RUB, 5);
-    for (const q of [-1, 1]) b.box(.014, .46, .034, q * .078, .27, 0, BK, { bevel: 0, rz: -q * .065 }); b.box(.19, .06, .03, 0, .4, 0, TEAM, { bevel: 0 });
-  });
-}
-/* dive mask over the eyes */
-export function mask(b, J) {
-  on(b, J, 'head'); const F = J.F.head; carry(b, F, () => { pillow(b, .152, .09, .05, 0, .004, .098, BK, { e: 4, n: 12 }); b.box(.122, .056, .008, 0, .008, .124, [0x3b5560, 0, 0, .8, 0, .05], { bevel: .003 }); pillow(b, .04, .04, .04, 0, -.03, .122, BK, { e: 3 }); });
-  for (const s of [-1, 1]) cord(b, [[s * .072, .006, .085], [s * .1, .012, .02], [s * .085, .02, -.07], [0, .022, -.128]].map(p => at(F, ...p)), .009, BK, 5);
 }

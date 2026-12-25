@@ -15,6 +15,7 @@ import './units/near2030.js';
 import './units/near2030_east.js';
 import './units/near2030_land.js';
 import './units/spec_ops.js';
+import './units/ops_mh47.js';
 import { livery } from './units/livery.js';
 import { POWERS } from './units/powers_models.js';
 
