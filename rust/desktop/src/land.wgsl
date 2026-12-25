@@ -907,7 +907,8 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     let sh = shadow(wp, up, i.p.xy) * cl;
     let ice_r = mix(0.16, 0.78, drift);
     let col = shade(ice_alb, up, vd, ice_r, 0.0, 0.75, sh) + point_lights(wp, up, vd, ice_alb, ice_r, 0.0);
-    return vec4(mix(finish(col, i.w.w, fw, wp), border_haze(), haze), 1.0);
+    // The sheet thins out over the last of the bank, so that it leaves no edge on snow as high as itself.
+    return vec4(mix(finish(col, i.w.w, fw, wp), border_haze(), haze), max(smoothstep(0.02, 0.3, depth), haze));
   }
   // Long low swell bent by slow noise, chop on top; both calmer inshore.
   let t = g.eye.w;

@@ -2638,8 +2638,33 @@ fn draw_skirt(pass: &mut wgpu::RenderPass<'_>, skirt: &Skirt, masks: &[u8], k: u
     }
 }
 
+/// Frames in a row whose picture failed.
+pub static BLANK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+use std::sync::atomic::Ordering::Relaxed;
+
 impl CallbackTrait for Frame {
     fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        screen: &ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        resources: &mut CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let done = crate::prefs::guarded(|| self.render(device, queue, screen, encoder, resources));
+        BLANK.store(if done.is_some() { 0 } else { BLANK.load(Relaxed) + 1 }, Relaxed);
+        done.unwrap_or_default()
+    }
+
+    fn paint(&self, _info: egui::PaintCallbackInfo, render_pass: &mut wgpu::RenderPass<'static>, resources: &CallbackResources) {
+        if let Some(res) = resources.get::<Resources>() {
+            let _ = crate::prefs::guarded(|| res.post.paint(render_pass));
+        }
+    }
+}
+
+impl Frame {
+    fn render(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -3102,12 +3127,5 @@ impl CallbackTrait for Frame {
         meter::frame(self.sprites.len());
         meter::since(meter::Stage::Prepare, t0);
         Vec::new()
-    }
-
-    fn paint(&self, _info: egui::PaintCallbackInfo, render_pass: &mut wgpu::RenderPass<'static>, resources: &CallbackResources) {
-        let Some(res) = resources.get::<Resources>() else {
-            return;
-        };
-        res.post.paint(render_pass);
     }
 }

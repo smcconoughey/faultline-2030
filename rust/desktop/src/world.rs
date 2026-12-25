@@ -1420,7 +1420,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let (bank, pitch) = v.fl.attitude(mk, winged, airborne, turn(0.0, v.rot - was, 1.0), v.rot, v.alt - alt0, dt, def.map_or(10.0, |d| cat::n(d, "speed")) as f32);
         v.bank += (bank - v.bank) * (dt * 3.5).min(1.0);
         // To or from a landing pad it has a flight path of its own.
-        let lift = if airborne { m.world.landing.fly(g, models, e, flying * crate::prefs::unit_scale()) } else { None };
+        let lift = if airborne { m.world.landing.fly(g, models, e, flying * crate::prefs::unit_scale(), |x, z| ground(g, x, z)) } else { None };
         let (x, z, pitch) = lift.as_ref().map_or((x, z, pitch), |p| {
             (v.rot, v.alt, v.bank) = (p.yaw, p.alt, p.roll);
             (p.x, p.z, p.pitch)
@@ -1433,7 +1433,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         v.turret = turn(v.turret, want_t, (dt * 5.0).min(1.0));
         let air_pitch = pitch;
         let under = ground(g, x, z);
-        let gy = if flies {
+        let gy = if let Some(p) = &lift {
+            *v.fl.floor.insert(p.floor)
+        } else if flies {
             // It climbs before it comes to a cliff, and keeps its wings clear of one beside it.
             let vel = v.fl.vel;
             let ahead = |t: f32| ground(g, x + vel.0 * t, z + vel.1 * t);
