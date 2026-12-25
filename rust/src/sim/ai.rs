@@ -748,9 +748,9 @@ impl Game {
             .unwrap_or(gather)
     }
 
-    /// Whom to go for: someone near whom few others are after already. Up to
-    /// Medium nobody piles on while there is anyone else to fight; Hard and
-    /// Brutal allies mostly share one target.
+    /// Whom to go for: someone near whom few others are after already. Nobody
+    /// piles on while there is anyone else to fight; Hard and Brutal allies
+    /// mostly share one target.
     fn bot_foe(&mut self, owner: usize, level: u8, homes: &BTreeMap<usize, (f64, f64)>, start: (f64, f64)) -> Option<usize> {
         let team = self.players[owner].team;
         let others: Vec<(u8, usize)> = self
@@ -766,7 +766,7 @@ impl Game {
         }
         let far: BTreeMap<usize, f64> = homes.iter().map(|(&q, &at)| (q, self.bot_march(start, at))).collect();
         let near = far.values().copied().fold(f64::MAX, f64::min).max(1.0);
-        let crowd = [1.6, 1.3, 0.6, 0.3][usize::from(level.min(3))];
+        let crowd = [1.6, 1.3, 1.2, 1.2][usize::from(level.min(3))];
         let mut best: Option<(f64, usize)> = None;
         for (&q, away) in &far {
             let after = others.iter().filter(|o| o.1 == q).count() as f64;
