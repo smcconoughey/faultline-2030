@@ -466,6 +466,11 @@ fn main() {
     }
     g.set_drops(true, seed);
     g.set_strategic_points(true);
+    // LOAD=<file> goes on from a match that SAVE=<minutes, by comma>:<file> put away.
+    if let Ok(f) = std::env::var("LOAD") {
+        g = serde_json::from_slice(&std::fs::read(f).unwrap()).unwrap();
+    }
+    let save = std::env::var("SAVE").ok().and_then(|v| v.split_once(':').map(|(m, f)| (m.split(',').filter_map(|m| m.parse::<u64>().ok()).collect::<Vec<_>>(), f.to_owned())));
     let mut humans: BTreeMap<usize, Human> = seats.iter().enumerate().filter(|(_, s)| matches!(s.2.as_str(), "b" | "m" | "s")).map(|(i, s)| (i, Human::new(s.2 == "b", s.2 == "s", seed + i as u32))).collect();
     let teams: Vec<u8> = seats.iter().map(|s| s.3).collect();
 
@@ -509,6 +514,8 @@ fn main() {
     // Units that did not come out of a building of their own: parachutes, tunnels, columns from the edge of the map.
     let mut dropped: BTreeMap<EntityId, bool> = BTreeMap::new();
     let mut shelled: Vec<Shelling> = Vec::new();
+    // What waves die of from minute 12: whose, what shot them, how much.
+    let mut felled: Vec<BTreeMap<String, i64>> = vec![BTreeMap::new(); n];
     // TRAIL=<seat>: every ten seconds where that bot's wave is, and what for.
     let trail: Option<usize> = std::env::var("TRAIL").ok().and_then(|v| v.parse().ok());
     let mut charge: Vec<BTreeMap<String, u32>> = vec![BTreeMap::new(); n];
@@ -536,6 +543,9 @@ fn main() {
         }
         let t3 = cpu();
         g.step();
+        if let Some((_, f)) = save.as_ref().filter(|s| g.tick % 1800 == 0 && s.0.contains(&(g.tick / 1800))) {
+            std::fs::write(format!("{f}.{}", g.tick / 1800), serde_json::to_vec(&g).unwrap()).unwrap();
+        }
         let ms = cpu() - t1;
         slow.push((ms, g.tick, think.0, think.1, cpu() - t3));
         if slow.len() > 400 {
@@ -622,13 +632,17 @@ fn main() {
                     }
                 }
             }
-            if let GameEvent::EntityDestroyed { owner, catalog_id, building, by, at: spot, .. } = e {
+            if let GameEvent::EntityDestroyed { id, owner, catalog_id, building, by, at: spot } = e {
                 if owner >= n || g.players[owner].out_at == Some(g.tick) { continue; }
                 let c = GameCatalog::embedded();
                 let d = catalog_id.as_deref().and_then(|id| if building { c.building(id) } else { c.unit(id) });
                 let v = d.and_then(|d| d["cost"].as_i64()).unwrap_or(0);
                 lost[owner] += v;
                 if let Some((q, _)) = by.filter(|b| b.0 < n) { hurt[owner][q] += v; }
+                if g.tick > 21600 && g.bots.get(&owner).is_some_and(|b| b.stance.get(&id) == Some(&Stance::Attack)) {
+                    let what = by.map_or("nobody".into(), |b| g.entities.get(&b.1).and_then(|e| e.catalog_id.clone()).unwrap_or("somebody dead".into()));
+                    *felled[owner].entry(what).or_default() += v;
+                }
                 if trace == Some(owner) {
                     let home = (f64::from(g.starts[owner].0) / 1000.0, f64::from(g.starts[owner].1) / 1000.0);
                     // On what errand the bot had sent the killer out.
@@ -708,6 +722,12 @@ fn main() {
             for what in [Stance::Attack, Stance::Raid, Stance::Fall] {
                 let out: Vec<&Entity> = b.stance.iter().filter(|s| *s.1 == what).filter_map(|s| g.entities.get(s.0)).collect();
                 if out.is_empty() { continue; }
+                if let Some(to) = b.target.filter(|_| what == Stance::Attack) {
+                    // How far each of them still has to go, and what he is doing.
+                    let mut l: Vec<(i64, String)> = out.iter().map(|e| (gap(at(e), to) as i64, format!("{} {} {:?}", e.catalog_id.as_deref().unwrap_or("?"), e.hp * 100 / e.spec.hp.max(1), e.order).chars().take(70).collect())).collect();
+                    l.sort();
+                    println!("  {:.2} to go {:?} | {}", g.tick as f64 / 1800.0, l.iter().map(|x| x.0).collect::<Vec<_>>(), l.iter().step_by(l.len().div_ceil(5)).map(|x| x.1.clone()).collect::<Vec<_>>().join(" | "));
+                }
                 let k = out.len() as f64;
                 let c = (out.iter().map(|e| at(e).0).sum::<f64>() / k, out.iter().map(|e| at(e).1).sum::<f64>() / k);
                 let door = (0..n).filter(|&q| teams[q] != teams[trail.unwrap()]).flat_map(|q| g.entities.values().filter(move |e| e.owner == q && e.kind == EntityKind::Building).map(move |e| (gap(at(e), c), q))).min_by(|p, q| p.0.total_cmp(&q.0));
@@ -798,7 +818,8 @@ fn main() {
                     let k = of.entry(what).or_default();
                     *k = (k.0 + cost(e), k.1 + 1);
                 }
-                println!("  {} seat {q} is: {}", g.tick / 1800, of.iter().map(|(k, v)| format!("{k} {:.1}k ({})", v.0 as f64 / 1e3, v.1)).collect::<Vec<_>>().join(", "));
+                let guns: Vec<i64> = g.entities.values().filter(|e| e.owner == *q && e.kind == EntityKind::Building && e.spec.damage > 0 && e.construction.is_none()).map(cost).collect();
+                println!("  {} seat {q} has {} guns, {:.1}k, and is: {}", g.tick / 1800, guns.len(), guns.iter().sum::<i64>() as f64 / 1e3, of.iter().map(|(k, v)| format!("{k} {:.1}k ({})", v.0 as f64 / 1e3, v.1)).collect::<Vec<_>>().join(", "));
             }
         }
         if g.tick % 60 == 0 {
@@ -869,6 +890,11 @@ fn main() {
     let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
     println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0} at tick {worst_at}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
     println!("  sites between the bases changed hands {swaps} times from 4 to 12 min");
+    for (i, f) in felled.iter().enumerate().filter(|f| !f.1.is_empty()) {
+        let mut l: Vec<_> = f.iter().collect();
+        l.sort_by_key(|k| -k.1);
+        println!("  waves of seat {i} fell from minute 12 to: {}", l.iter().take(9).map(|(k, v)| format!("{k} {:.1}k", **v as f64 / 1e3)).collect::<Vec<_>>().join(", "));
+    }
     println!("  prize {:?} taken {prized} times, {barest} s at most without anybody of its holder's", g.objectives.iter().find(|o| Some(o.id) == prize).map(|o| format!("{:?} at {}, {}", o.kind, o.x / 1000, o.z / 1000)));
     slow.sort_by(|a, b| b.0.total_cmp(&a.0));
     for w in slow.iter().take(8) {
