@@ -1664,7 +1664,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }),
                 scale,
             };
-            let p = v.gait.pose(r, &what, time, dt);
+            let roping = m.world.ropes.iter().any(|r| r.0 == e.id);
+            let p = if roping { crate::gait::slide(r, e.id, time) } else { v.gait.pose(r, &what, time, dt) };
             (v.gait.model, v.gait.muzzle) = (mi, base.transform_point3(p.muzzle));
             p
         });
