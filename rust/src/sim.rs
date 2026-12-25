@@ -4,6 +4,7 @@ mod abilities;
 mod aircraft;
 pub use aircraft::airborne;
 mod ai;
+mod levels;
 mod waves;
 mod ways;
 mod garrison;

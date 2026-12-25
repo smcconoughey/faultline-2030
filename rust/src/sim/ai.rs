@@ -343,6 +343,13 @@ fn dist(ax: f64, az: f64, bx: f64, bz: f64) -> f64 {
     (dx * dx + dz * dz).sqrt()
 }
 
+/// Beside the top of a ramp, left and right by turns.
+fn ramp_flank(r: &super::levels::Ramp, k: usize) -> (f64, f64) {
+    let (t, d) = (r.top(), r.down());
+    let side = (r.half + 8.0) * if k % 2 == 0 { 1.0 } else { -1.0 };
+    (t.0 - d.0 * 7.0 - d.1 * side, t.1 - d.1 * 7.0 + d.0 * side)
+}
+
 fn milli(v: f64) -> i32 {
     (v * 1000.0).round() as i32
 }
@@ -471,7 +478,11 @@ impl Game {
             }
         }
         lots.sort_unstable();
-        lots.into_iter().map(|l| (l.1, l.2)).find(|&(x, z)| self.placement_facing(def, x, z, q) == Some(q))
+        let ramps = !self.ramps().is_empty();
+        lots.into_iter().map(|l| (l.1, l.2)).find(|&(x, z)| {
+            let p = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
+            self.placement_facing(def, x, z, q) == Some(q) && (!ramps || self.same_level(p, (cx, cz)) && self.off_ramps(p, w.max(d)))
+        })
     }
 
     /// Search rings around (cx, cz) for a spot where `def` can be built and
@@ -520,6 +531,7 @@ impl Game {
             }
         };
         let turn = if def["deep"].is_number() { self.bot_axis(owner) } else { 0 };
+        let ramps = !self.ramps().is_empty() && !truthy(&def["mine"]);
         let mut r = r0;
         while r <= r1 {
             let step = if r < 14.0 { 2 } else { 1 };
@@ -532,6 +544,10 @@ impl Game {
                     continue;
                 }
                 let (wx, wz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
+                // On the same level, unless there is no room left there.
+                if ramps && !((loose < 1.0 || self.same_level((wx, wz), (cx, cz))) && self.off_ramps((wx, wz), radius)) {
+                    continue;
+                }
                 let clear = own.iter().all(|&(bx, bz, br, brole)| {
                     // Keep the exit lane in front of each building clear.
                     let (fx, fz) = super::front_dir(milli(bx), milli(bz));
@@ -700,7 +716,7 @@ impl Game {
             })
             .find(|p| {
                 let open = self.clear_spot(milli(p.0), milli(p.1), false) == (milli(p.0), milli(p.1));
-                open && mine.iter().all(|m| dist(m.0, m.1, p.0, p.1) > 4.5)
+                open && (self.ramps().is_empty() || self.same_level(*p, gather) && self.off_ramps(*p, 1.0)) && mine.iter().all(|m| dist(m.0, m.1, p.0, p.1) > 4.5)
             })
             .unwrap_or(gather)
     }
@@ -791,9 +807,13 @@ impl Game {
         let buildings: Vec<&Seen> = mine.iter().filter(|s| s.def["kind"] == "bld").collect();
         let hq = buildings.iter().find(|b| b.role == "hq").copied();
         let base = hq.map_or(start, |h| (h.x, h.z));
-        let gather = *a
-            .gather
-            .get_or_insert((base.0 + fdir.0 * 22.0, base.1 + fdir.1 * 22.0));
+        // On high ground the army stands behind the ramp, not over a cliff.
+        let gate = self.bot_gate(base, foe_home);
+        let gather = *a.gather.get_or_insert_with(|| match gate.filter(|g| dist(g.top().0, g.top().1, base.0, base.1) > 38.0) {
+            Some(g) => (g.top().0 - g.down().0 * 20.0, g.top().1 - g.down().1 * 20.0),
+            None => (base.0 + fdir.0 * 22.0, base.1 + fdir.1 * 22.0),
+        });
+        let front = gate.map_or(fdir, |g| g.down());
         let mut have: BTreeMap<&str, usize> = BTreeMap::new();
         for b in &buildings {
             let role = if b.role.starts_with("fb_") {
@@ -1134,7 +1154,7 @@ impl Game {
                                 .map(|p| {
                                     let (px, pz) =
                                         (f64::from(p.x) / 1000.0, f64::from(p.z) / 1000.0);
-                                    let mut score = dist(px, pz, base.0, base.1);
+                                    let mut score = if gate.is_some() { self.bot_march(base, (px, pz)) } else { dist(px, pz, base.0, base.1) };
                                     if depots.iter().any(|&(x, z)| dist(x, z, px, pz) < 26.0) {
                                         score += 400.0;
                                     }
@@ -1151,11 +1171,12 @@ impl Game {
                             }
                         } else if role == "turret" {
                             let dir = self.bot_turn(fdir, 1.6);
+                            let at = gate.filter(|_| smart).map_or((base.0 + dir.0 * 26.0, base.1 + dir.1 * 26.0), |g| ramp_flank(g, has("turret")));
                             spot = self.bot_find_spot(
                                 owner,
                                 dd,
-                                base.0 + dir.0 * 26.0,
-                                base.1 + dir.1 * 26.0,
+                                at.0,
+                                at.1,
                                 0.0,
                                 16.0,
                                 1,
@@ -1178,7 +1199,7 @@ impl Game {
                         }
                         if let Some((x, z)) = spot {
                             let id = dd["id"].as_str().unwrap_or_default().to_owned();
-                            let rot = self.bot_facing(owner, dd, x, z, fdir);
+                            let rot = self.bot_facing(owner, dd, x, z, if role == "turret" { front } else { fdir });
                             let ok = self
                                 .command(
                                     owner,
@@ -1476,7 +1497,7 @@ impl Game {
                 // New units gather at the rally point, re-picked now and then.
                 let rally = self.entities.get(&b.id).and_then(|e| e.rally);
                 if rally.is_none() || self.tick % 90 < 15 {
-                    let (x, z) = self.parade(owner, gather, fdir);
+                    let (x, z) = self.parade(owner, gather, front);
                     let _ = self.command(
                         owner,
                         Command::Rally {
@@ -1934,6 +1955,7 @@ impl Game {
         let building_def = |role: &str| catalog.force_building(f, role);
         let army = inv.army;
         let stance = |a: &BotMemory, id: EntityId| a.stance.get(&id).copied();
+        let gate = self.bot_gate(base, foe_home);
 
         // Doctrine: Meridian toggles Overcharge with spare power; the others
         // commit to their pick for the match.
@@ -2205,11 +2227,12 @@ impl Game {
         let near2 = |g: &mut Game, role: &str, k: f64| {
             let dd = building_def(role)?;
             let dir = g.bot_turn(fdir, 0.9);
+            let at = gate.filter(|_| level > 0 && role != "tunnel").map_or((base.0 + dir.0 * k, base.1 + dir.1 * k), |r| ramp_flank(r, k as usize));
             g.bot_find_spot(
                 owner,
                 dd,
-                base.0 + dir.0 * k,
-                base.1 + dir.1 * k,
+                at.0,
+                at.1,
                 0.0,
                 12.0,
                 0,
