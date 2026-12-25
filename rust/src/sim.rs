@@ -3105,7 +3105,7 @@ impl Game {
                     && (!elevation::across_cliff(terrain, e, t, range * link)
                         || (!matches!(e.order, Order::Move { .. })
                             && e.dig.trench.is_none()
-                            && over_the_edge(terrain, blocked, e, t, range * link, elevation::STEP_UP).is_some()))
+                            && over_the_edge(terrain, blocked, e, t, range * link, elevation::STEP_UP).is_some_and(|v| v.1)))
                 {
                     best = Some((score, t.id));
                 }
@@ -4274,10 +4274,13 @@ impl Game {
                         } else if elevation::across_cliff(terrain, entity, other, f64::from(arm.range_milli)) {
                             // Up to the edge for the shot. Failing that, a unit
                             // told to attack takes the ramp, others leave it.
+                            // From below it is the ramp at once.
                             let own = entity.resume.is_some();
+                            let above = terrain.is_some_and(|t| elevation::height_edge(t, entity, other) > 0.0);
                             let steps = if own { elevation::STEP_UP } else { elevation::STEP_UP_ORDERED };
                             match over_the_edge(terrain, &blocked, entity, other, f64::from(arm.range_milli), steps) {
-                                Some((x, z)) if entity.dig.trench.is_none() => move_unit(entity, x, z, terrain, &blocked),
+                                // Already on its way: up to the edge, no dithering.
+                                Some(((x, z), shot)) if (own || shot && above) && entity.dig.trench.is_none() => move_unit(entity, x, z, terrain, &blocked),
                                 _ if own => {
                                     entity.order = entity.resume.take().unwrap_or(Order::Idle);
                                     entity.leash = None;
@@ -5585,7 +5588,7 @@ fn move_unit(
     }
 }
 
-/// [`elevation::vantage`] over ground this unit can walk.
+/// [`elevation::approach`] over ground this unit can walk.
 fn over_the_edge(
     terrain: Option<&crate::terrain::TerrainMap>,
     blocked: &BuildingGrid,
@@ -5593,10 +5596,10 @@ fn over_the_edge(
     target: &Entity,
     base: f64,
     reach: i32,
-) -> Option<(i32, i32)> {
+) -> Option<((i32, i32), bool)> {
     let t = terrain?;
     let (need, inf) = (path_clearance(e), e.spec.class == UnitClass::Infantry);
-    elevation::vantage(terrain, e, target, base, reach, |cx, cz| {
+    elevation::approach(terrain, e, target, base, reach, |cx, cz| {
         walkable_with_buildings(t, blocked, need, cx, cz, inf)
     })
 }

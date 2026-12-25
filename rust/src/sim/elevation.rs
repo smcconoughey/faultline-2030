@@ -158,8 +158,7 @@ pub fn commands(
     if airborne(target) || height_edge(t, shooter, target) <= EDGE_CAP {
         return false;
     }
-    let d = distance_sq(shooter.x, shooter.z, target.x, target.z) as f64;
-    d <= range_vs(terrain, shooter, target, base).powi(2) && clear_shot(terrain, shooter, target)
+    has_shot(terrain, shooter, target, base)
 }
 
 /// Whether a cliff (more than `EDGE_CAP` of height between them) keeps the
@@ -185,11 +184,19 @@ pub fn across_cliff(
     if airborne(target) || shooter.spec.class == UnitClass::Aircraft {
         return false;
     }
-    let Some(t) = terrain.filter(|t| height_edge(t, shooter, target).abs() > EDGE_CAP) else {
-        return false;
-    };
+    terrain.is_some_and(|t| height_edge(t, shooter, target).abs() > EDGE_CAP)
+        && !has_shot(terrain, shooter, target, base)
+}
+
+/// In range, height counted, and nothing of the ground in the way.
+pub fn has_shot(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    target: &Entity,
+    base: f64,
+) -> bool {
     let d = distance_sq(shooter.x, shooter.z, target.x, target.z) as f64;
-    d > range_vs(terrain, shooter, target, base).powi(2) || !clear_shot(Some(t), shooter, target)
+    d <= range_vs(terrain, shooter, target, base).powi(2) && clear_shot(terrain, shooter, target)
 }
 
 /// How far a unit left to itself steps forward for a shot over a cliff's
@@ -208,20 +215,42 @@ pub fn vantage(
     reach: i32,
     open: impl Fn(i32, i32) -> bool,
 ) -> Option<(i32, i32)> {
+    approach(terrain, shooter, target, base, reach, open).filter(|a| a.1).map(|a| a.0)
+}
+
+/// [`vantage`], or failing that the edge itself (or the wall) if it is
+/// within `reach`: where to go, and whether there is a shot from there.
+pub fn approach(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    target: &Entity,
+    base: f64,
+    reach: i32,
+    open: impl Fn(i32, i32) -> bool,
+) -> Option<((i32, i32), bool)> {
     let t = terrain?;
     let (dx, dz) = (i64::from(target.x - shooter.x), i64::from(target.z - shooter.z));
     let len = isqrt((dx * dx + dz * dz) as u64) as i64;
-    let mut from = shooter.clone();
-    for step in 1..=i64::from(reach).min(len / 1000 - 1) {
-        let x = shooter.x + (dx * step * 1000 / len) as i32;
-        let z = shooter.z + (dz * step * 1000 / len) as i32;
+    let at = |d: i64| (shooter.x + (dx * d / len) as i32, shooter.z + (dz * d / len) as i32);
+    let free = |d: i64| {
+        let (x, z) = at(d);
         let (cx, cz) = t.world_cell(x, z);
-        if !open(cx, cz) {
-            break;
+        open(cx, cz)
+    };
+    let mut from = shooter.clone();
+    let mut shot = |d: i64| {
+        (from.x, from.z) = at(d);
+        has_shot(terrain, &from, target, base * 0.97)
+    };
+    let stride = if reach > STEP_UP { 2 } else { 1 };
+    for step in 1..=i64::from(reach).min(len / 1000 - 1) {
+        if !free(step * 1000) {
+            // The very edge, to a quarter of a unit.
+            let edge = (1..4).map(|q| step * 1000 - q * 250).find(|&d| d >= 250 && free(d))?;
+            return Some((at(edge), shot(edge)));
         }
-        (from.x, from.z) = (x, z);
-        if step % 2 == 0 && !across_cliff(terrain, &from, target, base * 0.97) {
-            return Some((x, z));
+        if step % stride == 0 && shot(step * 1000) {
+            return Some((at(step * 1000), true));
         }
     }
     None
