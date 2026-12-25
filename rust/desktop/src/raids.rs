@@ -122,6 +122,11 @@ impl Staging {
         if matches!(r.stage, Stage::Ground | Stage::Return | Stage::Boarding) && waiters(v.g, r) > 0 {
             // An infrared strobe, for those with goggles on: ours.
             let beat = (now * 0.9).fract();
+            if own {
+                // Between its blinks a chemlight marks the spot.
+                fx.dot(at + Vec3::Y * 0.2, [0.7, 1.7, 0.95], 0.55);
+                fx.dot(at + Vec3::Y * 0.2, [0.1, 0.32, 0.17], 3.4);
+            }
             if own && (beat < 0.07 || (0.16..0.23).contains(&beat)) {
                 let p = at + Vec3::Y * 0.35;
                 fx.dot(p, [1.5, 2.4, 1.7], 0.85);
