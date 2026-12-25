@@ -258,12 +258,12 @@ export function itas(b) {
 
 /* ---------- L118 light gun: 7.01 m in action, 1.78 m wide, 0.90 m tyres, tube at 20 degrees; axle at z = 0, no shield ---------- */
 const STL = [0xa9adac, 0, 0, .8, 0, .3], GN = flat(0x4a5538, .6, .12), GND = flat(0x333c29, .65, .15);
-/* `tube`: laid level, the barrel running back in its cradle as a part of its own */
+/* `tube`: laid level, the barrel running back in its cradle as a part of its own; `s`: ending of the part names, for a second gun */
 export function lightgun(b, o = {}) {
-  const E = o.tube ? 0 : .35, lay = fn => b.at(0, 1.15, -.05, [-E, 0, 0], fn);
+  const E = o.tube ? 0 : .35, S = o.s || '', lay = fn => b.at(0, 1.15, -.05, [-E, 0, 0], fn);
   /* firing platform: dished ring the wheels stand on, six ribs, hub */
   b.lathe([[.66, .03], [1.0, .03], [1.02, 0], [1.02, .07], [.98, .055], [.7, .055], [.66, .07]].reverse(), 0, 0, 0, GND, { axis: 'y', seg: 26, crease: .4 }); for (let k = 0; k < 6; k++) b.at(0, 0, 0, k * PI / 3 + PI / 6, () => bx(b, .1, .05, .6, 0, .03, .4, GND, .008)); b.cyl(.16, .1, 0, .05, 0, GND, { seg: 14 });
-  b.part('turret', [0, .1, 0]);
+  b.part('turret' + S, [0, .1, 0]);
   /* saddle, axle, trailing arms, big single tyres */
   bx(b, .5, .34, .62, 0, .62, .02, GN, .03); bx(b, .34, .2, .3, 0, .42, .3, GN, .02); b.cyl(.055, 1.2, 0, .45, 0, GND, { rz: HP, seg: 10 }); S2(s => {
     tire(b, s * .772, .45, 0, .45, .235, s, 'd'); b.lathe([[.001, 0], [.1, 0], [.12, .02], [.2, .03], [.235, .06], [.235, .09]].map(q => [q[0], s * (.09 - q[1]) + s * .772]).sort((u, v) => 0), 0, .45, 0, GN, { axis: 'x', seg: 14, crease: .5 }); for (let i = 0; i < 5; i++) { const a = i * PI * .4; b.cyl(.014, .02, s * .87, .45 + Math.sin(a) * .07, Math.cos(a) * .07, STL, { rz: HP, seg: 5 }); }
@@ -276,13 +276,13 @@ export function lightgun(b, o = {}) {
   /* layer's side: sight on its bracket, handwheels; range drum on the other */
   bx(b, .1, .28, .1, .34, 1.32, -.1, GN, .012); bx(b, .13, .15, .16, .42, 1.46, -.1, BLK, .015); b.cyl(.035, .17, .42, 1.6, -.1, BLK, { seg: 10 }); b.cyl(.028, .1, .42, 1.67, -.06, BLK, { rx: HP, seg: 8 }); for (const [x, y, z, r] of [[.38, .98, -.3, .12], [-.36, 1.0, -.22, .1]]) { b.torus(r, .012, x, y, z, BLK, { ry: HP, seg: 16 }); b.box(.014, r * 2, .02, x, y, z, BLK, { bevel: 0 }); bar(b, [x * .7, y, z], [x, y, z], .016, STL, 6); b.cyl(.014, .08, x + Math.sign(x) * .05, y + r, z, BLK, { rz: HP, seg: 6 }); }
 
-  b.part('barrel', [0, 1.15, -.05], 'turret'); if (o.tube) b.part('tube', [0, 1.15, -.05], 'barrel');
+  b.part('barrel' + S, [0, 1.15, -.05], 'turret' + S); if (o.tube) b.part('tube' + S, [0, 1.15, -.05], 'barrel' + S);
   lay(() => {
     /* breech ring and sliding block, tube, double-baffle brake with open sides */
     bx(b, .29, .3, .3, 0, -.01, -.22, GN, .02); bx(b, .18, .33, .12, 0, -.01, -.27, STL, .012); b.box(.03, .16, .03, -.17, .1, -.3, BLK, { bevel: 0 });
     b.lathe([[.115, -.08], [.115, .3], [.1, .34], [.1, 1.45], [.09, 1.5], [.074, 3.36], [.088, 3.38], [.088, 3.44], [.1, 3.46], [.135, 3.6], [.14, 3.62], [.14, 3.68], [.06, 3.68]], 0, 0, 0, GN, { seg: 20, crease: .4 });
     for (const [z, l] of [[3.875, .06], [4.13, .09]]) b.lathe([[.058, 0], [.14, 0], [.145, l * .3], [.145, l * .7], [.14, l], [.058, l]], 0, 0, z, GN, { seg: 20, crease: .4 }); for (const e of [-1, 1]) for (const a of [-.62, 0, .62]) b.at(0, 0, 3.92, [0, 0, a], () => b.box(.096, .026, .5, 0, e * .127, 0, GN, { bevel: 0 })); b.cyl(.056, .01, 0, 0, 3.7, BLK, { rx: HP, seg: 12 });
-  }); b.part('barrel'); lay(() => {
+  }); b.part('barrel' + S); lay(() => {
     /* cradle trough, side rails, front yoke */
     bx(b, .3, .15, 1.62, 0, -.185, .58, GN, .02); S2(s => { bx(b, .05, .16, 1.0, s * .165, -.05, .42, GN, .012); b.box(.03, .05, .3, s * .14, -.11, 1.24, GND, { bevel: 0 }); }); bx(b, .32, .2, .07, 0, -.14, 1.38, GN, .015); b.cyl(.05, .1, 0, -.19, 1.45, GND, { rx: HP, seg: 10 }); b.torus(.112, .022, 0, 0, 1.3, GND, { seg: 18 });
     /* recuperator lying across the top of the cradle, balancing springs in ribbed sleeves with bright rods */

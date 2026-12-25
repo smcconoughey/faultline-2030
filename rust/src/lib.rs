@@ -33,7 +33,7 @@ pub use portmap::{MapState, PortMapper};
 pub use traversal::{Invite, PathKind, Paths, Route};
 pub use matchmaker::DEFAULT_SERVICE_PORT;
 pub use sim::{
-    airborne,
+    airborne, quad_up,
     BotMemory, Command, Config, DamageKind, Entity, EntityId, EntityKind, Faction, Game, GameError,
     GameEvent, HaulPhase, Objective, PowerSlot, Research, RANK_XP, ObjectiveKind, Order, Player, PlayerConfig, ResourcePile,
     Stance, TeamVision, UnitClass, UnitSpec, Vision, TICKS_PER_SECOND, VISION_CELL, VISION_TICKS,

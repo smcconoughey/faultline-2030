@@ -67,7 +67,8 @@ pub fn leaf(look: &Look, sp: &str, x: f32, z: f32) -> [f32; 4] {
     let t = (vnoise(x / 23.0, z / 23.0, 821) * 0.6 + hash(x, z, 822) * 0.7 - 0.15).clamp(0.0, 1.0);
     let v = 0.84 + hash(x, z, 823) * 0.32;
     let warm = (hash(x, z, 824) - 0.5) * 0.24;
-    let turned = if evergreen(sp) { 0.35 } else { 1.0 };
+    // Willows stay green until the frost.
+    let turned = if evergreen(sp) { 0.35 } else if sp == "willow" { 0.4 } else { 1.0 };
     let c: [f32; 3] = std::array::from_fn(|i| {
         let m = (a[i] + (b[i] - a[i]) * t).clamp(0.3, 3.4);
         (1.0 + (m - 1.0) * turned) * v * [1.0 + warm, 1.0, 1.0 - warm][i]
