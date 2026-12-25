@@ -198,12 +198,14 @@ impl Game {
             }
             let ch = choices.get(e.owner).and_then(|c| c.as_deref());
             if e.kind == EntityKind::Unit
-                && (e.kit.as_deref() == Some("fix") || ch == Some("log") || e.perks.regen)
+                && (e.kit.as_deref() == Some("fix") || ch == Some("log") || e.perks.regen || unit_def(e).is_some_and(|d| d["mend"].is_i64()))
                 && e.hp < e.spec.hp
                 && tick.saturating_sub(e.hit_at) > 6 * TPS
                 && e.fired_at.is_none_or(|f| tick.saturating_sub(f) > 4 * TPS)
             {
-                e.hp = (e.hp + (e.spec.hp * 12 / 1000).max(1)).min(e.spec.hp);
+                // Operators dress their own wounds, three times as fast.
+                let k = unit_def(e).and_then(|d| d["mend"].as_i64()).unwrap_or(12) as i32;
+                e.hp = (e.hp + (e.spec.hp * k / 1000).max(1)).min(e.spec.hp);
             }
             // Logistics AI: builders and haulers patch themselves up.
             if e.kind == EntityKind::Unit

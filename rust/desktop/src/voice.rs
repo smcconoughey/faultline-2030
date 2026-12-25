@@ -882,6 +882,7 @@ fn field(m: &Match, ev: &GameEvent) {
             (alike.or_else(|| nearest(m, *at, 25.0, |_| true)), "lost")
         }
         GameEvent::Promoted { owner, id, vet, .. } if mine(owner) && *vet >= 2 => (g.entities.get(id).filter(|e| talks(m, e)), "rank"),
+        GameEvent::ChargeSet { by, .. } => (g.entities.get(by).filter(|e| talks(m, e)), "charge"),
         GameEvent::ObjectiveCaptured { id, owner } if mine(owner) => {
             let Some(o) = g.objectives.iter().find(|o| o.id == *id) else { return };
             let took = |e: &Entity| matches!(e.order, Order::Capture { objective } if objective == *id);

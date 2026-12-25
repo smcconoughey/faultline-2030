@@ -23,6 +23,7 @@
 //! Civilian buildings (`civ_*`, see `civ.rs`) can be entered while empty
 //! or held by the same player.
 use super::*;
+use crate::terrain::Foot;
 
 /// `inside` value for units in their owner's tunnel network. Entity ids
 /// start at 1, so 0 never names a real carrier.
@@ -279,6 +280,18 @@ impl Game {
         if out.is_empty() {
             return Err(GameError::InvalidCommand);
         }
+        // Over open water only swimmers get off, the others at the nearest shore.
+        let out = match self.shore_for(c, &out) {
+            Some((x, z)) => {
+                let c = self.entities.get_mut(&carrier).expect("checked");
+                c.tac.ashore = Some((x, z, one));
+                c.order = Order::Move { x, z };
+                c.resume = None;
+                out.into_iter().filter(|id| commandos::foot_of(&self.entities[id]) == Foot::Fins).collect()
+            }
+            None => out,
+        };
+        let c = &self.entities[&carrier];
         if airborne(c) && num(def(c), "ropes") > 0 {
             let first = c.tac.hover_until.max(self.tick + 1);
             let mut n = 0;
@@ -318,13 +331,45 @@ impl Game {
         (!t.bridge_cell(bx, bz)).then(|| t.cell_center(bx, bz))
     }
 
+    /// The nearest ground for `out` to stand on when their helicopter hangs over
+    /// open water; `None` when they can get off where it is.
+    fn shore_for(&self, c: &Entity, out: &[EntityId]) -> Option<(i32, i32)> {
+        let t = self.terrain.as_ref().filter(|_| airborne(c))?;
+        let foot = out.iter().filter_map(|id| self.entities.get(id)).map(commandos::foot_of).filter(|&f| f != Foot::Fins).min_by_key(|&f| f == Foot::Boots)?;
+        let (cx, cz) = t.world_cell(c.x, c.z);
+        if !t.water_cell(cx, cz) || t.nearest_walkable(cx, cz, foot, 2).is_some() {
+            return None;
+        }
+        t.nearest_walkable(cx, cz, foot, t.n as i32).map(|(x, z)| t.cell_center(x, z))
+    }
+
+    /// Helicopters on their way to a shore with people to let out there. Any
+    /// other order calls it off.
+    pub(crate) fn land_ashore(&mut self) {
+        let due: Vec<(EntityId, usize, bool, Option<EntityId>)> = self
+            .entities
+            .values()
+            .filter_map(|e| {
+                let (x, z, one) = e.tac.ashore?;
+                let there = distance_sq(e.x, e.z, x, z) < 2500 * 2500;
+                let coming = matches!(e.order, Order::Move { x: mx, z: mz } if (mx, mz) == (x, z));
+                (there || !coming).then_some((e.id, e.owner, there, one))
+            })
+            .collect();
+        for (id, owner, there, one) in due {
+            let e = self.entities.get_mut(&id).expect("listed");
+            e.tac.ashore = None;
+            if there {
+                e.order = Order::Idle;
+                self.unload(owner, id, one).ok();
+            }
+        }
+    }
+
     /// Put a unit back on the map at the nearest free cell to (x, z) (JS
     /// `placeOut`); `hurt` costs it 40% of its health.
     fn place_out(&mut self, id: EntityId, x: i32, z: i32, hurt: bool) {
-        let infantry = self
-            .entities
-            .get(&id)
-            .is_some_and(|u| u.spec.class == UnitClass::Infantry);
+        let foot = self.entities.get(&id).map_or(Foot::Wheels, commandos::foot_of);
         let h = self.half_extent_milli;
         let (mut x, mut z) = (x.clamp(-h, h), z.clamp(-h, h));
         if let Some(t) = self.terrain.as_ref() {
@@ -342,7 +387,7 @@ impl Game {
                         if gx < 0 || gz < 0 || gx >= t.n as i32 || gz >= t.n as i32 {
                             continue;
                         }
-                        if !walkable_with_buildings(t, &grid, need, gx, gz, infantry) {
+                        if !walkable_with_buildings(t, &grid, need, gx, gz, foot) {
                             continue;
                         }
                         let (wx, wz) = t.cell_center(gx, gz);
@@ -368,6 +413,7 @@ impl Game {
             u.fire_from = 0;
             u.tac.door = 0;
             u.tac.rope_at = 0;
+            u.tac.swimming = false;
             u.order = Order::Idle;
             u.resume = None;
             u.leash = None;
@@ -448,6 +494,7 @@ impl Game {
     pub(crate) fn update_occupants(&mut self) {
         let heal = self.tick % u64::from(TICKS_PER_SECOND) == 0;
         let mut taken: BTreeMap<EntityId, i32> = BTreeMap::new();
+        let mut laden: BTreeSet<EntityId> = BTreeSet::new();
         let mut roping = Vec::new();
         let positions: Vec<(EntityId, i32, i32, Option<u8>)> = self
             .entities
@@ -460,6 +507,9 @@ impl Game {
                 let c = self.entities.get(&c)?;
                 if u.tac.rope_at > 0 && self.tick >= u.tac.rope_at {
                     roping.push((u.id, c.id, c.x, c.z));
+                }
+                if num(def(c), "benches") > 0 {
+                    laden.insert(c.id);
                 }
                 let doors = num(def(c), "doors");
                 let door = (doors > 0).then(|| {
@@ -474,6 +524,9 @@ impl Game {
                 Some((u.id, c.x, c.z, door))
             })
             .collect();
+        for u in self.entities.values_mut().filter(|u| u.tac.laden || laden.contains(&u.id)) {
+            u.tac.laden = laden.contains(&u.id);
+        }
         for (id, x, z, door) in positions {
             let u = self.entities.get_mut(&id).expect("listed");
             u.x = x;

@@ -689,6 +689,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::Dropping { .. }
         | GameEvent::Smoke { .. }
         | GameEvent::Spoofed { .. }
+        | GameEvent::ChargeSet { .. }
         | GameEvent::Boosted { .. } => {}
     }
 }

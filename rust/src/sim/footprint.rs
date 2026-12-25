@@ -259,9 +259,9 @@ impl Game {
             grid.get(&(i64::from(x).div_euclid(B), i64::from(z).div_euclid(B)))
                 .map_or(&[], |v| v.as_slice())
         };
-        let open = |x: i32, z: i32, infantry: bool, r: i64, skip: usize| {
+        let open = |x: i32, z: i32, foot: crate::terrain::Foot, r: i64, skip: usize| {
             let (cx, cz) = t.world_cell(x, z);
-            t.walkable_cell(cx, cz, infantry)
+            t.walkable_cell(cx, cz, foot)
                 && near(x, z)
                     .iter()
                     .all(|&j| j == skip || !feet[j].contains(x, z, r - 100))
@@ -269,7 +269,7 @@ impl Game {
         let mut moves: Vec<(super::EntityId, Option<(i32, i32)>, Option<(i32, i32)>, Option<(i32, i32)>)> = Vec::new();
         for e in self.entities.values().filter(|e| grounded(e)) {
             let r = super::motion::radius(e) * 85 / 100;
-            let inf = e.spec.class == UnitClass::Infantry;
+            let foot = super::commandos::foot_of(e);
             let mut to = None;
             let goal = match e.order {
                 super::Order::Move { x, z } | super::Order::AttackMove { x, z } => Some((x, z)),
@@ -281,7 +281,7 @@ impl Game {
             let way = near(e.x, e.z)
                 .iter()
                 .filter(|&&i| feet[i].contains(e.x, e.z, r))
-                .find_map(|&i| Some((i, feet[i].exits(e.x, e.z, r).into_iter().find(|&(x, z)| open(x, z, inf, r, i))?)));
+                .find_map(|&i| Some((i, feet[i].exits(e.x, e.z, r).into_iter().find(|&(x, z)| open(x, z, foot, r, i))?)));
             if let Some((i, out)) = way {
                 to = Some(out);
                 // Driving at the wall: slide along it toward the corner on
@@ -291,7 +291,7 @@ impl Game {
                     let pace = i64::from(e.spec.speed_milli) / i64::from(super::TICKS_PER_SECOND);
                     slide = feet[i]
                         .slide((e.x, e.z), out, aim, r, pace)
-                        .filter(|&(dx, dz)| open(out.0 + dx, out.1 + dz, inf, r, i));
+                        .filter(|&(dx, dz)| open(out.0 + dx, out.1 + dz, foot, r, i));
                 }
             }
             // Orders that end under a roof end at its edge.
@@ -305,7 +305,7 @@ impl Game {
                         let far = |a: (i32, i32), b: (i32, i32)| super::isqrt(super::distance_sq(a.0, a.1, b.0, b.1) as u64);
                         sides.sort_by_key(|&s| far(s, (gx, gz)) * 3 + far(s, (e.x, e.z)));
                     }
-                    regoal = sides.into_iter().find(|&(x, z)| open(x, z, inf, r, usize::MAX));
+                    regoal = sides.into_iter().find(|&(x, z)| open(x, z, foot, r, usize::MAX));
                 }
             }
             if to.is_some() || regoal.is_some() {

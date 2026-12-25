@@ -173,6 +173,23 @@ pub struct Tactics {
     pub rope_at: u64,
     #[serde(default)]
     pub hover_until: u64,
+    /// Told to let people out over open water: the shore it flies to first,
+    /// and the one passenger meant, if not all.
+    #[serde(default)]
+    pub ashore: Option<(i32, i32, Option<EntityId>)>,
+    /// Somebody sits on the benches outside, so its own guns are off.
+    #[serde(default)]
+    pub laden: bool,
+    /// See `commandos.rs`: work done on this target, ticks, when the next
+    /// charge is ready, and whether it is in the water.
+    #[serde(default)]
+    pub work_on: EntityId,
+    #[serde(default)]
+    pub work: u32,
+    #[serde(default)]
+    pub c4_ready: u64,
+    #[serde(default)]
+    pub swimming: bool,
 }
 
 impl Tactics {
@@ -215,6 +232,8 @@ pub(super) struct Spot {
     pub cyber: Vec<bool>,
     pub prec: Vec<bool>,
     pub teams: Vec<u8>,
+    /// Reach of air defense against each player's low-flying helicopters.
+    pub low: Vec<i64>,
 }
 
 fn bit(team: u8) -> u32 {
@@ -245,7 +264,18 @@ impl Spot {
         if src.tac.lead_until > self.tick {
             r = r * wingmen::LED_RANGE / 1000;
         }
-        r
+        r * self.low_reach(src, t) / 1000
+    }
+
+    /// What of its reach (thousandths) `src` keeps against `t` flying low.
+    pub fn low_reach(&self, src: &Entity, t: &Entity) -> i64 {
+        let low = self.low[t.owner];
+        let hides = low < 1000
+            && airborne(t)
+            && src.spec.class != UnitClass::Aircraft
+            && abilities::unit_def(t).is_some_and(|d| tagged(d, "heli"))
+            && abilities::unit_def(src).is_some_and(|d| d["role"] == "aa" || tagged(d, "aa") || d["w"]["ag"] == false);
+        if hides { low } else { 1000 }
     }
 
     /// Extra damage (thousandths) and stun ticks for one hit, on top of
@@ -358,6 +388,7 @@ impl Game {
         }
         Spot {
             tick,
+            low: self.low_flight(),
             painted,
             marked,
             cyber: (0..self.players.len())
