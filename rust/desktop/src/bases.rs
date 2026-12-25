@@ -1027,7 +1027,9 @@ impl Base {
                     // Nothing off its edge, or the change of side past its end shows as a line.
                     let k = 0.95 * ease(0.0, 11.0, left) * shy * ease(-1.9, -0.8, street);
                     if k > 0.001 {
-                        *t = [(half - street) * side, -1.0, street, -k].map(half_float);
+                        // Level with the asphalt where they meet, or a sliver of it shows between.
+                        let level = if kind < 0.0 { street } else { was + (street - was) * shy };
+                        *t = [(half - street) * side, -1.0, level, -k].map(half_float);
                     }
                 }
             }

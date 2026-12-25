@@ -1448,6 +1448,10 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             let at = |s: f32, y: f32| Vec3::new(b.a.0 + b.dir.0 * s, y, b.a.1 + b.dir.1 * s);
             // `cell`: the deck cell under a span bay, whose parts (all but
             // the pier) come down when the sim drops the bridge.
+            // Its asphalt is that of the roads it joins.
+            let foot = at(-assets3d::RAMP - 9.0, 0.0);
+            let tar = crate::land::asphalt(w, look, land.ground(w, foot.x, foot.z));
+            let tar = [tar[0] / 0.054, tar[1] / 0.05, tar[2] / 0.047];
             let mut bay = |model: usize, m: Mat4, pier: bool, lamp: bool, cell: Option<u32>| {
                 let model = &models.list[model];
                 for (k, part) in model.parts.iter().enumerate() {
@@ -1460,6 +1464,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                     (inst.dust[3], inst.pb[3]) = (0.15, 0.06);
                     // Not 3.0: that wears snow and sand in patches.
                     inst.tint = if w.info["biome"].as_str() == Some("winter") { [1.65, 1.62, 1.62, 2.0] } else { [1.1, 1.0, 0.88, 2.0] };
+                    inst.pa[..3].copy_from_slice(&tar);
                     out.push(Draw { part: model.first + k as u32, inst });
                     meta.push(match cell {
                         Some(c) if part.name != "pier" => Meta::Bay(c),
