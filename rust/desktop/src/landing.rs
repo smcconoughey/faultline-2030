@@ -72,6 +72,17 @@ fn secs(t: u64) -> f32 {
     t as f32 / TPS
 }
 
+/// Dust squeezed out from under a load as its weight comes on the matting.
+fn settle(fx: &mut Fx, p: Vec3) {
+    let soil = fx.soil.unwrap_or([0.55, 0.47, 0.36]);
+    for i in 0..14 {
+        let a = (i as f32 + fx.rnd(0.0, 0.9)) / 14.0 * TAU;
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let (v, l, s) = (out * fx.rnd(2.2, 4.2) + Vec3::Y * 0.25, fx.rnd(1.0, 1.7), fx.rnd(1.8, 2.8));
+        fx.smoke(p + out * 2.0 + Vec3::Y * 0.3, v, l, 0.7, s, soil.map(|v| v * 1.06), 0.42, 0.0, 2.0);
+    }
+}
+
 /// Speed towards the pad and how that changes, by the clock of the match.
 fn run(l: &Lift, top: f32, now: f32) -> (f32, f32) {
     let (a, stop) = (top * top / BRAKE, secs(l.down) - HOVER);
@@ -158,6 +169,12 @@ impl Landing {
         self.dt = (now - self.now).clamp(0.0, 0.1);
         self.now = now;
         for ev in events {
+            if let GameEvent::LiftLanded { at, .. } = ev {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                if sees(x, z) {
+                    settle(fx, Vec3::new(x, ground(x, z), z));
+                }
+            }
             let GameEvent::LiftLost { unit_id, at, .. } = ev else { continue };
             // The load that hung nearest to where the craft was lost.
             let gap = |c: &Craft| c.load.map_or(f32::MAX, |(p, _)| (p.x - at.0 as f32 / 1000.0).hypot(p.z - at.1 as f32 / 1000.0));
@@ -269,7 +286,7 @@ impl Landing {
     /// matting, and straw where grass grows. `r` is its rotor.
     pub fn wash(&self, fx: &mut Fx, g: &Game, id: EntityId, at: Vec3, h: f32, r: f32) {
         let Some(l) = g.lifts.iter().find(|l| l.craft == id) else { return };
-        let k = (1.0 - (h - 5.0) / 5.0).clamp(0.0, 1.0);
+        let k = (1.0 - (h - 6.0) / 8.0).clamp(0.0, 1.0);
         let Some(pad) = g.objectives.get(l.pad as usize) else { return };
         let mid = Vec3::new(pad.x as f32 / 1000.0, at.y, pad.z as f32 / 1000.0);
         if k <= 0.0 || (mid - at).length() > 12.0 {
@@ -278,13 +295,14 @@ impl Landing {
         let soil = fx.soil.unwrap_or([0.55, 0.47, 0.36]);
         let grass = !matches!(fx.cover, Some((Cover::Snow | Cover::Sand | Cover::Ash, _)));
         let edge = r.clamp(6.4, 8.0);
-        for _ in 0..fx.often(self.dt * 15.0 * k) {
+        for _ in 0..fx.often(self.dt * if grass { 16.0 } else { 26.0 } * k) {
             let a = fx.rnd(0.0, TAU);
             let out = Vec3::new(a.cos(), 0.0, a.sin());
             let side = Vec3::new(-out.z, 0.0, out.x);
-            let (v, l) = (out * fx.rnd(3.5, 7.0) + side * fx.rnd(0.5, 2.0) + Vec3::Y * 0.35, fx.rnd(1.3, 2.3));
-            let c = if grass { soil.map(|v| v * 0.92) } else { soil };
-            fx.smoke(at + out * (edge + fx.rnd(-0.6, 1.4)) + Vec3::Y * 0.35, v, l, 1.0, fx.rnd(3.0, 4.4), c, if grass { 0.2 } else { 0.34 } * k, 0.0, 1.5);
+            let (v, l) = (out * fx.rnd(3.5, 8.0) + side * fx.rnd(0.5, 2.2) + Vec3::Y * fx.rnd(0.3, 0.9), fx.rnd(1.6, 2.8));
+            // Pale puffs and shaded ones, or the cloud would not stand out from the sand.
+            let tone = fx.rnd(0.74, 1.14);
+            fx.smoke(at + out * (edge + fx.rnd(-0.6, 1.4)) + Vec3::Y * 0.4, v, l, 1.3, fx.rnd(3.8, 6.2), soil.map(|v| v * tone), if grass { 0.22 } else { 0.55 } * k, 0.0, 1.3);
         }
         if grass {
             for _ in 0..fx.often(self.dt * 9.0 * k) {

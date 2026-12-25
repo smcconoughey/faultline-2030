@@ -2296,7 +2296,7 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   let along = dot(i.uv / max(length(i.uv), 1e-3), i.book.zw);
   let glint = pow(max(1.0 - along * along, 0.0), 28.0) * smoothstep(0.08, 0.4, r);
   let lit = (alb * (g.sun_col.rgb * (0.35 + 0.65 * ndl) * i.lit_sh + g.hemi_sky.rgb) + vec3(lumi(sky)) * 0.25) / PI
-    + g.sun_col.rgb * i.lit_sh * glint * 0.3 + alb * i.glow * 0.5;
+    + g.sun_col.rgb * i.lit_sh * glint * select(0.3, 0.05, wide) + alb * i.glow * 0.5;
   // In the dark it only adds light: there is none to spare below it.
   return vec4((lit * i.fog_k + i.fog_c) * a, a * mix(1.0, 0.3, night));
 }
