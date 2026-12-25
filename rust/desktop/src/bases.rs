@@ -919,9 +919,9 @@ impl Base {
                             let (x, z) = (at(ix), at(iz));
                             let t = (((x - ax) * dx + (z - az) * dz) / (len * len)).clamp(0.0, 1.0);
                             let (ox, oz) = (x - ax - dx * t, z - az - dz * t);
-                            // Where it ends it narrows to the width of a track.
+                            // It ends round and worn, not cut off square.
                             let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 6.0).fold(0.0, f32::max) };
-                            let e = half + more(run + t * len) - ox.hypot(oz) - out * out * 1.2;
+                            let e = half + more(run + t * len) - ox.hypot(oz) - out * out * 3.4;
                             let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
                             if e > k[0] {
                                 *k = [e, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];
@@ -961,9 +961,7 @@ impl Base {
                 }
                 if whole > -FADE - 3.0 {
                     if whole > unhalf(y[2]) {
-                        // The last metres of a street wear away: up to 0.4 more says how far.
-                        let gone = if dirt || e > street { 0.0 } else { self.ends.iter().map(|p| ease(9.0, 0.5, (x - p[0]).hypot(z - p[1]))).fold(0.0, f32::max) };
-                        (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid + 0.4 * gone));
+                        (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid));
                     }
                 }
                 // A dirt drive is a track like the map's own, and stops short of

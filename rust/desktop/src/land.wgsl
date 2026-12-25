@@ -687,14 +687,10 @@ fn mirrored(i: TV) -> vec4<f32> {
     let ey = yd.z + mix(chip, (na.b - 0.5) * 1.7 + (nb.r - 0.5) * 1.5 + (clamp(grit, 0.4, 1.6) - 1.0) * 2.4, loose);
     let ew = yd.x + chip * mix(1.0, 0.25, smoothstep(0.2, 0.9, yd.z - yd.x));
     let soft = 0.04 + aa * 0.6 + 0.08 * loose;
-    // A street that ends on a track wears away grain by grain.
-    let gone = clamp(fract(own.w + 0.002) * 2.6 - 0.02, 0.0, 1.0);
-    let thin = smoothstep(0.1, 0.95, gone + (na.b - 0.5) * 1.6 * gone * (1.0 - gone));
-    let kept = 1.0 - clamp(thin + (nb.r - 0.5) * 6.0 * thin * (1.0 - thin), 0.0, 1.0);
-    let way = smoothstep(-soft, soft, ew) * kept;
-    let all = max(smoothstep(-soft, soft, ey) * kept, way);
+    let way = smoothstep(-soft, soft, ew);
+    let all = max(smoothstep(-soft, soft, ey), way);
     // Around it the ground is trodden bare and strewn with grit.
-    let near_by = max(ey, ew) - 3.0 * thin;
+    let near_by = max(ey, ew);
     let back = drift(near_by + 0.12, mix(select(1.5, 2.4, is_sand), 0.4, white), p, nb.b) * (1.0 - 0.5 * loose);
     let foot = smoothstep(-2.8, -0.1, near_by + (na.r - 0.5) * 2.2);
     let strewn = foot * smoothstep(0.75, 1.0, nb.b * 0.7 + nb.a * 0.5 + foot * 0.3);
@@ -736,7 +732,7 @@ fn mirrored(i: TV) -> vec4<f32> {
         s = sunned(s, l0.a);
       }
       // A line along either side, worn through in places.
-      let line = smoothstep(0.07 + aa * 0.5, 0.05, abs(yd.x - 0.28)) * smoothstep(0.32, 0.5, na.r * 0.5 + nb.b * 0.5) * smoothstep(0.6, 0.2, aa) * (1.0 - smoothstep(0.0, 0.5, gone));
+      let line = smoothstep(0.07 + aa * 0.5, 0.05, abs(yd.x - 0.28)) * smoothstep(0.32, 0.5, na.r * 0.5 + nb.b * 0.5) * smoothstep(0.6, 0.2, aa);
       s = mix(s, vec3(0.62, 0.6, 0.53), line * 0.5);
       let on = clamp(way / max(all, 0.001), 0.0, 1.0);
       c = mix(c, s, on);
