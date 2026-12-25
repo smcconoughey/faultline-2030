@@ -222,6 +222,7 @@ MAPS.push({
     derricks: WK_BASES.map(b => wkAt(b, -11, -14)).concat(wks([[650, 356], [598, 484], [528, 418], [224, 251], [436, 426], [366, 476], [350, 285], [345, 378]])),
     refineries: wks([[452, 298], [404, 460.5]]),
     forts: wks([[528.2, 287.1], [549.5, 304.7], [436.1, 449.4], [463.3, 440.8]]),
+    marks: [[194, 276, 3.76, 'wreck']],
   },
 });
 /* Frozen Isles: eight bases on snowbound islands, four a side, chained to each other and to a great ring island
@@ -323,7 +324,8 @@ MAPS.push(SF);
 /* places troops can take, besides oil and strongpoints */
 /* `marks` ([x, z, way it faces, kind]): what a map is known by, drawn by marks.rs. How much of it stands on the ground:
    [along, across, forward of the middle], and how far trees and houses keep away. */
-const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]], 17], meteor: [[[10, 8, 0]], 9], ship: [[[50, 10, 0]], 5] };
+const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]], 17], meteor: [[[10, 8, 0]], 9], ship: [[[50, 10, 0]], 5],
+  dish: [[[6, 6, 0]], 10], headframe: [[[6, 6, 0], [8, 9, -16.5], [15, 11, 14]], 13], memorial: [[[9, 15, 0]], 10], wreck: [[[52, 12, 0]], 3] };
 const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads'];
 function expand(def) {
   const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };

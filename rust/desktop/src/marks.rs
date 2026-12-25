@@ -1,17 +1,19 @@
 //! What a map is known by, seen from afar: wind turbines, the wheel excavator
-//! in the mine, an iron meteorite, a freighter in the dock. Maps name them
+//! in the mine, an iron meteorite, a freighter in the dock, a wreck on the
+//! reef, tracking dishes, a headframe, a memorial. Maps name them
 //! under `marks` (src/maps.js). Also what stands along the water where it is
 //! built up: quay walls round the docks and the ways off the bridges.
 use crate::assets3d::{Models, World, RAMP};
 use crate::props::{hull, Mesh};
 use crate::roadside::Prop;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 const PLAIN: u8 = 0;
 const STEEL: u8 = 3;
 const CONCRETE: u8 = 5;
 const TIN: u8 = 6;
+const WOOD: u8 = 8;
 /// Height of a turbine's hub, and of a quay over the water.
 const HUB: f32 = 25.0;
 const QUAY: f32 = 2.3;
@@ -71,7 +73,7 @@ fn rotor() -> Mesh {
         m.tri(ring(a, 0.62, 0.5), ring(b, 0.62, 0.5), v(0.0, 0.0, 1.15), col, 130, PLAIN);
     }
     for k in 0..3 {
-        let turn = glam::Quat::from_rotation_z(k as f32 * TAU / 3.0);
+        let turn = Quat::from_rotation_z(k as f32 * TAU / 3.0);
         // Along the blade: (metres out, chord, thickness, twist).
         let ribs = [(0.5, 0.55, 0.5, 0.35), (2.2, 1.35, 0.3, 0.3), (6.0, 0.95, 0.17, 0.12), (9.5, 0.6, 0.1, 0.04), (11.8, 0.18, 0.05, 0.0)];
         let sec = |(r, c, t, tw): (f32, f32, f32, f32)| {
@@ -232,6 +234,251 @@ fn freighter() -> Mesh {
     m
 }
 
+/// A tracking dish on its tower, looking up along +x.
+fn dish() -> Mesh {
+    let mut m = Mesh::default();
+    let (white, grey, dark) = (0xd9dad3, 0x8e9294, 0x55595c);
+    m.cyl(0.0, 0.0, -2.0, 0.5, 4.6, 4.4, 24, 0xa8a59c, 220, 0, CONCRETE);
+    m.cyl(0.0, 0.0, 0.5, 6.4, 2.5, 1.9, 20, 0xc4c1b6, 215, 0, CONCRETE);
+    m.cyl(0.0, 0.0, 6.4, 7.0, 2.7, 2.7, 24, grey, 150, 90, STEEL);
+    m.cube(v(2.42, 1.6, 0.0), v(0.3, 2.2, 1.2), 0.0, 0.0, dark, 170, 60, 0, STEEL);
+    for k in 0..7 {
+        m.cube(v(-2.3 + k as f32 * 0.05, 1.0 + k as f32 * 0.85, 0.0), v(0.3, 0.08, 0.7), 0.0, 0.0, dark, 170, 60, 0, STEEL);
+    }
+    m.cube(v(-0.6, 8.2, 0.0), v(3.6, 2.4, 3.4), 0.0, 0.0, white, 160, 10, 0, STEEL);
+    for z in [-2.0f32, 2.0] {
+        m.cube(v(0.2, 9.3, z), v(2.4, 3.2, 0.6), 0.0, 0.0, white, 160, 10, 0, STEEL);
+    }
+    // The bowl, built looking straight up.
+    let mut b = Mesh::default();
+    let (r, deep, rings, segs) = (7.4f32, 2.1f32, 7usize, 36usize);
+    for (off, sign) in [(0.0f32, 1.0f32), (-0.16, -1.0)] {
+        let mut verts = Vec::new();
+        let mut tris = Vec::new();
+        for i in 0..=rings {
+            for k in 0..segs {
+                let (q, a) = (r * (0.05 + 0.95 * i as f32 / rings as f32), k as f32 / segs as f32 * TAU);
+                let slope = 2.0 * deep * q / (r * r);
+                let n = v(-slope * a.cos(), 1.0, -slope * a.sin()).normalize() * sign;
+                // Panels: every other one a touch darker.
+                let col = if sign < 0.0 { 0x9b9d99 } else if (i + k / 3) % 2 == 0 { white } else { 0xd0d1ca };
+                verts.push((v(a.cos() * q, deep * q * q / (r * r) + off, a.sin() * q), n, col));
+                if i < rings {
+                    let (x, y, z, w) = (i * segs + k, i * segs + (k + 1) % segs, (i + 1) * segs + (k + 1) % segs, (i + 1) * segs + k);
+                    tris.extend(if sign > 0.0 { [[x, y, z], [x, z, w]] } else { [[x, z, y], [x, w, z]] });
+                }
+            }
+        }
+        b.shell(&verts, &tris, 120, PLAIN);
+    }
+    for k in 0..segs {
+        let at = |k: usize, q: f32, y: f32| { let (s, c) = (k as f32 / segs as f32 * TAU).sin_cos(); v(c * q, y, s * q) };
+        b.quad(at(k + 1, r, deep), at(k, r, deep), at(k, r, deep - 0.16), at(k + 1, r, deep - 0.16), white, 140, 0, 0, PLAIN);
+        if k % 3 == 0 {
+            beam(&mut b, at(k, 1.4, -1.6), at(k, r * 0.93, deep * 0.86 - 0.3), 0.16, grey);
+            beam(&mut b, at(k, 1.4, -1.6), at(k, r * 0.5, deep * 0.25 - 0.2), 0.14, grey);
+        }
+    }
+    b.cyl(0.0, 0.0, -2.4, 0.2, 1.7, 1.5, 16, grey, 160, 50, STEEL);
+    b.cyl(0.0, 0.0, 0.1, 1.9, 0.7, 0.4, 12, 0xe8e8e2, 130, 0, PLAIN);
+    for k in 0..4 {
+        let (s, c) = ((k as f32 + 0.5) * FRAC_PI_2).sin_cos();
+        beam(&mut b, v(c * r * 0.62, deep * 0.4, s * r * 0.62), v(c * 0.5, 5.4, s * 0.5), 0.14, white);
+    }
+    b.cyl(0.0, 0.0, 5.2, 5.7, 0.9, 0.55, 12, white, 130, 0, PLAIN);
+    b.cube(v(0.0, 6.0, 0.0), v(0.2, 0.6, 0.2), 0.0, 0.0, 0xd8301e, 90, 0, 150, PLAIN);
+    // Counterweights behind the shaft.
+    for z in [-1.4f32, 1.4] {
+        b.cube(v(0.0, -3.4, z), v(1.8, 2.0, 0.9), 0.0, 0.0, 0x6e7274, 190, 30, 0, STEEL);
+    }
+    m.put(b, Quat::from_rotation_z(-0.82), v(1.9, 11.6, 0.0));
+    m
+}
+
+/// The headframe of an old mine: a timber tower over the shaft, sheaves on
+/// top, cables down to the hoist house behind (-x), a tip of pale spoil in front.
+fn headframe() -> Mesh {
+    let mut m = Mesh::default();
+    let (wood, pale, rust, tin) = (0x6d5238, 0x85684a, 0x7a4a30, 0x8d6f58);
+    let leg = |x: f32, z: f32, k: f32| v(x * (2.7 - 1.5 * k), 15.0 * k, z * (2.7 - 1.5 * k));
+    let sides = [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    for (i, &(x, z)) in sides.iter().enumerate() {
+        beam(&mut m, leg(x, z, -0.05), leg(x, z, 1.0), 0.46, wood);
+        let (a, b) = sides[(i + 1) % 4];
+        for f in 0..4 {
+            let (k0, k1) = (f as f32 / 4.0, (f + 1) as f32 / 4.0);
+            beam(&mut m, leg(x, z, k1), leg(a, b, k1), 0.3, pale);
+            beam(&mut m, leg(x, z, k0), leg(a, b, k1), 0.2, wood);
+            beam(&mut m, leg(a, b, k0), leg(x, z, k1), 0.2, wood);
+        }
+    }
+    // Raking legs take the pull of the cables.
+    for z in [-1.0f32, 1.0] {
+        beam(&mut m, v(-10.5, -0.6, z * 2.8), v(-0.9, 14.6, z * 1.2), 0.46, wood);
+        beam(&mut m, v(-5.6, 7.1, z * 2.0), v(-2.0, 7.2, z * 2.0), 0.26, pale);
+    }
+    beam(&mut m, v(-5.6, 7.1, -2.0), v(-5.6, 7.1, 2.0), 0.26, pale);
+    beam(&mut m, v(-8.4, 2.8, -2.5), v(-5.6, 7.1, 2.0), 0.2, wood);
+    beam(&mut m, v(-8.4, 2.8, 2.5), v(-5.6, 7.1, -2.0), 0.2, wood);
+    m.cube(v(0.0, 15.1, 0.0), v(3.6, 0.22, 3.6), 0.0, 0.0, pale, 230, 0, 0, WOOD);
+    for x in [-1.7f32, 1.7] {
+        for z in [-1.7f32, 1.7] {
+            beam(&mut m, v(x, 15.2, z), v(x, 18.0, z), 0.2, wood);
+        }
+    }
+    m.cube(v(0.0, 18.35, -1.0), v(4.6, 0.1, 2.3), 0.0, -0.36, tin, 225, 40, 0, TIN);
+    m.cube(v(0.0, 18.35, 1.0), v(4.6, 0.1, 2.3), 0.0, 0.36, tin, 225, 40, 0, TIN);
+    for z in [-0.7f32, 0.7] {
+        let c = v(0.0, 16.5, z);
+        let on = |k: usize| { let (s, co) = (k as f32 / 14.0 * TAU).sin_cos(); c + v(co, s, 0.0) * 1.15 };
+        for k in 0..14 {
+            beam(&mut m, on(k), on(k + 1), 0.2, 0x3a3734);
+            if k % 2 == 0 { beam(&mut m, c, on(k), 0.09, 0x4a4540); }
+        }
+        beam(&mut m, c + v(-0.3, 1.15, 0.0), v(-14.0, 3.4, z), 0.08, 0x2c2b29);
+        beam(&mut m, c + v(1.15, 0.0, 0.0), v(1.15, 0.0, z), 0.07, 0x2c2b29);
+    }
+    beam(&mut m, v(0.0, 16.5, -1.4), v(0.0, 16.5, 1.4), 0.26, 0x3a3734);
+    // The hoist house: patched tin, half the roof rusted through.
+    let house = |m: &mut Mesh, c: Vec3, s: Vec3, col: u32| {
+        m.cube(c + v(0.0, s.y * 0.5, 0.0), s, 0.0, 0.0, col, 225, 30, 0, TIN);
+        let (w, h) = (s.z * 0.5, s.z * 0.26);
+        let l = s.x * 0.5;
+        for x in [-l, l] {
+            let (a, b, t) = (c + v(x, s.y, -w), c + v(x, s.y, w), c + v(x, s.y + h, 0.0));
+            if x > 0.0 { m.tri(a, t, b, col, 225, TIN) } else { m.tri(a, b, t, col, 225, TIN) }
+        }
+        for (g, col) in [(-1.0f32, rust), (1.0, tin)] {
+            m.cube(c + v(0.0, s.y + h * 0.5 + 0.02, g * w * 0.52), v(s.x + 0.7, 0.12, w * 1.24), 0.0, g * (h / w).atan(), col, 230, 30, 0, TIN);
+        }
+    };
+    house(&mut m, v(-17.4, -0.4, 0.0), v(7.0, 3.8, 5.4), 0x957a62);
+    house(&mut m, v(-15.6, -0.4, 5.0), v(3.4, 2.6, 3.6), 0x7f6650);
+    m.cube(v(-13.86, 1.3, 0.0), v(0.1, 2.6, 2.0), 0.0, 0.0, 0x201c18, 230, 0, 0, PLAIN);
+    m.cyl(-19.6, -3.6, -0.4, 7.4, 0.42, 0.36, 10, 0x4a3a30, 210, 60, STEEL);
+    // Ore bin on posts and the trestle that ran the carts out on to the tip.
+    for x in [5.2f32, 8.6] {
+        for z in [-1.7f32, 1.7] {
+            beam(&mut m, v(x, -0.5, z), v(x, 5.6, z), 0.32, wood);
+        }
+    }
+    m.cube(v(6.9, 4.7, 0.0), v(4.2, 2.2, 4.0), 0.0, 0.0, pale, 235, 0, 0, WOOD);
+    m.cube(v(6.9, 5.7, 0.0), v(3.7, 0.24, 3.5), 0.0, 0.0, 0x2a2420, 235, 0, 0, WOOD);
+    m.cube(v(6.9, 3.2, 0.0), v(1.8, 1.0, 1.8), 0.0, 0.0, wood, 235, 0, 0, WOOD);
+    for z in [-0.55f32, 0.55] {
+        beam(&mut m, v(1.8, 5.95, z), v(19.0, 4.1, z), 0.14, 0x4f4037);
+    }
+    for k in 0..8 {
+        let x = 9.8 + k as f32 * 1.2;
+        let y = 5.95 - (x - 1.8) * 0.1075;
+        beam(&mut m, v(x, y - 0.12, -1.0), v(x, y - 0.12, 1.0), 0.18, wood);
+        if k % 2 == 0 && x < 15.0 {
+            for z in [-0.8f32, 0.8] { beam(&mut m, v(x, -0.5, z * 1.5), v(x, y - 0.1, z), 0.22, wood); }
+        }
+    }
+    let (dirs, tris) = crate::boulders::ball(7);
+    let verts: Vec<(Vec3, Vec3, u32)> = dirs.iter().map(|&d| {
+        let lump = 0.86 + 0.28 * crate::dressing::vnoise(d.x * 2.4 + 5.0, d.z * 2.4 - d.y, 77);
+        let flat = d.y.min(0.62);
+        let k = 0.86 + 0.2 * crate::dressing::vnoise(d.x * 6.0, d.z * 6.0 + d.y * 4.0, 78);
+        let c = |x: f32| (x * k).min(250.0) as u32;
+        (v(17.6 + d.x * 7.6 * lump, flat * 5.6 - 0.2, d.z * 6.6 * lump), v(d.x, d.y.max(0.0) * 1.5 + 0.5, d.z).normalize(), c(196.0) << 16 | c(180.0) << 8 | c(148.0))
+    }).collect();
+    m.shell(&verts, &tris, 240, CONCRETE);
+    m
+}
+
+/// A war memorial: two concrete wings leaning apart, a bell hung between
+/// them, name walls either side. Its front is +x.
+fn memorial() -> Mesh {
+    let mut m = Mesh::default();
+    let (con, dim, bronze) = (0xa9a59a, 0x8f8b80, 0x6f5a34);
+    for (k, (d, w)) in [(11.0f32, 17.0f32), (9.6, 15.4), (8.2, 13.8)].into_iter().enumerate() {
+        m.cube(v(0.0, k as f32 * 0.34 - 0.85, 0.0), v(d, 2.04, w), 0.0, 0.0, if k == 1 { dim } else { con }, 220, 0, 0, CONCRETE);
+    }
+    for g in [-1.0f32, 1.0] {
+        // Ribs up the wing: height, how far out its middle is, thickness, depth.
+        let ribs = [(0.8f32, 2.3f32, 2.0f32, 5.2f32), (5.0, 2.35, 1.7, 4.5), (10.0, 2.75, 1.35, 3.7), (15.0, 3.6, 1.0, 2.9), (19.0, 4.7, 0.7, 2.2)];
+        let sec = |(y, z, t, d): (f32, f32, f32, f32), top: bool| {
+            let rise = if top { 1.8 } else { 0.0 };
+            [v(-d * 0.5, y, g * (z - t * 0.5)), v(d * 0.5, y + rise, g * (z - t * 0.5)), v(d * 0.5, y + rise, g * (z + t * 0.5)), v(-d * 0.5, y, g * (z + t * 0.5))]
+        };
+        for i in 0..4 {
+            let (a, b) = (sec(ribs[i], false), sec(ribs[i + 1], i == 3));
+            for k in 0..4 {
+                let j = (k + 1) % 4;
+                let col = if k % 2 == 0 { con } else { dim };
+                if g > 0.0 { m.quad(a[k], b[k], b[j], a[j], col, 215, 0, 0, CONCRETE) } else { m.quad(a[k], a[j], b[j], b[k], col, 215, 0, 0, CONCRETE) }
+            }
+            // The day joints of the pour.
+            let (y, z, t, d) = ribs[i];
+            if i > 0 { m.cube(v(0.0, y, g * z), v(d + 0.12, 0.16, t + 0.12), 0.0, 0.0, dim, 225, 0, 0, CONCRETE); }
+        }
+        let t = sec(ribs[4], true);
+        if g > 0.0 { m.quad(t[0], t[3], t[2], t[1], con, 215, 0, 0, CONCRETE) } else { m.quad(t[0], t[1], t[2], t[3], con, 215, 0, 0, CONCRETE) }
+        m.cube(v(1.2, 0.95, g * 7.3), v(1.0, 2.9, 5.6), g * 0.38, 0.0, con, 220, 0, 0, CONCRETE);
+        m.cube(v(1.76, 1.25, g * 7.1), v(0.1, 1.5, 4.4), g * 0.38, 0.0, 0x4c4636, 130, 110, 0, STEEL);
+    }
+    beam(&mut m, v(0.0, 13.2, -3.0), v(0.0, 13.2, 3.0), 0.5, 0x4a4740);
+    m.cyl(0.0, 0.0, 12.0, 13.0, 0.3, 0.3, 10, 0x4a4740, 150, 90, STEEL);
+    for (y0, y1, r0, r1) in [(9.0, 9.35, 1.42, 1.3), (9.35, 10.4, 1.3, 0.92), (10.4, 11.5, 0.92, 0.8), (11.5, 12.0, 0.8, 0.35)] {
+        m.cyl(0.0, 0.0, y0, y1, r0, r1, 20, bronze, 110, 150, STEEL);
+    }
+    // A flame in a bowl on the top step.
+    m.cyl(3.0, 0.0, 0.85, 1.35, 0.5, 0.85, 14, 0x3a3733, 170, 80, STEEL);
+    m.cube(v(3.0, 1.75, 0.0), v(0.34, 0.8, 0.34), 0.4, 0.0, 0xff9a3c, 200, 0, 230, PLAIN);
+    m
+}
+
+/// A freighter that ran on to the reef long ago and broke her back: bow +z.
+fn wreck() -> Mesh {
+    let (rust, dark, deck) = (0x7b4c33, 0x4e3528, 0x5d3f30);
+    let part = |ribs: &[[f32; 5]]| {
+        let mut m = Mesh::default();
+        hull(&mut m, ribs, (rust, STEEL), (dark, STEEL), (0x8a5a3e, STEEL));
+        // Tide mark and boot-topping.
+        let low: Vec<[f32; 5]> = ribs.iter().map(|&[z, w, b, h, y]| [z, b + (w - b) * 0.35 + 0.04, b + 0.03, y + (h - y) * 0.35, y - 0.05]).collect();
+        hull(&mut m, &low, (0x4a352b, STEEL), (dark, STEEL), (0x4a352b, STEEL));
+        m
+    };
+    let mut fore = part(&[[1.5, 4.7, 4.3, 3.4, -2.4], [4.0, 5.0, 4.6, 3.9, -2.4], [12.0, 5.0, 4.6, 3.9, -2.4], [18.0, 3.9, 3.0, 4.8, -2.4], [23.0, 1.7, 0.8, 5.8, -2.4], [25.5, 0.12, 0.05, 6.5, -1.8]]);
+    for (z0, z1, w0, w1) in [(8.0f32, 12.0f32, 4.7f32, 4.7f32), (12.0, 18.0, 4.7, 3.65), (18.0, 23.0, 3.65, 1.55)] {
+        fore.quad(v(-w0, 3.3, z0), v(-w1, 3.5, z1), v(w1, 3.5, z1), v(w0, 3.3, z0), deck, 230, 20, 0, STEEL);
+    }
+    fore.cube(v(0.0, 3.7, 11.0), v(5.4, 0.9, 4.6), 0.0, 0.0, dark, 230, 20, 0, STEEL);
+    fore.cube(v(0.0, 4.2, 11.4), v(4.9, 0.1, 3.4), 0.0, 0.05, 0x1b1512, 240, 0, 0, STEEL);
+    fore.cyl(0.0, 16.0, 3.3, 11.5, 0.26, 0.14, 8, rust, 200, 60, STEEL);
+    beam(&mut fore, v(0.0, 4.6, 15.6), v(2.6, 7.2, 8.0), 0.2, 0x6d4530);
+    fore.cube(v(0.0, 4.2, 19.6), v(1.6, 0.9, 1.2), 0.0, 0.0, dark, 220, 40, 0, STEEL);
+    // Frames and plates left standing where she parted.
+    for (k, z) in [1.4f32, 0.6, -0.3].into_iter().enumerate() {
+        for g in [-1.0f32, 1.0] {
+            let h = 3.2 - k as f32 * 1.1 + g * 0.5;
+            beam(&mut fore, v(g * 4.2, -2.0, z), v(g * 4.6, h, z), 0.22, dark);
+        }
+    }
+    let mut aft = part(&[[-24.0, 3.6, 3.0, 4.6, -2.0], [-20.0, 4.9, 4.3, 4.2, -2.4], [-6.0, 5.0, 4.6, 3.9, -2.4], [-3.0, 4.8, 4.4, 3.2, -2.4]]);
+    aft.quad(v(-3.6, 4.6, -24.0), v(3.6, 4.6, -24.0), v(3.0, -2.0, -24.0), v(-3.0, -2.0, -24.0), rust, 220, 20, 0, STEEL);
+    aft.quad(v(-3.5, 3.9, -24.0), v(-4.6, 3.6, -20.0), v(4.6, 3.6, -20.0), v(3.5, 3.9, -24.0), deck, 230, 20, 0, STEEL);
+    aft.quad(v(-4.6, 3.6, -20.0), v(-4.7, 3.3, -11.0), v(4.7, 3.3, -11.0), v(4.6, 3.6, -20.0), deck, 230, 20, 0, STEEL);
+    let (cream, glass) = (0x9a8468, 0x17130f);
+    aft.cube(v(0.0, 5.3, -18.0), v(7.6, 3.6, 5.6), 0.0, 0.0, cream, 225, 10, 0, STEEL);
+    aft.cube(v(0.0, 8.2, -17.4), v(6.2, 2.4, 3.8), 0.0, 0.0, 0x8c745a, 225, 10, 0, STEEL);
+    aft.cube(v(0.0, 8.5, -17.3), v(6.26, 0.8, 3.84), 0.0, 0.0, glass, 235, 0, 0, PLAIN);
+    for k in 0..4 {
+        aft.cube(v(-2.7 + k as f32 * 1.8, 5.7, -15.18), v(0.7, 0.8, 0.06), 0.0, 0.0, glass, 235, 0, 0, PLAIN);
+    }
+    aft.cube(v(0.3, 9.5, -17.4), v(6.4, 0.16, 4.2), 0.0, 0.06, rust, 225, 20, 0, STEEL);
+    aft.cyl(0.0, -21.6, 5.0, 10.4, 1.15, 1.05, 14, 0x6a3f2c, 215, 40, STEEL);
+    aft.cyl(0.0, -21.6, 10.4, 10.9, 1.15, 1.15, 14, 0x2a2220, 230, 20, STEEL);
+    beam(&mut aft, v(0.0, 9.6, -16.5), v(-1.2, 14.0, -16.9), 0.16, dark);
+    aft.cube(v(0.0, 3.5, -8.4), v(5.4, 0.8, 3.6), 0.0, 0.0, dark, 230, 20, 0, STEEL);
+    let mut m = Mesh::default();
+    m.put(fore, Quat::from_rotation_y(0.05) * Quat::from_rotation_z(0.13) * Quat::from_rotation_x(-0.05), v(0.4, 0.3, 1.2));
+    m.put(aft, Quat::from_rotation_y(-0.13) * Quat::from_rotation_z(-0.24) * Quat::from_rotation_x(0.07), v(-0.6, 0.1, -1.4));
+    m
+}
+
 /// Four metres of quay: a coping broad enough to hide the bank behind it, the
 /// wall down into the water (+z), a fender. The bank's edge is at z = 0.
 fn quay(bollard: bool) -> Mesh {
@@ -292,6 +539,10 @@ pub fn add_models(out: &mut Models) {
     excavator().into_model(out, "mark:excavator");
     meteor().into_model(out, "mark:meteor");
     freighter().into_model(out, "mark:ship");
+    dish().into_model(out, "mark:dish");
+    headframe().into_model(out, "mark:headframe");
+    memorial().into_model(out, "mark:memorial");
+    wreck().into_model(out, "mark:wreck");
     quay(true).into_model(out, "mark:quay");
     quay(false).into_model(out, "mark:quay2");
     ramp().into_model(out, "mark:ramp");
@@ -337,7 +588,9 @@ pub fn all(id: &str, w: &World) -> Vec<Prop> {
         let (y, yaw) = match what.as_str() {
             "turbine" => (y, WIND + (f[0] * 0.7).sin() * 0.12),
             // Her bow is at +z in the model.
-            "ship" => (0.0, yaw + FRAC_PI_2),
+            "ship" | "wreck" => (0.0, yaw + FRAC_PI_2),
+            // They all listen to the same patch of sky.
+            "dish" => (y - 0.1, -0.7),
             _ => (y - 0.1, yaw),
         };
         put(&format!("mark:{what}"), v(f[0], y, f[1]), yaw);

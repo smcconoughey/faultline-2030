@@ -8,7 +8,7 @@ const arc = (r, a, b, n) => Array.from({ length: n + 1 }, (_, i) => at(r, a + (b
 
 export const ATOLL = {
   id: 'atoll', name: 'Kessler Atoll', players: 4, N: 208, biome: 'tropical', sym: 4, seed: 47, sea: 182, beach: 12,
-  desc: 'An atoll lifted out of the sea. Every base stands on a terrace of old reef over the beach. The refineries lie in the low passes between them, and four bridges cross the lagoon to a tracking station in the middle.',
+  desc: 'An atoll lifted out of the sea. Every base stands on a terrace of old reef over the beach, a tracking dish beside it. The refineries lie in the low passes between them, and four bridges cross the lagoon to a tracking station in the middle.',
   sector: {
     starts: [at(136, 0)],
     massifs: [{ pts: [...arc(200, -30, 30, 6), ...arc(101, 27, -27, 5)], h: REEF }],
@@ -29,6 +29,7 @@ export const ATOLL = {
     derricks: [at(134, 48), at(88, -14), at(24, 45)],
     refineries: [at(90, 45)],
     forts: [at(108, 25)],
+    marks: [[...at(152, -20), 0, 'dish']],
   },
   center: { hills: [[0, 0, 34, 34, 1.5]], radars: [[0, 0]] },
 };
