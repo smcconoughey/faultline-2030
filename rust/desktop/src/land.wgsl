@@ -689,7 +689,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     let ew = yd.x + chip * mix(1.0, 0.25, smoothstep(0.2, 0.9, yd.z - yd.x));
     let soft = 0.04 + aa * 0.6 + 0.08 * loose;
     // A street that ends on a track wears away grain by grain.
-    let gone = clamp(fract(own.w + 0.002) * 2.6 - 0.02, 0.0, 1.0);
+    // Read between the texels where all four are laid with the same.
+    let even_w = yd.w - floor(own.w + 0.002);
+    let gone = clamp(select(fract(own.w + 0.002), even_w + 0.002, even_w > -0.001 && even_w < 0.41) * 2.6 - 0.02, 0.0, 1.0);
     let thin = smoothstep(0.1, 0.95, gone + (na.b - 0.5) * 1.6 * gone * (1.0 - gone));
     let kept = 1.0 - clamp(thin + (nb.r - 0.5) * 6.0 * thin * (1.0 - thin), 0.0, 1.0);
     let way = smoothstep(-soft, soft, ew) * kept;
@@ -760,9 +762,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     drive = way;
   }
   var tar = rd.w >= 0.0;
-  if (worn) {
+  if (worn || (least < 0.0 && most >= 0.0)) {
     let y = textureGather(1, t_land, s_clamp, luv, 1);
-    tar = max(max(y.x, y.y), max(y.z, y.w)) <= 0.0;
+    tar = (tar && !worn) || all(kinds >= vec4(0.0) | y < vec4(0.0));
   }
   if (built && e0 > -4.2 && tar) {
     // A trodden shoulder, and a shallow ditch where nothing is built.

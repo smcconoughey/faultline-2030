@@ -990,7 +990,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                             job.append(&format!("\n{}, {}.", cat::s(g, "name"), cat::s(g, "title")), 0.0, fmt(theme::TX, W::Bold));
                             let pw: Vec<&str> = g["powers"]
                                 .as_array()
-                                .map(|a| a.iter().filter_map(|v| v.as_str()).map(|id| cat::power(id).map_or(id, |p| cat::s(p, "name"))).collect())
+                                .map(|a| a.iter().filter_map(|v| v.as_str()).map(|id| cat::power_of(you.general.as_deref().unwrap_or(""), id).map_or(id, |p| cat::s(p, "name"))).collect())
                                 .unwrap_or_default();
                             let own = cat::only(you.general.as_deref().unwrap_or(""));
                             if let Some((u, rest)) = own.split_first() {

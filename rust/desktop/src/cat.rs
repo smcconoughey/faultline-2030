@@ -176,6 +176,10 @@ pub fn pic_id(def: &Value) -> String {
 pub fn power(id: &str) -> Option<&'static Value> {
     cat().power(id)
 }
+/// The same as `general` has it (`calls` in the catalog).
+pub fn power_of(general: &str, id: &str) -> Option<&'static Value> {
+    Some(&cat().raw()["calls"][general][id]).filter(|p| p.is_object()).or_else(|| power(id))
+}
 pub fn upgrade(id: &str) -> Option<&'static Value> {
     cat().upgrade(id)
 }
@@ -246,7 +250,8 @@ pub fn stat_line(d: &Value) -> String {
     }
     // Transports, rider vehicles, garrisons and tunnels.
     if let Some(seats) = ["carry", "ride", "gar", "net"].iter().map(|k| n(d, k)).find(|v| *v > 0.0) {
-        p.push(format!("Seats {seats}"));
+        let doors = n(d, "doors");
+        p.push(if doors > 0.0 { format!("Seats {seats}, {doors} fire from the doors") } else { format!("Seats {seats}") });
     }
     let pw = n(d, "power");
     if pw > 0.0 {

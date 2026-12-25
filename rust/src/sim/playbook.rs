@@ -62,7 +62,11 @@ pub(super) fn of(general: &str) -> Option<&'static Playbook> {
 impl Playbook {
     /// Fights from the air first of all.
     pub(super) fn flies(&self) -> bool {
-        self.later[PLANE] + self.later[HELI] >= 35
+        self.wings() >= 35
+    }
+    /// Percent of his money in planes and helicopters.
+    pub(super) fn wings(&self) -> u8 {
+        self.later[PLANE] + self.later[HELI]
     }
     /// Guns and rockets first of all.
     pub(super) fn shells(&self) -> bool {

@@ -61,6 +61,7 @@ mod soil;
 mod skin;
 mod observe;
 mod replays;
+mod riders;
 mod rotor;
 mod rubble;
 mod scaffold;
@@ -509,7 +510,7 @@ impl Match {
                     let g = self.game();
                     let d = cat::cat().building(id)?;
                     let at = |v: i32| ((f64::from(v) / 2000.0).round() * 2000.0) as i32;
-                    let block = g.placement_blocker(self.team(), d, at(*x), at(*z), *rot);
+                    let block = g.placement_blocker(me, d, at(*x), at(*z), *rot);
                     block.map(|b| world::block_text(g, self.team(), b)).or_else(|| {
                         let up = d["needUp"].as_str()?;
                         (!g.players[me].upgrades.contains(up)).then(|| {
@@ -955,6 +956,7 @@ impl Match {
             if matches!(ev, faultline_core::GameEvent::Fired { .. }
                     | faultline_core::GameEvent::BatteryFired { .. }
                     | faultline_core::GameEvent::EntityDestroyed { .. }
+                    | faultline_core::GameEvent::Exited { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
                     | faultline_core::GameEvent::CrateOpened { .. }
@@ -1496,6 +1498,22 @@ impl App {
                                     let dir = if side == 0 { -1 } else { 1 };
                                     let z = dir * (gap + (k as i32 / wide) * step);
                                     g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x: x + ox, z: z + oz }).ok();
+                                }
+                            }
+                        }
+                        // FL_DUEL_RIDE=1: side 0's infantry starts aboard its first transport.
+                        if std::env::var_os("FL_DUEL_RIDE").is_some() {
+                            if let Source::Local(g) = &mut m.src {
+                                let own: Vec<_> = g.entities.values().filter(|e| e.owner == 0 && e.kind == faultline_core::EntityKind::Unit).cloned().collect();
+                                if let Some(c) = own.iter().rfind(|e| faultline_core::airborne(e) && g.seats(e) > 0) {
+                                    let ids: Vec<_> = own.iter().rev().filter(|e| e.spec.class == faultline_core::UnitClass::Infantry).take(g.seats(c) as usize).map(|e| e.id).collect();
+                                    for id in &ids {
+                                        if let Some(e) = g.entities.get_mut(id) {
+                                            (e.x, e.z) = (c.x, c.z);
+                                        }
+                                    }
+                                    g.command(0, Command::Enter { ids, target: c.id }).ok();
+                                    g.step();
                                 }
                             }
                         }

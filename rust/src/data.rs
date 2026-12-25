@@ -403,6 +403,16 @@ fn add_rosters(raw: &mut Value) {
         rosters.insert(id.clone(), force);
     }
     raw["rosters"] = Value::Object(rosters);
+    // The general's own cards of powers, laid over the shared ones.
+    let mut calls = serde_json::Map::new();
+    for (id, g) in raw["generals"].as_object().into_iter().flatten() {
+        for (p, own) in g["calls"].as_object().into_iter().flatten() {
+            let mut card = raw["powers"][p.as_str()].clone();
+            lay_over(&mut card, own);
+            calls.entry(id.clone()).or_insert_with(|| serde_json::json!({}))[p.as_str()] = card;
+        }
+    }
+    raw["calls"] = Value::Object(calls);
 }
 
 impl GameCatalog {

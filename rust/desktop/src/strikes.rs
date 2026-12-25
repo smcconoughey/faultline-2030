@@ -666,7 +666,7 @@ impl Strikes {
         let team = p.team;
         let at = Vec2::new(x, z);
         let r = cat::power(id).map_or(10.0, |d| cat::n(d, "r")) as f32;
-        let hq = v.g.entities.values().find(|e| e.owner == owner && e.kind == EntityKind::Building && cat::role_of(e) == "hq");
+        let hq = v.g.nearest_hq(owner, (x * 1000.0) as i32, (z * 1000.0) as i32);
         let from = hq.map_or(at - Vec2::X, |e| Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0));
         let dir = (at - from).normalize_or(Vec2::X);
         let t0 = v.now + lone.map_or(0.0, |l| l.1 - 4.4);
@@ -2337,7 +2337,8 @@ pub mod dev {
     /// `spawn:<unit>` puts one there, `take` gives the seat the site there with
     /// its next delivery due, `launch` a Starship going up seven seconds later,
     /// `battery` gives that seat the nearest heavy battery, shelling the spot,
-    /// `go:<unit>` sends all of the seat's there, `open` takes the walls of the
+    /// `go:<unit>` sends all of the seat's there, `out:<unit>` lets their
+    /// passengers out, `open` takes the walls of the
     /// sites away).
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
@@ -2388,6 +2389,13 @@ pub mod dev {
                 if let (Source::Local(g), &[x, z], Some(unit)) = (&mut m.src, &at[..], id.strip_prefix("go:")) {
                     let ids = g.entities.values().filter(|e| e.owner == seat && e.catalog_id.as_deref() == Some(unit)).map(|e| e.id).collect();
                     g.command(seat, Command::Move { ids, x, z }).ok();
+                    continue;
+                }
+                if let (Source::Local(g), Some(unit)) = (&mut m.src, id.strip_prefix("out:")) {
+                    let ids: Vec<_> = g.entities.values().filter(|e| e.owner == seat && e.catalog_id.as_deref() == Some(unit)).map(|e| e.id).collect();
+                    for carrier in ids {
+                        g.command(seat, Command::Unload { carrier, one: None }).ok();
+                    }
                     continue;
                 }
                 if let (Source::Local(g), "open") = (&mut m.src, id) {
