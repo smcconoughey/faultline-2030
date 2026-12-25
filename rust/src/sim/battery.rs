@@ -133,6 +133,16 @@ fn spec() -> UnitSpec {
     UnitSpec { damage: DAMAGE, damage_kind: DamageKind::Arty, class: UnitClass::Building, range_milli: REACH, min_range_milli: DEAD, splash_milli: SPLASH, ..UnitSpec::tank() }
 }
 
+/// Share of a shell's damage a target takes, in thousandths. Buildings stand
+/// up to it: it wears down an outpost, but no base falls to it in a minute.
+pub(super) fn bite(target: UnitClass) -> i32 {
+    if target == UnitClass::Building {
+        500
+    } else {
+        damage_multiplier_milli(DamageKind::Arty, target)
+    }
+}
+
 /// How much a shell on it is worth.
 fn worth(t: &Entity) -> f64 {
     let d = abilities::unit_def(t);
@@ -379,7 +389,7 @@ impl Game {
         let flight = (powers::hypot(i64::from(to.0 - from.0), i64::from(to.1 - from.1)) * i64::from(TICKS_PER_SECOND) / (SHELL_SPEED * 1000)).max(i64::from(TICKS_PER_SECOND));
         let kind = DamageKind::Arty;
         let damage = gun.target.and_then(|id| self.entities.get(&id)).map_or(DAMAGE, |t| {
-            let mut d = i64::from(DAMAGE) * i64::from(damage_multiplier_milli(kind, t.spec.class)) / 1000 * t.perks.taken(kind, true) / 1000;
+            let mut d = i64::from(DAMAGE) * i64::from(bite(t.spec.class)) / 1000 * t.perks.taken(kind, true) / 1000;
             if t.spec.class == UnitClass::Infantry && t.dig.stage() > DigStage::None {
                 d = d * t.dig.taken() / 1000;
             }

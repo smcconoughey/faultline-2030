@@ -107,11 +107,13 @@ fn salvo(name: &str, unit: &str, n: i32, gap: i32, off: i32, moving: bool) {
     let (mut shells, mut dead, mut hurt, mut lost, mut through, mut salvos) = (0, 0, 0, 0i64, 0, 0);
     let mut full = 0i64;
     for seed in 1..=RUNS {
-        let cfg = Config { seed, half_extent_milli: 1, players: (0..8).map(|i| PlayerConfig { faction: Faction::PLAYABLE[i % 6], team: i as u8 % 2, starting_credits: 5000 }).collect() };
+        let cfg = Config { seed, half_extent_milli: 1, players: (0..8).map(|i| PlayerConfig { faction: Faction::PLAYABLE[i % 6], team: i as u8 % 2, starting_credits: 500_000 }).collect() };
         let mut g = Game::new_on_map_at(cfg, "frozenisles", &(0..8).map(Some).collect::<Vec<_>>()).unwrap();
         g.terrain = None;
         g.set_fog(false);
-        g.entities.clear();
+        // The bases stay, or everybody would be out of the game.
+        g.entities.retain(|_, e| e.kind == EntityKind::Building);
+        let bases: Vec<EntityId> = g.entities.keys().copied().collect();
         let o = g.objectives.iter_mut().find(|o| o.gun.is_some()).unwrap();
         o.owner = Some(0);
         let (site, x, z) = (o.id, o.x, o.z);
@@ -123,7 +125,7 @@ fn salvo(name: &str, unit: &str, n: i32, gap: i32, off: i32, moving: bool) {
         for i in 0..n {
             g.command(1, Command::SpawnCatalogUnit { unit_id: unit.into(), x: x + from - i * gap * 1000, z: z + off * 1000 }).unwrap();
         }
-        let ids: Vec<EntityId> = g.entities.keys().copied().collect();
+        let ids: Vec<EntityId> = g.entities.keys().copied().filter(|id| !bases.contains(id)).collect();
         full += ids.iter().map(|id| i64::from(g.entities[id].hp)).sum::<i64>();
         if moving {
             g.command(1, Command::Move { ids: ids.clone(), x: x + 190_000, z: z + off * 1000 }).unwrap();
@@ -158,6 +160,25 @@ fn salvo(name: &str, unit: &str, n: i32, gap: i32, off: i32, moving: bool) {
     println!("{name:<22} {} at {off} m: one salvo ({:.1} shells) wrecks {:.1} of {n}, {:.1} more under half, {:.0}% of all health{}", if moving { "moving  " } else { "standing" }, per(shells), per(dead), per(hurt), lost as f64 * 100.0 / full as f64, if moving { format!("; all the way through: {:.1} salvos, {:.1} of {n} arrive", per(salvos), through as f64 / f64::from(RUNS)) } else { String::new() });
 }
 
+/// An enemy headquarters in reach: how much two minutes of fire take off it.
+fn siege() {
+    let cfg = Config { seed: 1, half_extent_milli: 1, players: (0..8).map(|i| PlayerConfig { faction: Faction::PLAYABLE[i % 6], team: i as u8 % 2, starting_credits: 5000 }).collect() };
+    let mut g = Game::new_on_map_at(cfg, "frozenisles", &(0..8).map(Some).collect::<Vec<_>>()).unwrap();
+    g.set_fog(false);
+    let (x, z) = g.objectives.iter_mut().find(|o| o.gun.is_some()).map(|o| { o.owner = Some(0); (o.x, o.z) }).unwrap();
+    let hq = g.entities.values().find(|e| e.owner == 1 && e.kind == EntityKind::Building).map(|e| e.id).unwrap();
+    g.entities.retain(|_, e| e.kind == EntityKind::Building);
+    let e = g.entities.get_mut(&hq).unwrap();
+    (e.x, e.z) = (x, z + 70_000);
+    let (name, full) = (e.catalog_id.clone().unwrap_or_default(), e.hp);
+    for s in 1..=360 {
+        for _ in 0..30 { g.step(); }
+        let hp = g.entities.get(&hq).map_or(0, |e| e.hp);
+        if s % 60 == 0 || hp <= 0 { println!("{name} ({full} health) after {s} s: {hp}"); }
+        if hp <= 0 { break; }
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a[0] == "salvo" {
@@ -170,6 +191,7 @@ fn main() {
                 salvo("8 Rangers", "c_ranger", 8, 2, off, moving);
             }
         }
+        siege();
         return;
     }
     let (map, level, seeds) = (&a[0], a[1].parse::<u8>().unwrap(), a[2].parse::<u32>().unwrap());
