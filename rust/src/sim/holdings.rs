@@ -258,7 +258,8 @@ impl Game {
         // Guards come out of what is left over: with less than two waves in the
         // army they are the first to shrink.
         let guards = (all - a.next_size * 2.0).clamp(all * 0.12, all * if t > super::threat::late(level) { 0.22 } else { 0.33 });
-        let room = if hot { all * 0.15 } else { (all * 0.5 - still).min(all * 0.3) } - out;
+        // Somebody's turn is about to come: nobody new goes out for sites until then.
+        let room = if hot { all * 0.15 } else if a.calling { 0.0 } else { (all * 0.5 - still).min(all * 0.3) } - out;
         let prize = top;
         let calm = |a: &BotMemory, site: u32| a.claims.get(&site).is_some_and(|c| t - c.near_at > CALM);
         // Nobody of ours at the prize: the nearest three go, whatever they are at.
@@ -325,7 +326,7 @@ impl Game {
                     continue;
                 }
                 let have: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0).collect();
-                let want = if calm(a, site) { 2 } else { (if level >= 3 { 6usize } else { 5 }).saturating_sub(rank).max(2) } + usize::from(Some(site) == prize);
+                let want = if calm(a, site) { 2 } else { (if level >= 3 { 5usize } else { 4 }).saturating_sub(rank).max(2) } + usize::from(Some(site) == prize);
                 if have.len() * 2 > want {
                     continue;
                 }
@@ -580,7 +581,7 @@ impl Game {
         let saw: f64 = c.saw.iter().sum();
         let need = (danger.max(if back { saw } else { 0.0 }) * 1.5).max(guess);
         let few = if foe || p.relief { 2 } else if level >= 2 && t > 120.0 { 1 } else { 0 };
-        let cap = if c.failed > 1 || back { 6 } else { 4 };
+        let cap = if c.failed > 1 || back || level >= 2 && foe { 6 } else { 4 };
         let mut cars: Vec<&&Seen> = army.iter().filter(free).filter(|e| escorts(e) && e.hp * 10 > e.max_hp * 6).collect();
         order(&mut cars);
         if back && c.tries > 0 {
@@ -619,7 +620,7 @@ impl Game {
         let lead = p.men.first().or(p.escort.first()).and_then(|id| by_id.get(id)).map_or(from, |e| (e.x, e.z));
         p.meet = None;
         if held && !p.relief && ids.len() > 1 {
-            p.meet = self.bot_stage(lead, to).filter(|s| s.1 > 30.0).map(|s| (s.0 .0, s.0 .1, t + 20.0 + s.1 / 4.0));
+            p.meet = self.bot_stage(lead, to, super::waves::STAGE_BACK).filter(|s| s.1 > 30.0).map(|s| (s.0 .0, s.0 .1, t + 20.0 + s.1 / 4.0));
         }
         let (x, z) = milli(p.meet.map_or(to, |m| (m.0, m.1)));
         let _ = self.command(owner, Command::AttackMove { ids, x, z });

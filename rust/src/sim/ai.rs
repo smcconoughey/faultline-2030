@@ -280,6 +280,9 @@ pub struct BotMemory {
     pub prey: Option<usize>,
     #[serde(default)]
     pub next_size: f64,
+    /// Due to set out for a person's base any moment.
+    #[serde(default)]
+    pub calling: bool,
     /// The enemy the wave was after is out.
     #[serde(default)]
     pub won: bool,
@@ -1990,9 +1993,10 @@ impl Game {
                 a.goal = None;
             }
         }
-        let call = if attackers.is_empty() { self.bot_call(owner, level, a, &homes, start, t) } else { None };
+        let call = if attackers.is_empty() { self.bot_call(owner, level, a, &homes, start, defence_value * 0.85, t) } else { None };
         let foe = call.filter(|c| c.2 >= 0.0).map_or(a.foe.unwrap_or(foe), |c| c.0);
         let ending = a.prey == Some(foe);
+        a.calling = call.is_some();
         a.next_size = call.map_or_else(|| self.bot_match(a, foe) * 0.4, |c| c.1);
         // Early attacks break something at the edge of a base and go home.
         let phase = super::threat::phase(level, t);
@@ -2008,7 +2012,7 @@ impl Game {
                 _ if ending => 0.1,
                 (true, _) => 0.4,
                 (false, true) => 0.2,
-                (false, false) if call.is_some() => 0.2,
+                (false, false) if call.is_some() => 0.12,
                 (false, false) => 0.33,
             };
             strike.sort_by(|p, q| home_guard(q).total_cmp(&home_guard(p)).then(p.id.cmp(&q.id)));
@@ -2035,7 +2039,7 @@ impl Game {
             // The longer it has been due, the fewer have to do.
             trim(&mut strike, most);
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-            over >= 0.0 && t - a.danger_at > 3.0 && strike.len() >= 2 && force > most * (0.75 - over / 120.0).max(0.35)
+            over >= 0.0 && t - a.danger_at > 3.0 && strike.len() >= 2 && force > most * (0.85 - over / 200.0).max(0.6)
         } else if ending {
             strike.len() >= 4 && self.tick % 60 < 15
         } else if drilled && !late && self.players[foe].bot.is_none() {
@@ -2103,6 +2107,7 @@ impl Game {
             a.call = Some(foe);
             a.foe = Some(foe);
             a.foe_at = t;
+            a.goal = self.soft_spot(foe, gather);
             self.players[foe].called_at = self.tick;
             self.players[foe].calls += 1;
         }
@@ -2111,7 +2116,7 @@ impl Game {
             a.sent_at = t;
             if attackers.is_empty() {
                 a.broke = 0;
-                a.goal = None;
+                a.goal = a.goal.filter(|_| call.is_some());
                 a.sent_score = self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0);
             }
             if call.is_none() {

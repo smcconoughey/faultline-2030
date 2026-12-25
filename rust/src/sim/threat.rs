@@ -216,7 +216,7 @@ impl Game {
     /// the finish somebody comes every two minutes or so, with less than what
     /// stands there to meet him, a little more each time. The nearest goes, the
     /// next one if he can't. The last number is how long it has been due.
-    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, t: f64) -> Option<(usize, f64, f64)> {
+    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, able: f64, t: f64) -> Option<(usize, f64, f64)> {
         if level < 2 || t > late(level) {
             return None;
         }
@@ -246,9 +246,26 @@ impl Game {
                 }
             }
             let share = (0.6 + 0.1 * f64::from(p.calls)).min(0.9);
-            best = Some((q, ((there + guns * 0.3).max(whole * 0.6) * share).max(1100.0), over));
+            let most = ((there + guns * 0.3).max(whole * 0.6) * share).max(1100.0);
+            // Too weak for it, and not for want of a minute: somebody else, later.
+            if over < 40.0 || able > most * 0.6 {
+                best = Some((q, most, over));
+            }
         }
         best
+    }
+
+    /// Where a visit hurts and has a chance: the building with the fewest of
+    /// theirs about, not too far round, and not the headquarters.
+    pub(super) fn soft_spot(&self, foe: usize, from: P) -> Option<EntityId> {
+        let armed: Vec<(P, f64)> = self.entities.values().filter(|e| e.owner == foe && e.spec.damage > 0 && e.construction.is_none()).map(|e| (at(e), force(e) * if e.kind == EntityKind::Building { DUG_IN } else { 1.0 })).collect();
+        self.entities
+            .values()
+            .filter(|e| e.owner == foe && e.kind == EntityKind::Building && e.spec.damage <= 0 && e.spec.cost >= 300 && !civ::is_civ(e))
+            .filter(|e| abilities::unit_def(e).is_some_and(|d| d["role"] != "hq" && d["role"] != "derrick"))
+            .map(|e| (armed.iter().filter(|a| gap(a.0, at(e)) < 32.0).map(|a| a.1).sum::<f64>() / 100.0 + gap(from, at(e)) * 0.6, e.id))
+            .min_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)))
+            .map(|b| b.1)
     }
 
     /// Whether a raid may go to this player's now. A person gets a minute to
