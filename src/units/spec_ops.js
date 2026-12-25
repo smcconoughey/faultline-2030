@@ -5,7 +5,7 @@ import { S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { HELI, foil, spl } from './air.js';
 import { TAU, lat, GUNM, HOLE, SENS, OPT, cv, cvm, bar, rail, grow } from './west_kit.js';
-import { A, RED, GRN, at, hull, rib, chinook } from './west_air.js';
+import { A, RED, GRN, at, hull, rib } from './west_air.js';
 import { add, sub, dot, cross, len, unit } from './figure.js';
 
 const M = A(0x3e454d, .15, .62), D = A(0x292e33, .2, .6), L = A(0x515962, .15, .62), OLD = A(0x4d5440, .1, .6);
@@ -225,20 +225,5 @@ Object.assign(HELI, {
     b.bare = true;
     b.meta.muzzle = [.99, .78, .85]; b.meta.muzzle2 = [-.99, .78, .85]; b.meta.muzzleB = [1.42, .76, .56]; b.meta.mh = 3;
     b.meta.seats = [[-.93, 1.14, .42], [.93, 1.14, .42], [-.93, 1.14, -.62], [.93, 1.14, -.62]]; b.meta.doors = [[1.4, 2.34, -.14], [-1.4, 2.34, -.14]]; b.meta.man = .95; grow(b, .9);
-  },
-  /* MH-47G: the Chinook with tanks half as high as its body, front wheels a metre further forward, a probe reaching six metres
-     past the front rotor on the right and a radar pod on the left. Lengths off a side view, widths off one from the front. */
-  mh47g(b) {
-    const tank = s => {
-      b.loft([[4.95, .24, 1.0, 1.5, 1.5], [4.8, .62, .84, 1.72, 1.62], [4.5, .94, .7, 1.88, 1.74], [4.0, 1.12, .62, 1.94, 1.79], [-3.5, 1.12, .62, 1.94, 1.79], [-4.2, .94, .7, 1.88, 1.7], [-4.9, .56, .86, 1.72, 1.5], [-5.3, .24, 1.0, 1.55, 1.34]].map(([z, w, y0, y1, x]) => ({ at: z, pts: S.rr(w, y1 - y0, Math.min(.42, w * .46), (y0 + y1) / 2, s * x) })), 0, 0, 0, M, { crease: 1 });
-      for (const z of [3.7, 1.3, -1.1, -3.3]) b.box(.02, .8, .025, s * 2.352, 1.28, z, D, { bevel: 0 }); b.cyl(.09, .02, s * 2.35, 1.5, 2.6, D, { rz: HP, seg: 10 });
-    };
-    chinook(b, { col: M, col2: D, tip: L, long: 1, fat: tank });
-    lat(b, [[.001, 0], [.15, 0], [.16, .12], [.16, 3.3], [.12, 3.4], [.09, 3.44], [.09, 6.5], [.125, 6.54], [.125, 6.78], [.07, 6.88], [.05, 7.06], [.001, 7.08]], -1.7, 1.2, 5.0, M, { seg: 16, crease: .6 }); for (const z of [5.3, 6.3]) bar(b, [-1.1, 1.3, z], [-1.62, 1.22, z], .06, D, 7);
-    lat(b, [[.001, 1.95], [.16, 1.9], [.27, 1.72], [.31, 1.45], [.31, .2], [.24, 0], [.001, 0]], 1.52, 1.22, 5.0, M, { seg: 18, crease: .7 }); bar(b, [1.1, 1.34, 5.9], [1.4, 1.26, 5.9], .09, D, 7);
-    b.box(.3, .16, .3, 0, 1.0, 7.0, D, { bevel: .03 }); b.sph(.21, 0, .8, 7.02, [0x151718, 0, 0, .4, 0, .25], { seg: 18 }); b.box(.16, .15, .02, 0, .8, 7.225, SENS, { bevel: .01 });
-    /* hoist over the right-hand door, warning sensors on the front mast */
-    for (const y of [2.5, 2.95]) bar(b, [-1.05, y, 5.3], [-1.9, 2.98, 5.3], .035, D, 5); lat(b, [[.001, -.2], [.15, -.18], [.15, .18], [.001, .2]], -1.92, 2.92, 5.3, D, { seg: 12 }); b.sym(s => { b.sph(.1, s * .3, 3.02, 6.62, SENS, { seg: 9 }); b.sph(.08, s * .42, 3.36, 6.45, SENS, { seg: 9 }); });
-    b.meta.exhaust = [[1.28, 3.47, -6.2], [-1.28, 3.47, -6.2]]; b.meta.doors = [[.45, 1.1, -7.0], [-.45, 1.1, -7.0]]; grow(b, .55, -.65);
   },
 });
