@@ -155,7 +155,7 @@ impl Game {
         let open = self.objectives.iter().any(|o| o.owner != Some(owner) && a.on_foot.get(&o.id).is_none_or(|w| *w));
         let men = army.iter().filter(|e| e.flag("capt")).count();
         a.men_short = open && men < ([2, 4, 6, 8][k]).min(2 + (t / 60.0) as usize);
-        if t < [150.0, 100.0, 75.0, 60.0][k] + owner as f64 * 2.0 || a.parties.len() >= most {
+        if t < [90.0, 60.0, 35.0, 25.0][k] + owner as f64 * 2.0 || a.parties.len() >= most {
             return;
         }
         let all: f64 = army.iter().map(|e| strength(e)).sum();
