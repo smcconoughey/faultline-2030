@@ -8,7 +8,7 @@ use crate::{cat, gait, theme, view3d, Match, MsgKind};
 use eframe::egui::{Align2, Color32, Painter, Pos2, Shape, Stroke, Vec2};
 use faultline_core::sim::raid::{Beat, Raid, Stage, GROUND, HOLD, WAIT};
 use faultline_core::{DamageKind, Entity, EntityId, GameEvent, TICKS_PER_SECOND};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2 as Flat, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
@@ -37,8 +37,25 @@ struct Runner {
     from: Vec3,
     t0: f32,
     t1: f32,
-    rot: f32,
+    rot: Option<f32>,
+    /// Top of his helmet when last drawn.
+    head: Option<Vec3>,
     gait: gait::Gait,
+}
+
+/// From where a man stands to the ramp, round the outside of the hull.
+fn way(from: Flat, ramp: Flat, mid: Flat) -> [Flat; 4] {
+    let half = (ramp - mid).length().max(1.0);
+    let aft = (ramp - mid) / half;
+    let side = Flat::new(-aft.y, aft.x);
+    let (along, off) = ((from - ramp).dot(aft), (from - ramp).dot(side));
+    if along > 0.0 {
+        return [from, from, from, ramp];
+    }
+    let clear = half * 0.6;
+    let side = if off < 0.0 { -side } else { side };
+    let out = if off.abs() < clear && along > -2.4 * half { ramp + aft * along + side * clear } else { from };
+    [from, out, ramp + aft * half * 0.4 + side * clear * 0.7, ramp]
 }
 
 /// A runner to draw: model, owner, where, pose.
@@ -85,6 +102,9 @@ impl Staging {
                 self.smoulder(fx, dt);
             }
             self.pickup(fx, v, r, at, own, dt, night);
+            if own && night > 0.0 && r.stage == Stage::Boarding {
+                self.helmets(fx, v, r);
+            }
         }
         if v.g.raids.is_empty() {
             self.blown.clear();
@@ -191,9 +211,23 @@ impl Staging {
                     let Some(from) = self.was.remove(&id).filter(|_| own || (v.sees)(at.x, at.z)) else { continue };
                     let ready = r.since as f32 / TPS + DOWN;
                     let far = (from.x - at.x).hypot(from.z - at.z);
-                    self.runners.push(Runner { id, owner: e.owner, craft, from, t0: now, t1: (now + far / 5.2).max(ready).min(now + 1.6).max(now + 0.4), rot: 0.0, gait: gait::Gait::default() });
+                    self.runners.push(Runner { id, owner: e.owner, craft, from, t0: now, t1: (now + (far + 3.0) / 5.5).max(ready).min(now + 1.6).max(now + 0.4), rot: None, head: None, gait: gait::Gait::default() });
                 }
                 Some(_) => {}
+            }
+        }
+    }
+
+    /// A tiny strobe on every helmet while they go aboard, or nobody would
+    /// see dark men on dark ground.
+    fn helmets(&self, fx: &mut Fx, v: &View, r: &Raid) {
+        let tall = 1.85 * crate::prefs::unit_scale();
+        let afoot = r.team.iter().filter(|id| v.g.entities.get(id).is_some_and(|e| e.hp > 0 && e.inside.is_none())).filter_map(|&id| Some((id, (v.drawn)(id)? + Vec3::Y * tall)));
+        let running = self.runners.iter().filter(|q| r.team.contains(&q.id)).filter_map(|q| Some((q.id, q.head?)));
+        for (id, p) in afoot.chain(running) {
+            if (v.now * 1.7 + turn(id)).fract() < 0.25 {
+                fx.dot(p, [1.2, 2.6, 1.4], 0.3);
+                fx.dot(p, [0.2, 0.55, 0.28], 1.0);
             }
         }
     }
@@ -249,20 +283,34 @@ impl Staging {
     }
 
     /// The men running for the ramp now.
-    pub fn running(&mut self, now: f32, time: f32, dt: f32, scale: f32, ramp: impl Fn(EntityId) -> Option<Vec3>, ground: impl Fn(f32, f32) -> f32, model: impl Fn(EntityId) -> Option<usize>) -> Vec<Running> {
+    pub fn running(&mut self, now: f32, time: f32, dt: f32, scale: f32, ramp: impl Fn(EntityId) -> Option<(Vec3, Flat)>, ground: impl Fn(f32, f32) -> f32, model: impl Fn(EntityId) -> Option<usize>) -> Vec<Running> {
         let mut out = Vec::new();
         for r in &mut self.runners {
-            let (Some(to), Some(mi)) = (ramp(r.craft), model(r.id)) else { continue };
+            let (Some((to, mid)), Some(mi)) = (ramp(r.craft), model(r.id)) else { continue };
             let k = ((now - r.t0) / (r.t1 - r.t0).max(0.1)).clamp(0.0, 1.0);
-            let (x, z) = (r.from.x + (to.x - r.from.x) * k, r.from.z + (to.z - r.from.z) * k);
-            r.rot = (to.x - r.from.x).atan2(to.z - r.from.z);
-            let (x, z) = r.gait.glide(x, z, time);
+            let way = way(Flat::new(r.from.x, r.from.z), Flat::new(to.x, to.z), mid);
+            let mut gone = k * way.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
+            let (mut at, mut ahead) = (way[3], way[3] - way[2]);
+            for w in way.windows(2) {
+                let leg = w[0].distance(w[1]);
+                if gone < leg {
+                    (at, ahead) = (w[0] + (w[1] - w[0]) * (gone / leg), w[1] - w[0]);
+                    break;
+                }
+                gone -= leg;
+            }
+            // He leans into the corners instead of snapping round.
+            let goal = ahead.x.atan2(ahead.y);
+            let rot = r.rot.map_or(goal, |was| was + ((goal - was + PI).rem_euclid(TAU) - PI) * (1.0 - (-dt * 14.0).exp()));
+            r.rot = Some(rot);
+            let (x, z) = r.gait.glide(at.x, at.y, time);
             let floor = ground(x, z);
             // The last steps are up the ramp.
             let y = floor + (to.y - floor).clamp(0.0, 1.2) * smooth(0.8, 1.0, k);
             let Some(rig) = gait::rig(mi) else { continue };
-            let pose = r.gait.pose(rig, &gait::Doing::stroll(r.id as u32, r.rot, scale), time, dt);
-            out.push(Running { model: mi, owner: r.owner, base: crate::people::place(x, y, z, r.rot, scale), pose });
+            let pose = r.gait.pose(rig, &gait::Doing::stroll(r.id as u32, rot, scale), time, dt);
+            r.head = Some(Vec3::new(x, y + 1.85 * scale, z));
+            out.push(Running { model: mi, owner: r.owner, base: crate::people::place(x, y, z, rot, scale), pose });
         }
         out
     }
