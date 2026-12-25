@@ -321,7 +321,9 @@ fn main() {
     let mut press = vec![(0u64, 7200u64, 0u64, 0u64); n];
     let mut rows: Vec<String> = Vec::new();
     let t0 = Instant::now();
-    let mut worst = 0f64;
+    let (mut worst, mut worst_at) = (0f64, 0u64);
+    let sent = std::env::var("SENT").is_ok();
+    let mut errands = BTreeMap::new();
     while !g.over && g.tick < mins * 1800 {
         let t1 = Instant::now();
         for i in 0..n {
@@ -335,7 +337,17 @@ fn main() {
             }
         }
         g.step();
-        worst = worst.max(t1.elapsed().as_secs_f64() * 1000.0);
+        let ms = t1.elapsed().as_secs_f64() * 1000.0;
+        if ms > worst { (worst, worst_at) = (ms, g.tick); }
+        if sent {
+            for (&q, b) in &g.bots {
+                let new = (b.sent_at, b.raid_score, b.front);
+                if errands.insert(q, new) != Some(new) {
+                    let front = b.front.map_or(String::new(), |f| format!(", second front {:.1}k at {:?}", f / 1000.0, b.raid_foe));
+                    println!("  {:.1} {} at {:?}: out {:.1}k{}", g.tick as f64 / 1800.0, seats[q].0.key(), b.foe, b.launch_value / 1000.0, front);
+                }
+            }
+        }
         for i in 0..n {
             let d = g.players[i].credits - now[i];
             if d > 0 { income[i] += i64::from(d) } else { spent[i] -= i64::from(d) }
@@ -427,7 +439,7 @@ fn main() {
     let m = |t: u64| t as f64 / 1800.0;
     let alive = (0..n).filter(|&i| !g.players[i].defeated).map(|i| teams[i]).collect::<BTreeSet<_>>().len();
     let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
-    println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
+    println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0} at tick {worst_at}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
     for i in 0..n {
         let p = &g.players[i];
         let by = (0..n).max_by_key(|&q| hurt[i][q]).unwrap_or(0);

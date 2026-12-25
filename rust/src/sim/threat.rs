@@ -159,18 +159,20 @@ impl Game {
 
     /// Early on three trucks are a lesson, all of them the end of a match that
     /// goes on for another ten minutes: after the third, bots leave the rest of
-    /// that side's trucks alone for two minutes.
+    /// that side's trucks alone for two minutes. From minute ten on it takes
+    /// more of them and buys less time, and by sixteen nobody is spared.
     pub(crate) fn count_truck(&mut self, killer: usize, e: &Entity) {
         let tick = self.tick;
         let minute = u64::from(TICKS_PER_SECOND) * 60;
-        if tick > minute * 10 || !self.bots.contains_key(&killer) || !truck(e) {
+        if tick > minute * 16 || !self.bots.contains_key(&killer) || !truck(e) {
             return;
         }
+        let over = tick.saturating_sub(minute * 10);
         let p = &mut self.players[e.owner];
         p.trucks_shot = (if tick - p.trucks_shot.1 > minute * 2 { 1 } else { p.trucks_shot.0 + 1 }, tick);
-        if p.trucks_shot.0 >= 3 {
+        if u64::from(p.trucks_shot.0) >= 3 + over / minute {
             p.trucks_shot.0 = 0;
-            p.trucks_safe = tick + minute * 2;
+            p.trucks_safe = tick + minute * 2 - over / 6;
         }
     }
 
@@ -339,9 +341,8 @@ impl Game {
         t < ALONE && self.bots.iter().any(|(&q, b)| self.players[q].team != team && !self.players[q].defeated && b.foe == Some(foe) && b.target.is_some())
     }
 
-    /// What it takes to win at `target` against `foe`, as far as known.
-    pub(super) fn bot_need(&self, team: u8, a: &BotMemory, foe: usize, target: P) -> f64 {
-        let r = a.rivals.get(&foe).copied().unwrap_or_default();
+    /// What it takes to win at `target` against `foe` with an army worth this.
+    pub(super) fn bot_need(&self, team: u8, foe: usize, army: f64, target: P) -> f64 {
         let guns: f64 = self
             .entities
             .values()
@@ -352,7 +353,7 @@ impl Game {
         // Part of their army is somewhere else, and more so if they are at war,
         // most of all with an attack on right now.
         let busy: f64 = self.bots.values().filter(|b| b.foe == Some(foe)).map(|b| if b.target.is_some() { 0.2 } else { 0.1 }).sum();
-        r.army * (0.8 - busy).max(0.35) + guns * DUG_IN
+        army * (0.8 - busy).max(0.35) + guns * DUG_IN
     }
 
     /// What fights near these units, ours (the side's) and theirs, as far as it
