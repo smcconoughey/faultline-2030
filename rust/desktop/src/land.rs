@@ -515,14 +515,16 @@ struct OnRoad {
 /// width of the other over this many metres.
 const TAPER: f32 = 18.0;
 
+/// Where a road ends, and which way it points there.
+fn end(r: &Road, front: bool) -> ([f32; 2], [f32; 2]) {
+    let n = r.pts.len();
+    let (a, b) = if front { (r.pts[1], r.pts[0]) } else { (r.pts[n - 2], r.pts[n - 1]) };
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(0.01);
+    (b, [(b[0] - a[0]) / l, (b[1] - a[1]) / l])
+}
+
 /// What each end of each road widens by, and the road it runs on into.
 fn tapers(list: &[Road]) -> Vec<[Option<(usize, f32)>; 2]> {
-    let end = |r: &Road, front: bool| {
-        let n = r.pts.len();
-        let (a, b) = if front { (r.pts[1], r.pts[0]) } else { (r.pts[n - 2], r.pts[n - 1]) };
-        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(0.01);
-        (b, [(b[0] - a[0]) / l, (b[1] - a[1]) / l])
-    };
     let paved = |r: &Road| (0.0..1.5).contains(&r.kind) && r.pts.len() > 1;
     list.iter()
         .enumerate()
@@ -775,11 +777,14 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         .iter()
         .enumerate()
         .map(|(ri, r)| {
-            [r.pts[0], r.pts[r.pts.len() - 1]].map(|p| {
+            [true, false].map(|front| {
+                let (p, d) = end(r, front);
+                // One that stops at the same place leads no further either.
+                let too = |o: &Road| [true, false].map(|f| end(o, f)).into_iter().any(|(q, e)| (q[0] - p[0]).hypot(q[1] - p[1]) < 2.5 && e[0] * d[0] + e[1] * d[1] > 0.8);
                 (0.0..1.5).contains(&r.kind)
                     && r.pts[0] != r.pts[r.pts.len() - 1]
                     && far(p) < half - 2.0
-                    && !list.iter().enumerate().any(|(k, o)| k != ri && o.kind > 0.0 && o.edge(p[0], p[1]) > -1.5)
+                    && !list.iter().enumerate().any(|(k, o)| k != ri && o.kind > 0.0 && o.edge(p[0], p[1]) > -1.5 && !too(o))
                     && !w.decks.iter().any(|d| d.at(p[0], p[1]).is_some())
                     && !w.keepouts.iter().any(|k| (k.0 - p[0]).hypot(k.1 - p[1]) < k.2 + 4.0)
             })
@@ -849,7 +854,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     // (docks, depots, tank farms), which is poured solid.
     let farms = crate::cat::map(id).map_or(Vec::new(), |m| spots(&m, "yards"));
     let walls: Vec<_> = w.civ.iter().map(|c| {
-        let works = !farms.iter().any(|p| (p[0] - c.x).hypot(p[1] - c.z) < 12.0) && ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&c.model.split(':').nth(2).unwrap_or(""));
+        let kind = c.model.split(':').nth(2).unwrap_or("");
+        // A silo in a green village stands on a farm, not on works.
+        let works = ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&kind) && !(green && kind == "silo") && !farms.iter().any(|p| (p[0] - c.x).hypot(p[1] - c.z) < 12.0);
         (c.x, c.z, (-c.rot).sin_cos(), c.w * 0.5, c.d * 0.5, works)
     }).collect();
     let by_wall = |x: f32, z: f32| {
@@ -1199,7 +1206,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         if r.road == u16::MAX || r.e.max(r.other) < -6.0 {
             return [0.4, 0.0, FAR, 0.0].map(half_float);
         }
-        // A track crosses the shoulder on its own two ruts, up to the asphalt.
+        // A track runs on over the last of a road that ends on it.
+        if r.rut[0] > -0.6 && r.gone > 0.75 {
+            return [r.rut[1], -1.0, r.rut[0], -0.9].map(half_float);
+        }
+        // It crosses the shoulder on its own two ruts, up to the asphalt.
         if r.rut[0] > -0.6 && r.gone <= 0.0 && r.hard > -4.0 && r.hard < -0.2 {
             return [r.rut[1], -1.0, mix(r.hard, r.rut[0], sstep(-2.4, -3.9, r.hard)), -0.9].map(half_float);
         }
