@@ -106,7 +106,7 @@ impl MapLayout {
 /// only. `f64::sin_cos` comes from the platform's C library and may round
 /// differently on Windows, macOS and Linux, which would put map features a
 /// hair apart and desync mixed LAN games.
-fn turn(k: usize, n: usize) -> (f64, f64) {
+pub(crate) fn turn(k: usize, n: usize) -> (f64, f64) {
     let base = match n {
         0 | 1 => return (0.0, 1.0),
         2 => (0.0, -1.0),

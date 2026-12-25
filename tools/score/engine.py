@@ -187,6 +187,48 @@ def compress(x, thr, ratio, att=0.01, rel=0.15, knee=6.0, key=None, mix=1.0):
     return (x * (mix * g + 1 - mix)[:, None]).astype(np.float32)
 
 
+def ring(x, gain):
+    """A filter with no phase shift, right round the loop: `gain` of Hz."""
+    g = gain(np.maximum(np.arange(len(x) // 2 + 1) * (SR / len(x)), 1e-3)).astype(np.float32)
+    return irfft(rfft(x, axis=0) * (g if x.ndim == 1 else g[:, None]), len(x), axis=0).astype(np.float32)
+
+
+def under(x, f, order=3):
+    """What is below `f` Hz; the rest is exactly x - under(x, f)."""
+    return ring(x, lambda h: 1 / (1 + (h / f) ** (2 * order)))
+
+
+def centre_low(x, f=110):
+    """Everything below about `f` Hz in mono."""
+    s = under((x[:, 0] - x[:, 1]) * 0.5, f, 4)
+    return x + np.stack([-s, s], 1)
+
+
+def crunch(x, drive=2.5, low=90, tone=3200, mix=0.6, bias=0.25, fat=0.5):
+    """A drive stage for a bus. Below `low` Hz only a gentle bend (`fat`),
+    which adds a little of the octaves above; over it real clipping, mixed
+    in by `mix`, with a cabinet's roll-off at `tone`."""
+    lo = under(x, low)
+    hi = x - lo
+    r = np.sqrt((hi ** 2).mean()) * 3 + 1e-9
+    y = np.tanh(drive * hi / r + bias) - np.float32(np.tanh(bias))
+    y = eq(y.astype(np.float32), f"hp:{low}:1 lp:{tone}:3")
+    y *= np.sqrt((hi ** 2).mean() / ((y ** 2).mean() + 1e-12))
+    if fat:
+        k = fat / (np.percentile(np.abs(lo), 99.9) + 1e-9)
+        lo = np.tanh(lo * k + 0.15) / k
+        lo = lo - lo.mean(0)
+    return (lo + (1 - mix) * hi + mix * y).astype(np.float32)
+
+
+def press(x, mix=0.4, over=-6, ratio=8, att=0.004, rel=0.09):
+    """Parallel compression: a flattened copy under the untouched one."""
+    r = 20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-9)
+    y = compress(x, r + over, ratio, att, rel)
+    y *= np.sqrt((x ** 2).mean() / ((y ** 2).mean() + 1e-12))
+    return x + np.float32(mix) * y
+
+
 def limit(x, top):
     """Look-ahead limiter: 3 ms ahead, smooth 60 ms release."""
     p = np.abs(x).max(1)
@@ -254,15 +296,17 @@ def reverb(x, name):
 
 
 def kweight(x):
-    sos = np.vstack([butter(2, 38, "highpass", fs=SR, output="sos")])
-    y = sosfilt(sos, x, axis=0)
+    """The K weighting of ITU-R BS.1770, as other loudness meters have it."""
+    w = 2 * np.pi * 38 / SR
+    al, c = np.sin(w), np.cos(w)
+    hp = np.array([(1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al]) / (1 + al)
     w = 2 * np.pi * 1500 / SR
     A = 10 ** (4 / 40)
-    al, c = np.sin(w) / (2 * 0.7), np.cos(w)
+    al, c = np.sin(w) / 2 ** 0.5, np.cos(w)
     r = 2 * np.sqrt(A) * al
     b = [A * ((A + 1) + (A - 1) * c + r), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - r)]
     a = [(A + 1) - (A - 1) * c + r, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - r]
-    return sosfilt(np.array([[*b, *a]]) / a[0], y, axis=0)
+    return sosfilt(np.vstack([hp, np.array([*b, *a]) / a[0]]), x, axis=0)
 
 
 def loud(x):
@@ -308,20 +352,21 @@ class Inst:
 
 
 class Track:
-    def __init__(self, song, name, level, pan=0.0, width=1.0, hall=0.0, stage=0.0, rm=0.0, vast=0.0, fx="", comp=None, sat=0.0):
+    def __init__(self, song, name, level, pan=0.0, width=1.0, hall=0.0, stage=0.0, rm=0.0, vast=0.0, fx="", comp=None, sat=0.0, bus=""):
         self.song, self.name, self.level, self.pan, self.width = song, name, level, pan, width
         self.send = {"hall": hall, "stage": stage, "room": rm, "vast": vast}
-        self.fx, self.comp, self.sat = fx, comp, sat
+        self.fx, self.comp, self.sat, self.bus = fx, comp, sat, bus
         self.buf = np.zeros((song.n, 2), np.float32)
         self.rng = np.random.default_rng(hash_(name))
         self.ride = None
 
     # `at` and `dur` are in beats from the top of the loop.
-    def note(self, inst, n, at, dur, v=0.6, rel=None, att=None, loose=0.006, bend=0.0):
+    # `hard` asks for a recording played at least that hard, whatever `v` is.
+    def note(self, inst, n, at, dur, v=0.6, rel=None, att=None, loose=0.006, bend=0.0, hard=0.0):
         m = midi(n)
         rng = self.rng
         v = float(np.clip(v * (1 + 0.07 * rng.standard_normal()), 0.03, 1.0))
-        q, _ = inst.pick(m, v, rng)
+        q, _ = inst.pick(m, max(v, hard), rng)
         src = inst.data(q)
         c = float(np.clip(q["tune"], -0.15, 0.15))
         step = 2 ** ((m - q["midi"] - c + inst.tune + bend + 0.02 * rng.standard_normal()) / 12)
@@ -331,7 +376,7 @@ class Track:
         a = int(SR * (inst.att if att is None else att)) + 1
         r = int(SR * (inst.rel if rel is None else rel)) + 1
         hold = max(int(dur * BEAT + SR * lead), a)
-        lp = min(1.0, 0.18 + inst.bright * v * 1.15)
+        lp = min(1.0, 0.18 + inst.bright * max(v, hard) * 1.15)
         _put(self.buf, src, start % self.song.n, step, g, g, a, hold, r, lp)
 
     def hit(self, src, at, g=1.0, step=1.0, pan=0.0, loose=0.003, choke=None, lp=1.0, lead=0.0):
@@ -375,20 +420,35 @@ class Track:
         return x.astype(np.float32), self.send
 
 
+# What the two buses of a layer do to their sum. `duck` is how many dB the
+# bus gives way under a heavy drum at full strength.
+RIG = {"low": dict(drive=2.2, low=95, tone=3000, mix=0.5, fat=0.5, press=0.25, duck=5.0),
+       "drums": dict(drive=1.6, low=85, tone=7000, mix=0.35, fat=0.6, press=0.45, duck=0.0)}
+
+
 class Song:
     def __init__(self, bars, title=""):
         self.bars, self.n, self.title = bars, bars * BAR, title
         self.open, self.dry, self.wet = [], {}, {}
+        # Per layer: the parts on each bus, what the bus does, heavy drums.
+        self.sums, self.rig, self.hits = {}, {}, {}
+        # Per layer: the ceiling of its limiter, 0.8 if not set.
+        self.top = {}
 
     def track(self, layer, name, level, **k):
         """Start a part. Only this one and the one before it stay open for
-        notes: older parts are mixed down at once to keep memory small."""
+        notes: older parts are mixed down at once to keep memory small.
+        bus="low" or bus="drums" sends it through that bus of the layer."""
         t = Track(self, name, level, **k)
         t.layer = layer
         self.open.append(t)
         while len(self.open) > 2:
             self.close(self.open.pop(0))
         return t
+
+    def bus(self, layer, name, **k):
+        """Change what a bus does: any of the settings in RIG."""
+        self.rig.setdefault((layer, name), {}).update(k)
 
     def close(self, t):
         x, send = t.out()
@@ -398,7 +458,11 @@ class Song:
             return
         if t.layer not in self.dry:
             self.dry[t.layer], self.wet[t.layer] = np.zeros((self.n, 2), np.float32), {}
-        self.dry[t.layer] += x
+        if t.bus:
+            k = (t.layer, t.bus)
+            self.sums[k] = self.sums[k] + x if k in self.sums else x
+        else:
+            self.dry[t.layer] += x
         wet = self.wet[t.layer]
         for k, g in send.items():
             if g:
@@ -412,17 +476,47 @@ class Song:
         x = np.where(x < b[0], x + self.bars, x)
         return (10 ** (np.interp(x, b, v) / 20)).astype(np.float32)
 
-    def mix(self, layer, target, glue=(4, 1.6), top=0.8, fx="hp:28"):
+    def dips(self, layer, depth, others=0.4):
+        """The gain that makes room for heavy drums: down just before each,
+        back within an eighth. The drums of the layers over this one, which
+        play on top of it in the game, count for a part of it."""
+        g = np.zeros(self.n, np.float32)
+        a, h, r = int(0.006 * SR), int(0.055 * SR), int(0.17 * SR)
+        shape = np.concatenate([np.linspace(0, 1, a), np.ones(h), np.cos(np.linspace(0, np.pi, r)) * 0.5 + 0.5])
+        order = ["calm", "tension", "battle"]
+        for name, hits in self.hits.items():
+            if name != layer and not (layer in order and name in order and order.index(name) > order.index(layer)):
+                continue
+            for at, v in hits:
+                j = (int(at * BEAT) - a + np.arange(len(shape))) % self.n
+                g[j] = np.maximum(g[j], shape * v * (1 if name == layer else others))
+        return (10 ** (-depth * np.minimum(g, 1) / 20)).astype(np.float32)
+
+    def mix(self, layer, target, glue=(4, 1.6), top=None, fx="hp:28"):
         while self.open:
             self.close(self.open.pop(0))
         x = self.dry.pop(layer)
+        for k in [k for k in self.sums if k[0] == layer]:
+            y, c = self.sums.pop(k), {**RIG[k[1]], **self.rig.get(k, {})}
+            was = loud(y)
+            if c["drive"]:
+                y = crunch(y, c["drive"], c["low"], c["tone"], c["mix"], fat=c["fat"])
+            if c["press"]:
+                y = press(y, c["press"])
+            y *= np.float32(db(was - loud(y)))
+            if c["duck"]:
+                y *= self.dips(layer, c["duck"])[:, None]
+            x += y
         for k, w in self.wet.pop(layer).items():
             x += eq(reverb(eq(w, "hp:170 lp:9000"), k), "hp:110")
-        x = eq(x, fx)
-        r = 20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-9)
-        x = compress(x, r + glue[0], glue[1], 0.03, 0.25)
-        x = x * db(target - loud(x))
-        return limit(x, top)
+        x = centre_low(eq(x, fx))
+        # The glue listens with the bottom turned down, or every low note
+        # would pull the rest of the band with it.
+        key = eq(x, "low:120:-9")
+        r = 20 * np.log10(np.sqrt((key ** 2).mean()) + 1e-9)
+        x = compress(x, r + glue[0], glue[1], 0.03, 0.25, key=key)
+        x = x * np.float32(db(target - loud(x)))
+        return limit(x, top or self.top.get(layer, 0.8))
 
 
 # ---------- synthesisers: each returns stereo audio for one note ----------
@@ -512,6 +606,100 @@ def boom(f0=95, f1=34, dec=0.55, click=0.3, drive=2.0, seed=1):
     x = np.tanh(drive * (x + c)) / np.tanh(drive)
     x *= np.clip((n / SR - t) / 0.1, 0, 1)
     return np.stack([x, x], 1).astype(np.float32)
+
+
+def locked(f, n, at):
+    """The phase of a steady tone, in cycles, counted from the top of the
+    loop: two parts on the same note then always add up and never cancel,
+    also from one layer to the next."""
+    return f / SR * (np.arange(n) + int(at * BEAT))
+
+
+def sub(m, dur, at=0.0, v=1.0, h2=0.4, h3=0.12, a=0.012, r=0.07, dip=0.15):
+    """The floor: a sine with a little of its octave and twelfth, so that
+    small speakers still hint at it. `at` is the beat it starts on."""
+    s = dur * BEAT / SR
+    n = int((s + r) * SR)
+    p = 2 * np.pi * locked(hz(m), n, at)
+    x = np.sin(p) + h2 * np.sin(2 * p) + h3 * np.sin(3 * p)
+    t = np.arange(n) / SR
+    e = np.sin(np.minimum(t / a, 1) * np.pi / 2) ** 2 * (1 - dip + dip * np.exp(-t / 0.12))
+    e *= np.sin(np.clip((s + r - t) / r, 0, 1) * np.pi / 2) ** 2
+    x = (x * e * 0.5 * v).astype(np.float32)
+    return np.stack([x, x], 1)
+
+
+def growl(m, dur, at=0.0, v=0.8, cut=420, snap=2.2, yaw=0.45, rate=1.0, res=1.1, drive=3.0, low=0.45, half=0.5,
+          rasp=0.35, r=0.05, seed=0):
+    """A saturated bass that moves. Detuned saws and one an octave down
+    (`half`, which is what growls) go through a filter that snaps open on
+    the attack and then yaws, `rate` times a beat and by `yaw`; then into
+    clipping. `rasp` is noise that follows the tone, `low` the clean
+    fundamental beneath. `v` opens the filter as well."""
+    s = dur * BEAT / SR
+    n = int((s + r) * SR)
+    f = hz(m)
+    rng = np.random.default_rng(hash_((m, seed, round(at * 4))))
+    t = np.arange(n) / SR
+    p = locked(f, n, at)
+    x = _saws(n, np.array([f * 1.004, f * 0.996, f / 2]), np.array([0.55, 0.55, half]), np.array([-0.5, 0.5, 0.0]),
+              np.array([p[0] % 1, (p[0] + 0.25) % 1, (p[0] / 2) % 1]), 0.0, 0.0, 0.0, 0.0004)
+    x *= (1 + 0.3 * np.sin(np.pi * p))[:, None].astype(np.float32)
+    # Clip the overtones, not the fundamental: that stays clean below.
+    x = 2 * sosfilt(butter(1, 3 * f, "highpass", fs=SR, output="sos"), x, axis=0).astype(np.float32)
+    b = at + t * SR / BEAT
+    move = 1 + yaw * -np.cos(2 * np.pi * rate * b)
+    c = cut * (0.45 + 0.75 * v) * (1 + snap * v * np.exp(-t / 0.07)) * move
+    y = _ladder(x, c, res, drive)
+    y = np.tanh(2.2 * y + 0.35) - np.tanh(0.35)
+    if rasp:
+        z = sosfilt(butter(2, [350, 2600], "bandpass", fs=SR, output="sos"), rng.standard_normal((n, 2)), axis=0)
+        y += rasp * v * z * np.abs(y) ** 1.5
+    y = sosfilt(butter(2, 1.35 * f, "highpass", fs=SR, output="sos"), y, axis=0)
+    y += (low * (np.sin(2 * np.pi * p) + 0.35 * np.sin(4 * np.pi * p)))[:, None]
+    return (y * env(n, 0.004, 0.25, 0.8, s, r)[:, None] * 0.5).astype(np.float32)
+
+
+def thump(f1=47, f0=84, hit=150, drop=0.10, dec=0.30, skin=0.35, shell=0.5, drive=2.0, seed=1):
+    """A very large drum: the pitch falls from `hit` Hz over the note to
+    `f0` at once and on to `f1` within `drop` seconds or so; `shell` is the
+    ring of the head's other modes, `skin` the stick on it."""
+    n = int(SR * dec * 5)
+    t = np.arange(n) / SR
+    rng = np.random.default_rng(seed)
+    f = f1 + (f0 - f1) * np.exp(-t / drop) + hit * np.exp(-t / 0.009)
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / dec)
+    for q, g, d in ((1.59, 0.5, 0.10), (2.14, 0.34, 0.075), (2.65, 0.26, 0.055), (3.5, 0.18, 0.04), (4.2, 0.12, 0.03)):
+        w = f0 * q * (1 + 0.012 * rng.standard_normal())
+        x += shell * g * np.sin(2 * np.pi * w * t + rng.random() * 1.5) * np.exp(-t / d)
+    z = rng.standard_normal(n)
+    x += skin * sosfilt(butter(2, [900, 3600], "bandpass", fs=SR, output="sos"), z) * np.exp(-t / 0.006) * 1.6
+    x += skin * sosfilt(butter(2, [170, 650], "bandpass", fs=SR, output="sos"), z) * np.exp(-t / 0.028) * 2.5
+    x = np.tanh(drive * x) / np.tanh(drive) * np.minimum(t / 0.002, 1) * np.clip((n / SR - t) / 0.08, 0, 1)
+    return np.stack([x, x], 1).astype(np.float32)
+
+
+def clank(f=170, dec=0.35, drive=3.0, noise=0.5, seed=1):
+    """A big steel plate under a hammer: low, sour partials, clipped."""
+    n = int(SR * dec * 5)
+    t = np.arange(n) / SR
+    rng = np.random.default_rng(seed)
+    out = []
+    for side in (0, 1):
+        x = np.zeros(n)
+        for k, q in enumerate((1, 1.47, 2.09, 2.56, 3.39, 4.08, 5.17, 6.72, 8.9)):
+            w = f * q * (1 + 0.006 * rng.standard_normal())
+            x += np.sin(2 * np.pi * w * t + rng.random() * 6.28) * np.exp(-t * (1 + 0.55 * k) / dec) / (1 + 0.35 * k)
+        z = sosfilt(butter(2, [600, 6000], "bandpass", fs=SR, output="sos"), rng.standard_normal(n))
+        out.append(np.tanh(drive * (0.5 * x + noise * z * np.exp(-t / 0.012))))
+    x = np.stack(out, 1) * np.minimum(t / 0.0008, 1)[:, None] * np.clip((n / SR - t) / 0.1, 0, 1)[:, None]
+    return x.astype(np.float32)
+
+
+def bed(n, lo, hi, seed=1, tilt=3.0):
+    """`n` frames of low noise that loops: rumble, wind in a big space."""
+    x = np.random.default_rng(seed).standard_normal((n, 2)).astype(np.float32)
+    return ring(x, lambda h: (lo / np.maximum(h, lo)) ** (tilt / 6) / (1 + (lo / h) ** 8) ** 0.5 / (1 + (h / hi) ** 8) ** 0.5)
 
 
 def riser(beats, lo=300, hi=6000, seed=3, tone=None):

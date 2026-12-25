@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Renders the game's music into audio/music/ (see MUSIC_CREDITS.md).
 
-    FL_SAMPLES=<folder with VSCO-2-CE and VCSL checkouts> \\
+    FL_SAMPLES=<folder with checkouts of the libraries named there> \\
         python3 tools/score/render.py [us china ashfall uk russia nkorea menu victory defeat]
 
 Needs numpy, scipy, numba, soundfile and ffmpeg. Each piece takes a minute
@@ -22,7 +22,9 @@ import menu
 OUT = os.path.join(os.path.dirname(__file__), "../../audio/music")
 # Loudness of each layer alone, LUFS. With the levels in soundtrack.rs the
 # three add up to about -20, -17.6 and -15.2.
-LAYERS = {"calm": -20.0, "tension": -19.0, "battle": -18.0}
+LAYERS = {"calm": -20.2, "tension": -19.5, "battle": -18.4}
+# Vorbis quality. Distortion and cymbals want more than an orchestra did.
+QUALITY = {"calm": 3, "tension": 3, "battle": 4}
 
 
 def write(name, x, title, q):
@@ -46,7 +48,7 @@ def main():
         if name in factions.FACTIONS:
             s = factions.FACTIONS[name]()
             for layer, lufs in LAYERS.items():
-                write(f"{name}-{layer}", s.mix(layer, lufs), f"Faultline: {s.title}, {layer}", 2)
+                write(f"{name}-{layer}", s.mix(layer, lufs), f"Faultline: {s.title}, {layer}", QUALITY[layer])
         elif name == "menu":
             s = menu.menu()
             write("menu", s.mix("menu", -18.5, glue=(5, 1.4), top=0.9), "Faultline: Menu", 4)

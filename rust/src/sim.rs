@@ -4,6 +4,7 @@ mod abilities;
 mod aircraft;
 pub use aircraft::airborne;
 mod ai;
+mod levels;
 mod waves;
 mod ways;
 mod garrison;
@@ -3042,7 +3043,11 @@ impl Game {
                     continue;
                 }
                 let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
-                if from_centre > reach * spot.link_range(e, t) as f64 / 1000.0
+                let terrain = self.terrain.as_ref();
+                let link = spot.link_range(e, t) as f64 / 1000.0;
+                // From a mountain a unit reaches further than it looks for targets.
+                if (from_centre > reach * link
+                    && !elevation::commands(terrain, e, t, range * link))
                     || self.disguised(team, e.x, e.z, t)
                 {
                     continue;
@@ -3054,7 +3059,6 @@ impl Game {
                 // High ground: a garrison can only take shots it has, in
                 // its (height-stretched) range and over the crest; units
                 // that can move prefer targets they can already hit.
-                let terrain = self.terrain.as_ref();
                 let clear = elevation::clear_shot(terrain, e, t);
                 if e.inside.is_some()
                     && (!clear || dd > elevation::range_vs(terrain, e, t, range))
@@ -4250,7 +4254,9 @@ impl Game {
                                     });
                                 }
                             }
-                        } else if entity.inside.is_some() {
+                        } else if entity.inside.is_some()
+                            || (entity.kind == EntityKind::Building && elevation::barred(terrain, entity, other))
+                        {
                             entity.order = Order::Idle;
                         } else {
                             move_unit(entity, other.x, other.z, terrain, &blocked);
@@ -4266,6 +4272,7 @@ impl Game {
                             .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
                         if !powered_off && entity.emp_ticks == 0 {
                             let range = i64::from(entity.spec.range_milli);
+                            let arm = f64::from(entity.spec.range_milli);
                             if let Some(target) = snapshot
                                 .values()
                                 .filter(|e| {
@@ -4277,9 +4284,10 @@ impl Game {
                                 })
                                 .filter(|e| {
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
+                                        || elevation::commands(terrain, entity, e, arm)
                                 })
                                 .filter(|e| {
-                                    entity.spec.can_hit(e)
+                                    entity.spec.can_hit(e) && !elevation::barred(terrain, entity, e)
                                 })
                                 .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z))
                             {
@@ -4898,7 +4906,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 3;
+        const EDITION: u64 = 4;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);

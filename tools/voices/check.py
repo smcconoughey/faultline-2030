@@ -106,18 +106,17 @@ def main():
     lines = lines[:args.limit or None]
     kokoro, ear, progress = None, Ear(args.models, args.threads), render.Progress(len(lines))
     retaken = 0
-    for i, (name, who, text) in enumerate(lines, 1):
+    for i, (name, _, text) in enumerate(lines, 1):
         best = ear.listen(sf.read(render.OUT / f"{name}.ogg")[0], text)
         had = clips[name].get("take", 0)
         better = None
         if best[0] < PASS and args.retake and render.actor(name) is None:
             kokoro = kokoro or Kokoro(args.models / "kokoro", args.threads)
             sp = render.speaker(cfg, name)
-            near = [t for _, w, t in every if w == who]
             for take in range(1, args.retake + 1):
                 if take == had:
                     continue
-                ogg = render.finish(render.perform(kokoro, sp, [text], take, near)[0], sp, name)
+                ogg = render.finish(render.perform(kokoro, sp, text, take), sp, name)
                 got = ear.listen(sf.read(io.BytesIO(ogg))[0], text)
                 if got[0] > best[0]:
                     best, better = got, ({"text": text, "take": take}, ogg)

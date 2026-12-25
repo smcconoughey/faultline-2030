@@ -1,6 +1,10 @@
 import { CS } from './data.js';
 import { WAKE_COAST } from './coasts/wake.js';
 import { SF } from './sanfrancisco.js';
+import { DUST } from './heights/dustdevil.js';
+import { TRI } from './heights/tripoint.js';
+import { CROSS } from './heights/crossroads.js';
+import { VALLEY } from './heights/deathvalley.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
 export const BIOMES = {
@@ -408,23 +412,27 @@ export const HIGH_GROUND = {
   twinfronts: [[-172, -4, 16, 16, 5.0], [128, 160, 20, 12, 3.8], [128, -160, 16, 16, 5.0], [-44, -100, 20, 12, 3.8]],
 };
 for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hills || []), ...HIGH_GROUND[m.id]];
+/* Reworked with real height. The campaign still plays on the first versions, which no picker lists. */
+for (const m of [DUST, TRI, CROSS]) { mapOld(m.id.slice(0, -1)).old = true; MAPS.push(m); }
+MAPS.push(VALLEY);
 MAPS.sort((a, b) => a.players - b.players);
+function mapOld(id) { return MAPS.find(m => m.id === id); }
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
 MAPS.push(SF);
 
 function expand(def) {
-  const o = { starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], ports: [], landmarks: [], depots: [] };
+  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], ports: [], landmarks: [], depots: [] };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots'])
+    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots'])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
-    for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
+    for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
-  for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges']) for (const r of c[key] || []) o[key].push(r);
+  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
 
@@ -434,6 +442,50 @@ function ellD(x, z, f, hasH) {
   if (!a) return hyp(dx / f[2], dz / f[3]);
   const c = Math.cos(-a), s = Math.sin(-a);
   return hyp((dx * c - dz * s) / f[2], (dx * s + dz * c) / f[3]);
+}
+
+/* Levels. `table` lifts the whole map, `plateaus` ([x, z, rx, rz, h]) stand above it and `basins` (the same) and
+   `valleys` ({ pts, w, h }, w one width or one for each point) are cut into it; h is always the height over an
+   ordinary plain. Their edges are cliffs. `ramps` ({ pts, w, h: [from, to] }) lead from one level to another. */
+const EDGE = 2.6;
+function levels(def, X, kal) {
+  if (!def.table && !['plateaus', 'basins', 'valleys', 'ramps'].some(k => X[k].length)) return null;
+  const table = def.table || 0;
+  /* metres outside the ellipse, along the ray from its centre */
+  const oval = (x, z, f) => { const e = ellD(x, z, f, true), l = hyp(x - f[0], z - f[1]); return e < .05 ? -Math.min(f[2], f[3]) : l - l / e; };
+  const curve = ({ pts, w, ...o }) => {
+    const n = pts.length, W = i => w[i] ?? w, out = [], ws = [];
+    for (let i = 0; i < n - 1; i++) {
+      const a = pts[Math.max(i - 1, 0)], b = pts[i], c = pts[i + 1], d = pts[Math.min(i + 2, n - 1)];
+      for (let j = 0; j < 6; j++) {
+        const t = j / 6, q = k => .5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t);
+        out.push([q(0), q(1)]); ws.push(lerp(W(i), W(i + 1), t));
+      }
+    }
+    out.push(pts[n - 1]); ws.push(W(n - 1));
+    const at = [0]; for (let i = 1; i < out.length; i++) at.push(at[i - 1] + hyp(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]));
+    return { ...o, pts: out, ws, at };
+  };
+  /* [metres outside the strip, how far along it] */
+  const strip = (x, z, c) => {
+    let m = 1e9, u = 0;
+    for (let i = 0; i < c.pts.length - 1; i++) {
+      const p = c.pts[i], q = c.pts[i + 1], dx = q[0] - p[0], dz = q[1] - p[1], t = clamp(((x - p[0]) * dx + (z - p[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const d = hyp(x - p[0] - dx * t, z - p[1] - dz * t) - lerp(c.ws[i], c.ws[i + 1], t) / 2;
+      if (d < m) { m = d; u = lerp(c.at[i], c.at[i + 1], t) / c.at[c.at.length - 1]; }
+    }
+    return [m, u];
+  };
+  const valleys = X.valleys.map(curve), ramps = X.ramps.map(curve);
+  return (x, z) => {
+    const wavy = (kal(x, z, .05) - .5) * 9 + (kal(x, z, .17) - .5) * 3;
+    let L = table;
+    for (const f of X.plateaus) L = Math.max(L, lerp(f[4], table, sstep(-EDGE, EDGE, oval(x, z, f) + wavy)));
+    for (const f of X.basins) L = Math.min(L, lerp(f[4], Math.max(L, f[4]), sstep(-EDGE, EDGE, oval(x, z, f) + wavy)));
+    for (const v of valleys) L = Math.min(L, lerp(v.h || 0, Math.max(L, v.h || 0), sstep(-EDGE, EDGE, strip(x, z, v)[0] + wavy * .7)));
+    for (const r of ramps) { const [d, u] = strip(x, z, r); if (d < 6) L = lerp(lerp(r.h[0], r.h[1], u), L, sstep(0, 6, d)); }
+    return L;
+  };
 }
 
 /* Signed distance in metres (negative inside) from every terrain vertex to closed rings, exact out to `reach`.
@@ -549,6 +601,8 @@ export function buildMap(def, opts = {}) {
     const r = hyp(x, z); let a = Math.atan2(z, x); a = ((a % sec) + sec) % sec; if (a > sec / 2) a = sec - a;
     return fbm(r * Math.cos(a) * f + so, r * Math.sin(a) * f + so * .7, 4);
   };
+  const lift = levels(def, X, kal), LT = lift && new Float32Array(V * V);
+  if (lift) for (let i = 0; i < V * V; i++) LT[i] = lift((i % V) * CS - HALF, Math.floor(i / V) * CS - HALF);
   const roadSegs = [];
   for (const r of X.roads) for (let i = 0; i < r.pts.length - 1; i++) roadSegs.push([r.pts[i][0], r.pts[i][1], r.pts[i + 1][0], r.pts[i + 1][1], r.w / 2]);
   const roadDist = (x, z) => {
@@ -645,6 +699,12 @@ export function buildMap(def, opts = {}) {
     if (coast) for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (h < 1.4 && a > -4 && a < 24 && n < e[4] + 6) h = lerp(h, 1.4, sstep(-4, 1, a) * (1 - sstep(14, 24, a)) * (1 - sstep(e[4] + .5, e[4] + 6, n))); }
     /* a paved shore that runs on under a bridge stays below its deck */
     if (def.paved && h > 1.4) for (const b of X.bridges) { const d = polyDist(x, z, b.pts) - b.w / 2; if (d < 5) h = lerp(h, Math.min(h, 1.4), 1 - sstep(1, 5, d)); }
+    /* everything above is laid out on an even plain; here it goes up or down to its level, and cliffs are bare rock */
+    if (lift) {
+      h += LT[i];
+      const E = ix < N ? 1 : 0, S = iz < N ? V : 0, W = ix ? 1 : 0, T = iz ? V : 0;
+      rock = Math.max(rock, sstep(.42, .8, hyp((LT[i + E] - LT[i - W]) / ((E + W) * CS), (LT[i + S] - LT[i - T]) / ((S + T) / V * CS))));
+    }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
   } };
   shape();
@@ -887,8 +947,10 @@ function buildSplat(M) {
 }
 
 function miniColors(M) {
-  const { N, bio, getH, cwx, blk, fieldAt, fRoad, fRock, fPad, fShore } = M, out = new Uint8ClampedArray(N * N * 4);
+  const { N, bio, getH, cwx, blk, fieldAt, fRoad, fRock, fPad, fShore, X, def } = M, out = new Uint8ClampedArray(N * N * 4);
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  /* on a map with levels: high ground paler, a bright rim and a dark foot along every cliff, ramps in the colour of a track */
+  const levels = def.table || [X.plateaus, X.basins, X.valleys, X.ramps].some(l => l.length), track = mix(bio.road, [214, 190, 150], .75);
   for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
     const x = cwx(cx), z = cwx(cz), h = getH(x, z), i = (cz * N + cx) * 4;
     let c = mix(bio.base, bio.alt, sstep(.45, .65, fbm(x * .035 + 3, z * .035 + 7, 3)));
@@ -898,7 +960,12 @@ function miniColors(M) {
     c = mix(c, bio.road, 1 - sstep(-.5, 1, fieldAt(fRoad, x, z)));
     if (h < .4) c = fShore ? mix(mix([150, 226, 206], bio.shallow, sstep(.4, -.7, h)), bio.deep, sstep(-1.5, -4.2, h)) : mix(bio.shallow, bio.deep, sstep(.3, -2, h));
     if (bio.ice && h < .4) c = [196, 216, 228];
-    const sh = clamp(1 + (getH(x - 2, z - 2) - getH(x + 2, z + 2)) * .09, .6, 1.35);
+    let sh = clamp(1 + (getH(x - 2, z - 2) - getH(x + 2, z + 2)) * .09, .6, 1.35);
+    if (levels && h > .4) {
+      for (const r of X.ramps) c = mix(c, track, .7 * (1 - sstep(-1, 1.5, polyDist(x, z, r.pts) - r.w / 2)));
+      const by = h - (getH(x - 5, z) + getH(x + 5, z) + getH(x, z - 5) + getH(x, z + 5)) / 4;
+      sh = clamp(sh * lerp(.86, 1.16, sstep(2, 14, h)) + clamp(by * .07, -.3, .3), .42, 1.5);
+    }
     if (blk[cz * N + cx] === 3) c = mix(c, [40, 70, 36], .6);
     if (blk[cz * N + cx] === 4) c = [150, 144, 132];
     if (blk[cz * N + cx] === 5) c = [168, 166, 160];
