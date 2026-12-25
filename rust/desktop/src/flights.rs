@@ -334,6 +334,7 @@ pub fn part(name: &str, pose: f32, time: f32) -> Option<Mat4> {
     Some(match name {
         "cargo" if pose >= 0.0 => Mat4::from_scale(Vec3::ZERO),
         "chute" if pose > 0.0 => Mat4::from_scale(Vec3::ZERO),
+        "bench" => Mat4::from_scale(Vec3::ZERO),
         "doorL" => Mat4::from_rotation_z(open * 1.65),
         "doorR" => Mat4::from_rotation_z(-open * 1.65),
         "ramp" => Mat4::from_rotation_x(-open * 0.62),

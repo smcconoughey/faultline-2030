@@ -64,6 +64,8 @@ pub struct WorldCache {
     pub fight: Option<Fight>,
     /// Shots and deaths since the last frame, for effects.
     pub fx_events: Vec<faultline_core::GameEvent>,
+    /// Soldiers seen on the helicopter they ride on.
+    riders: crate::riders::Riders,
     /// "+$32" over whatever just earned us money: where, text, born at.
     floats: Vec<(Vec3, String, f32)>,
     /// Soldiers on their way down a helicopter's rope: who, from where and since when.
@@ -279,6 +281,9 @@ struct Mark {
     ring: f32,
     /// A building's plot: its turn, half-width and half-depth.
     plot: Option<[f32; 3]>,
+    /// How far above the ground its ring lies: a house in a town has it round
+    /// the roof, or it runs across the ones in front.
+    lift: f32,
     building: bool,
 }
 
@@ -893,6 +898,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         v.recoil_at = time;
                     }
                     v.shots += 1;
+                } else {
+                    m.world.riders.fired(by, target, time);
                 }
                 // A stick of bombs or a line charge: `strikes` shows those.
                 if g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| d["w"]["line"].is_object()) {
@@ -921,11 +928,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 // A shot leaves the weapon where it was last drawn.
                 let v = m.world.views.get(&by);
-                let cabin = g.entities.get(&by).filter(|e| e.tac.door > 0).and_then(|e| {
-                    let v = e.inside.and_then(|c| m.world.views.get(&c))?;
-                    let seat = Vec3::new(v.rot.sin(), 0.0, v.rot.cos()) * if by % 2 == 0 { 0.3 } else { -0.3 };
-                    Some(v.doors?[usize::from(e.tac.door - 1)] + seat)
-                });
+                let cabin = m.world.riders.muzzle(by, time);
                 let mz = if cabin.is_some() { cabin } else if inf { v.filter(|v| v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0) } else { v.and_then(|v| v.roof_gun.filter(|_| kind == faultline_core::DamageKind::Bullet).or(v.muzzle)) };
                 let dark = !in_sight(from.0, from.1);
                 let from = mz.map_or(f + Vec3::Y * if inf { 1.1 } else { sh }, |p| Vec3::new(p.x, p.y.max(f.y + 0.15), p.z));
@@ -1597,6 +1600,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if !building {
             // No two look alike: its own number, dirt and patched plate.
             inst.tint[3] = (e.id as u32 % 62) as f32 / 62.0 * 0.4;
+            // One of ours that the enemy cannot see turns half see-through,
+            // over half a second: below zero its number, then how far.
+            let to = if own_team && unseen(g, e) { 1.0 } else { 0.0 };
+            v.unseen += (to - v.unseen).clamp(-dt * 2.0, dt * 2.0);
+            if v.unseen > 0.01 {
+                // Of a soldier there is too little for that, and of a submarine
+                // the water hides enough.
+                let thin = match mk {
+                    "inf" => 0.45,
+                    "ship" => 0.25,
+                    _ => 1.0,
+                };
+                inst.tint[3] = -1.0 - (e.id as u32 % 62) as f32 - v.unseen.min(1.0) * thin * 0.9;
+            }
             // Team-coloured outline, and the hit flash (see fs_model).
             // Two less for one in the air: no outline of its own behind things.
             inst.dust[3] = if airborne { -3.0 } else { -1.0 } - flash.min(1.0);
@@ -1695,6 +1712,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let bay = m.world.strikes.bay(e.id);
         let pads = &m.world.strikes.pads;
         let lifts = &m.world.strikes.lifts;
+        // A Little Bird carries men on its benches or guns, never both.
+        let manned = model.part("bench").is_some() && !g.occupants(e).is_empty();
         // Four-legged robots trot: opposite corners together, the shin folding on the way forward.
         let trot = |half: f32| (time * 12.0 + e.id as f32 + half * std::f32::consts::PI).sin_cos();
         // Aircraft are drawn after the outlines, or they would show the men
@@ -1718,6 +1737,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
             "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
+            "guns" => manned.then_some(Mat4::from_scale(Vec3::ZERO)),
+            "bench" => (!manned).then_some(Mat4::from_scale(Vec3::ZERO)),
             "quad" => {
                 let up = faultline_core::quad_up(e, g.tick);
                 let k = up * up * (3.0 - 2.0 * up);
@@ -1737,6 +1758,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let Some(mi) = models.get("env:rope") else { continue };
                 let at = Mat4::from_translation(foot) * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2) * Mat4::from_scale(Vec3::new(0.06, 0.06, top.y - foot.y));
                 push_model(&mut units, &models.list[mi], at, mats.neutral(), |_| None);
+            }
+        }
+        if airborne && (!fogged || g.sees(team, e)) {
+            let spot = |id: EntityId| {
+                let t = g.entities.get(&id)?;
+                let (x, z) = (t.x as f32 / 1000.0, t.z as f32 / 1000.0);
+                Some(Vec3::new(x, ground(g, x, z) + if faultline_core::airborne(t) { 9.0 } else { 0.8 }, z))
+            };
+            for s in m.world.riders.aboard(g, models, e, model, base, moving, time, dt, spot) {
+                let own = view3d::Inst { tint: inst.tint, dust: inst.dust, ..mats.inst(e.owner, from, false) };
+                push_model(&mut units, &models.list[s.model], s.base, own, |n| s.pose.part(n));
             }
         }
         if lift.is_some() {
@@ -1854,6 +1886,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 world: (x, y, z),
                 ring,
                 plot: def.filter(|_| building).map(|d| { let (w, l) = cat::halves(d); [building_yaw(e), w, l] }),
+                lift: 0.0,
                 building,
             });
         }
@@ -1942,12 +1975,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     world: (site.x, site.y, site.z),
                     ring,
                     plot: Some([-site.rot, site.w * 0.5, site.d * 0.5]),
+                    lift: roof,
                     building: true,
                 });
             }
         }
     }
     m.world.views.retain(|id, _| seen.contains(id));
+    m.world.riders.forget(time);
     for (k, o) in g.objectives.iter().enumerate() {
         // The map shows every site; whose it is takes a look.
         let known = !fogged || g.explored(team, o.x, o.z);
@@ -2073,10 +2108,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
             let seen = m.sees_all() || !g.fog || g.sees_point(team, mx, mz);
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
-            let ok = facing.is_some() && seen && paid;
+            let ok = facing.is_some() && seen && paid && !g.hq_too_near(m.me, d, mx, mz);
             hint = if ok {
                 None
-            } else if let Some(b) = g.placement_blocker(team, d, mx, mz, m.world.place_rot) {
+            } else if let Some(b) = g.placement_blocker(m.me, d, mx, mz, m.world.place_rot) {
                 Some(block_text(g, team, b))
             } else if !seen {
                 Some("Only on ground your forces can see.".to_owned())
@@ -2202,7 +2237,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let from = out.len();
             push_model(out, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
-                "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
+                "cargo" | "bench" => Some(Mat4::from_scale(Vec3::ZERO)),
                 _ if falls => crate::rotor::turn(n, w.age),
                 _ => None,
             });
@@ -2473,7 +2508,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             } else {
                 theme::sig(0xff3b2f)
             };
-            unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate, mk.plot);
+            // An empty house is only of use to somebody selected.
+            if picked || !neutral || mk.lift == 0.0 || !sel.is_empty() {
+                let (x, y, z) = mk.world;
+                unit_ring(&painter, (x, y + mk.lift, z), mk.ring, mk.r, c, picked, hostile && !m.spectate, mk.plot);
+            }
         }
     }
     // Trench cover, drawn on the ground: a band along each line in its
@@ -2695,6 +2734,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         for (spec, at, own) in guns {
             crate::hillring::draw(&painter, g, &spec, at, own, |p| camera.project(p), |x, z| ground(g, x, z));
+        }
+    }
+    // How far another headquarters has to stay from the ones that stand.
+    if let Some(Mode::Place { def, .. }) = &m.mode {
+        if let Some(r) = cat::cat().building(def).and_then(|d| d["apart"].as_f64()) {
+            for hq in g.headquarters(me) {
+                let line: Vec<Option<Pos2>> = (0..120)
+                    .map(|i| {
+                        let (s, c) = (i as f32 / 120.0 * std::f32::consts::TAU).sin_cos();
+                        let (x, z) = (hq.x as f32 / 1000.0 + c * r as f32, hq.z as f32 / 1000.0 + s * r as f32);
+                        camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z))
+                    })
+                    .collect();
+                for dash in line.chunks(2) {
+                    if let [Some(a), Some(b)] = dash {
+                        painter.line_segment([*a, *b], Stroke::new(1.6, theme::alpha(theme::sig(0xff5544), 0.7)));
+                    }
+                }
+            }
         }
     }
     let mut tagged: Vec<EntityId> = Vec::new();
@@ -3119,6 +3177,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
             painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, full);
             theme::hp_notches(&painter, Rect::from_min_size(pos2(x, y), Vec2::new(w, 4.0)));
+            // From the very top of the zoom the class badge has that place.
+            if e.owner == me && m.cam.dist < 152.0 && unseen(g, e) {
+                unseen_eye(&painter, pos2(mk.at.x, y - if badge { 20.0 } else { 9.0 }));
+            }
             // On high ground: a gold chip at the left of the bar.
             if !mk.building && g.terrain_height_at(e.x, e.z).and_then(|h| high_ground(e, h, g.table_level())).is_some() {
                 let chip = Rect::from_center_size(pos2(x - 9.0, y + 2.0), Vec2::new(13.0, 11.0));
@@ -3474,6 +3536,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
 
 /// Middle drag pans (the ground follows the pointer, 4 px of slop);
 /// Alt + middle drag turns the camera.
+/// A unit in hiding that no enemy can see right now. One in disguise is seen
+/// all right, and aircraft keep their looks.
+fn unseen(g: &Game, e: &faultline_core::Entity) -> bool {
+    let Some(p) = g.players.get(e.owner) else { return false };
+    e.kind == EntityKind::Unit && !e.tac.covert.disguised && e.spec.class != faultline_core::UnitClass::Aircraft && g.players.iter().all(|q| q.team == p.team || g.hidden(q.team, e))
+}
+
+/// The sign for it, above its health bar.
+fn unseen_eye(painter: &egui::Painter, at: Pos2) {
+    let lid = |up: f32| (0..=8).map(|i| i as f32 / 4.0 - 1.0).map(|k| at + Vec2::new(k * 8.0, up * 4.4 * (1.0 - k * k))).collect::<Vec<_>>();
+    let slash = [at + Vec2::new(-5.5, 5.5), at + Vec2::new(5.5, -5.5)];
+    for (w, col) in [(3.6, theme::hexa(0x000000b0)), (1.6, theme::hex(0xd8ecff))] {
+        painter.add(Shape::line(lid(-1.0), Stroke::new(w, col)));
+        painter.add(Shape::line(lid(1.0), Stroke::new(w, col)));
+        painter.circle_filled(at, 1.0 + w * 0.5, col);
+        painter.line_segment(slash, Stroke::new(w, col));
+    }
+}
+
 fn middle_drag(ui: &egui::Ui, resp: &egui::Response, world: &mut WorldCache, cam: &mut Cam, pointer: Option<Pos2>, rect: Rect) {
     if resp.drag_started_by(egui::PointerButton::Middle) {
         if let Some(p) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()) {
@@ -3530,6 +3611,7 @@ pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
         PlaceBlock::Ground => "Nothing can be built on that ground.".into(),
         PlaceBlock::Clearable => "Trees or rock in the way. Right-click them with a builder to clear the ground first.".into(),
         PlaceBlock::Unexplored => "Scout that ground first.".into(),
+        PlaceBlock::Headquarters => "Too close to your other headquarters.".into(),
         PlaceBlock::Building(id) => match g.entities.get(&id) {
             Some(e) if g.sees(team, e) => {
                 let name = cat::def_of(e).map_or("building", |d| cat::s(d, "name"));
@@ -4070,6 +4152,8 @@ pub struct View {
     stood: Option<(usize, Mat4, view3d::Inst)>,
     /// The line round it behind buildings and trees.
     shade: crate::veil::Shade,
+    /// How far it is see-through, because the enemy cannot see it (0 to 1).
+    unseen: f32,
 }
 
 impl View {
@@ -4089,7 +4173,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, stood: None, shade: Default::default() }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, stood: None, shade: Default::default(), unseen: 0.0 }
     }
 }
 

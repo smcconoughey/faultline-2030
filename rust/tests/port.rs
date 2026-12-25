@@ -120,6 +120,7 @@ fn every_map_starts_for_its_authored_player_counts() {
                 layout.derricks.len() + layout.refineries.len() + layout.ports.len() + layout.landmarks.len() + layout.depots.len()
                     + layout.airheads.len() + layout.batteries.len() + layout.radars.len() + layout.hospitals.len()
                     + layout.armsworks.len() + layout.bunkers.len() + layout.banks.len()
+                    + layout.heavyguns.len() + layout.pads.len()
             );
             assert_eq!(game.piles.len(), layout.supply_piles.len());
         }
