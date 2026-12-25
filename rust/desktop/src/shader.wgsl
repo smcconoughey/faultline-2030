@@ -1011,13 +1011,15 @@ fn pit_sun(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
 fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   let under = max(i.team.w - i.w.y, 0.0);
   let q = vec2(dot(i.w.xyz, normalize(i.tx)), dot(i.w.xyz, normalize(i.tz.xyz)));
-  var c = vec3(0.40, 0.385, 0.355) * (0.86 + 0.28 * wr);
+  // Not begun, it is a bed of dug earth, not a bright slab in the grass.
+  let raw = smoothstep(3.24, 3.14, i.tint.w);
+  var c = mix(vec3(0.36, 0.345, 0.315), vec3(0.15, 0.118, 0.085), raw) * (0.86 + 0.28 * wr);
   if (deck) {
     // Panels, their joints fading out before they get finer than a pixel.
     let w = max(length(fwidth(q)), 1e-4);
     let d = (0.5 - abs(fract(q / 1.5) - 0.5)) * 1.5;
     let joint = 1.0 - smoothstep(0.02, 0.06 + w, min(d.x, d.y));
-    c = vec3(0.41, 0.39, 0.355) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w));
+    c = mix(vec3(0.31, 0.293, 0.262), vec3(0.135, 0.105, 0.075), raw) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w) * (1.0 - raw));
     return vec4(c, 1.0);
   }
   let px = length(vec2(dpdx(i.w.y), dpdy(i.w.y)));
@@ -2246,12 +2248,14 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   }
   let code = u32(i.fxm.y + 0.5);
   let n = f32(code & 15u);
-  let paint = code >> 4u;
+  let paint = (code >> 4u) & 0xffffu;
+  let wide = code > 0xfffffu;
   let chord = abs(i.fxm.z);
   // Seen flatter, the same blades cover more.
   let through = 1.0 / max(i.book.y, 0.22);
   var cover = max(max(n, 1.0) * chord, 0.28) / (6.2832 * max(r, 0.12)) * ROTOR_SHOWS;
   var streak = 1.0;
+  var blade = 0.0;
   if (n > 0.5) {
     let ang = (atan2(i.uv.y, i.uv.x) * sign(i.fxm.z) - i.fxm.x) / 6.2832 * n;
     let behind = 1.0 - fract(ang);
@@ -2261,6 +2265,7 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
     let turn = 6.2832 / n;
     let fan = exp(-behind * turn / FAN) + smoothstep(1.0 - 0.14 / turn, 1.0, behind);
     streak = mix(1.0, 0.3 + 0.7 * turn / (FAN + 0.07) * fan, fine);
+    blade = mix(0.35, min(exp(-behind * turn / 0.17) + smoothstep(1.0 - 0.1 / turn, 1.0, behind), 1.0), fine);
   }
   cover *= streak * smoothstep(0.05, 0.12, r);
   var alb = srgb_dec(i.col.rgb);
@@ -2274,7 +2279,15 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   }
   // Air with blades in it, never a lid on what stands below.
   let night = g.fine.y;
-  let a = mix(0.3, 0.22, night) * (1.0 - exp(-cover * through)) * rim * i.cells.w;
+  var a = mix(0.3, 0.22, night) * (1.0 - exp(-cover * through)) * rim * i.cells.w;
+  if (wide) {
+    // As big as a house: the sweep shows for itself over sand and snow, with
+    // the blades darker in it and a line where their tips run.
+    let edge = smoothstep(0.93 - soft, 0.96, r);
+    a = max(0.17 + 0.42 * blade * smoothstep(1.1, 0.5, r), 0.5 * edge) * smoothstep(0.05, 0.16, r) * rim * i.cells.w * mix(1.0, 0.6, night);
+    let own = srgb_dec(i.col.rgb);
+    alb = mix(mix(vec3(0.16, 0.165, 0.17), own * 0.7, blade), alb, edge);
+  }
   if (a < 0.003) {
     discard;
   }
@@ -2282,7 +2295,9 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
   let ndl = abs(dot(ax, g.sun.xyz));
   let sky = mix(g.env_hor.rgb, g.env_top.rgb, 0.5);
   // Moving blades mirror the sky more than they show their paint.
-  alb = alb * 0.4 + 0.3;
+  if (!wide) {
+    alb = alb * 0.4 + 0.3;
+  }
   let along = dot(i.uv / max(length(i.uv), 1e-3), i.book.zw);
   let glint = pow(max(1.0 - along * along, 0.0), 28.0) * smoothstep(0.08, 0.4, r);
   let lit = (alb * (g.sun_col.rgb * (0.35 + 0.65 * ndl) * i.lit_sh + g.hemi_sky.rgb) + vec3(lumi(sky)) * 0.25) / PI

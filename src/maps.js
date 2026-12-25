@@ -5,7 +5,7 @@ import { DUST } from './heights/dustdevil.js';
 import { TRI } from './heights/tripoint.js';
 import { CROSS } from './heights/crossroads.js';
 import { VALLEY } from './heights/deathvalley.js';
-import { FALKENJOCH } from './heights/falkenjoch.js';
+import { FALKENJOCH, inPlot } from './heights/falkenjoch.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
 export const BIOMES = {
@@ -147,6 +147,7 @@ export const MAPS = [
       towns: [[62, -70, 15, 6], [130, -182, 13, 4]],
       piles: [[-30, -204], [34, -204], [72, -98], [-14, -66], [142, -168]],
       derricks: [[58, -52], [118, -150]],
+      pads: [[48, -92]],
     },
     center: { towns: [[0, 0, 42, 22]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.4]] },
   },
@@ -385,6 +386,8 @@ MAPS.push({
     forts: [[-104, -64], [-104, 64], [-290, -8], [-150, 0]],
   },
   center: {
+    /* coast guns on the ring's north and south shores, over the two bridges to the refinery */
+    heavyguns: [[0, -116], [0, 116]],
     strips: [{ pts: FI_RING, w: 62 }],
     isles: [[0, -112, 46, 24], [0, 112, 46, 24], [0, 0, 34, 24], [-26, 8, 14, 12], [26, -8, 14, 12]],
     roads: [{ pts: FI_RING.map(([x, z]) => [Math.round(x * .97), Math.round(z * .97)]), w: 5 }],
@@ -423,7 +426,7 @@ export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 MAPS.push(SF);
 
 /* places troops can take, besides oil and strongpoints */
-const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks'];
+const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads'];
 function expand(def) {
   const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
   const s = def.sector || {}, c = def.center || {};
@@ -648,7 +651,7 @@ export function buildMap(def, opts = {}) {
   };
   /* level at the height of the hill they stand on */
   const siteRise = s => [...s, coast ? riseAt(s[0], s[1], Math.round((s[1] + HALF) / CS) * V + Math.round((s[0] + HALF) / CS)) : 0];
-  const sites = [...X.ports.map(p => [p[0], p[1], 13, def.paved ? 30 : 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8]),
+  const sites = [...X.ports.map(p => [p[0], p[1], 13, def.paved ? 30 : 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8]), ...X.heavyguns.map(p => [p[0], p[1], 12, -9]), ...X.pads.map(p => [p[0], p[1], 13, 12]),
     ...X.airheads.map(p => [p[0], p[1], 17, 15]), ...X.armsworks.map(p => [p[0], p[1], 13, 11]), ...[...X.batteries, ...X.radars, ...X.hospitals, ...X.bunkers, ...X.banks].map(p => [p[0], p[1], 11, 9]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
   const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
@@ -792,7 +795,9 @@ export function buildMap(def, opts = {}) {
   M.forts = X.forts.map(p => ({ x: p[0], z: p[1] }));
   M.bridges = X.bridges;
 
+  const inFarm = M.inFarm = (x, z, r = 0) => (def.sector?.farms || []).some(f => inPlot(f, x, z) > -r);
   const clearOf = (x, z, r) => {
+    if (inFarm(x, z, r)) return false;
     for (const s of X.starts) if (hyp(x - s[0], z - s[1]) < r + 36) return false;
     for (const s of X.piles) if (hyp(x - s[0], z - s[1]) < r + 9) return false;
     for (const s of X.derricks) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
@@ -973,6 +978,7 @@ function miniColors(M) {
     const x = cwx(cx), z = cwx(cz), h = getH(x, z), i = (cz * N + cx) * 4;
     let c = mix(bio.base, bio.alt, sstep(.45, .65, fbm(x * .035 + 3, z * .035 + 7, 3)));
     if (fShore) c = mix(bio.base, [238, 226, 190], clamp(sstep(-15, -9, fieldAt(fShore, x, z)) + sstep(.6, .72, fbm(x * .035 + 3, z * .035 + 7, 3)) * .4, 0, 1));
+    for (const f of def.sector?.farms || []) if (inPlot(f, x, z) > 0) c = [[196, 166, 92], [92, 118, 58], [188, 168, 110], [104, 80, 58], [206, 186, 60], [84, 124, 48], [112, 134, 156]][f[5]];
     c = mix(c, bio.rock, clamp(fieldAt(fRock, x, z) * 1.5, 0, 1));
     c = mix(c, bio.pad, clamp(fieldAt(fPad, x, z), 0, 1));
     c = mix(c, bio.road, 1 - sstep(-.5, 1, fieldAt(fRoad, x, z)));

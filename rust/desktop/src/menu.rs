@@ -695,6 +695,8 @@ fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultl
             ObjectiveKind::Port => &l.ports,
             ObjectiveKind::Landmark => &l.landmarks,
             ObjectiveKind::Depot => &l.depots,
+            ObjectiveKind::HeavyGun => &l.heavyguns,
+            ObjectiveKind::Pad => &l.pads,
             ObjectiveKind::Airhead => &l.airheads,
             ObjectiveKind::Battery => &l.batteries,
             ObjectiveKind::Radar => &l.radars,

@@ -4,5 +4,6 @@ import './east_ru_wheels.js';
 import './east_cn.js';
 import './east_kr.js';
 import './east_sig.js';
+import './east_pad.js';
 /* engineer vehicles; models_units.js looks these up for units with mk 'dozer' */
 export { DOZER } from './east_kit.js';

@@ -104,10 +104,12 @@ pub enum Sfx {
     StepSnow,
     /// The bridge across the Golden Gate.
     Foghorn,
+    /// The weight behind a heavy battery's shot; the crack is a howitzer's.
+    BigGun,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 50] = [
+    pub const ALL: [Sfx; 51] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -158,6 +160,7 @@ impl Sfx {
         Sfx::StepStone,
         Sfx::StepSnow,
         Sfx::Foghorn,
+        Sfx::BigGun,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
@@ -238,6 +241,7 @@ fn spec(s: Sfx) -> Spec {
         Sfx::ImpactKinetic => ("impact-kinetic", HEAVY, 0.15, 0.06, 4, 1.6, true),
         Sfx::ImpactBunker => ("impact-bunker", HEAVY, 0.2, 0.04, 3, 1.7, true),
         Sfx::ImpactFire => ("impact-fire", BOOM, 0.3, 0.05, 3, 1.4, true),
+        Sfx::BigGun => ("heavy-explosion", HEAVY, 0.3, 0.03, 4, 2.4, true),
         Sfx::Foghorn => ("foghorn", None, 5.0, 0.03, 1, 1.5, false),
         Sfx::StepSoft => ("step-soft", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepStone => ("step-stone", None, 0.07, 0.08, 4, 0.3, false),
@@ -287,6 +291,8 @@ pub enum Loop {
     Tracks,
     Wheeled,
     Heli,
+    /// The transports of the reinforcement pads.
+    Heavy,
     Jet,
     Drone,
     Ship,
@@ -304,11 +310,12 @@ pub enum Loop {
 }
 
 impl Loop {
-    pub const ALL: [Loop; 17] = [
+    pub const ALL: [Loop; 18] = [
         Loop::Tank,
         Loop::Tracks,
         Loop::Wheeled,
         Loop::Heli,
+        Loop::Heavy,
         Loop::Jet,
         Loop::Drone,
         Loop::Ship,
@@ -329,7 +336,7 @@ impl Loop {
             Loop::Tank => "loop-tank",
             Loop::Tracks => "loop-tracks",
             Loop::Wheeled => "loop-wheeled",
-            Loop::Heli => "loop-heli",
+            Loop::Heli | Loop::Heavy => "loop-heli",
             Loop::Jet => "loop-jet",
             Loop::Drone => "loop-drone",
             Loop::Ship => "loop-ship",
@@ -1584,7 +1591,7 @@ fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: I
             far = (1.0 - p.d / (p.reach * sp.carry * 1.9)).max(0.0).powf(1.5) * x.sin() * p.high;
         }
     }
-    let pitch = 1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch;
+    let pitch = (1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch) * if s == Sfx::BigGun { 0.8 } else { 1.0 };
     let jitter = if sp.pitch > 0.0 { 1.0 - st.rand() * 0.18 } else { 1.0 };
     let mut out = [None, None];
     if near >= 0.025 && !soon(st.last[i], sp.gap, near) {
@@ -2256,6 +2263,20 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                     let speed = if matches!(kind, DamageKind::Missile | DamageKind::Rocket) { 90.0 } else { 600.0 };
                     play_at_later(s, tx, tz, d / speed);
                 }
+            }
+        }
+        GameEvent::BatteryFired { owner, from, to, flight, .. } => {
+            // So big a gun is heard wherever it stands: everybody knows where.
+            let (x, z) = (from.0 as f32 / 1000.0, from.1 as f32 / 1000.0);
+            play_at(Sfx::BigGun, x, z);
+            at(Sfx::Arty, from.0, from.1);
+            if seen(from.0, from.1) {
+                play_at_later(Sfx::Reload, x, z, 1.5);
+            }
+            let secs = *flight as f32 / 30.0;
+            let ours = !m.spectate && g.players.get(*owner).is_some_and(|p| p.team == team);
+            if secs > 1.4 && !ours && seen(to.0, to.1) {
+                play_at_later(Sfx::Incoming, to.0 as f32 / 1000.0, to.1 as f32 / 1000.0, secs - 1.15);
             }
         }
         GameEvent::RoundLanded {

@@ -82,6 +82,18 @@ pub(crate) fn strain_skips(band: u8, tick: u64) -> bool {
     }
 }
 
+/// Strategic points a second for whoever holds a site.
+pub(super) fn site_points(kind: ObjectiveKind) -> i64 {
+    match kind {
+        ObjectiveKind::Refinery => VP_REFINERY,
+        ObjectiveKind::Port | ObjectiveKind::HeavyGun | ObjectiveKind::Pad => VP_PORT,
+        ObjectiveKind::Landmark => VP_LANDMARK,
+        ObjectiveKind::Derrick | ObjectiveKind::Depot | ObjectiveKind::Battery => VP_DERRICK,
+        ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => VP_POST,
+        ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => VP_REFINERY,
+    }
+}
+
 impl Game {
     /// Turn strategic points on or off (before the first tick).
     pub fn set_strategic_points(&mut self, on: bool) {
@@ -133,7 +145,7 @@ impl Game {
         for e in self.entities.values().filter(|e| e.owner == owner) {
             let d = unit_def(e);
             if e.kind == EntityKind::Unit {
-                if d.is_some_and(|d| !d["role"].is_null() || !d["auto"].is_null()) {
+                if d.is_some_and(|d| !d["role"].is_null() || !d["auto"].is_null()) || super::landpad::free_of_supply(d) {
                     continue;
                 }
                 value += d.and_then(|d| d["cost"].as_f64()).unwrap_or(0.0) as i64 + STRAIN_HEAD;
@@ -254,14 +266,7 @@ impl Game {
         let mut total = 0;
         let contested = self.contested_sites();
         for o in &self.objectives {
-            let w = match o.kind {
-                ObjectiveKind::Refinery => VP_REFINERY,
-                ObjectiveKind::Port => VP_PORT,
-                ObjectiveKind::Landmark => VP_LANDMARK,
-                ObjectiveKind::Derrick | ObjectiveKind::Depot | ObjectiveKind::Battery => VP_DERRICK,
-                ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => VP_POST,
-                ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => VP_REFINERY,
-            };
+            let w = site_points(o.kind);
             total += w;
             if contested.contains(&o.id) {
                 continue;

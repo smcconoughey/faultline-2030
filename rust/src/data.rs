@@ -63,6 +63,8 @@ pub struct MapLayout {
     pub ports: Vec<MapPoint>,
     pub landmarks: Vec<MapPoint>,
     pub depots: Vec<MapPoint>,
+    pub heavyguns: Vec<MapPoint>,
+    pub pads: Vec<MapPoint>,
     #[serde(default)]
     pub airheads: Vec<MapPoint>,
     #[serde(default)]
@@ -103,6 +105,8 @@ impl MapLayout {
             ports: Vec::new(),
             landmarks: Vec::new(),
             depots: Vec::new(),
+            heavyguns: Vec::new(),
+            pads: Vec::new(),
             airheads: Vec::new(),
             batteries: Vec::new(),
             radars: Vec::new(),
@@ -119,6 +123,8 @@ impl MapLayout {
         layout.ports = expand_points(sector, center, "ports", symmetry, true);
         layout.landmarks = expand_points(sector, center, "landmarks", symmetry, true);
         layout.depots = expand_points(sector, center, "depots", symmetry, true);
+        layout.heavyguns = expand_points(sector, center, "heavyguns", symmetry, true);
+        layout.pads = expand_points(sector, center, "pads", symmetry, true);
         layout.airheads = expand_points(sector, center, "airheads", symmetry, true);
         layout.batteries = expand_points(sector, center, "batteries", symmetry, true);
         layout.radars = expand_points(sector, center, "radars", symmetry, true);

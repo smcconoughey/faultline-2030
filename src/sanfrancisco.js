@@ -13,6 +13,9 @@ const PORTS = [[15, -145], [168, -99], [234, 118], [262, 260], [338, 60], [-298,
 const LANDMARKS = [[-6, -288], [97, -102], [-4, 92], [-128, 296]];
 const DEPOTS = [[-430, -300], [-340, -415], [262, -318], [338, -238], [240, 212], [366, 6], [-432, 160], [-326, 195], [222, 396], [300, 345], [340, -132], [-228, -62], [84, 154], [-74, 386], [-270, 98], [-356, -294]];
 
+/* the harbour forts: one on the Presidio shore under the Golden Gate Bridge, one on a cleared square by the piers south of the Bay Bridge */
+const BATTERIES = [[-279, -119], [190, 56]];
+
 const MAIN = [
   /* Golden Gate Bridge, Doyle Drive, Lombard Street */
   { pts: [[-330, -300], [-324.4, -287], [-323, -272], [-311, -143], [-309.6, -128], [-294, -107], [-256, -92], [-214, -88], [-176, -94], NORTH(-140, -108), NORTH(0, -108), NORTH(116, -108)], w: 9 },
@@ -65,7 +68,7 @@ const mainD = (x, z) => MAIN.reduce((m, r) => { for (let i = 1; i < r.pts.length
 const inland = (x, z) => { let k = false; for (const r of SF_COAST.land) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; return k; };
 const awayFrom = (l, x, z, d) => l.every(p => Math.hypot(p[0] - x, p[1] - z) > d);
 /* the room each base has to grow in before the city starts */
-const open = (x, z) => awayFrom(STARTS, x, z, 78);
+const open = (x, z) => awayFrom(STARTS, x, z, 78) && awayFrom(BATTERIES, x, z, 36);
 
 /* side streets along the block edges, broken off where a main street already runs or a base needs the ground */
 const SIDE = [], LOTS = [];
@@ -168,7 +171,7 @@ export const SF = {
   trees: [['oak', 4], ['pine', 4]], scatter: .0012,
   paved: [[[-78, 214], [118, 20], [204, 60], [206, 176], [130, 200], [-60, 186]], [[100, -125], [134, -103], [160, -66], [200, -14], [204, 60], [40, 110], [90, -20]], ...DISTRICTS.map(ringOf)],
   gardens: DISTRICTS.filter(D => D.homes).map(ringOf),
-  lots: [...FAMOUS, ...YARDS, ...LOTS.filter(l => FAMOUS.every(f => Math.hypot(f.x - l.x, f.z - l.z) > (Math.max(f.w, f.d) + Math.max(l.w, l.d)) / 2 + 1) && awayFrom([...LANDMARKS, ...DEPOTS], l.x, l.z, 17) && awayFrom(PORTS, l.x, l.z, 30))],
+  lots: [...FAMOUS, ...YARDS, ...LOTS.filter(l => FAMOUS.every(f => Math.hypot(f.x - l.x, f.z - l.z) > (Math.max(f.w, f.d) + Math.max(l.w, l.d)) / 2 + 1) && awayFrom([...LANDMARKS, ...DEPOTS], l.x, l.z, 17) && awayFrom(BATTERIES, l.x, l.z, 36) && awayFrom(PORTS, l.x, l.z, 30))],
   sector: {
     starts: STARTS,
     bridges: BRIDGES,
@@ -177,6 +180,6 @@ export const SF = {
     forests: [[-222, -40, 44, .42], [-236, 152, 40, .3], [-420, 130, 26, .22], [-306, 152, 20, .22], [-160, 262, 34, .32], [-160, 380, 40, .3], [-420, -386, 34, .3], [-300, -420, 26, .25], [344, -156, 26, .25], [268, -348, 18, .25]],
     piles: [[-368, -372], [-412, -358], [-398, -318], [-352, -372], [274, -258], [324, -294], [322, -250], [314, -323], [402, 72], [416, 22], [374, 62], [436, -4], [356, 30], [-392, 170], [-340, 172], [-390, 134], [-364, 191], [240, 376], [284, 372], [276, 334], [-60, 250], [150, 420], [-250, 60]],
     refineries: [[424, 83]],
-    ports: PORTS, landmarks: LANDMARKS, depots: DEPOTS,
+    ports: PORTS, landmarks: LANDMARKS, depots: DEPOTS, heavyguns: BATTERIES,
   },
 };
