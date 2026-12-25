@@ -62,7 +62,10 @@ pub fn skip(m: &mut Match, secs: u32) -> bool {
 
 pub fn mouse(raw: &mut egui::RawInput) {
     if let Some(key) = KEY.lock().unwrap().take() {
-        raw.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
+        // Let go again, or the next press of the same key counts as a repeat.
+        for pressed in [true, false] {
+            raw.events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() });
+        }
     }
     if let Some(p) = *MOUSE.lock().unwrap() {
         raw.events.push(egui::Event::PointerMoved(p));

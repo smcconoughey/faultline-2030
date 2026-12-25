@@ -72,6 +72,9 @@ imply or constitute DoW endorsement.**
 | Helicòpter | Albert Murillo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://archive.org/details/helicopter_202212 | loop-littlebird |
 | Marine One | Anon6116 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://archive.org/details/MarineOne_201604 | loop-blackhawk |
 
+`loop-littlebird` is not a recording of that type: it is a light helicopter played
+faster, with the sound of the blades added by synthesis; `loop-blackhawk` is a Marine One flight, slowed a little.
+
 ## OpenGameArt packs
 
 | Title | By | Licence | Source | Used in: files |

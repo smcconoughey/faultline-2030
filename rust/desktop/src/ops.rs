@@ -13,6 +13,7 @@ const TPS: u64 = TICKS_PER_SECOND as u64;
 
 /// A charge that is about to go off.
 pub struct Charge {
+    target: EntityId,
     name: String,
     at: (i32, i32),
     due: u64,
@@ -173,6 +174,11 @@ pub fn chips(g: &Game, e: &Entity) -> Vec<(String, String)> {
     out
 }
 
+fn astray(k: usize) -> String {
+    let men = if k == 1 { "one man".to_owned() } else { format!("{k} men") };
+    format!("{men} outside the circle, click to select")
+}
+
 /// What a raid is at, and whether somebody is about to be left behind.
 fn stand(g: &Game, r: &Raid) -> Option<(String, bool)> {
     let since = g.tick.saturating_sub(r.since);
@@ -191,13 +197,16 @@ fn stand(g: &Game, r: &Raid) -> Option<(String, bool)> {
             if let Some((_, held)) = r.held {
                 (format!("Holding the headquarters: {} of {} s  ·  pick-up in {}", held / TICKS_PER_SECOND, HOLD / TICKS_PER_SECOND, theme::clock(left as f64)), false)
             } else {
-                (format!("{taken}Pick-up in {}  ·  {there} of {n} at the spot", theme::clock(left as f64)), left <= 15 && there < n)
+                let who = if there < n { astray(n - there) } else { format!("all {n} at the spot") };
+                (format!("{taken}Pick-up in {}  ·  {who}", theme::clock(left as f64)), left <= 15 && there < n)
             }
         }
         Stage::Boarding => {
             let left = secs(WAIT.saturating_sub(since));
             let when = if left > 0 { format!("leaves in {left} s") } else { "leaving now".into() };
-            (format!("{taken}{aboard} of {n} aboard  ·  {when}"), aboard + there < n)
+            let out = n.saturating_sub(aboard + there);
+            let who = if out > 0 { format!("  ·  {}", astray(out)) } else { String::new() };
+            (format!("{taken}{aboard} of {n} aboard  ·  {when}{who}"), out > 0)
         }
         Stage::Out => {
             let k = craft.map_or(0, |c| g.occupants(c).len());
@@ -216,16 +225,30 @@ pub fn clocks(ui: &mut egui::Ui, p: &Painter, m: &mut Match, screen: Rect, top: 
     let g = m.src.game();
     let tick = g.tick;
     let mut blown = None;
-    m.hud.charges.retain(|c| {
-        if c.due <= tick && !c.mine {
-            blown = Some((c.name.clone(), c.at));
+    // A moment later it is clear what the blast has done.
+    let (done, left): (Vec<Charge>, Vec<Charge>) = std::mem::take(&mut m.hud.charges).into_iter().partition(|c| c.due + 3 <= tick);
+    m.hud.charges = left;
+    let mut result = None;
+    for c in done {
+        if !c.mine {
+            blown = Some((c.name, c.at));
+        } else if !m.hud.charges.iter().any(|b| b.mine && b.target == c.target) {
+            result = Some(match g.entities.get(&c.target).filter(|e| e.hp > 0) {
+                None => (format!("The {} is destroyed.", c.name), MsgKind::Good),
+                Some(e) if g.sees(g.players[m.me].team, e) => (format!("The {} still stands, at {}%.", c.name, (e.hp * 100 / e.spec.hp.max(1)).max(1)), MsgKind::Info),
+                Some(_) => (format!("The charge on the {} went off.", c.name), MsgKind::Info),
+            });
         }
-        c.due > tick
-    });
+    }
     let mut lines: Vec<(String, String, bool, Option<(i32, i32)>, Vec<EntityId>)> = Vec::new();
     for r in g.raids.iter().filter(|r| r.owner == m.me) {
         if let Some((text, bad)) = stand(g, r) {
-            let men = r.team.iter().copied().filter(|id| g.entities.get(id).is_some_and(|e| e.inside.is_none())).collect();
+            let out = |far: bool| -> Vec<EntityId> {
+                let on_foot = |id: &EntityId| g.entities.get(id).is_some_and(|e| e.inside.is_none() && !(far && near(e, r.at)));
+                r.team.iter().copied().filter(on_foot).collect()
+            };
+            // Those who would miss the flight first, they need an order.
+            let men = Some(out(true)).filter(|l| !l.is_empty()).unwrap_or_else(|| out(false));
             lines.push(("Night Raid".into(), text, bad, Some(r.at), men));
         }
     }
@@ -247,7 +270,10 @@ pub fn clocks(ui: &mut egui::Ui, p: &Painter, m: &mut Match, screen: Rect, top: 
     for (i, c) in mine.iter().enumerate().filter(|(i, c)| mine[..*i].iter().all(|b| b.at != c.at)) {
         let n = mine[i..].iter().filter(|b| b.at == c.at).count();
         let (what, go) = if n > 1 { (format!("{n} charges on the {}", c.name), "go off") } else { (format!("Charge on the {}", c.name), "goes off") };
-        lines.push((what, format!("{go} in {} s", secs(c.due - tick)), false, Some(c.at), Vec::new()));
+        lines.push((what, format!("{go} in {} s", secs(c.due.saturating_sub(tick))), false, Some(c.at), Vec::new()));
+    }
+    if let Some((text, kind)) = result {
+        m.msg(&text, kind, None);
     }
     if let Some((name, at)) = blown {
         if m.msg_every(15, &format!("A charge went off at your {name}. Whoever set it is still close by."), MsgKind::Warn, "charge") {
@@ -331,7 +357,7 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                 return;
             }
             let name = cat::def_of(t).map_or("target", |d| cat::s(d, "name")).to_owned();
-            m.hud.charges.push(Charge { name, at, due: g.tick + u64::from(ticks), mine });
+            m.hud.charges.push(Charge { name, target, at, due: g.tick + u64::from(ticks), mine });
         }
         // Thrown out of a building, not sent out: he is dazed for a while.
         GameEvent::Exited { id, carrier } => {
