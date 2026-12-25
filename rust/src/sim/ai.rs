@@ -355,6 +355,10 @@ impl Seen {
     fn armed(&self) -> bool {
         self.def["w"].is_object()
     }
+    /// A fighter with nothing for targets on the ground.
+    fn hunts(&self) -> bool {
+        self.flag("jet") && ["w", "w2"].iter().all(|k| !self.def[*k].is_object() || self.def[*k]["ag"] == false)
+    }
     pub(super) fn flag(&self, key: &str) -> bool {
         truthy(&self.def[key])
     }
@@ -1466,6 +1470,12 @@ impl Game {
                     {
                         continue;
                     }
+                    // Robot tanks need crewed ones to lead them, tank escorts
+                    // something to escort.
+                    let crewed = || all_units.iter().filter(|u| tagged(u.def, "tank") && !u.def["leash"].is_number()).count();
+                    if def["leash"].is_number() && (n + 1) * 2 > crewed() || def["escort"].as_u64().is_some_and(|k| (n + 1) * k as usize > crewed()) {
+                        continue;
+                    }
                     if has_k("hpm") && (!enemy_drones || t < 300.0) {
                         continue;
                     }
@@ -1637,7 +1647,7 @@ impl Game {
                 }
                 let ready: Vec<EntityId> = jets
                     .iter()
-                    .filter(|j| j.parked && j.armed_full)
+                    .filter(|j| j.parked && j.armed_full && !j.hunts())
                     .map(|j| j.id)
                     .collect();
                 if !ready.is_empty() {
@@ -1944,10 +1954,10 @@ impl Game {
                 // Parked, rearmed jets strike the wave's target together.
                 let ready: Vec<EntityId> = jets
                     .iter()
-                    .filter(|j| j.parked && j.armed_full)
+                    .filter(|j| j.parked && j.armed_full && !j.hunts())
                     .map(|j| j.id)
                     .collect();
-                if !ready.is_empty() && ready.len() >= jets.len().min(2) {
+                if !ready.is_empty() && ready.len() >= jets.iter().filter(|j| !j.hunts()).count().min(2) {
                     let _ = self.command(
                         owner,
                         Command::Attack {
@@ -1966,6 +1976,24 @@ impl Game {
             a.goal = None;
             a.stage = None;
             a.crest = None;
+        }
+        // Pure fighters go for aircraft near the base or the wave.
+        let ready: Vec<EntityId> = jets.iter().filter(|j| j.parked && j.armed_full && j.hunts()).map(|j| j.id).collect();
+        if !ready.is_empty() {
+            let prey = self
+                .entities
+                .values()
+                .filter(|e| enemies.contains(&e.owner) && e.hp > 0 && aircraft::airborne(e) && self.sees(team, e))
+                .map(|e| {
+                    let p = (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0);
+                    let near = |c: (f64, f64)| dist(p.0, p.1, c.0, c.1);
+                    (near(base).min(a.target.map_or(f64::MAX, |w| near(w))), e.id)
+                })
+                .filter(|p| p.0 < 110.0)
+                .min_by(|p, q| p.0.total_cmp(&q.0));
+            if let Some((_, target)) = prey {
+                let _ = self.command(owner, Command::Attack { ids: ready, target });
+            }
         }
         // Big bombers go out on their own as soon as they are loaded: power
         // and air defence first, the nearest of what is worth the trip.
