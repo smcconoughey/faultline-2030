@@ -450,18 +450,22 @@ impl Game {
             return;
         }
         let (at, held) = (r.at, r.held.and_then(|h| self.entities.get(&h.0)));
-        let there = |x, z| sq((x, z), at) < CLOSE * CLOSE;
         let mut back = Vec::new();
         for e in r.team.iter().filter_map(|id| self.entities.get(id)).filter(|e| e.inside.is_none()) {
-            let coming = matches!(e.order, Order::Move { x, z } if there(x, z));
-            // A target he found by himself comes with a leash.
-            let free = coming || e.order == Order::Idle || matches!(e.order, Order::Attack { .. }) && e.leash.is_some() && !matches!(e.resume, Some(Order::Guard { .. }));
+            // Where he is walking, firing on the way or not.
+            let to = match (&e.order, &e.resume) {
+                (Order::Move { x, z }, _) | (Order::Attack { .. }, Some(Order::Move { x, z })) => sq((*x, *z), at),
+                _ => i64::MAX,
+            };
+            let coming = to < CLOSE * CLOSE;
+            // A few steps aside are no order, and a target he found himself has something to go back to.
+            let free = to < 20_000 * 20_000 || e.order == Order::Idle || matches!((&e.resume, e.leash), (Some(Order::Idle), _) | (Some(Order::Move { .. }), Some(_)));
             match r.sent.iter().position(|s| s.0 == e.id) {
                 Some(i) => r.sent[i].1 |= !free,
                 None if free && held.is_none_or(|b| !footprint::beside(b, e.x, e.z, WALLS)) => r.sent.push((e.id, false)),
                 None => {}
             }
-            if !coming && !there(e.x, e.z) && r.sent.contains(&(e.id, false)) {
+            if !coming && sq((e.x, e.z), at) > CLOSE * CLOSE && r.sent.contains(&(e.id, false)) {
                 back.push(e.id);
             }
         }
