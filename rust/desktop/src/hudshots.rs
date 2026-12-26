@@ -324,6 +324,61 @@ pub fn show(m: &mut Match, k: usize) {
                 look(m, x, z);
             }
             // What is selected has fought, or works on an upgrade.
+            // `bridge:0,down,label`: that bridge fallen, `hurt` or as it is, the pointer on
+            // its deck, on its `label` or on the `water` below. `bank:c_dozer,0,1`:
+            // one of yours at one end of it.
+            "bridge" => {
+                let mut f = arg.split(',');
+                let i: usize = f.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let (how, on) = (f.next().unwrap_or("").to_owned(), f.next().unwrap_or("deck").to_owned());
+                if i >= m.game().bridges.len() {
+                    eprintln!("FL_HUD: no {arg}");
+                    continue;
+                }
+                let (bank, _) = banks(m.game(), i);
+                let g = m.src.game_mut();
+                if how == "down" && !g.bridges[i].down {
+                    g.players[me].credits += 3000;
+                    let gun = faultline_core::Command::SpawnCatalogUnit { unit_id: "c_paladin".into(), x: bank.0, z: bank.1 };
+                    if g.command(me, gun).is_ok() {
+                        let id = g.entities.keys().max().copied().unwrap_or(0);
+                        g.bridges[i].hp = 1;
+                        g.command(me, faultline_core::Command::Bridge { ids: vec![id], bridge: i as u32, repair: false }).ok();
+                        m.fast_forward(4 * faultline_core::TICKS_PER_SECOND);
+                        m.src.game_mut().entities.remove(&id);
+                        m.world.views.clear();
+                    }
+                } else if how == "hurt" {
+                    g.bridges[i].hp = g.bridges[i].max_hp / 2;
+                    g.bridges[i].paid = g.bridges[i].hp;
+                }
+                let b = &m.game().bridges[i];
+                eprintln!("FL_HUD: bridge {i} at {:?}, down {}, {}/{}", b.at, b.down, b.hp, b.max_hp);
+                look(m, b.at.0, b.at.1);
+                if let Some(rect) = m.world.rect {
+                    let y = crate::world::ground(m.game(), m.cam.x, m.cam.z);
+                    let up = match on.as_str() {
+                        "water" => y,
+                        "label" => faultline_core::terrain::DECK_HEIGHT as f32 + 3.2,
+                        _ => faultline_core::terrain::DECK_HEIGHT as f32,
+                    };
+                    m.cam.y = y;
+                    let cam = crate::view3d::Camera::orbit(rect, glam::Vec3::new(m.cam.x, y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
+                    *MOUSE.lock().unwrap() = cam.project(glam::Vec3::new(m.cam.x, up, m.cam.z));
+                }
+            }
+            "bank" => {
+                let mut f = arg.split(',');
+                let unit = f.next().unwrap_or("").to_owned();
+                let mut by = || f.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+                let (i, end) = (by(), by());
+                let ends = banks(m.game(), i);
+                let (x, z) = if end == 0 { ends.0 } else { ends.1 };
+                let g = m.src.game_mut();
+                g.players[me].credits += 3000;
+                let done = g.command(me, faultline_core::Command::SpawnCatalogUnit { unit_id: unit, x, z });
+                eprintln!("FL_HUD: {arg} at {x},{z}: {done:?}");
+            }
             "vet" | "study" => {
                 for id in m.sel.clone() {
                     let Some(e) = m.src.game_mut().entities.get_mut(&id) else { continue };
@@ -380,6 +435,27 @@ fn vacant(m: &Match) -> Option<(i32, i32, f32)> {
     let g = m.game();
     let far = |e: &faultline_core::Entity| ((e.x as f32 / 1000.0 - m.cam.x).hypot(e.z as f32 / 1000.0 - m.cam.z) * 1000.0) as i64;
     g.civ.iter().filter_map(|s| s.vacant.as_deref()).filter(|v| g.seats(v) > 0).min_by_key(|v| far(v)).map(|v| (v.x, v.z, 2.0))
+}
+
+/// Open ground a little way off both ends of a bridge.
+fn banks(g: &faultline_core::Game, i: usize) -> ((i32, i32), (i32, i32)) {
+    let (Some(b), Some(t)) = (g.bridges.get(i), g.terrain.as_ref()) else { return ((0, 0), (0, 0)) };
+    let n = t.n as i32;
+    let xs = || b.cells.iter().map(|&c| c as i32 % n);
+    let zs = || b.cells.iter().map(|&c| c as i32 / n);
+    let (x0, x1, z0, z1) = (xs().min().unwrap_or(0), xs().max().unwrap_or(0), zs().min().unwrap_or(0), zs().max().unwrap_or(0));
+    let along = if x1 - x0 >= z1 - z0 { (1, 0) } else { (0, 1) };
+    let mid = ((x0 + x1) / 2, (z0 + z1) / 2);
+    let go = |s: i32| {
+        let open = |k: i32| {
+            let (x, z) = (mid.0 + along.0 * s * k, mid.1 + along.1 * s * k);
+            (t.walkable_cell(x, z, false) && !t.bridge_cell(x, z)).then_some((x, z))
+        };
+        let first = (1..n).find(|&k| open(k).is_some()).unwrap_or(0);
+        let far = (first..first + 6).take_while(|&k| open(k).is_some()).last().unwrap_or(first);
+        t.cell_center(mid.0 + along.0 * s * far, mid.1 + along.1 * s * far)
+    };
+    (go(-1), go(1))
 }
 
 fn look(m: &mut Match, x: i32, z: i32) {
