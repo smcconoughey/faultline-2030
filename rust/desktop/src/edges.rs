@@ -250,7 +250,7 @@ impl Edges {
                 let o = side * fx.rnd(-0.6, 0.6) * m.foot[0] + (last - p) * fx.rnd(0.0, 1.0);
                 let up = Vec3::Y * fx.rnd(0.9, 2.0) * (1.0 + 0.8 * rev) + fwd * fx.rnd(0.5, 3.5) * pace;
                 let (l, w, s, c) = (fx.rnd(1.2, 2.2), fx.rnd(0.7, 1.1), fx.rnd(2.6, 4.2), fx.rnd(0.13, 0.22));
-                fx.smoke(deck + o, up, l, w, s, [c, c * 0.95, c * 0.88], 0.27 + 0.16 * rev, 0.2, 1.4);
+                fx.smoke(deck + o, up, l, w, s, [c, c * 0.95, c * 0.88], 0.4 + 0.15 * rev, 0.2, 1.4);
             }
             if pace > 0.15 && p.y > 0.3 {
                 let (cover, c) = fx.cover.unwrap_or((Cover::Bare, fx.soil.unwrap_or([0.55, 0.47, 0.36])));
@@ -297,7 +297,7 @@ impl Edges {
                 let base = h.base(v);
                 let (w, l) = (h.foot[0] + 1.6, h.foot[2] + 1.4);
                 for (x, z) in [(w, 0.4), (-w, -0.4), (0.3, l)] {
-                    fx.dozing(base.transform_point3(Vec3::new(x, 0.1, z)), dt * 0.6);
+                    spade(fx, base.transform_point3(Vec3::new(x, 0.3, z)), dt);
                 }
             }
         }
@@ -437,8 +437,10 @@ impl Edges {
             let ease = |v: &mut f32, to: f32, k: f32| *v += (to - *v) * (dt * k).min(1.0);
             let any = t.line.iter().take(3).any(Option::is_some);
             ease(&mut rig.turn, f32::from(u8::from(any && t.until > 0)), 1.2);
+            // The hoses trail for as long as it is on station.
+            let out = t.until > v.g.tick;
             for k in 0..2 {
-                let to = if rig.line[k + 1].is_some() { 1.0 } else { 0.55 * rig.turn };
+                let to = if rig.line[k + 1].is_some() { 1.0 } else if out { 0.7 } else { 0.0 };
                 rig.hoses[k] += (to - rig.hoses[k]).clamp(-dt * 0.5, dt * 0.7);
             }
         }
@@ -474,7 +476,7 @@ impl Edges {
             for _ in 0..men.len().min(3) {
                 let a = fx.rnd(0.0, TAU);
                 let r = fx.rnd(0.6, 1.6);
-                fx.dozing(p + Vec3::new(a.cos(), 0.0, a.sin()) * r, dt * 0.45);
+                spade(fx, p + Vec3::new(a.cos(), 0.4, a.sin()) * r, dt * 0.7);
             }
         }
         for (d, due) in was {
@@ -575,6 +577,21 @@ impl Edges {
             let up = o * fx.rnd(1.2, 2.8) + Vec3::Y * fx.rnd(0.2, 1.0);
             fx.smoke(roof + o * wide * fx.rnd(0.1, 0.8), up, l, 0.6, s, [0.62, 0.58, 0.52], 0.4, 0.1, 1.6);
         }
+    }
+}
+
+/// Earth off a shovel, and the dust of it.
+fn spade(fx: &mut Fx, p: Vec3, dt: f32) {
+    let soil = fx.soil.unwrap_or([0.55, 0.47, 0.36]);
+    for _ in 0..fx.often(dt * 2.2) {
+        let (l, s, k) = (fx.rnd(1.0, 1.9), fx.rnd(1.1, 1.9), fx.rnd(0.75, 1.0));
+        let u = Vec3::new(fx.rnd(-0.7, 0.7), fx.rnd(0.4, 1.1), fx.rnd(-0.7, 0.7));
+        fx.smoke(p, u, l, 0.4, s, soil.map(|c| c * k), 0.38, 0.1, 1.5);
+    }
+    for _ in 0..fx.often(dt * 5.0) {
+        let (l, s, k) = (fx.rnd(1.2, 2.4), fx.rnd(0.08, 0.2), fx.rnd(0.4, 0.62));
+        let u = Vec3::new(fx.rnd(-1.6, 1.6), fx.rnd(1.8, 3.6), fx.rnd(-1.6, 1.6));
+        fx.emit(Kind::Chunk, p, u, l, s, s, soil.map(|c| c * k), 1.0, -12.0, 0.2);
     }
 }
 
@@ -754,7 +771,7 @@ fn berm(foot: [f32; 3]) -> Mesh {
     for i in 0..n as u32 {
         for j in 0..row - 1 {
             let a = first + i * row + j;
-            m.face([a, a + row, a + row + 1, a, a + row + 1, a + 1]);
+            m.face([a, a + row + 1, a + row, a, a + 1, a + row + 1]);
         }
     }
     m

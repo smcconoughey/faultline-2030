@@ -855,13 +855,13 @@ pub fn refused(m: &Match, broke: bool) {
 fn strike(id: &str) -> Option<&'static str> {
     Some(match id {
         "hgv" | "oreshnik" => "in_hyper",
-        "tomahawk" | "dongfeng" | "scudstrike" | "stormshadow" | "stormsalvo" | "iskander" | "kalibr" | "hwasong" | "hwasongsalvo"
+        "tomahawk" | "dongfeng" | "scudstrike" | "stormshadow" | "stormsalvo" | "iskander" | "kalibr" | "hwasong" | "hwasongsalvo" | "rodong"
         | "brimstone" | "harm" | "dronestrike" | "barracuda" => "in_missile",
         "mop" | "carpet" | "strike" | "paveway" => "in_bomber",
         "shahedwave" | "swarm" | "kamikazes" | "lancets" => "in_drones",
         "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" => "in_airborne",
         "nightraid" => "in_raid",
-        "barrage" | "mortars" | "firestorm" | "kn25salvo" => "in_guns",
+        "barrage" | "mortars" | "firestorm" | "kn25salvo" | "tot" => "in_guns",
         _ => return None,
     })
 }
