@@ -281,6 +281,16 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg_every(30, "A medic saved a soldier.", MsgKind::Good, "rev");
             }
         }
+        GameEvent::Returned { owner, id, was, unit_id, .. } => {
+            if mine(owner) {
+                // Back in the control groups it was in.
+                for g in m.groups.iter_mut().filter(|g| g.contains(&was)) {
+                    g.push(id);
+                }
+                let name = cat::cat().unit(&unit_id).map_or("Tank", |d| cat::s(d, "name"));
+                m.msg_every(8, &format!("{name} back from the regiment."), MsgKind::Good, "regiment");
+            }
+        }
         GameEvent::Downed { .. } => {}
         GameEvent::Converted { agent, role, at, .. } => {
             let g = m.game();
@@ -1928,6 +1938,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 let full = !g.may_field(me, d);
                 let ok = !full && g.requirements_met(me, req);
                 let queued = b.production.iter().filter(|q| q.unit_id == *id).count() as u32;
+                let pair = g.twins(me, d);
                 let progress = b
                     .production
                     .first()
@@ -1943,7 +1954,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                             Some(q) => format!("{} · only under {}", cat::s(d, "cls"), cat::s(q, "name")),
                             None => cat::s(d, "cls").into(),
                         },
-                        desc: cat::s(d, "desc").into(),
+                        desc: if pair > 1 { format!("{pair} for this price. {}", cat::s(d, "desc")) } else { cat::s(d, "desc").into() },
                         cost: Some(cost),
                         stats: cat::stat_line(d),
                         req: if ok {
@@ -1957,6 +1968,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     Act::Train(b.id, id.clone()),
                 );
                 btn.off = !ok;
+                btn.sub = (pair > 1).then(|| pair.to_string());
                 btn.queued = queued;
                 btn.progress = progress;
                 btn.own = d["gen"].is_string();
@@ -2993,6 +3005,13 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             if poor && theme::shapes() {
                 p.line_segment([cr.left_center(), cr.right_center()], Stroke::new(1.5, Color32::WHITE));
             }
+        }
+        // Comes in twos.
+        if let Some(n) = &b.sub {
+            let nt = txt(n, font(W::Heavy, 13.0), Color32::WHITE);
+            let nr = Rect::from_min_size(pos2(r.right() - 20.0, r.top() + 20.0), Vec2::new(17.0, 17.0));
+            p.rect_filled(nr, 4.0, hexa(0x000000c0));
+            nt.paint(p, nr.center(), Align2::CENTER_CENTER);
         }
         if b.queued > 0 {
             let qt = txt(&format!("×{}", b.queued), font(W::Heavy, 11.0), hex(0x1a1204));

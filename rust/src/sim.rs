@@ -1820,6 +1820,14 @@ pub enum GameEvent {
         owner: usize,
         active: bool,
     },
+    /// Back from the regiment (`edges/armor.rs`): `id` is what `was` before.
+    Returned {
+        owner: usize,
+        id: EntityId,
+        was: EntityId,
+        unit_id: String,
+        at: (i32, i32),
+    },
     UnitProduced {
         owner: usize,
         building: EntityId,
@@ -4841,6 +4849,7 @@ impl Game {
                         u.order = Order::Move { x: x + out, z: z + side };
                     }
                 }
+                self.twin_line(id, building);
             }
             self.events.push(GameEvent::UnitProduced {
                 owner,
@@ -5258,6 +5267,7 @@ impl Game {
                     continue;
                 }
                 self.on_death(&entity);
+                self.to_the_regiment(&entity);
                 self.airship_down(&entity);
                 self.leave_wreck(&entity, hit_by.get(&id).map(|h| h.1));
                 self.dead_mans_switch(&entity);

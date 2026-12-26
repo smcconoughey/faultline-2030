@@ -2342,7 +2342,7 @@ impl Game {
             }
             let back: Vec<EntityId> = attackers
                 .iter()
-                .filter(|e| beaten || (e.cost() >= 500.0 && e.hp * 10 < e.max_hp * 3))
+                .filter(|e| beaten || (e.cost() >= 500.0 && e.hp * 10 < e.max_hp * 3 && !self.comes_back(e.id)))
                 .map(|e| e.id)
                 .collect();
             if !back.is_empty() {
@@ -3386,7 +3386,9 @@ impl Game {
 /// How much more this general gets out of a unit than others would.
 pub(super) fn general_edge(general: &str, def: &Value) -> f64 {
     let of = |k: &str| super::powers::general_mod(general, k, def, None);
-    of("dmg") * of("hp") * of("range") / (of("cost") * of("time"))
+    // Price and time are for all he gets of it.
+    let n = f64::from(super::edges::armor::batch(general, def));
+    of("dmg") * of("hp") * of("range") * n * n / (of("cost") * of("time"))
 }
 
 fn can_build_role(force: &Value, role: &str) -> bool {
