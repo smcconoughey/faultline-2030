@@ -135,6 +135,9 @@ pub(super) const GENTLE: f64 = 480.0;
 const FIRST_CALL: f64 = 318.0;
 const CALLS: f64 = 115.0;
 
+/// Less of it before minute twelve, when nobody joins in with somebody else.
+const EARLY_CALLS: f64 = 95.0;
+
 /// Seconds without an enemy at the door after which somebody should go.
 pub(super) const QUIET: f64 = 100.0;
 
@@ -243,7 +246,7 @@ impl Game {
                 // Others passing by put a visit off, but not for long.
                 let last = sec(p.called_at) + march;
                 let door = if t < 720.0 { sec(p.door_at) } else { sec(p.door_at).min(last + 60.0) };
-                door.max(last) + CALLS - march
+                door.max(last) + if t < 720.0 { EARLY_CALLS } else { CALLS } - march
             };
             let nearer = others().filter(|(o, _)| self.bot_start(**o).is_some_and(|s| gap(s, home) < gap(start, home))).count();
             let over = t - due - nearer as f64 * 12.0;
