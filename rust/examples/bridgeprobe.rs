@@ -59,12 +59,14 @@ fn main() {
     let (mut tries, mut fails) = (0, 0);
     for map in maps.iter().filter(|m| only.as_ref().is_none_or(|o| o == *m)) {
         let n = cat.map(map).map_or(2, |m| m["players"].as_u64().unwrap_or(2) as usize);
-        let config = Config { seed: 1, half_extent_milli: 1, players: (0..n).map(|i| PlayerConfig { faction: Faction::PLAYABLE[0], team: 0, starting_credits: 6000 }).collect() };
+        let config = Config { seed: 1, half_extent_milli: 1, players: (0..n).map(|i| PlayerConfig { faction: Faction::PLAYABLE[0], team: i as u8, starting_credits: 6000 }).collect() };
         let Ok(mut g0) = Game::new_on_map(config, map) else { continue };
         if g0.bridges.is_empty() {
             continue;
         }
         g0.set_fog(false);
+        // Nobody shoots: this is about getting there.
+        g0.entities.values_mut().filter(|e| e.owner != 0).for_each(|e| e.spec.damage = 0);
         println!("{map}: {} bridges, {} starts", g0.bridges.len(), g0.starts.len());
         for i in 0..g0.bridges.len() {
             let mut from: Vec<(String, (i32, i32))> = banks(&g0, i).into_iter().enumerate().map(|(k, p)| (format!("bank{k}"), p)).collect();
@@ -106,7 +108,9 @@ fn main() {
                         let t0 = g.tick;
                         let ok = g.command(0, Command::Bridge { ids: vec![id], bridge: i as u32, repair: true });
                         while ok.is_ok() && g.bridges[i].needs_work() && g.tick < t0 + SECS * 30 && g.entities.contains_key(&id) {
+                            let t = g.tick;
                             g.step();
+                            assert!(g.tick > t, "the match is over");
                         }
                         let secs = (g.tick - t0) / 30;
                         if g.bridges[i].needs_work() {
