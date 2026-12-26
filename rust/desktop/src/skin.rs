@@ -774,8 +774,8 @@ impl Skin {
                 self.lock(p, art, pos2(inner.left() + 7.0, inner.top() + 8.0), 12.0);
             }
             if b.on {
-                // Its lamp.
-                let c = pos2(inner.right() - 5.0, inner.top() + 5.0);
+                // Its lamp, clear of the tag.
+                let c = pos2(inner.right() - 5.0, if b.sub.is_some() { room.bottom() - 5.0 } else { inner.top() + 5.0 });
                 p.circle_filled(c, 6.0, hexa(0xffd04048));
                 p.circle_filled(c, 3.0, hex(0xffe08a));
             }

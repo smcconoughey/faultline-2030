@@ -53,6 +53,9 @@ pub fn skip(m: &mut Match, secs: u32) -> bool {
     m.hud.anns.clear();
     m.fast_forward(secs.min(6) * tps);
     m.seats[m.me].ai = was;
+    // Or the rules go on taking your seat for a bot's.
+    let me = m.me;
+    m.src.game_mut().bots.remove(&me);
     if secs > 0 {
         m.brief = None;
         m.hud.opening_said = true;
