@@ -160,6 +160,12 @@ pub struct BotMemory {
     /// Money laid aside for the next ship, on maps that are largely sea.
     #[serde(default)]
     pub keel: i32,
+    /// How many trucks it works, and those that wait at the base for one of
+    /// them to be lost (`bot_spare_trucks`).
+    #[serde(default)]
+    pub trucks: usize,
+    #[serde(default)]
+    pub benched: Vec<EntityId>,
     /// Landing craft being loaded or on its way.
     #[serde(default)]
     pub landing: Option<Landing>,
@@ -1508,15 +1514,19 @@ impl Game {
         let builder_id = f["builder"].as_str().unwrap_or_default();
         let hauler_id = f["hauler"].as_str().unwrap_or_default();
         let piles_left = self.piles.iter().any(|p| p.amount > 0);
+        // Enough haulers to make this seat's share of the supply last
+        // about a quarter of an hour, not as many as the depots take:
+        // each makes some six trips a minute. Depots put up for the army's
+        // sake call for no more of them.
+        let depots = has("depot");
+        let planned = a.build_order.iter().filter(|r| *r == "depot").count().max(1);
+        let per_minute = i64::from(super::catalog_unit_capacity(Some(hauler_id))).max(40) * 6;
+        let paced = (self.supply_share() / (per_minute * HAUL_MINUTES)).max(3) as usize;
+        let want_haulers = (d.haul * depots.clamp(1, planned)).min(14).min(paced);
+        let extra = buildings.iter().filter(|b| b.done && b.role == "depot").count() > planned;
+        self.bot_spare_trucks(owner, a, &haulers, extra, want_haulers, base);
         if let Some(hq) = hq.filter(|h| h.done && h.queue.len() < 2) {
             let queued = |id: &str| hq.queue.iter().filter(|q| *q == id).count();
-            let depots = has("depot");
-            // Enough haulers to make this seat's share of the supply last
-            // about a quarter of an hour, not as many as the depots take:
-            // each makes some six trips a minute.
-            let per_minute = i64::from(super::catalog_unit_capacity(Some(hauler_id))).max(40) * 6;
-            let paced = (self.supply_share() / (per_minute * HAUL_MINUTES)).max(3) as usize;
-            let want_haulers = (d.haul * depots.max(1)).min(14).min(paced);
             let second_at = if d.prod >= 1.0 {
                 55.0 + owner as f64 * 6.0
             } else {
@@ -1585,7 +1595,7 @@ impl Game {
             }
         }
         let idle_haulers: Vec<EntityId> =
-            haulers.iter().filter(|h| h.idle()).map(|h| h.id).collect();
+            haulers.iter().filter(|h| h.idle() && !a.benched.contains(&h.id)).map(|h| h.id).collect();
         if piles_left && look && !shut && !idle_haulers.is_empty() {
             let _ = self.command(
                 owner,

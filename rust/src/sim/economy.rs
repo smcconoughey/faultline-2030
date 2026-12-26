@@ -4,7 +4,8 @@
 //! and data.js; the Coalition Logistics AI purchase (`buy logi`).
 
 use super::abilities::unit_def;
-use super::{EntityKind, Game, GameError, GameEvent, ObjectiveKind, TICKS_PER_SECOND};
+use super::ai::{BotMemory, Seen};
+use super::{Command, EntityId, EntityKind, Game, GameError, GameEvent, HaulPhase, ObjectiveKind, Order, TICKS_PER_SECOND};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -191,6 +192,35 @@ impl Game {
             p.upkeep += pay;
         }
         p.strain.acc -= (p.strain.acc / 1000) * 1000;
+    }
+
+    /// Every depot brings a truck of its own. Those put up for the army's sake
+    /// must not empty the map the sooner, for everybody on it: a bot works no
+    /// more trucks than it would without them, and the others wait at the base
+    /// until one is lost.
+    pub(super) fn bot_spare_trucks(&mut self, owner: usize, a: &mut BotMemory, haulers: &[&Seen], extra: bool, want: usize, base: (f64, f64)) {
+        a.benched.retain(|id| haulers.iter().any(|h| h.id == *id));
+        let mut working: Vec<&Seen> = haulers.iter().copied().filter(|h| !a.benched.contains(&h.id)).collect();
+        if !extra {
+            a.trucks = working.len();
+            return;
+        }
+        let most = a.trucks.min(working.len()).max(want);
+        a.trucks = most;
+        for _ in working.len()..most {
+            a.benched.pop();
+        }
+        // The newest first, and nobody with a load on.
+        working.sort_by_key(|h| std::cmp::Reverse(h.id));
+        let empty = |h: &&&Seen| h.idle() || matches!(h.order, Order::Haul { phase: HaulPhase::ToPile, .. });
+        let over = working.len().saturating_sub(most);
+        a.benched.extend(working.iter().filter(empty).take(over).map(|h| h.id));
+        let gap = |h: &Seen| super::exact_hypot(h.x - base.0, h.z - base.1);
+        let ids: Vec<EntityId> = haulers.iter().filter(|h| a.benched.contains(&h.id) && (matches!(h.order, Order::Haul { .. }) || h.idle() && gap(h) > 32.0)).map(|h| h.id).collect();
+        if !ids.is_empty() {
+            let at = |v: f64| (v * 1000.0) as i32;
+            let _ = self.command(owner, Command::Move { ids, x: at(base.0 - 14.0 * base.0.signum()), z: at(base.1 + 14.0 * base.1.signum()) });
+        }
     }
 
     /// Whether a bot does well to put up another depot. An army far past what
