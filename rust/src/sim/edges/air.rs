@@ -189,7 +189,7 @@ impl Game {
         for id in jets {
             let e = &self.entities[&id];
             let s = e.tac.edge.as_deref().cloned().unwrap_or_default();
-            let off = s.n == OFF;
+            let off = s.n == OFF || e.tac.lock;
             if e.parked {
                 let fit = e.order == Order::Idle && e.ammo > 0 && e.ammo >= e.max_ammo && health(e) >= 80 && e.emp_ticks == 0;
                 let go = best(&over).filter(|_| fit && !off && e.home.is_some_and(|h| rolling.insert(h.0)));
@@ -208,7 +208,7 @@ impl Game {
             if !s.on {
                 continue;
             }
-            // Off the rank: switched off, empty or hurt.
+            // Off the rank: switched off, locked, empty or hurt.
             if off || e.ammo == 0 || health(e) < 45 {
                 let e = self.entities.get_mut(&id).expect("listed");
                 (e.order, e.resume, e.leash) = (Order::Idle, None, None);
@@ -424,8 +424,15 @@ impl Game {
         let reach = i64::from(t.r);
         let mut come = Vec::new();
         let mut stay = Vec::new();
+        let mut home = Vec::new();
         for e in self.entities.values() {
             if e.owner != t.owner || e.id == t.id || e.hp <= 0 || !airborne(e) || e.tac.raid || behind(e) || e.spec.damage_kind == DamageKind::Kamikaze {
+                continue;
+            }
+            if e.tac.lock {
+                if on_station(e) {
+                    home.push(e.id);
+                }
                 continue;
             }
             let s = e.tac.edge.as_deref();
@@ -436,8 +443,8 @@ impl Game {
             let empty = jet && e.ammo == 0;
             let could = jet && e.ammo < e.max_ammo || health(e) < 90;
             let d = hypot(i64::from(e.x - centre.0), i64::from(e.z - centre.1));
-            let home = e.home.and_then(|h| self.entities.get(&h.0)).map(|b| hypot(i64::from(e.x - b.x), i64::from(e.z - b.z)));
-            let nearer = d < reach || jet && d < home.unwrap_or(i64::MAX);
+            let field = e.home.and_then(|h| self.entities.get(&h.0)).map(|b| hypot(i64::from(e.x - b.x), i64::from(e.z - b.z)));
+            let nearer = d < reach || jet && d < field.unwrap_or(i64::MAX);
             let free = matches!(e.order, Order::Idle) || on_station(e);
             if nearer && (empty || health(e) < 45 || free && could) {
                 come.push((!empty, d, e.id));
@@ -469,6 +476,10 @@ impl Game {
             e.loiter = 1;
             share(e).n = STATION;
         }
+        for id in home {
+            let e = self.entities.get_mut(&id).expect("listed");
+            (e.order, e.resume, share(e).n) = (Order::Idle, None, 0);
+        }
     }
 
     /// Everybody behind it keeps his place; the first three are filled up.
@@ -480,6 +491,9 @@ impl Game {
         let step = speed / TPS as f64;
         for i in 0..t.line.len() {
             let Some(id) = t.line[i] else { continue };
+            if self.entities.get(&id).is_some_and(|e| e.tac.lock && behind(e)) {
+                self.back_to_work(id, None);
+            }
             let Some(e) = self.entities.get_mut(&id).filter(|e| e.hp > 0 && behind(e) && !e.parked) else {
                 t.line[i] = None;
                 continue;
@@ -634,16 +648,29 @@ impl Game {
             let Some(p) = self.entities.get(&id).map(|e| (m(e.x), m(e.z))) else { continue };
             if let Some((_, to, stance)) = groups.iter().find(|g| gap(p, (g.0 .0, g.0 .1)) < 55.0) {
                 a.stance.insert(id, *stance);
+                if *stance == Stance::Attack {
+                    // Or a beaten wave would never notice.
+                    a.launch_value += f64::from(self.entities[&id].spec.cost);
+                }
                 let _ = self.command(owner, Command::AttackMove { ids: vec![id], x: (to.0 * 1000.0) as i32, z: (to.1 * 1000.0) as i32 });
             }
         }
         let calm = t - a.danger_at > 6.0;
+        let against = |p: (f64, f64)| {
+            self.entities
+                .values()
+                .filter(|e| self.players[e.owner].team != team && e.hp > 0 && e.spec.damage > 0 && e.inside.is_none() && !civ::is_civ(e) && gap((m(e.x), m(e.z)), p) < 45.0 && self.sees(team, e))
+                .map(|e| f64::from(e.spec.cost) * f64::from(e.hp) / f64::from(e.spec.hp.max(1)))
+                .sum::<f64>()
+        };
         // Against a person only for those who fell.
         let person = |q: Option<usize>| q.is_some_and(|q| self.players[q].bot.is_none());
         let place = groups
             .iter()
             .filter(|_| calm)
             .filter(|(w, _, s)| *s != Stance::Attack || !person(a.foe) || w.2 < a.launch_value * 0.9)
+            // Not one by one into a fight that is being lost.
+            .filter(|(w, _, _)| against((w.0, w.1)) < w.2 * 1.1)
             .map(|(w, to, _)| {
                 let d = gap(*to, (w.0, w.1)).max(1.0);
                 (w.0 - (to.0 - w.0) / d * 10.0, w.1 - (to.1 - w.1) / d * 10.0)
@@ -725,7 +752,7 @@ impl Game {
         }
         for (&id, &mother) in &swarm {
             let e = &self.entities[&id];
-            if matches!(e.order, Order::Attack { target } if self.entities.get(&target).is_some_and(|t| t.hp > 0)) {
+            if e.tac.lock || matches!(e.order, Order::Attack { target } if self.entities.get(&target).is_some_and(|t| t.hp > 0)) {
                 continue;
             }
             // That one is done for: the next, or back to the helicopter.
