@@ -58,6 +58,8 @@ impl CrewGuns {
             c.speed = ((base.w_axis - c.base.w_axis).truncate() / (time - c.seen)).clamp_length_max(40.0);
         }
         (c.base, c.seen) = (base, time);
+        // For a model without such guns.
+        c.guns.iter_mut().for_each(|g| g.muzzle = base.w_axis.truncate());
         let (rest, out) = (num("yaw")?, num("out")?);
         let at = [model.part("gunL")?, model.part("gunR")?].map(|i| model.parts[i].pivot);
         let inv = base.inverse();
