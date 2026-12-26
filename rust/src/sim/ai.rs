@@ -3412,6 +3412,7 @@ const DAMAGE_POWERS: &[&str] = &[
     "barrage",
     "firestorm",
     "scudstrike",
+    "rodong",
     "tomahawk",
     "barracuda",
     "dongfeng",
