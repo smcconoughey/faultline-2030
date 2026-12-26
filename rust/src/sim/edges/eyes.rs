@@ -95,15 +95,20 @@ impl Game {
                     (s.target, s.until, s.at) = (None, 0, None);
                 }
                 let e = &self.entities[&id];
-                if (tick + u64::from(id)) % 10 == 0 && tick >= share.ready && matches!(e.order, Order::Idle | Order::Guard { .. }) && !self.under_way(e) {
+                // A computer player's patrol stops for what it meets on its way.
+                let free = e.tac.raid || matches!(e.order, Order::Idle | Order::Guard { .. }) && !self.under_way(e);
+                if (tick + u64::from(id)) % 10 == 0 && tick >= share.ready && free {
                     if let Some(t) = self.pick_for_eyes(team, &ids, id, r, cfg) {
+                        if self.under_way(&self.entities[&id]) {
+                            autoload::halt(self.entities.get_mut(&id).expect("listed"), Order::Idle, None);
+                        }
                         let until = tick + (num(cfg, "secs") * TPS as f64) as u64;
                         let s = share_of(self, id);
                         (s.target, s.until, s.at) = (Some(t), until, None);
                     }
                 }
             }
-            if self.bots.contains_key(&owner) && (tick + owner as u64 * 17) % 90 == 0 {
+            if self.bots.contains_key(&owner) && (tick + owner as u64 * 7) % 30 == 0 {
                 self.bot_eyes(owner, team, &ids, r);
             }
         }
@@ -207,36 +212,48 @@ impl Game {
         let men: Vec<EntityId> = ids.iter().copied().filter(|i| self.entities[i].spec.class == UnitClass::Infantry).collect();
         let most = men.len().div_ceil(2).min(OUT);
         let mut out = men.iter().filter(|i| self.entities[i].tac.raid).count();
-        let targets: Vec<(EntityId, i32, i32)> = self
+        // What lies nearest to home: they come from there, and not through his base.
+        let home = ((hx * 1000.0) as i32, (hz * 1000.0) as i32);
+        let mut targets: Vec<(i64, EntityId, i32, i32)> = self
             .entities
             .values()
             .filter(|t| t.kind == EntityKind::Building && self.worth_a_missile(team, t).is_some())
-            .map(|t| (t.id, t.x, t.z))
+            .map(|t| (distance_sq(home.0, home.1, t.x, t.z), t.id, t.x, t.z))
             .collect();
+        targets.sort_unstable();
+        targets.truncate(6);
         for (k, id) in men.into_iter().enumerate() {
             let e = &self.entities[&id];
             let (away, share) = (e.tac.raid, e.tac.edge.as_deref().cloned().unwrap_or_default());
-            if away && (targets.is_empty() || e.hp * 5 < e.spec.hp * 2) {
+            let found = away && self.noticed(team, e);
+            if away && (targets.is_empty() || e.hp * 2 < e.spec.hp) {
                 // Home, and back into the army.
                 self.entities.get_mut(&id).expect("listed").tac.raid = false;
-                let _ = self.command(owner, Command::Move { ids: vec![id], x: (hx * 1000.0) as i32, z: (hz * 1000.0) as i32 });
+                let _ = self.command(owner, Command::Move { ids: vec![id], x: home.0, z: home.1 });
+                continue;
+            }
+            if found {
+                // Off the way they came, until nobody sees them any more.
+                let (dx, dz) = (i64::from(home.0 - e.x), i64::from(home.1 - e.z));
+                let far = hypot(dx, dz).max(1);
+                let step = far.min(35_000);
+                let (x, z) = self.clear_spot(e.x + (dx * step / far) as i32, e.z + (dz * step / far) as i32, true);
+                let _ = self.command(owner, Command::Move { ids: vec![id], x, z });
                 continue;
             }
             if !away && (out >= most || e.order != Order::Idle || targets.is_empty()) || share.target.is_some() || self.under_way(e) {
                 continue;
             }
-            // Something to shoot at soon, or the missile is still to come.
-            let close = targets.iter().any(|t| distance_sq(e.x, e.z, t.1, t.2) < ((r * 1000.0) as i64).pow(2));
-            if away && close && !self.noticed(team, e) {
+            // In place: the missile is still to come, or somebody will drive by.
+            let close = targets.iter().any(|t| distance_sq(e.x, e.z, t.2, t.3) < ((r * 1000.0) as i64).pow(2));
+            if away && close {
                 continue;
             }
-            // The nearest first, each a different one, another after a while.
-            let mut by: Vec<&(EntityId, i32, i32)> = targets.iter().collect();
-            by.sort_by_key(|t| (distance_sq(e.x, e.z, t.1, t.2), t.0));
-            let turn = k + (self.tick / (40 * TPS)) as usize;
-            let spot = (0..by.len().min(8)).find_map(|j| {
-                let &&(_, tx, tz) = by.get((turn + j) % by.len().min(8))?;
-                self.lookout(team, (tx, tz), (e.x, e.z))
+            // Each at a different one, another after a while.
+            let turn = k + (self.tick / (60 * TPS)) as usize;
+            let spot = (0..targets.len()).find_map(|j| {
+                let (_, _, tx, tz) = targets[(turn + j) % targets.len()];
+                self.lookout(team, (tx, tz), home)
             });
             if let Some((x, z)) = spot {
                 if self.command(owner, Command::Move { ids: vec![id], x, z }).is_ok() {
