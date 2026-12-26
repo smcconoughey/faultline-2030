@@ -740,13 +740,13 @@ fn mirrored(i: TV) -> vec4<f32> {
         let brick = h31(vec3(floor(b2 + vec2(0.5 * floor(b2.y), 0.0)), 3.0));
         let fine = smoothstep(0.09, 0.03, px);
         let course = max(smoothstep(0.44, 0.49, bw.x), smoothstep(0.4, 0.48, bw.y));
-        c = cl * mix(vec3(1.2, 0.86, 0.7), vec3(1.02, 0.8, 0.7), bay) * mix(1.0, (0.82 + 0.36 * brick) * (1.0 - 0.35 * course), fine);
+        c = cl * mix(vec3(1.34, 0.76, 0.56), vec3(1.12, 0.68, 0.53), bay) * mix(1.0, (0.82 + 0.36 * brick) * (1.0 - 0.35 * course), fine);
       }
       case 2: { c = cl * vec3(1.4, 1.42, 1.42); }
       case 3: { c = c * vec3(1.14, 1.04, 0.87); }
       case 4: { c = cl * vec3(0.84, 0.89, 0.94); }
       case 5: { c = c * vec3(1.12, 0.94, 0.76); }
-      case 6: { c = cl * mix(vec3(0.6, 0.6, 0.62), vec3(0.78, 0.74, 0.7), nb.b); }
+      case 6: { c = cl * mix(vec3(0.42, 0.42, 0.44), vec3(0.58, 0.55, 0.53), nb.b); }
       default: {}
     }
     if (way > 0.0) {
