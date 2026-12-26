@@ -400,6 +400,8 @@ struct Trip {
     near: (f64, u64),
     here: i64,
     cost: i64,
+    /// What its own people destroyed there: value, buildings, trucks.
+    did: (i64, u32, u32),
     back: Option<(u64, i64)>,
 }
 
@@ -447,6 +449,8 @@ fn main() {
     let watch: Option<usize> = std::env::var("WATCH").ok().and_then(|v| v.parse().ok());
     let (map, seed) = (&a[0], a[2].parse::<u32>().unwrap());
     let mins: u64 = a.get(3).and_then(|m| m.parse().ok()).unwrap_or(30);
+    // RAIDS=1 names what each raider died of.
+    let by_raids = std::env::var("RAIDS").is_ok();
     let trace: Option<usize> = std::env::var("TRACE").ok().and_then(|v| v.parse().ok());
     let verbose = std::env::var("ROWS").is_ok();
     let mut seats: Vec<(Faction, String, String, u8)> = Vec::new();
@@ -574,9 +578,11 @@ fn main() {
                 let was = errands.get(&q).copied().unwrap_or_default();
                 for (new, what, stance, foe) in [(was.0 != b.sent_at, "wave", Stance::Attack, b.foe), (was.1 != b.raid_until, "raid", Stance::Raid, b.raid_foe)] {
                     let ids: Vec<EntityId> = b.stance.iter().filter(|s| *s.1 == stance).map(|s| *s.0).collect();
+                    // A raid that goes on to its next target is still the same one.
+                    let new = new && !(what == "raid" && trips.iter().any(|r| r.by == q && r.what == what && r.back.is_none()));
                     if let (true, Some(foe), false) = (new, foe, ids.is_empty()) {
                         let value = ids.iter().filter_map(|id| g.entities.get(id)).map(cost).sum();
-                        trips.push(Trip { at: g.tick, by: q, foe, what, ids, value, near: (f64::MAX, 0), here: 0, cost: -lost[foe], back: None });
+                        trips.push(Trip { at: g.tick, by: q, foe, what, ids, value, near: (f64::MAX, 0), here: 0, cost: -lost[foe], did: (0, 0, 0), back: None });
                     }
                 }
                 let (wave, raid) = errands.insert(q, (b.sent_at, b.raid_until)).unwrap_or_default();
@@ -638,16 +644,25 @@ fn main() {
                 let d = catalog_id.as_deref().and_then(|id| if building { c.building(id) } else { c.unit(id) });
                 let v = d.and_then(|d| d["cost"].as_i64()).unwrap_or(0);
                 lost[owner] += v;
+                let place = (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0);
+                let there = |r: &Trip| r.ids.iter().filter_map(|id| g.entities.get(id)).any(|e| gap(at(e), place) < 70.0);
+                if let Some(r) = trips.iter_mut().rev().find(|r| r.back.is_none() && r.foe == owner && by.is_some_and(|b| b.0 == r.by) && there(r)) {
+                    let truck = !building && d.is_some_and(|d| d["role"] == "hauler" || d["role"] == "builder");
+                    r.did = (r.did.0 + v, r.did.1 + u32::from(building && v >= 300), r.did.2 + u32::from(truck));
+                }
                 if let Some((q, _)) = by.filter(|b| b.0 < n) { hurt[owner][q] += v; }
                 if g.tick > 21600 && g.bots.get(&owner).is_some_and(|b| b.stance.get(&id) == Some(&Stance::Attack)) {
                     let what = by.map_or("nobody".into(), |b| g.entities.get(&b.1).and_then(|e| e.catalog_id.clone()).unwrap_or("somebody dead".into()));
                     *felled[owner].entry(what).or_default() += v;
                 }
-                if trace == Some(owner) {
+                let raider = by_raids && g.bots.get(&owner).is_some_and(|b| matches!(b.stance.get(&id), Some(Stance::Raid | Stance::Fall)));
+                if trace == Some(owner) || raider {
                     let home = (f64::from(g.starts[owner].0) / 1000.0, f64::from(g.starts[owner].1) / 1000.0);
                     // On what errand the bot had sent the killer out.
                     let errand = by.and_then(|(q, id)| g.bots.get(&q)?.stance.get(&id).map(|s| format!("{s:?}")));
-                    println!("  {:.2} {} by {:?} {} at {:.0} m", g.tick as f64 / 1800.0, catalog_id.as_deref().unwrap_or("?"), by, errand.as_deref().unwrap_or("home"), gap(home, (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0)));
+                    let own = g.bots.get(&owner).and_then(|b| b.stance.get(&id)).map(|s| format!("{s:?}"));
+                    let what = by.and_then(|(_, id)| g.entities.get(&id)?.catalog_id.clone());
+                    println!("  {:.2} {} ({}) by {} {:?} {} at {:.0} m", g.tick as f64 / 1800.0, catalog_id.as_deref().unwrap_or("?"), own.as_deref().unwrap_or("home"), what.as_deref().unwrap_or("?"), by, errand.as_deref().unwrap_or("home"), gap(home, (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0)));
                 }
                 let real = building && d.is_some_and(|d| d["mine"].is_null() && d["obst"].is_null() && v >= 300);
                 if real && first_bld[owner] == 0 { first_bld[owner] = g.tick; }
@@ -951,9 +966,9 @@ fn main() {
         let say = |of: &BTreeMap<&'static str, (u64, BTreeSet<EntityId>)>| if of.is_empty() { "nothing".into() } else { of.iter().map(|(k, v)| format!("{} {k} after {:.0} s", v.1.len(), (v.0 - s.from) as f64 / 30.0)).collect::<Vec<_>>().join(", ") };
         println!("  shelled {:.1} {} by {} ({} guns, {} shots in {:.0} s): sent {} | shot at it {} | {}", m(s.from), seats[s.who].0.key(), seats[s.by].0.key(), s.guns.len(), s.shots, (s.last - s.from) as f64 / 30.0, say(&s.sent), say(&s.shot), s.fell.map_or("guns lived".into(), |t| format!("guns dead after {:.0} s", (t - s.from) as f64 / 30.0)));
     }
-    for r in trips.iter().filter(|r| humans.contains_key(&r.foe)) {
+    for r in &trips {
         let end = r.back.map_or("still out".into(), |(t, v)| format!("back {:.1} with {:.1}k", m(t), v as f64 / 1e3));
-        println!("  trip {:.1} {} {} of {:.1}k ({}) at {}: {:.0} m from a building at {:.1}, {:.1}k within 60 m at once, cost them {:.1}k, {end}", m(r.at), seats[r.by].0.key(), r.what, r.value as f64 / 1e3, r.ids.len(), r.foe, r.near.0, m(r.near.1), r.here as f64 / 1e3, if r.back.is_some() { r.cost } else { r.cost + lost[r.foe] } as f64 / 1e3);
+        println!("  trip {:.1} {} {} of {:.1}k ({}) at {}: {:.0} m from a building at {:.1}, {:.1}k within 60 m at once, cost them {:.1}k, did {:.1}k {}b {}t, {end}", m(r.at), seats[r.by].0.key(), r.what, r.value as f64 / 1e3, r.ids.len(), r.foe, r.near.0, m(r.near.1), r.here as f64 / 1e3, if r.back.is_some() { r.cost } else { r.cost + lost[r.foe] } as f64 / 1e3, r.did.0 as f64 / 1e3, r.did.1, r.did.2);
     }
     if verbose {
         println!("{}", rows.join("\n"));
