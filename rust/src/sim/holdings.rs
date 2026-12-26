@@ -164,6 +164,14 @@ impl Game {
         level >= 2 && t < super::threat::turns(level) && o.owner.is_some_and(|q| self.players[q].bot.is_none() && self.bot_home(q).is_some_and(|h| gap(h, spot(o)) < DOORSTEP))
     }
 
+    /// Whoever is left of a wave in a person's base isn't sent on an errand from there.
+    fn clear_of_people(&self, owner: usize) -> impl Fn(&Seen) -> bool {
+        let team = self.players[owner].team;
+        let drilled = self.players[owner].bot.is_some_and(|l| l >= 2);
+        let homes: Vec<P> = self.players.iter().enumerate().filter(|(_, p)| drilled && p.team != team && p.bot.is_none() && !p.defeated).filter_map(|(q, _)| self.bot_home(q)).collect();
+        move |e| homes.iter().all(|h| gap(*h, (e.x, e.z)) >= DOORSTEP)
+    }
+
     /// Sites somebody on our side is after already.
     fn sites_spoken_for(&self, owner: usize) -> BTreeSet<u32> {
         let team = self.players[owner].team;
@@ -290,7 +298,8 @@ impl Game {
         if let Some(&(site, to)) = posts.iter().find(|p| Some(p.0) == prize) {
             let there = army.iter().filter(|e| gap((e.x, e.z), to) < 25.0).count();
             if there < 2 && !a.parties.iter().any(|p| p.site == site) {
-                let mut near: Vec<&Seen> = army.iter().copied().filter(|e| (!a.stance.contains_key(&e.id) || a.sentries.contains_key(&e.id)) && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number() && e.def["w"].is_object() && e.hp * 2 > e.max_hp).collect();
+                let clear = self.clear_of_people(owner);
+                let mut near: Vec<&Seen> = army.iter().copied().filter(|e| clear(e) && (!a.stance.contains_key(&e.id) || a.sentries.contains_key(&e.id)) && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number() && e.def["w"].is_object() && e.hp * 2 > e.max_hp).collect();
                 near.sort_by(|p, q| gap((p.x, p.z), to).total_cmp(&gap((q.x, q.z), to)).then(p.id.cmp(&q.id)));
                 let squad: Vec<EntityId> = near.iter().take(3).map(|e| e.id).collect();
                 if squad.len() >= 2 {
@@ -319,11 +328,12 @@ impl Game {
         // an enemy; only the prize keeps somebody.
         if !hot {
             let own: Vec<(u32, P)> = self.objectives.iter().filter(|o| o.owner == Some(owner)).map(|o| (o.id, spot(o))).collect();
+            let clear = self.clear_of_people(owner);
             for &(site, to) in &own {
                 if Some(site) != prize && posts.iter().any(|p| p.0 == site) || !calm(a, site) || a.parties.iter().any(|p| p.site == site) {
                     continue;
                 }
-                let mut there: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0).collect();
+                let mut there: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0 && clear(e)).collect();
                 let stay = if Some(site) == prize { 3 } else { 0 };
                 if there.len() <= stay {
                     continue;
@@ -427,10 +437,11 @@ impl Game {
             one[class] = 2000.0;
             super::waves::counters(e.def, &one) > 0.95
         };
+        let clear = self.clear_of_people(owner);
         let mut pool: Vec<&Seen> = army
             .iter()
             .copied()
-            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.flag("jet") && !e.flag("auton") && !e.def["leash"].is_number() && e.hp * 10 > e.max_hp * 6)
+            .filter(|e| clear(e) && !a.stance.contains_key(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.flag("jet") && !e.flag("auton") && !e.def["leash"].is_number() && e.hp * 10 > e.max_hp * 6)
             // Guns and helicopters only of those who are good at them.
             .filter(|e| !(gun(e) || e.flag("fly")) || super::ai::general_edge(general, e.def) > 1.08)
             .collect();
@@ -609,7 +620,8 @@ impl Game {
         let danger = self.site_danger(team, to);
         let least = if p.relief { 0 } else if o.held_by_squad() { SQUAD as usize } else if foe { 2 } else { 1 };
         let want = least + usize::from(level >= 2 && !p.relief && (foe && c.failed > 0 || o.held_by_squad() || !foe && worth(o.kind) > 1.5 && t > 150.0));
-        let free = |e: &&&Seen| !a.stance.contains_key(&e.id) && !p.men.contains(&e.id) && !p.escort.contains(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number();
+        let clear = self.clear_of_people(owner);
+        let free = |e: &&&Seen| clear(e) && !a.stance.contains_key(&e.id) && !p.men.contains(&e.id) && !p.escort.contains(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number();
         let order = |l: &mut Vec<&&Seen>| l.sort_by(|x, y| gap((x.x, x.z), near).total_cmp(&gap((y.x, y.z), near)).then(x.id.cmp(&y.id)));
         let mut men: Vec<&&Seen> = army.iter().filter(free).filter(|e| e.flag("capt") && e.hp * 2 > e.max_hp).collect();
         order(&mut men);
@@ -778,6 +790,10 @@ impl Game {
                 return false;
             }
             let here = by_id.get(&p.men[0]).map_or(base, |e| (e.x, e.z));
+            let clear = self.clear_of_people(owner);
+            if p.men.iter().chain(&p.escort).filter_map(|id| by_id.get(id)).any(|e| !clear(e)) {
+                return false;
+            }
             let Some((site, false)) = self.next_site(owner, level, a, here, t, false) else { return false };
             let army: Vec<&Seen> = by_id.values().copied().collect();
             let mut next = Party { site, men: std::mem::take(&mut p.men), escort: std::mem::take(&mut p.escort), since: t, ..Party::default() };
