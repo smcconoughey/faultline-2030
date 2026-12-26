@@ -299,9 +299,16 @@ impl Game {
 
     /// Whether a raid may go to this player's now. All bots share one book for
     /// a person: nothing sets out for him that would arrive with something else
-    /// or within a minute of it, and raids only fill a long gap between visits.
+    /// or within a minute of it, and raids only fill a long gap between visits,
+    /// one at a time, however late it is.
     pub(super) fn calm_at(&self, owner: usize, a: &BotMemory, q: usize, level: u8, t: f64) -> bool {
-        self.players[q].bot.is_some() || level < 2 || t > turns(level) || t - self.players[q].door_at.max(self.players[q].called_at) as f64 / f64::from(TICKS_PER_SECOND) > 150.0 && t > FIRST_CALL + 60.0 && a.call != Some(q) && !self.bots.iter().any(|(&o, b)| o != owner && b.call == Some(q))
+        if self.players[q].bot.is_some() || level < 2 {
+            return true;
+        }
+        if self.bots.iter().any(|(&o, b)| o != owner && b.raid_foe == Some(q) && b.raid_until > t && b.stance.values().any(|s| *s == Stance::Raid)) {
+            return false;
+        }
+        t > turns(level) || t - self.players[q].door_at.max(self.players[q].called_at) as f64 / f64::from(TICKS_PER_SECOND) > 150.0 && t > FIRST_CALL + 60.0 && a.call != Some(q) && !self.bots.iter().any(|(&o, b)| o != owner && b.call == Some(q))
     }
 
     /// The bot whose base takes the least to attack.
