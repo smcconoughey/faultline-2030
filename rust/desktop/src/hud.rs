@@ -7,6 +7,7 @@ use crate::skin::{self, Lay, Skin};
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, cat, sites, world, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use faultline_core::sim::autoload;
 use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent};
 use std::time::Instant;
 
@@ -1648,6 +1649,12 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                 }
             }
             Action::Unload => unload(m),
+            Action::AutoTroops => {
+                if let Some(b) = buttons.iter().find(|b| b.icon == Some("autotroops")).cloned() {
+                    crate::audio::play(crate::audio::Sfx::Click);
+                    press(m, &b, false);
+                }
+            }
             Action::AttackMove | Action::ForceAttack | Action::Guard | Action::Stop => {
                 let units = world::own_units(m);
                 let g = m.game();
@@ -2420,6 +2427,25 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         b.on = m.mode == Some(Mode::RopeDown);
         out.push(b);
     }
+    let autos: Vec<&&Entity> = units.iter().filter(|e| autoload::has_auto(e)).collect();
+    if !autos.is_empty() {
+        let on = autos.iter().all(|e| autoload::is_on(e));
+        let mut b = Btn::txt(
+            "autotroops",
+            "Auto troops",
+            Tip {
+                title: "Auto troops".into(),
+                cls: [if on { "On" } else { "Off" }.to_owned(), keys::hint(Action::AutoTroops)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
+                desc: "Picks up idle infantry nearby, sets them down to fight when it is hit, and fetches them once it is quiet.".into(),
+                ..Default::default()
+            },
+            Act::Cmd(Command::AutoTroops { ids: autos.iter().map(|e| e.id).collect(), on: !on }),
+        );
+        b.key = keys::cap(Action::AutoTroops);
+        b.sub = Some(if on { "On" } else { "Off" }.into());
+        b.on = on;
+        out.push(b);
+    }
     out
 }
 
@@ -2448,6 +2474,7 @@ fn places(buttons: &[Btn], room: Option<usize>) -> (usize, Vec<(usize, usize)>) 
         "guard" => Some((0, 2)),
         "stop" => Some((0, 3)),
         "unload" => Some((0, 4)),
+        "autotroops" if !buttons.iter().any(|b| b.icon == Some("gather")) => Some((0, 5)),
         "gather" => Some((0, 5)),
         "recruit" => Some((1, 0)),
         "spot" | "sabotage" => Some((1, 1)),

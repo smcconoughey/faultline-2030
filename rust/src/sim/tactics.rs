@@ -190,6 +190,15 @@ pub struct Tactics {
     pub c4_ready: u64,
     #[serde(default)]
     pub swimming: bool,
+    /// See `autoload.rs`: the setting and what the carrier is doing about it;
+    /// when the player last gave this unit an order, and whether it is to stay
+    /// where that leaves it.
+    #[serde(default)]
+    pub auto: Option<Box<super::autoload::Auto>>,
+    #[serde(default)]
+    pub told: u64,
+    #[serde(default)]
+    pub stay: bool,
     /// Flies for a night raid and takes no other orders.
     #[serde(default)]
     pub raid: bool,

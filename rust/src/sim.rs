@@ -49,6 +49,7 @@ mod tow;
 mod weapons;
 mod leash;
 mod shift;
+pub mod autoload;
 mod wingmen;
 pub mod covert;
 mod airships;
@@ -545,7 +546,7 @@ impl UnitSpec {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     Idle,
     Move {
@@ -1010,6 +1011,9 @@ pub struct Player {
     /// moved: its production and income handicaps come from it.
     #[serde(default)]
     pub bot: Option<u8>,
+    /// `AutoTroops` as last set for each type of carrier; new ones go by it.
+    #[serde(default)]
+    pub auto_troops: BTreeMap<String, bool>,
     /// Units produced so far by type (economies of scale, see `fleet.rs`).
     #[serde(default)]
     pub built: BTreeMap<String, u32>,
@@ -1170,6 +1174,8 @@ pub enum Command {
     },
     /// Fly there and let everyone down by rope.
     UnloadAt { ids: Vec<EntityId>, x: i32, z: i32 },
+    /// Carriers that load idle soldiers and set them down under fire by themselves.
+    AutoTroops { ids: Vec<EntityId>, on: bool },
     /// Where a building's new units gather.
     Rally {
         building: EntityId,
@@ -1878,6 +1884,7 @@ impl Game {
                     logi: false,
                     alert: None,
                     bot: None,
+                    auto_troops: BTreeMap::new(),
                     built: BTreeMap::new(),
                     inputs: 0,
                     orders: [0; 2],
@@ -2273,7 +2280,11 @@ impl Game {
         if wish.as_ref().is_some_and(|w| self.left_alone(owner, w)) {
             return Err(GameError::InvalidCommand);
         }
+        let meant = if counts && self.players[owner].bot.is_none() { self.meant_by(&cmd) } else { Vec::new() };
         let done = self.take_order(owner, cmd);
+        if done.is_ok() {
+            self.note_orders(owner, meant);
+        }
         if let Some(w) = wish {
             self.bot_answer(owner, w, done);
         }
@@ -2383,6 +2394,7 @@ impl Game {
             Command::Unload { carrier, .. } if self.raids.iter().any(|r| r.chinook == Some(carrier)) => Err(GameError::InvalidCommand),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::UnloadAt { ids, x, z } => self.unload_at(owner, &ids, x, z),
+            Command::AutoTroops { ids, on } => self.auto_troops(owner, &ids, on),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
@@ -2448,6 +2460,7 @@ impl Game {
                     Command::Enter { .. }
                     | Command::Unload { .. }
                     | Command::UnloadAt { .. }
+                    | Command::AutoTroops { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
@@ -3696,6 +3709,7 @@ impl Game {
             self.update_wingmen();
             self.update_leash();
             self.update_shift();
+            self.update_autoload();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -5038,6 +5052,7 @@ impl Game {
             }
         }
         self.react_to_fire(&fired_on);
+        self.note_shooters(&fired_on);
         self.zones.extend(new_zones);
         for id in flares {
             let owner = self.entities.get(&id).map_or(0, |e| e.owner);
@@ -5411,6 +5426,9 @@ impl Game {
                 &mut h,
                 &format!("{:?}{}{:?}{}{}{:?}{:?}", p.choice, p.choice_until, p.strain, p.upkeep, p.logi, p.alert, p.bot),
             );
+            if !p.auto_troops.is_empty() {
+                mix_text(&mut h, &format!("{:?}", p.auto_troops));
+            }
             for (id, n) in &p.built {
                 mix_text(&mut h, id);
                 mix(&mut h, u64::from(*n));

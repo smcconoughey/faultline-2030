@@ -82,6 +82,11 @@ fn seat_cost(carrier: Option<&serde_json::Value>, d: &serde_json::Value) -> i32 
     }
 }
 
+/// Seats `u` takes in `c`, with whoever rides in it.
+pub(super) fn seats_for(u: &Entity, c: &Entity) -> i32 {
+    def(u).map_or(0, |d| seat_cost(def(c), d))
+}
+
 /// Whether the entity can hold units at all.
 pub(crate) fn is_carrier(e: &Entity) -> bool {
     let d = def(e);
@@ -196,6 +201,25 @@ impl Game {
             0
         };
         need > 0 && self.seats_used(c) + need <= capacity(c)
+    }
+
+    /// Who gets into `c` when nobody is named: soldiers with nothing to do
+    /// within `reach`, those who can shoot from its doors first, then the
+    /// nearest. Seats of people already on their way in stay theirs, and only
+    /// those that are `ok` count.
+    pub fn men_for(&self, c: &Entity, reach: i32, ok: impl Fn(&Entity) -> bool) -> Vec<EntityId> {
+        let coming = self.entities.values().filter(|u| u.owner == c.owner && u.order == (Order::Enter { target: c.id })).count() as i32;
+        let free = (capacity(c) - self.seats_used(c) - coming).max(0) as usize;
+        let mut men: Vec<(bool, i64, EntityId)> = self
+            .entities
+            .values()
+            .filter(|u| u.owner == c.owner && u.kind == EntityKind::Unit && u.hp > 0 && u.order == Order::Idle && u.mission.is_none() && !u.tac.raid)
+            .filter(|u| distance_sq(u.x, u.z, c.x, c.z) <= i64::from(reach) * i64::from(reach) && ok(u))
+            .filter(|u| def(u).is_some_and(|d| is_inf(d) && d["role"] != "builder") && self.can_enter(u, c))
+            .map(|u| (u.spec.damage_kind != DamageKind::Bullet || u.spec.damage <= 0, distance_sq(u.x, u.z, c.x, c.z), u.id))
+            .collect();
+        men.sort_unstable();
+        men.into_iter().take(free).map(|m| m.2).collect()
     }
 
     pub(crate) fn order_enter(
@@ -531,7 +555,8 @@ impl Game {
                 }
                 let c = self.entities.get(&c)?;
                 if u.tac.rope_at > 0 && self.tick >= u.tac.rope_at {
-                    roping.push((u.id, c.id, c.x, c.z));
+                    let (x, z) = autoload::way_out(c, u.id);
+                    roping.push((u.id, c.id, x, z));
                 }
                 if num(def(c), "benches") > 0 {
                     laden.insert(c.id);
@@ -664,7 +689,7 @@ pub(crate) fn door_bears(rider: &Entity, carrier: &Entity, target: &Entity) -> b
 const ROPE_GAP: u64 = 7;
 
 /// Eight unit directions (thousandths), used to spread unloaded units.
-const RING: [(i32, i32); 8] = [
+pub(super) const RING: [(i32, i32); 8] = [
     (1000, 0),
     (707, 707),
     (0, 1000),
