@@ -2332,7 +2332,7 @@ fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
         }
         // Air defence guns (fast, proximity-fused) rip; IFV cannons thud.
         D::Autocannon => {
-            if wn("prox") > 0.0 || (wn("reload") > 0.0 && wn("reload") <= 0.2) {
+            if wn("prox") > 0.0 || (mk != "heli" && wn("reload") > 0.0 && wn("reload") <= 0.2) {
                 Sfx::AaGun
             } else {
                 Sfx::Auto
@@ -2374,9 +2374,9 @@ fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
     })
 }
 
-/// Fires too fast for one sound a shot.
+/// Fires too fast for one sound a shot: its own weapon, or its crew's.
 fn minigun(shooter: Option<&serde_json::Value>) -> bool {
-    shooter.is_some_and(|d| crate::cat::s(d, "mk") == "heli" && d["w"]["reload"].as_f64().is_some_and(|r| r <= 0.12))
+    shooter.is_some_and(|d| d["crew"].is_object() || crate::cat::s(d, "mk") == "heli" && d["w"]["reload"].as_f64().is_some_and(|r| r <= 0.12))
 }
 
 /// What a hit sounds like on what it struck: bullets ping off armour, a

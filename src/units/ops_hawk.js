@@ -228,11 +228,12 @@ Object.assign(HELI, {
       }
 
       /* ---- six-barrelled gun at the window: arm, cradle, motor, belt in, sleeve for the empties ---- */
-      const g = 0, h = GUN[1], L0 = b.parts.get('body'), n0 = L0.length; b.box(.36, .07, .08, s * -.14, 1.18, 1.72, L, B0); b.cyl(.035, .15, g, 1.24, 1.72, 'm', { seg: 8 }); b.box(.17, .035, .3, g, 1.3, 1.74, L, B0); for (const k of [-1, 1]) b.box(.018, .16, .1, g + k * .085, 1.37, 1.8, L, B0);
+      const g = 0, h = GUN[1], L0 = b.parts.get('body'), n0 = L0.length; b.box(.36, .07, .08, s * -.14, 1.18, 1.72, L, B0); b.cyl(.035, .15, g, 1.24, 1.72, 'm', { seg: 8 });
+      const at = [s * GUN[0], h, GUN[2]], G0 = b.part(s > 0 ? 'gunL' : 'gunR', at).parts.get(b.cur), n1 = G0.length; b.box(.17, .035, .3, g, 1.3, 1.74, L, B0); for (const k of [-1, 1]) b.box(.018, .16, .1, g + k * .085, 1.37, 1.8, L, B0);
       b.cyl(.075, .24, g, h, 1.78, GUNM, { rx: HP, seg: 12 }); b.cyl(.09, .07, g, h, 1.93, D, { rx: HP, seg: 10 }); b.cyl(.04, .2, g + s * .1, h + .06, 1.7, D, { rx: HP, seg: 8 }); b.box(.12, .12, .16, g - s * .06, h + .07, 1.72, D, B0); for (const z of [2.12, 2.5]) b.cyl(.064, .028, g, h, z, D, { rx: HP, seg: 10 }); b.cyl(.02, .6, g, h, 2.24, HOLE, { rx: HP, seg: 6 });
       for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; b.cyl(.0135, .64, g + Math.cos(a) * .044, h + Math.sin(a) * .044, 2.26, GUNM, { rx: HP, seg: 4 }); } for (const k of [-1, 1]) bar(b, [g + k * .05, h, 1.66], [g + k * .07, h + .02, 1.5], .012, 'k', 5); b.box(.18, .02, .02, g, h + .02, 1.5, 'k', B0);
       b.lathe(Array.from({ length: 11 }, (_, i) => [.048 + (i % 2) * .012, -.7 + i * .07]), g + s * .02, h - .06, 1.86, D, { axis: 'y', seg: 6, crease: 1.2 });
-      for (const q of L0.slice(n0)) q.translate(0, 0, -1.72).rotateY(s * OUT).translate(s * GUN[0], 0, GUN[2]);
+      b.part('body'); for (const q of L0.slice(n0)) q.translate(0, 0, -1.72).rotateY(s * OUT).translate(s * GUN[0], 0, GUN[2]); for (const q of G0.slice(n1)) q.translate(at[0], h, at[2] - 1.72).rotateY(s * OUT).translate(0, -h, 0);
       chute(b, [[s * 1.42, h + .02, 1.82], [s * 1.26, 1.3, 1.78], [s * 1.04, 1.3, 1.74], [s * .5, 1.1, 1.5]], .1, .05, 9, 'k', L);
       /* ---- main gear: sponson, drag beam, shock strut ---- */
       fairing(b, [[2.92, s * 1.08, .82, .1, .1], [2.84, s * 1.12, .82, .32, .22], [2.6, s * 1.16, .82, .42, .3, 3.4], [2.02, s * 1.17, .81, .42, .3, 3.4], [1.84, s * 1.13, .8, .3, .22]], M);
@@ -304,7 +305,7 @@ Object.assign(HELI, {
     b.part('tailrotor', [-.42, 3.5, -9.93]); b.cyl(.1, .16, -.44, 3.5, -9.93, D, { rz: HP, seg: 10 }); b.cyl(.05, .26, -.46, 3.5, -9.93, 'm', { rz: HP, seg: 7 });
     for (let i = 0; i < 4; i++) b.loft([[.06, .45, .4], [.2, 1, .14], [1, .9, .11]].map(([r, k, t]) => ({ at: r * 1.675, pts: naca(k * .0875, k * .25, t, -.06).map(q => [q[1], q[0]]) })), -.42, 3.5, -9.93, A(0x363b41, .75, .7), { axis: 'y', rx: i * HP + .3, crease: 1.1 });
 
-    b.meta.muzzle = [2.68, 1.1, 1.8]; b.meta.muzzle2 = [-2.68, 1.1, 1.8]; b.meta.muzzleB = [2.02, 1.2, 2.7]; b.meta.mh = 4.1;
+    b.meta.muzzle = [2.68, 1.1, 1.8]; b.meta.muzzle2 = [-2.68, 1.1, 1.8]; b.meta.muzzleB = [2.02, 1.2, 2.7]; b.meta.mh = 4.1; b.meta.crew = { yaw: OUT, out: .6 };
     b.meta.seats = [[-1.08, .78, .44], [1.08, .78, .44], [-1.08, .78, -.5], [1.08, .78, -.5]]; b.meta.doors = [[1.44, 2.06, -.04], [-1.44, 2.06, -.04]]; b.meta.man = .78; slivers(b); grow(b, .7, -1.25);
   },
 });
