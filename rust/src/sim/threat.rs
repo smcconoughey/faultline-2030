@@ -102,9 +102,9 @@ pub(super) fn late(level: u8) -> f64 {
     [960.0, 780.0, 690.0, 660.0][usize::from(level.min(3))]
 }
 
-/// Until then people are visited by turns (`bot_call`).
+/// Until then people are visited by turns (`bot_call`), one bot at a time.
 pub(super) fn turns(level: u8) -> f64 {
-    late(level).max(720.0)
+    if level >= 2 { 1200.0 } else { late(level).max(720.0) }
 }
 
 pub(super) fn phase(level: u8, t: f64) -> Phase {
@@ -220,34 +220,29 @@ impl Game {
     /// Whose turn it is to visit a person's base, and how strong at most: until
     /// the finish somebody comes every two minutes or so, with less than what
     /// stands there to meet him, a little more each time. The nearest goes, the
-    /// next one if he can't. Then how long it has been due, and what somebody
-    /// else could add who is free as well.
-    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, able: f64, t: f64) -> Option<(usize, f64, f64, f64)> {
+    /// next one if he can't. Then how long it has been due.
+    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, able: f64, t: f64) -> Option<(usize, f64, f64)> {
         if level < 2 || t > turns(level) {
             return None;
         }
         let sec = |tick: u64| tick as f64 / f64::from(TICKS_PER_SECOND);
-        let mut best: Option<(usize, f64, f64, f64)> = None;
+        let mut best: Option<(usize, f64, f64)> = None;
         for (&q, &home) in homes.iter().filter(|h| self.players[*h.0].bot.is_none()) {
             let p = &self.players[q];
             let others = || self.bots.iter().filter(|&(&o, _)| o != owner && self.players[o].team != p.team && !self.players[o].defeated && self.players[o].bot.is_some_and(|l| l >= 2));
-            // Two go together where one alone is too weak, but no more than that.
-            let out: Vec<&BotMemory> = others().map(|o| o.1).filter(|b| b.call == Some(q)).collect();
-            if out.len() > 1 || !out.is_empty() && t - sec(p.called_at) > 25.0 {
+            // One at a time: whoever is with him has him to himself.
+            if others().any(|o| o.1.call == Some(q)) {
                 continue;
             }
-            let there_too: f64 = out.iter().map(|b| b.launch_value).sum();
             let way = a.rivals.get(&q).map_or(0.0, |r| r.way).max(gap(start, home));
             let march = way / 5.5;
-            let due = if there_too > 0.0 {
-                t
-            } else if p.calls == 0 {
+            let due = if p.calls == 0 {
                 // Helicopters are there in half the time.
                 FIRST_CALL + (q * 23 % 50) as f64 - march * 0.45
             } else {
                 sec(p.door_at).max(sec(p.called_at) + march) + CALLS - march
             };
-            let nearer = if there_too > 0.0 { 0 } else { others().filter(|(o, _)| self.bot_start(**o).is_some_and(|s| gap(s, home) < gap(start, home))).count() };
+            let nearer = others().filter(|(o, _)| self.bot_start(**o).is_some_and(|s| gap(s, home) < gap(start, home))).count();
             let over = t - due - nearer as f64 * 12.0;
             if over < if nearer == 0 { -35.0 } else { 0.0 } || best.is_some_and(|b| b.2 >= over) {
                 continue;
@@ -262,18 +257,27 @@ impl Game {
                 }
             }
             let share = (0.7 + 0.07 * f64::from(p.calls)).min(0.9);
-            let most = ((there + guns * 0.3).max(whole * 0.6) * share).max(1100.0);
-            if there_too > most * 0.6 {
-                continue;
-            }
-            let most = most - there_too;
+            let most = ((there + guns * 0.3).max(whole * 0.6) * share).max(1100.0).max(self.visit_most(q, level, t).unwrap_or(0.0));
             // Too weak for it, and not for want of a minute: somebody else, later.
-            let pal = others().map(|o| o.1).filter(|b| out.is_empty() && b.call.is_none() && b.target.is_none() && t - b.danger_at > 10.0).map(|b| b.spare).fold(0.0, f64::max);
-            if over < 60.0 || able + pal > most * 0.5 {
-                best = Some((q, most, over, pal));
+            if over < 60.0 || able > most * 0.5 {
+                best = Some((q, most, over));
             }
         }
         best
+    }
+
+    /// How much may go for a person at once from minute twelve on: a good deal
+    /// more than what he has, and enough to hurt somebody with next to nothing.
+    /// From minute twenty the limit runs out, by twenty-five there is none.
+    pub(super) fn visit_most(&self, q: usize, level: u8, t: f64) -> Option<f64> {
+        if self.players[q].bot.is_some() || level < 2 || !(720.0..1500.0).contains(&t) {
+            return None;
+        }
+        let has: f64 = self.entities.values().filter(|e| e.owner == q && e.spec.damage > 0 && e.construction.is_none()).filter(|e| e.kind == EntityKind::Unit || abilities::unit_def(e).is_some_and(|d| d["w"]["ag"] != false)).map(force).sum();
+        let (much, least) = if level >= 3 { (2.0, 4000.0) } else { (1.5, 3000.0) };
+        // Not all of it from one second to the next.
+        let much = 1.0 + (much - 1.0) * ((t - 720.0) / 180.0).min(1.0);
+        Some((has * much).max(least + (t.min(1200.0) - 720.0) * 4.0) * (1.0 + (t - 1200.0).max(0.0) / 75.0))
     }
 
     /// Where a visit hurts and has a chance: the building with the fewest of
@@ -325,7 +329,7 @@ impl Game {
 
     /// Somebody who is as good as beaten: less than a quarter of the strongest
     /// army left and nothing that trains units away from home. The nearest
-    /// strong bot goes and ends it, at a person's not before minute fourteen.
+    /// strong bot goes and ends it, at a person's not before minute twenty.
     pub(super) fn bot_prey(&self, owner: usize, level: u8, homes: &BTreeMap<usize, P>, start: P, t: f64) -> Option<usize> {
         if level < 2 || t < late(level) {
             return None;
@@ -342,7 +346,7 @@ impl Game {
         let works = |q: usize, home: P| self.entities.values().any(|e| e.owner == q && e.kind == EntityKind::Building && gap(at(e), home) > 90.0 && abilities::unit_def(e).is_some_and(|d| matches!(d["role"].as_str(), Some("barracks" | "factory" | "airfield"))));
         homes
             .iter()
-            .filter(|&(&q, &home)| (self.players[q].bot.is_some() || t > 840.0) && of(q) < top * 0.25 && !works(q, home))
+            .filter(|&(&q, &home)| (self.players[q].bot.is_some() || t > turns(level)) && of(q) < top * 0.25 && !works(q, home))
             .filter(|&(&q, &home)| {
                 let nearer = |o: usize| self.bot_start(o).is_some_and(|s| gap(s, home) < gap(start, home));
                 !self.bots.keys().any(|&o| o != owner && o != q && self.players[o].team != self.players[q].team && !self.players[o].defeated && of(o) >= top * 0.5 && nearer(o))

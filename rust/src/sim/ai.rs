@@ -301,9 +301,6 @@ pub struct BotMemory {
     /// Due to set out for a person's base any moment.
     #[serde(default)]
     pub calling: bool,
-    /// What it could send right now.
-    #[serde(default)]
-    pub spare: f64,
     /// The enemy the wave was after is out.
     #[serde(default)]
     pub won: bool,
@@ -2080,11 +2077,10 @@ impl Game {
         let foe = call.filter(|c| c.2 >= 0.0).map_or(a.foe.unwrap_or(foe), |c| c.0);
         let ending = a.prey == Some(foe);
         a.calling = call.is_some();
-        a.spare = if attackers.is_empty() { defence_value * 0.75 } else { 0.0 };
         a.next_size = call.map_or_else(|| self.bot_match(a, foe) * 0.4, |c| c.1);
         // Early attacks break something at the edge of a base and go home.
         let phase = super::threat::phase(level, t);
-        let limited = drilled && phase < Phase::Finish;
+        let limited = drilled && (phase < Phase::Finish || a.call.is_some_and(|q| self.players[q].bot.is_none()));
         // Well ahead late in the match: go and end it.
         let ahead = sharp && t > 840.0 && a.rivals.get(&foe).is_some_and(|r| worth > (r.army + r.guns) * 1.5);
         let waited = if ahead { waited + gap * 0.5 } else { waited };
@@ -2137,13 +2133,12 @@ impl Game {
         }
         let go = if small {
             true
-        } else if let Some((_, most, over, pal)) = call {
+        } else if let Some((_, most, over)) = call {
             // Decided here by what stands there: enough of us for the base, or
             // after a while of waiting something weaker further out.
             trim(&mut strike, most);
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-            // Somebody else comes along where one alone is too weak.
-            let enough = force > most * 0.8 || over > 6.0 && force > most * 0.4 && force + pal * 0.8 > most * 0.9;
+            let enough = force > most * 0.8;
             if over >= 0.0 {
                 aim = self.soft_spot(foe, gather, (!enough).then_some(force));
             }
@@ -2216,8 +2211,15 @@ impl Game {
             }
         };
         // One wave follows another, not three at a time.
-        let go = go && a.follow.is_empty();
-        if go && late && sharp && strike.len() >= 12 {
+        let mut go = go && a.follow.is_empty();
+        // What has gone for a person already counts, whoever sent it.
+        if let Some(most) = self.visit_most(foe, level, t).filter(|_| go && call.is_none()) {
+            let mine: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
+            let theirs: f64 = self.bots.iter().filter(|b| *b.0 != owner && b.1.foe == Some(foe) && b.1.target.is_some()).map(|b| b.1.launch_value).sum();
+            trim(&mut strike, most - mine - theirs);
+            go = mine + theirs < most * 0.6 && strike.len() >= 2;
+        }
+        if go && late && sharp && call.is_none() && strike.len() >= 12 {
             // The quick ones go for the supply lines at the same time.
             let quick: Vec<EntityId> = strike.iter().filter(|e| super::waves::raider(e)).take(5).map(|e| e.id).collect();
             if quick.len() >= 2 {
