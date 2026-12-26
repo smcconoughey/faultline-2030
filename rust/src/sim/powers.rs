@@ -115,6 +115,8 @@ pub enum Effect {
         at: Option<(i32, i32)>,
         attack_move: bool,
     },
+    /// A trained unit comes down at the rally point (`edges/air.rs`).
+    Jump { owner: usize, unit: String, x: i32, z: i32 },
     DroneStrike {
         owner: usize,
         team: u8,
@@ -301,9 +303,12 @@ impl Game {
     pub(super) fn drop_in(&mut self, owner: usize, unit: &str, rally: Option<(i32, i32)>) -> bool {
         const FLIGHT: f64 = 6.0;
         let Some((x, z)) = rally else { return false };
-        if !crate::data::GameCatalog::embedded().unit(unit).is_some_and(|d| json_truthy(&d["para"])) {
+        let Some(d) = catalog().unit(unit) else { return false };
+        let jump = self.jumps(owner, d);
+        if jump.is_none() && !json_truthy(&d["para"]) {
             return false;
         }
+        let secs = jump.unwrap_or(FLIGHT);
         let team = self.players[owner].team;
         let seen = !self.fog || self.vision.size == 0 || self.vision.visible(team, x, z);
         let land = self.terrain.as_ref().is_none_or(|t| {
@@ -313,11 +318,18 @@ impl Game {
         if !seen || !land {
             return false;
         }
+        let unit = unit.to_owned();
+        // The picture puts a lone canopy 3.5 m beside the point it is given.
+        let to = if jump.is_some() { self.landing((x, z), d) } else { (x, z) };
+        let at = if jump.is_some() { (to.0 - 3500, to.1) } else { to };
+        self.events.push(GameEvent::Dropping { owner, unit_id: unit.clone(), at, secs: secs as u32 });
         self.later(
-            FLIGHT,
-            Effect::Reinforce { owner, units: vec![unit.to_owned()], x, z, at: Some((x, z)), attack_move: false },
+            secs,
+            match jump {
+                Some(_) => Effect::Jump { owner, unit, x: to.0, z: to.1 },
+                None => Effect::Reinforce { owner, units: vec![unit], x, z, at: Some((x, z)), attack_move: false },
+            },
         );
-        self.events.push(GameEvent::Dropping { owner, unit_id: unit.to_owned(), at: (x, z), secs: FLIGHT as u32 });
         true
     }
     /// Generals of a faction, in catalog order.
@@ -869,12 +881,12 @@ impl Game {
         }
     }
 
-    fn random(&mut self) -> f64 {
+    pub(super) fn random(&mut self) -> f64 {
         f64::from(self.rng.next_u32()) / 4_294_967_296.0
     }
 
     /// A random direction from the 32-direction table (JS `rng() * TAU`).
-    fn random_dir(&mut self) -> (f64, f64) {
+    pub(super) fn random_dir(&mut self) -> (f64, f64) {
         DIRS[((self.random() * 32.0) as usize).min(31)]
     }
 
@@ -987,6 +999,7 @@ impl Game {
                     let _ = self.command(owner, Command::AttackMove { ids, x, z });
                 }
             }
+            Effect::Jump { owner, unit, x, z } => self.touch_down(owner, &unit, (x, z)),
             Effect::Sorted { team, x, z, r, dmg, mk } => {
                 let best = self
                     .entities
@@ -1531,6 +1544,7 @@ impl Game {
                 false,
             )),
             "nightraid" => self.start_raid(owner, (x, z), r, mk)?,
+            "tanker" => self.call_tanker(owner, (x, z), r, def["secs"].as_u64().unwrap_or(75) as u32)?,
             "blackout" | "heist" => {
                 let grid = id == "blackout";
                 let robbed = self.lights_out(team, x, z, r, if grid { 25 } else { 10 }, grid);

@@ -119,7 +119,8 @@ pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     // Final approach to a pad, or a kamikaze's terminal dive (which also
     // pitches down onto the target, so it can pull a harder turn).
     let k = if agile {
-        4.0
+        // Beside the pad already: tighter still, or it would circle it for ever.
+        if l < 10_000.0 { 10.0 } else { 4.0 }
     } else if kamikaze && l < 2.0 * r && matches!(e.order, Order::Attack { .. }) {
         2.5
     } else {
@@ -147,6 +148,14 @@ fn turned((hx, hz): (f64, f64), (wx, wz): (f64, f64), rate: f64) -> (f64, f64) {
     let (nx, nz) = (hx - hz * side * rate, hz + hx * side * rate);
     let n = (nx * nx + nz * nz).sqrt();
     (nx / n, nz / n)
+}
+
+/// Turn the nose toward `w` by at most `rate` radians.
+pub(super) fn point(e: &mut Entity, w: (f64, f64), rate: f64) {
+    let h = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
+    let (hx, hz) = if e.wing == (0, 0) { w } else { turned(h, w, rate) };
+    e.wing = ((hx * 1000.0).round() as i16, (hz * 1000.0).round() as i16);
+    e.tac.face = e.wing;
 }
 
 /// How much of its speed it flies: a lead waits for its wingmen.
@@ -401,6 +410,9 @@ pub(crate) fn fly(
 ) -> Flight {
     if e.kind != EntityKind::Unit || e.spec.class != UnitClass::Aircraft {
         return Flight::Orders;
+    }
+    if edges::air::behind(e) {
+        return Flight::Done;
     }
     if is_jet(e) {
         return jet(e, snapshot, teams, vision, fog, tick, hqs);
