@@ -21,6 +21,7 @@ mod campaign;
 mod career;
 mod cat;
 mod city;
+mod crewguns;
 mod cull;
 mod debrief;
 mod bases;

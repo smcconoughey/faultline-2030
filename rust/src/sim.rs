@@ -28,6 +28,7 @@ pub mod landpad;
 mod losses;
 mod civ;
 mod commandos;
+mod crew;
 pub mod raid;
 pub mod sorties;
 mod defense;
@@ -4925,6 +4926,7 @@ impl Game {
         self.fire_tow();
         self.update_naval();
         self.fire_nades();
+        self.fire_crew(&spot, &choices, &mut damage, &mut hit_by);
         self.update_batteries();
         let landed = self.update_rounds(
             &mut damage,
@@ -5253,7 +5255,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 13;
+        const EDITION: u64 = 14;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
