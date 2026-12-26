@@ -7,8 +7,10 @@
 //! water (blocker [`BROKEN`]) that nothing on the ground can cross, and
 //! whatever stood on the deck goes into the river. Builders (dozers,
 //! tractors, work crews) sent to a bridge rebuild it, paying as they go,
-//! and patch up one that is only damaged. Boats pass under a bridge whether
-//! it stands or not.
+//! and patch up one that is only damaged. So do engineers, recovery vehicles
+//! and, slowest of all, line infantry, so that nobody is stuck without a
+//! builder (`span` in data.js). Boats pass under a bridge whether it stands
+//! or not.
 //!
 //! The state lives in [`Game::bridges`] and the terrain's blocker codes, so
 //! it travels in snapshots and every peer does the same from the same
@@ -27,13 +29,15 @@ pub const BRIDGE_TARGET: EntityId = EntityId::MAX;
 /// Credits to rebuild a fallen bridge from nothing; patching damage costs
 /// the same share of it as the share of health put back.
 pub const REBUILD_COST: i32 = 400;
-/// Seconds one dozer takes to rebuild a fallen bridge (infantry builders
-/// take 2.5x); several together are quicker.
+/// Seconds one dozer takes to rebuild a fallen bridge (the others take
+/// longer, see [`bridge_work`]); several together are quicker.
 pub const REBUILD_SECS: i32 = 24;
 /// A builder works a bridge from within this of its nearest deck cell.
 const REACH: i64 = 5_500;
 /// Payment comes in this many instalments over a whole rebuild.
 const CHUNKS: i32 = 20;
+/// Credits for one of them.
+pub const INSTALMENT: i32 = REBUILD_COST / CHUNKS;
 /// Weapons that do less than this (thousandths) of their damage to
 /// structures leave a bridge alone (rifles, lasers, SAMs).
 const MIN_VS_STRUCTURE: i32 = 300;
@@ -67,6 +71,31 @@ impl Bridge {
     pub fn needs_work(&self) -> bool {
         self.down || self.hp < self.max_hp
     }
+
+    /// Health one instalment pays for.
+    fn chunk(&self) -> i32 {
+        (self.max_hp + CHUNKS - 1) / CHUNKS
+    }
+
+    /// What it still costs to make it whole.
+    pub fn bill(&self) -> i32 {
+        let open = (self.max_hp - self.paid).max(0);
+        (open + self.chunk() - 1) / self.chunk() * INSTALMENT
+    }
+}
+
+/// How fast a unit works on a bridge, in thousandths of what a dozer does
+/// (`None`: not at all). `span` in data.js, or what its trade says.
+pub fn bridge_work(e: &Entity) -> Option<i32> {
+    let d = super::abilities::unit_def(e).filter(|_| e.kind == EntityKind::Unit)?;
+    if let Some(k) = d["span"].as_f64() {
+        return Some((k * 1000.0).round() as i32);
+    }
+    let on_foot = e.spec.class == UnitClass::Infantry;
+    if is_builder(e) {
+        return Some(if on_foot { 400 } else { 1000 });
+    }
+    super::json_truthy(&d["eng"]).then_some(400)
 }
 
 /// Every bridge in a terrain: connected (8-way) runs of deck cells.
@@ -202,8 +231,8 @@ impl Game {
             .min_by_key(|&(_, d)| d)
     }
 
-    /// Send units to bridge `bridge`: builders of `owner`'s to rebuild or
-    /// patch it (`repair`), or units with heavy weapons to strike it.
+    /// Send units to bridge `bridge`: whoever of `owner`'s can work on it to
+    /// rebuild or patch it (`repair`), or units with heavy weapons to strike it.
     pub(crate) fn order_bridge(
         &mut self,
         owner: usize,
@@ -225,7 +254,7 @@ impl Game {
             let Some(e) = self.entities.get_mut(id) else {
                 continue;
             };
-            let fits = if repair { is_builder(e) } else { can_strike(e) };
+            let fits = if repair { bridge_work(e).is_some() } else { can_strike(e) };
             if e.owner != owner || e.inside.is_some() || !fits {
                 continue;
             }
@@ -351,27 +380,24 @@ impl Game {
             return;
         };
         let owner = e.owner;
-        let infantry = e.spec.class == UnitClass::Infantry;
+        let speed = i64::from(bridge_work(e).unwrap_or(0));
         let b = &self.bridges[i];
         let full = b.max_hp;
-        let per_tick = (full / (REBUILD_SECS * TICKS_PER_SECOND as i32)).max(1);
-        let add = if infantry {
-            (per_tick * 2 / 5).max(1)
-        } else {
-            per_tick
-        };
-        let add = add.min(full - b.hp);
+        // Slow hands don't get a whole point done every tick.
+        let whole = 1000 * i64::from(REBUILD_SECS) * i64::from(TICKS_PER_SECOND);
+        let done = |tick: u64| (tick as i64 * i64::from(full) * speed) / whole;
+        let t = self.tick + u64::from(id);
+        let add = ((done(t + 1) - done(t)) as i32).min(full - b.hp);
         if add <= 0 {
             return;
         }
         if b.hp + add > b.paid {
-            let chunk = (full / CHUNKS).max(1);
-            let price = REBUILD_COST / CHUNKS;
+            let chunk = b.chunk();
             let p = &mut self.players[owner];
-            if p.credits < price {
+            if p.credits < INSTALMENT {
                 return;
             }
-            p.credits -= price;
+            p.credits -= INSTALMENT;
             self.bridges[i].paid = (self.bridges[i].paid + chunk).min(full);
         }
         let b = &mut self.bridges[i];

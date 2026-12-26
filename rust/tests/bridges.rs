@@ -47,6 +47,50 @@ fn maps_with_rivers_have_bridges() {
     }
 }
 
+/// Whoever has lost his builders still gets a bridge back: every general has
+/// somebody else for it, and each of them really finishes the job.
+#[test]
+fn every_general_has_a_second_way_to_rebuild_a_bridge() {
+    let cat = data::GameCatalog::embedded();
+    let hands = |id: &str| cat.unit(id).is_some_and(|d| d["role"] != "builder" && (d["span"].is_number() || d["eng"] == 1 || d["eng"] == true));
+    let mut all = std::collections::BTreeMap::new();
+    for f in Faction::PLAYABLE {
+        for general in Game::generals_of(f) {
+            let mut g = game("deathvalley");
+            g.players[0].faction = f;
+            g.set_general(0, &general).unwrap();
+            let gone = cat.raw()["generals"][general.as_str()]["without"].clone();
+            let mut second: Vec<&str> = g.force(0)["trains"].as_object().unwrap().values().flat_map(|t| t.as_array().unwrap()).filter_map(|u| u.as_str()).collect();
+            // Hegseth's humanoids come in several outfits.
+            let outfits: Vec<String> = second.iter().map(|u| format!("{u}_sap")).collect();
+            second.extend(outfits.iter().map(String::as_str));
+            second.retain(|u| hands(u) && !gone.as_array().is_some_and(|w| w.iter().any(|x| x == u)));
+            assert!(!second.is_empty(), "{general} has only builders");
+            all.extend(second.into_iter().map(|u| (u.to_owned(), (f, general.clone()))));
+        }
+    }
+    let t = game("deathvalley").terrain.clone().unwrap();
+    for (unit, (f, general)) in all {
+        let mut g = game("deathvalley");
+        g.players[0].faction = f;
+        g.set_general(0, &general).unwrap();
+        g.players[0].credits = 50_000;
+        let b = g.bridges[0].at;
+        let (cx, cz) = t.world_cell(b.0, b.1);
+        let (cx, cz) = t.nearest_walkable(cx, cz, false, 40).unwrap();
+        let (x, z) = t.cell_center(cx, cz);
+        g.command(0, Command::SpawnCatalogUnit { unit_id: unit.clone(), x, z }).unwrap();
+        let id = *g.entities.keys().max().unwrap();
+        g.bridges[0].hp = g.bridges[0].max_hp * 9 / 10;
+        g.bridges[0].paid = g.bridges[0].hp;
+        g.command(0, Command::Bridge { ids: vec![id], bridge: 0, repair: true }).unwrap();
+        for _ in 0..90 * TICKS_PER_SECOND {
+            g.step();
+        }
+        assert!(!g.bridges[0].needs_work(), "{unit} never finished: {:?}", g.entities.get(&id).map(|e| (&e.order, e.x - b.0, e.z - b.1, e.stall)));
+    }
+}
+
 #[test]
 fn bridges_survive_a_snapshot() {
     let mut g = game("atoll");

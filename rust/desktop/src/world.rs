@@ -113,6 +113,11 @@ pub struct WorldCache {
     last_click: Option<(Instant, String)>,
     /// Ground point under the mouse.
     pub ground: Option<(f32, f32)>,
+    /// The bridge under it, and where the bars over damaged ones are.
+    pub bridge: Option<usize>,
+    pub bridge_tags: Vec<(usize, Rect)>,
+    /// Bridges whose crew is known to be out of money.
+    pub unpaid: Vec<u32>,
     /// Camera of the last frame, for the minimap view box.
     pub camera: Option<view3d::Camera>,
     pub rect: Option<Rect>,
@@ -563,6 +568,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let over_hud = !demo && pointer.is_some_and(|p| m.hud.panels.iter().any(|r| r.contains(p)));
     let gh = |x: f32, z: f32| ground(g, x, z);
     m.world.ground = pointer.filter(|_| !over_hud).and_then(|p| steady.pick(p, gh));
+    m.world.bridge = pointer.filter(|_| !over_hud && !demo).and_then(|p| crate::repairs::under(m, &steady, p, m.world.ground));
+    m.world.bridge_tags.clear();
     if !matches!(m.mode, Some(Mode::Place { .. })) {
         m.world.place_pin = None;
     } else if let (Some(PlacePin { released: Some(r), .. }), Some(p)) = (m.world.place_pin, pointer) {
@@ -3226,9 +3233,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Bridges: a health bar on any that is hurt, a rebuild bar on a fallen
     // one, and a name tag under the pointer.
     {
-        let at_ptr = pointer.and_then(|p| camera.pick(p, |x, z| ground(g, x, z))).and_then(|(x, z)| g.bridge_at(milli(x), milli(z)));
         for (i, b) in g.bridges.iter().enumerate() {
-            let hovered = at_ptr == Some(i);
+            let hovered = m.world.bridge == Some(i);
             if !(hovered || b.needs_work()) || (fogged && !g.explored(team, b.at.0, b.at.1)) {
                 continue;
             }
@@ -3242,6 +3248,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.rect_filled(Rect::from_min_size(pos2(bx - 1.0, by - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
             let col = if b.down { theme::hex(0x6fc3ff) } else { theme::hp_col(k) };
             painter.rect_filled(Rect::from_min_size(pos2(bx, by), Vec2::new(w * k, 4.0)), 0.0, col);
+            m.world.bridge_tags.push((i, crate::repairs::tag(Rect::from_min_size(pos2(bx, by), Vec2::new(w, 4.0)))));
             if hovered || b.down {
                 let label = if b.down {
                     if b.hp > 0 { format!("BRIDGE DOWN · REBUILDING {}%", (k * 100.0) as i32) } else { "BRIDGE DOWN".to_owned() }
@@ -3833,6 +3840,13 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.ping(milli(x), milli(z), theme::hex(0xc8a060));
             m.mode = None;
         }
+        Mode::Repair => {
+            m.queue_next = shift;
+            if crate::repairs::click(m, target) && !shift {
+                m.mode = None;
+            }
+            m.queue_next = false;
+        }
         Mode::RopeDown => {
             crate::ops::rope_down(m, units, milli(x), milli(z));
             m.mode = None;
@@ -4040,13 +4054,10 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             return;
         }
     }
-    // Builders on a fallen or damaged bridge: rebuild or patch it up.
-    if target.is_none() && units.iter().all(|u| cat::role_of(u) == "builder") {
-        if let Some(b) = g.bridge_at(milli(x), milli(z)).filter(|&b| g.bridges[b].needs_work()) {
-            m.submit(Command::Bridge { ids, bridge: b as u32, repair: true });
-            m.ping(milli(x), milli(z), theme::hex(0x6fc3ff));
-            return;
-        }
+    // A fallen or damaged bridge: whoever can rebuilds or patches it up.
+    if let Some(b) = m.world.bridge.or_else(|| g.bridge_at(milli(x), milli(z))).filter(|&b| crate::repairs::wanted(m, b, target)) {
+        crate::repairs::right_click(m, b, milli(x), milli(z));
+        return;
     }
     // Builders on trees, fallen trees or rock: clear the ground there.
     if target.is_none() && units.iter().all(|u| cat::def_of(u).is_some_and(|d| cat::s(d, "role") == "builder")) && clearable_near(g, x, z) {
@@ -4126,6 +4137,11 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         }
     }
     if let Some(t) = t {
+        // Before getting in: a damaged bunker has seats, but none for a Dozer.
+        if crate::repairs::mendable(m, t) {
+            crate::repairs::mend(m, t.id);
+            return;
+        }
         if t.owner == me {
             let carrier = t.id;
             let fits: Vec<EntityId> = units.iter().filter(|u| u.id != carrier && g.can_enter(u, t)).map(|u| u.id).collect();
@@ -4142,13 +4158,6 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 return;
             }
             if t.kind == EntityKind::Building {
-                let builders: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "builder").map(|u| u.id).collect();
-                if !builders.is_empty() && (t.construction.is_some() || t.hp < t.spec.hp) {
-                    let (tx, tz, tid) = (t.x, t.z, t.id);
-                    m.submit(Command::Work { builders, building: tid });
-                    m.ping(tx, tz, theme::hex(0x6fc3ff));
-                    return;
-                }
                 let haulers: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "hauler").map(|u| u.id).collect();
                 let role = cat::role_of(t);
                 if !haulers.is_empty() && (role == "depot" || role == "hq") {

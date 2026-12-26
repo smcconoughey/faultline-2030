@@ -139,7 +139,14 @@ pub fn rope_down(m: &mut Match, units: Vec<EntityId>, x: i32, z: i32) {
 /// What a right click on the thing under the pointer would do, where that is
 /// more than moving or shooting.
 fn hint(m: &Match) -> Option<String> {
-    if m.spectate || m.mode.is_some() || m.overlay != Overlay::None {
+    let mending = m.mode == Some(crate::Mode::Repair);
+    if m.spectate || m.mode.is_some() && !mending || m.overlay != Overlay::None {
+        return None;
+    }
+    if let Some(text) = crate::repairs::hint(m) {
+        return Some(text);
+    }
+    if mending {
         return None;
     }
     let g = m.game();
