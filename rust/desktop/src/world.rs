@@ -904,6 +904,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     m.world.shots.push((f.x, f.z, time));
                     m.world.shots.push((t.x, t.z, time));
                 }
+                // Drawn off by a helicopter's flares, it goes past and bursts beside it.
+                let lured = matches!(kind, faultline_core::DamageKind::Missile | faultline_core::DamageKind::Sam)
+                    && g.entities.get(&target).is_some_and(|u| crate::raids::throws(u) && u.tac.flare_for == by && g.tick <= u.tac.flare_until);
                 let crew = m.world.crews.fired(g, by, kind, f, t, time);
                 if let Some(v) = m.world.views.get_mut(&by).filter(|_| crew.is_none()) {
                     v.aim = Some((target, time));
@@ -920,7 +923,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 // The target flinches when the shot gets there: a white
                 // flash on the hull, a jolt away from the shot. Buildings stand still.
-                if flight == 0 {
+                if flight == 0 && !lured {
                     use faultline_core::DamageKind as D;
                     let gone = (t - f).length();
                     let delay = gone / if matches!(kind, D::Missile | D::Rocket | D::Sam) { 90.0 } else { 600.0 };
@@ -960,6 +963,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // On the near face of it, not in the middle.
                 let deep = g.entities.get(&target).and_then(cat::def_of).map_or(0.0, |d| if t_inf || air { 0.0 } else { cat::n(d, "size").max(cat::n(d, "r") * 0.8) }) as f32;
                 let to = t + Vec3::Y * if hit == crate::fx::Hit::Ground { 0.1 } else { th.max(0.4) } - (t - f).normalize_or(Vec3::ZERO) * if hit == crate::fx::Hit::Ground { 0.0 } else { deep.min((t - f).length() * 0.7) };
+                let to = if lured {
+                    let way = (t - f).normalize_or(Vec3::X);
+                    to + (Vec3::new(way.z, 0.0, -way.x) * if by % 2 == 0 { 9.0 } else { -9.0 }) - Vec3::Y * 2.5
+                } else {
+                    to
+                };
                 // A ship is hit somewhere along her side, wherever she has got to.
                 let (to, ship) = match m.world.fx.strike(target, from).filter(|_| hit == crate::fx::Hit::Armour) {
                     Some((spot, at)) => (at, Some((target, spot))),
