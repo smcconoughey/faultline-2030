@@ -3315,6 +3315,7 @@ impl Game {
                     || (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t))
                     || (bot && spared.contains(&t.id))
                     || t.inside.is_some()
+                    || self.climbing(team, t.id)
                     || self.players[t.owner].team == team
                     || !self.sees(team, t)
                     // Wire and sandbags are cleared by engineers, not shot at.

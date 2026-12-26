@@ -260,6 +260,7 @@ impl Game {
             return Err(GameError::InvalidCommand);
         }
         for id in any {
+            let target = self.way_in(id, target);
             let e = self.entities.get_mut(&id).expect("validated");
             e.order = Order::Enter { target };
             e.resume = None;
@@ -417,7 +418,7 @@ impl Game {
 
     /// Put a unit back on the map at the nearest free cell to (x, z) (JS
     /// `placeOut`); `hurt` costs it 40% of its health.
-    fn place_out(&mut self, id: EntityId, x: i32, z: i32, hurt: bool) {
+    pub(super) fn place_out(&mut self, id: EntityId, x: i32, z: i32, hurt: bool) {
         let foot = self.entities.get(&id).map_or(Foot::Wheels, commandos::foot_of);
         let h = self.half_extent_milli;
         let (mut x, mut z) = (x.clamp(-h, h), z.clamp(-h, h));
