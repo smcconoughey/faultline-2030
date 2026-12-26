@@ -3619,7 +3619,8 @@ impl Game {
             let id = s.id.as_str();
             // Bombs, landings and the scan come when the wave goes up the ramp.
             // Nobody loses a whole army to one bomb in the opening.
-            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < Phase::Real {
+            let from = if id == "tot" { Phase::Small } else { Phase::Real };
+            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < from {
                 continue;
             }
             if a.crest.is_some() && a.stage.is_some() && alert.is_none() && (id == "recon" || DAMAGE_POWERS.contains(&id) || LANDINGS.contains(&id)) {

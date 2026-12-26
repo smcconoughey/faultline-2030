@@ -688,7 +688,7 @@ impl Game {
         let terrain = self.terrain.clone();
         let h = i64::from(self.half_extent_milli) - 4000;
         for (id, px, pz) in pushes {
-            let Some(e) = self.entities.get_mut(&id) else {
+            let Some(e) = self.entities.get_mut(&id).filter(|e| !edges::fires::planted(e)) else {
                 continue;
             };
             let (nx, nz) = (
@@ -734,7 +734,7 @@ impl Game {
             // Haulers on the road count too; they repath but never give up.
             let hauling = matches!(e.order, Order::Haul { phase: HaulPhase::ToPile | HaulPhase::ToDropoff, .. });
             let (gx, gz) = match e.order {
-                Order::Move { x, z } | Order::AttackMove { x, z } => (x, z),
+                Order::Move { x, z } | Order::AttackMove { x, z } if !edges::fires::planted(e) => (x, z),
                 Order::Haul { .. } if hauling && !e.path.is_empty() => *e.path.last().expect("path"),
                 _ => {
                     e.stuck = 0;
@@ -796,7 +796,7 @@ impl Game {
             if e.kind != EntityKind::Unit {
                 continue;
             }
-            if !matches!(e.order, Order::Idle) || e.inside.is_some() {
+            if !matches!(e.order, Order::Idle) || e.inside.is_some() || edges::fires::planted(e) {
                 e.rest = None;
                 continue;
             }

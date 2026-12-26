@@ -99,6 +99,9 @@ fn halt(e: &mut Entity, order: Order) {
 impl Game {
     pub(super) fn edges_fires(&mut self) {
         self.time_on_target_guns();
+        if self.tick % (15 * TPS) == 7 {
+            self.easy_bots_tot();
+        }
         self.dug_guns();
         self.shell_game();
         if self.tick % 15 == 4 {
@@ -219,6 +222,31 @@ impl Game {
             round,
         });
         true
+    }
+
+    /// An easy bot uses no powers, only this one, and seldom.
+    fn easy_bots_tot(&mut self) {
+        let t = self.tick as f64 / TPS as f64;
+        for owner in 0..self.players.len() {
+            let p = &self.players[owner];
+            if p.bot != Some(0) || p.defeated || self.edge_is(owner, "tot").is_none() || threat::phase(0, t) < threat::Phase::Small {
+                continue;
+            }
+            let power_id = "tot".to_owned();
+            if p.researched_powers.get(&power_id) == Some(&true) {
+                let foes: Vec<usize> = (0..self.players.len()).filter(|&o| self.players[o].team != p.team && !self.players[o].defeated).collect();
+                if let Some((x, z)) = self.bot_tot(owner, &foes) {
+                    let _ = self.command(owner, Command::ActivatePower { power_id, x: (x * 1000.0) as i32, z: (z * 1000.0) as i32 });
+                }
+            } else if p.credits >= 1500 {
+                let factory = self.entities.values().find(|b| {
+                    b.owner == owner && b.kind == EntityKind::Building && b.construction.is_none() && b.research.is_none() && unit_def(b).is_some_and(|d| d["role"] == "factory")
+                });
+                if let Some(building) = factory.map(|b| b.id) {
+                    let _ = self.command(owner, Command::Research { building, power_id });
+                }
+            }
+        }
     }
 
     /// Where a bot's guns do the most together: a crowd, or the defenses of a base.
@@ -579,7 +607,7 @@ impl Game {
             _ => None,
         };
         let turn = self.rng.next_u32();
-        let Some(to) = (0..32).find_map(|k| self.new_place(&self.entities[&id], aim, turn, k)) else { return };
+        let Some(to) = (0..64).find_map(|k| self.new_place(&self.entities[&id], aim, turn, k)) else { return };
         let e = self.entities.get_mut(&id).expect("live");
         let order = std::mem::replace(&mut e.order, Order::Move { x: to.0, z: to.1 });
         e.path.clear();
@@ -604,11 +632,12 @@ impl Game {
         }
     }
 
-    /// The `k`th try at a place 15 to 30 m off: open ground all the way, no
+    /// The `k`th try at a place 15 to 30 m off, then nearer: open ground all the way, no
     /// nearer to the target, and still in reach of it.
     fn new_place(&self, e: &Entity, aim: Option<(i32, i32)>, turn: u32, k: u32) -> Option<(i32, i32)> {
         let (dx, dz) = DIRS[((turn.wrapping_add(k * 11)) % 32) as usize];
-        let far = f64::from(15_000 + (turn / 32 + k * 4_100) % 15_000);
+        let (near, more) = if k < 32 { (15_000, 15_000) } else { (8_000, 7_000) };
+        let far = f64::from(near + (turn / 32 + k * 4_100) % more);
         let h = self.half_extent_milli - 4000;
         let to = (e.x + (dx * far) as i32, e.z + (dz * far) as i32);
         if to.0.abs() > h || to.1.abs() > h {
