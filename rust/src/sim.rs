@@ -3745,6 +3745,8 @@ impl Game {
             hqs[b.owner].push((b.x, b.z));
         }
         let haul: Vec<(i64, i64)> = (0..self.players.len()).map(|p| self.haul_mults(p)).collect();
+        // Where everybody stands, in a short list for the guns to go through.
+        let spots: Vec<(EntityId, i32, i32)> = snapshot.values().filter(|e| e.inside.is_none()).map(|e| (e.id, e.x, e.z)).collect();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             entity.tac.scooting = entity.tac.scoot_until > tick;
@@ -4594,9 +4596,10 @@ impl Game {
                             let arm = f64::from(entity.spec.range_milli);
                             // Not even a cliff stretches it further than this.
                             let most = range * 3 / 2;
-                            if let Some(target) = snapshot
-                                .values()
-                                .filter(|e| distance_sq(entity.x, entity.z, e.x, e.z) <= most * most)
+                            if let Some(target) = spots
+                                .iter()
+                                .filter(|s| distance_sq(entity.x, entity.z, s.1, s.2) <= most * most)
+                                .filter_map(|s| snapshot.get(&s.0))
                                 .filter(|e| {
                                     let team = self.players[entity.owner].team;
                                     e.owner != entity.owner
