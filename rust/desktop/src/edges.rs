@@ -84,6 +84,8 @@ pub enum Boom {
     Salvo,
     Car,
     House,
+    /// A way up out of the ground.
+    Hole,
 }
 
 #[derive(Default)]
@@ -99,10 +101,12 @@ pub struct Edges {
     /// Launchers that aren't any, and where they stand.
     dummies: HashMap<EntityId, Vec3>,
     rigs: HashMap<EntityId, Rig>,
-    /// Heights of the aircraft behind a tanker.
+    /// Heights of the aircraft behind a tanker, and of men on other people's tanks.
     levels: HashMap<EntityId, f32>,
     /// Where bombs of Kahn's went off this frame.
     bombed: Vec<(i32, i32)>,
+    /// Kang's holes on their way up: where, and how far.
+    shafts: Vec<(Dig, u64)>,
     pub bangs: Vec<Bang>,
 }
 
@@ -152,6 +156,8 @@ impl Edges {
         self.salvo(v);
         self.guns(fx, v, dt, bodies);
         self.tankers(v, dt);
+        self.climbs(v);
+        self.burrows(fx, v, dt);
         self.dummies = v.g.entities.values().filter(|e| faultline_core::sim::edges::fires::is_dummy(e)).filter_map(|e| Some((e.id, (v.drawn)(e.id)?))).collect();
     }
 
@@ -308,6 +314,7 @@ impl Edges {
     pub fn digs(&self) -> impl Iterator<Item = Dig> + '_ {
         let mut now: Vec<Dig> = self.pits.iter().map(|(id, h)| h.dig(*id, (h.dug * 4.0).ceil().clamp(1.0, 4.0) as u8)).collect();
         now.sort_by_key(|d| d.id);
+        now.extend(self.shafts.iter().map(|s| s.0.clone()));
         self.old.iter().filter(|o| !self.pits.contains_key(&(o.id & !(1 << 30)))).cloned().collect::<Vec<_>>().into_iter().chain(now)
     }
 
@@ -405,7 +412,49 @@ impl Edges {
         }
     }
 
-    /// The height an aircraft behind a tanker holds.
+    /// Mirza's people climb up the side of what they take, and in through the hatch.
+    fn climbs(&mut self, v: &View) {
+        for j in &v.g.edges.irregular.jacks {
+            let Some(m) = v.g.entities.get(&j.target).and_then(model_of) else { continue };
+            let k = (v.g.tick.saturating_sub(j.from)) as f32 / (j.until.saturating_sub(j.from)).max(1) as f32;
+            let top = (m.top * 0.72).min(2.3);
+            self.levels.insert(j.by, top * smooth(0.0, 0.4, k) - 1.5 * smooth(0.8, 1.0, k));
+        }
+    }
+
+    /// Storm Corps digging: a heap that grows, and the earth that flies when they are through.
+    fn burrows(&mut self, fx: &mut Fx, v: &View, dt: f32) {
+        let was = std::mem::take(&mut self.shafts);
+        let state = &v.g.edges.irregular;
+        for d in &state.digs {
+            let men: Vec<&Entity> = d.men.iter().filter_map(|m| v.g.entities.get(m)).collect();
+            if !men.iter().any(|e| shown(v, e)) {
+                continue;
+            }
+            let secs = v.g.edge_is(d.owner, "dig").map_or(12.0, |e| cat::n(e, "secs")) as f32;
+            let done = (1.0 - d.due.saturating_sub(v.g.tick) as f32 / TPS / secs.max(1.0)).clamp(0.0, 1.0);
+            let step = (done * 5.0).ceil().max(1.0) / 5.0;
+            let (x, z) = (d.at.0 as f32 / 1000.0, d.at.1 as f32 / 1000.0);
+            let what = What::Works { hx: 0.5 + 0.7 * step, hz: 0.5 + 0.7 * step, yaw: 0.4, reach: 1.0 + 1.6 * step, heap: 0.3 + 0.55 * step };
+            let id = d.men.first().copied().unwrap_or(0) | 1 << 29;
+            self.shafts.push((Dig { id, what, stage: (step * 5.0) as u8, at: vec![(x, z)], front: (0.0, 1.0) }, d.due));
+            let p = Vec3::new(x, (v.ground)(x, z), z);
+            for _ in 0..men.len().min(3) {
+                let a = fx.rnd(0.0, TAU);
+                let r = fx.rnd(0.6, 1.6);
+                fx.dozing(p + Vec3::new(a.cos(), 0.0, a.sin()) * r, dt * 0.45);
+            }
+        }
+        for (d, due) in was {
+            let at = d.at[0];
+            let near = |id: &EntityId| v.g.entities.get(id).map(self::at).is_some_and(|q| (q.0 - at.0).hypot(q.1 - at.1) < 8.0);
+            if v.g.tick >= due && v.g.tick < due + 60 && !self.shafts.iter().any(|s| s.0.id == d.id) && state.holes.iter().any(near) {
+                self.bangs.push(Bang { kind: Boom::Hole, at: Vec3::new(at.0, (v.ground)(at.0, at.1), at.1), r: 3.2, own: false });
+            }
+        }
+    }
+
+    /// The height an aircraft behind a tanker holds, or a man on a tank.
     pub fn level(&self, id: EntityId) -> Option<f32> {
         self.levels.get(&id).copied()
     }

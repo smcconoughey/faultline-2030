@@ -1517,7 +1517,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 climb = 6.0;
             }
         }
-        if let Some(h) = crate::raids::waiting(g, e).or_else(|| m.world.strikes.edges.level(e.id).filter(|_| airborne)) {
+        if let Some(h) = crate::raids::waiting(g, e).or_else(|| m.world.strikes.edges.level(e.id)) {
             alt_goal = h;
         }
         let alt0 = v.alt;
@@ -1748,7 +1748,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 sniper: def.is_some_and(|d| !d["ghillie"].is_null()),
                 // The water's cells reach a little past the shore you see.
                 swim: e.tac.swimming && m.world.map3d.as_ref().is_none_or(|(_, w)| w.height(x, z) < 0.12),
-                busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }),
+                busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }) || g.edges.irregular.digs.iter().any(|d| d.men.contains(&e.id)),
                 scale,
             };
             let roping = m.world.ropes.iter().any(|r| r.0 == e.id);

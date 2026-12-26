@@ -278,6 +278,8 @@ enum Act {
     /// A car full of explosives, and a building.
     CarBomb,
     HouseBomb,
+    /// The ground opens from below.
+    Hole,
 }
 
 /// A model to draw this frame.
@@ -520,6 +522,7 @@ impl Strikes {
                 Boom::Salvo => Act::Salvo,
                 Boom::Car => Act::CarBomb,
                 Boom::House => Act::HouseBomb,
+                Boom::Hole => Act::Hole,
             };
             self.acts.push((v.now, act, b.at, b.r, Vec2::X, b.own));
         }
@@ -2262,6 +2265,11 @@ impl Strikes {
                 k.ring(p, r * 1.15, 26, 3.0);
                 k.smoke(p, r * 0.7, 6, 0.16, 6.0);
                 k.haze(p, r * 1.1, 5);
+            }
+            Act::Hole => {
+                k.clods(p, r * 1.5, 22);
+                k.wall(p, r, 12, 1.5, 0.45);
+                k.smoke(p, r * 0.6, 6, 0.0, 2.6);
             }
             Act::CarBomb => {
                 k.flash(p, r * 1.25, [1.0, 0.78, 0.46]);
