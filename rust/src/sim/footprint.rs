@@ -227,6 +227,42 @@ fn grounded(e: &Entity) -> bool {
         && !super::naval::is_naval(e)
 }
 
+/// Side of the squares footprints are looked up by.
+const B: i64 = 8000;
+
+type Near = std::rc::Rc<std::collections::HashMap<(i64, i64), Vec<usize>>>;
+
+thread_local! {
+    static LAST_NEAR: std::cell::RefCell<Option<(Vec<Footprint>, Near)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Footprints by the squares their boxes touch. Kept from tick to tick, as
+/// long as nothing is built or falls.
+fn near_grid(feet: &[Footprint]) -> Near {
+    LAST_NEAR.with(|last| {
+        let mut last = last.borrow_mut();
+        if let Some((stood, grid)) = last.as_ref() {
+            if stood == feet {
+                return grid.clone();
+            }
+        }
+        let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+        for (i, f) in feet.iter().enumerate() {
+            let e = f.extent() + 3000;
+            let (x0, x1) = ((i64::from(f.x) - e).div_euclid(B), (i64::from(f.x) + e).div_euclid(B));
+            let (z0, z1) = ((i64::from(f.z) - e).div_euclid(B), (i64::from(f.z) + e).div_euclid(B));
+            for bx in x0..=x1 {
+                for bz in z0..=z1 {
+                    grid.entry((bx, bz)).or_default().push(i);
+                }
+            }
+        }
+        let grid = Near::new(grid);
+        *last = Some((feet.to_vec(), grid.clone()));
+        grid
+    })
+}
+
 impl Game {
     /// Every tick: no ground unit stands under a building or in the walls of
     /// a site. A unit whose body pokes into a footprint steps out through the
@@ -242,19 +278,7 @@ impl Game {
         if feet.is_empty() {
             return;
         }
-        // 8 m buckets of footprints by the cells their boxes touch.
-        const B: i64 = 8000;
-        let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
-        for (i, f) in feet.iter().enumerate() {
-            let e = f.extent() + 3000;
-            let (x0, x1) = ((i64::from(f.x) - e).div_euclid(B), (i64::from(f.x) + e).div_euclid(B));
-            let (z0, z1) = ((i64::from(f.z) - e).div_euclid(B), (i64::from(f.z) + e).div_euclid(B));
-            for bx in x0..=x1 {
-                for bz in z0..=z1 {
-                    grid.entry((bx, bz)).or_default().push(i);
-                }
-            }
-        }
+        let grid = near_grid(&feet);
         let near = |x: i32, z: i32| -> &[usize] {
             grid.get(&(i64::from(x).div_euclid(B), i64::from(z).div_euclid(B)))
                 .map_or(&[], |v| v.as_slice())
