@@ -208,6 +208,9 @@ pub struct Tactics {
     /// Badly hit and on its way to be repaired: see `limp.rs`.
     #[serde(default)]
     pub limp: Option<super::limp::Limp>,
+    /// Its part in its general's ability: see `edges.rs`.
+    #[serde(default)]
+    pub edge: Option<Box<super::edges::Edge>>,
     /// Flies for a night raid and takes no other orders.
     #[serde(default)]
     pub raid: bool,

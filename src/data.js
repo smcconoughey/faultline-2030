@@ -178,24 +178,24 @@ for (const k in OPENING) F[k].opening = OPENING[k];
 
 /* Generals: each tweaks stats by unit tag and carries its own three powers. */
 export const GENERALS = {
-  c_air: { f: 'coalition', name: 'Gen. Mara Voss', title: 'Air Power', desc: 'Aircraft cost 25% less, are ready 20% faster, and jets carry two extra missiles.', mods: { cost: { air: .75 }, time: { air: .8 }, ammo: { jet: 2 } }, powers: ['recon', 'strike', 'carpet'] },
-  c_armor: { f: 'coalition', name: 'Gen. Eli Brandt', title: 'Armored Cavalry', desc: 'Tanks and IFVs gain 15% armor and build 15% faster.', mods: { hp: { tank: 1.15, ifv: 1.15 }, time: { tank: .85, ifv: .85 } }, powers: ['recon', 'strike', 'airdrop'] },
-  c_ops: { f: 'coalition', name: 'Gen. Noor Halden', title: 'Special Operations', desc: 'Soldiers arrive as veterans. Helicopters fly so low that enemy air defense on the ground reaches them only from two thirds of its range.', mods: { low: { heli: .67 }, vet: { inf: 1 } }, powers: ['recon', 'dronestrike', 'nightraid'] },
-  m_tank: { f: 'meridian', name: 'Gen. Zhao Wenli', title: 'Tank Army', desc: 'Tanks cost 15% less and hit 10% harder.', mods: { cost: { tank: .85 }, dmg: { tank: 1.1 } }, powers: ['repair', 'barrage', 'reserve'] },
-  m_arty: { f: 'meridian', name: 'Gen. Lin Qiaoyu', title: 'PLA Rocket Force', desc: 'Artillery costs 20% less, fires 20% farther and has 40% more health. Barrages, Dongfeng and hypersonic strikes recharge 25% faster.', mods: { cost: { arty: .8 }, range: { arty: 1.2 }, hp: { arty: 1.4 }, time: { arty: .8 }, cd: { barrage: .75, dongfeng: .75, hgv: .75 } }, powers: ['repair', 'barrage', 'firestorm'] },
+  c_air: { f: 'coalition', name: 'Gen. Mara Voss', title: 'Air Power', desc: 'Aircraft cost 25% less and are ready 20% faster.', mods: { cost: { air: .75 }, time: { air: .8 } }, powers: ['recon', 'tanker', 'carpet'] },
+  c_armor: { f: 'coalition', name: 'Gen. Eli Brandt', title: 'Armored Cavalry', desc: 'Tanks and IFVs gain 15% armor.', mods: { hp: { tank: 1.15, ifv: 1.15 } }, powers: ['recon', 'thunder', 'airdrop'] },
+  c_ops: { f: 'coalition', name: 'Gen. Noor Halden', title: 'Special Operations', desc: 'Soldiers arrive as veterans. Helicopters fly so low that enemy air defense on the ground reaches them only from two thirds of its range.', mods: { low: { heli: .67 }, vet: { inf: 1 } }, powers: ['recon', 'nightraid', 'dronestrike'] },
+  m_tank: { f: 'meridian', name: 'Gen. Zhao Wenli', title: 'Tank Army', desc: 'A pair of tanks costs half as much again as one and takes a third longer.', mods: { cost: { tank: 1.5 }, time: { tank: 1.33 } }, powers: ['repair', 'barrage', 'reserve'] },
+  m_arty: { f: 'meridian', name: 'Gen. Lin Qiaoyu', title: 'PLA Rocket Force', desc: 'Artillery costs 20% less, fires 10% farther and has 20% more health.', mods: { cost: { arty: .8 }, range: { arty: 1.1 }, hp: { arty: 1.2 }, cd: { dongfeng: .75, hgv: .75 } }, powers: ['recon', 'tot', 'firestorm'] },
   m_air: { f: 'meridian', name: 'Gen. Chen Hailan', title: 'Air Assault', desc: 'Helicopters cost 25% less and all aircraft gain 25% armor. Soldiers cost 10% less and train 25% faster.', mods: { cost: { heli: .75, inf: .9 }, time: { inf: .75 }, hp: { air: 1.25 } }, powers: ['repair', 'gunships', 'reserve'] },
   a_swarm: { f: 'ashfall', name: 'Kessa "Nomad" Rahl', title: 'Swarm Tactics', desc: 'Infantry and drones cost 20% less and train 25% faster.', mods: { cost: { inf: .8, drone: .8 }, time: { inf: .75, drone: .75 } }, powers: ['ambush', 'blackout', 'swarm'] },
-  a_demo: { f: 'ashfall', name: 'Idris "The Engineer" Kahn', title: 'Demolitions', desc: 'Rockets and missiles deal 20% more damage. Buildings cost 15% less.', mods: { dmg: { arty: 1.2, at: 1.2 }, cost: { bld: .85 } }, powers: ['ambush', 'blackout', 'scudstrike'] },
-  a_ghost: { f: 'ashfall', name: 'Zara "Ghost" Mirza', title: 'Raiders', desc: 'Vehicles cost 10% less and move 15% faster. Everything sees 15% farther.', mods: { cost: { veh: .9 }, speed: { veh: 1.15 }, sight: { all: 1.15 } }, powers: ['ambush', 'convoy', 'swarm'] },
-  b_armour: { f: 'uk', name: 'Maj. Gen. Alistair Crane', title: '3rd (UK) Division', desc: 'Tanks and IFVs gain 10% armor and build 15% faster.', mods: { hp: { tank: 1.1, ifv: 1.1 }, time: { tank: .85, ifv: .85 } }, powers: ['recon', 'barrage', 'ukcolumn'] },
-  b_air: { f: 'uk', name: 'Air Marshal Priya Sandhu', title: 'Royal Air Force', desc: 'Aircraft cost 20% less, are ready 20% faster, and jets carry two extra weapons.', mods: { cost: { air: .8 }, time: { air: .8 }, ammo: { jet: 2 } }, powers: ['recon', 'paveway', 'brimstone'] },
+  a_demo: { f: 'ashfall', name: 'Idris "The Engineer" Kahn', title: 'Demolitions', desc: 'Buildings cost 15% less.', mods: { cost: { bld: .85 } }, powers: ['blackout', 'convoy', 'scudstrike'] },
+  a_ghost: { f: 'ashfall', name: 'Zara "Ghost" Mirza', title: 'Raiders', desc: 'Vehicles move 15% faster, and everything sees 15% farther.', mods: { speed: { veh: 1.15 }, sight: { all: 1.15 } }, powers: ['ambush', 'convoy', 'swarm'] },
+  b_armour: { f: 'uk', name: 'Maj. Gen. Alistair Crane', title: '3rd (UK) Division', desc: 'Tanks and IFVs gain 10% armor.', mods: { hp: { tank: 1.1, ifv: 1.1 } }, powers: ['recon', 'barrage', 'ukcolumn'] },
+  b_air: { f: 'uk', name: 'Air Marshal Priya Sandhu', title: 'Royal Air Force', desc: 'Aircraft cost 15% less and rearm in half the time.', mods: { cost: { air: .85 }, rearm: { air: .5 } }, powers: ['recon', 'paveway', 'brimstone'] },
   b_sf: { f: 'uk', name: 'Brig. Fiona Hale', title: 'Special Forces', desc: 'Infantry arrives Elite instead of Veteran and sees 15% farther.', mods: { vet: { inf: 2 }, sight: { inf: 1.15 } }, powers: ['recon', 'paradrop', 'brimstone'] },
-  r_tank: { f: 'russia', name: 'Col. Gen. Pavel Orlov', title: 'Guards Tank Army', desc: 'Tanks gain 10% health: cope cages and reactive armor on everything.', mods: { hp: { tank: 1.1 } }, powers: ['repair', 'barrage', 'rucolumn'] },
+  r_tank: { f: 'russia', name: 'Col. Gen. Pavel Orlov', title: 'Guards Tank Army', desc: 'Tanks gain 10% health: cope cages and reactive armor on everything.', mods: { hp: { tank: 1.1 } }, powers: ['repair', 'gunships', 'rucolumn'] },
   r_arty: { f: 'russia', name: 'Gen. Irina Volkova', title: 'Rocket Troops and Artillery', desc: 'Artillery deals 15% more damage. Barrages and Iskander strikes recharge 30% faster.', mods: { dmg: { arty: 1.15 }, cd: { barrage: .7, iskander: .7 } }, powers: ['repair', 'barrage', 'firestorm'] },
   r_vdv: { f: 'russia', name: 'Col. Gen. Timur Bekov', title: 'Airborne Troops', desc: 'Infantry gains 15% health. Helicopters and drones cost 20% less.', mods: { hp: { inf: 1.15 }, cost: { heli: .8, drone: .8 } }, powers: ['repair', 'vdvdrop', 'lancets'] },
-  k_arty: { f: 'korea', name: 'Gen. Ri Song-gun', title: 'Artillery Corps', desc: 'Artillery deals 20% more damage, costs 10% less and has 30% more health. Barrages recharge 30% faster.', mods: { dmg: { arty: 1.2 }, cost: { arty: .9 }, hp: { arty: 1.3 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'kn25salvo'] },
+  k_arty: { f: 'korea', name: 'Gen. Ri Song-gun', title: 'Artillery Corps', desc: 'Artillery deals 10% more damage and has 30% more health. Barrages recharge 30% faster.', mods: { dmg: { arty: 1.1 }, hp: { arty: 1.3 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'kn25salvo'] },
   k_storm: { f: 'korea', name: 'Col. Gen. Kang Myong-ho', title: '11th Storm Corps', desc: 'Infantry is trained as veterans and moves 10% faster.', mods: { vet: { inf: 1 }, speed: { inf: 1.1 } }, powers: ['repair', 'an2drop', 'kamikazes'] },
-  k_missile: { f: 'korea', name: 'Gen. Han Chol-su', title: 'Missile General Bureau', desc: 'Artillery costs 10% less and reaches 15% farther. Missile strikes recharge 25% faster.', mods: { cost: { arty: .9 }, range: { arty: 1.15 }, cd: { hwasong: .75, kn25salvo: .75 } }, powers: ['repair', 'kn25salvo', 'barrage'] },
+  k_missile: { f: 'korea', name: 'Gen. Han Chol-su', title: 'Missile General Bureau', desc: 'Launchers cost 10% less and reach 15% farther. Missile strikes recharge 25% faster.', mods: { cost: { arty: .9 }, range: { arty: 1.15 }, cd: { hwasong: .75, rodong: .75 } }, powers: ['repair', 'blackout', 'rodong'] },
 };
 export const gensOf = f => Object.keys(GENERALS).filter(k => GENERALS[k].f === f);
 
@@ -424,40 +424,57 @@ for (const g in OWN) { GENERALS[g].only = [GENERALS[g].sig, ...OWN[g]]; for (con
    and armies without a general never lose anything. `lacks` is what the lobby says about it. */
 const WITHOUT = {
   c_air: ['c_abrams', 'c_reaper', 'c_medic', 'c_sniper', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas', 'c_altius'],
-  c_armor: ['c_sniper', 'c_avenger', 'c_himars', 'c_leonidas', 'c_raptor', 'c_reaper', 'c_altius'],
+  c_armor: ['c_sniper', 'c_avenger', 'c_himars', 'c_leonidas', 'c_raptor', 'c_reaper', 'c_altius', 'c_paladin'],
   c_ops: ['c_ranger', 'c_medic', 'c_engineer', 'c_abrams', 'c_bradley', 'c_paladin', 'c_jammer', 'c_leonidas', 'c_apache', 'c_raptor', 'c_altius'],
   m_tank: ['m_hacker', 'm_medic', 'm_sniper', 'm_phl', 'm_wingloong', 'm_flanker', 'm_hind', 'm_balloon', 'airfield', 'm_wolf', 'wolfbay', 'cyber'],
-  m_arty: ['m_brem', 'm_phl', 'm_hind', 'm_flanker', 'm_balloon', 'm_wolf', 'wolfbay'],
+  m_arty: ['m_brem', 'm_phl', 'm_hind', 'm_flanker', 'm_balloon', 'm_wolf', 'wolfbay', 'm_t90'],
   m_air: ['m_t90', 'm_hacker', 'm_sniper', 'm_brem', 'm_msta', 'm_phl', 'm_wingloong', 'cyber'],
-  a_swarm: ['a_technical', 'a_saboteur', 'a_breacher', 'a_grad', 'a_scud'],
-  a_demo: ['a_fpv', 'a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'],
-  a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_fpv', 'a_scud'],
+  a_swarm: ['a_technical', 'a_saboteur', 'a_breacher', 'a_grad', 'a_scud', 'a_t55'],
+  a_demo: ['a_fpv', 'a_mortar', 'a_saboteur', 'a_medic', 'a_sniper', 'tunnel'],
+  a_ghost: ['a_mortar', 'a_medic', 'a_breacher', 'a_t55', 'a_fpv', 'a_scud', 'turret', 'aa', 'bunker', 'tower'],
   b_armour: ['b_sniper', 'b_jackal', 'b_archer', 'b_wildcat', 'b_typhoon', 'b_protector'],
   b_air: ['b_jackal', 'b_challenger', 'b_medic', 'b_sniper', 'b_dragonfire', 'b_archer'],
   b_sf: ['b_warrior', 'b_challenger', 'b_dragonfire', 'b_apache', 'b_typhoon'],
-  r_tank: ['r_shturm', 'r_sniper', 'r_tigr', 'r_btr', 'r_krasukha', 'r_tornado', 'r_lancet', 'r_su34', 'r_su57'],
+  r_tank: ['r_shturm', 'r_sniper', 'r_tigr', 'r_btr', 'r_krasukha', 'r_tornado', 'r_lancet', 'r_su34', 'r_su57', 'r_msta'],
   r_arty: ['r_motor', 'r_sniper', 'r_tigr', 'r_bmp3', 'r_t90m', 'r_lancet', 'r_ka52', 'r_su57'],
   r_vdv: ['r_shturm', 'r_btr', 'r_bmp3', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tornado', 'r_su34'],
-  k_arty: ['k_sniper', 'k_bulsae', 'k_chonma', 'k_kamikaze', 'k_mig29'],
-  k_storm: ['k_bulsae', 'k_koksan', 'k_chonma', 'k_saetbyol'],
+  k_arty: ['k_sniper', 'k_bulsae', 'k_chonma', 'k_kamikaze', 'k_mig29', 'k_saetbyol', 'airfield'],
+  k_storm: ['k_bulsae', 'k_koksan', 'k_chonma', 'k_saetbyol', 'pit'],
   k_missile: ['k_mortar', 'k_sniper', 'k_koksan', 'k_kamikaze'],
 };
-const LACKS = {
-  c_air: 'tanks, artillery, strike drones and medics', c_armor: 'jets, drones, snipers and rocket launchers', c_ops: 'tanks, IFVs, howitzers, fighters, medics and engineers',
-  m_tank: 'all aircraft, robots and hackers', m_arty: 'jets, helicopters and robots', m_air: 'battle tanks, artillery and hackers',
-  a_swarm: 'Technicals, rocket trucks, Scuds and saboteurs', a_demo: 'drones, medics, saboteurs and snipers', a_ghost: 'tanks, drones, mortars and medics',
-  b_armour: 'jets, drones and scout cars', b_air: 'tanks, Jackals, artillery and snipers', b_sf: 'tanks, IFVs, Apaches and jets',
-  r_tank: 'jets, attack drones and rocket launchers', r_arty: 'helicopters, stealth jets and heavy armor', r_vdv: 'tanks and artillery',
-  k_arty: 'jets, suicide drones and modern tanks', k_storm: 'heavy guns, strike drones and modern tanks', k_missile: 'howitzers, mortars and suicide drones',
+/* What nobody else in the game can do, and the one big thing given up for it. An ability on the power bar names its
+   `power`; the rest is read by rust/src/sim/edges. `lacks` finishes the sentence "Goes without ...". */
+const EDGE = {
+  c_air: { id: 'tanker', power: 'tanker', name: 'Tanker', desc: 'A KC-46 circles where you want it. Aircraft near it rearm and mend in the air and never have to go home.', lacks: 'tanks and artillery' },
+  c_armor: { id: 'thunder', power: 'thunder', name: 'Thunder Run', desc: 'Every tank and IFV around the spot charges: much faster, quicker on the trigger and harder to stop.', lacks: 'artillery, jets and drones' },
+  c_ops: { id: 'raid', power: 'nightraid', name: 'Night Raid', desc: 'Delta drops into the enemy base at night, takes the commander and is flown out again.', lacks: 'tanks, IFVs, howitzers and fighters' },
+  m_tank: { id: 'twin', name: 'Twin Line', desc: 'Every tank you order rolls out as two.', n: 2, tag: 'tank', lacks: 'everything that flies' },
+  m_arty: { id: 'tot', power: 'tot', name: 'Time on Target', desc: 'Every gun and launcher in reach fires at one spot, and all of it lands in the same second.', lacks: 'tanks, jets and helicopters' },
+  m_air: { id: 'wing', name: 'Wing Swarm', desc: 'Z-10s in a fight drop pairs of attack drones that go for whatever they are fighting.', from: 'm_hind', unit: 'm_micro', n: 2, every: 15, lacks: 'tanks and artillery' },
+  a_swarm: { id: 'hive', name: 'Every House a Hive', desc: 'Every house your fighters hold sends out attack drones at whatever comes near.', unit: 'a_hornet', every: 12, r: 45, most: 2, lacks: 'tanks, Technicals, rocket trucks and Scuds' },
+  a_demo: { id: 'bomb', name: 'Everything Is a Bomb', desc: 'Your vehicles and buildings blow up when they are destroyed, or the moment you say so.', veh: [130, 5.5], bld: [260, 10], fuse: 2, order: 2, lacks: 'tunnels, drones and medics' },
+  a_ghost: { id: 'carjack', name: 'Carjack', desc: 'Your fighters climb into crippled enemy vehicles and drive them away. They are yours for good.', under: .35, r: 6, secs: 2.5, lacks: 'gun nests, bunkers and tanks of your own' },
+  b_armour: { id: 'regiment', name: 'Back to the Regiment', desc: 'A lost tank or IFV comes back once, repaired and with its rank.', tags: ['tank', 'ifv'], secs: 40, lacks: 'jets and drones' },
+  b_air: { id: 'cabrank', name: 'Cab Rank', desc: 'Jets circle over your troops and hit whatever they are fighting, without being told.', r: 40, lacks: 'tanks and artillery' },
+  b_sf: { id: 'eyes', name: 'Eyes On', desc: 'Soldiers point a laser at a target, and a missile comes for it. Nobody sees who called.', r: 34, secs: 4, cd: 40, dmg: 320, bld: 620, lacks: 'tanks, IFVs, Apaches and jets' },
+  r_tank: { id: 'roller', name: 'Steamroller', desc: 'Tanks drive straight over walls, soldiers and light vehicles, and ram through defenses.', tag: 'tank', lacks: 'artillery, jets and attack drones' },
+  r_arty: { id: 'scorch', name: 'Scorched Earth', desc: 'The ground burns where your shells land, and nobody can stay there.', secs: 9, dps: 16, lacks: 'helicopters, stealth jets and heavy tanks' },
+  r_vdv: { id: 'jump', name: 'Everything Jumps', desc: 'Everything you train comes down by parachute at the rally point, wherever you can see.', secs: 6, lacks: 'tanks and artillery' },
+  k_arty: { id: 'dugin', name: 'Into the Mountain', desc: 'Guns dig in: aircraft cannot find them, shells hardly hurt them, and they reach farther.', secs: 6, out: 4, take: .3, range: 1.2, near: 12, lacks: 'everything that flies' },
+  k_storm: { id: 'dig', name: 'Tunnel Anywhere', desc: 'Storm Corps digs a way out of the tunnels where it stands, even in the enemy base.', secs: 10, cost: 400, most: 3, lacks: 'heavy guns, strike drones and modern tanks' },
+  k_missile: { id: 'shells', name: 'Shell Game', desc: 'Nobody sees your launchers until they fire. Then they drive off and leave a dummy behind.', show: 6, near: 12, dummy: 20, lacks: 'howitzers, mortars and suicide drones' },
 };
-for (const g in WITHOUT) Object.assign(GENERALS[g], { without: WITHOUT[g], lacks: LACKS[g] });
+for (const g in EDGE) { const { lacks, ...edge } = EDGE[g]; Object.assign(GENERALS[g], { edge, lacks }); }
+for (const g in WITHOUT) GENERALS[g].without = WITHOUT[g];
 /* Where one of the powers does: the general's own card for it, with units of
    his list worth about the same. */
 const RAID = { tunnelraid: { desc: 'Eight riflemen and four RPG teams come up out of a tunnel at the target.', units: [['k_rifle', 8], ['k_rpg', 4]] } };
 const CALLS = {
   m_air: { reserve: { desc: 'Five ZBL-08s and a PGL-625 arrive at your headquarters and attack-move to the target.', units: [['m_btr', 5], ['m_tunguska', 1]] } },
-  r_tank: { shturmwave: { name: 'Motor Rifle Wave', desc: 'Eight motor riflemen and two Kornet teams muster at your headquarters and attack-move to the target.', units: [['r_motor', 8], ['r_kornet', 2]] } },
+  m_arty: { recon: { name: 'Yaogan Pass', desc: 'A radar satellite passes over: a large area is revealed for 25 seconds, and enemy buildings in it are marked for 30.' } },
+  r_tank: { gunships: { name: 'Alligator Flight', desc: 'Three Ka-52s arrive at your headquarters and attack-move to the target.', units: [['r_ka52', 3]] }, shturmwave: { name: 'Motor Rifle Wave', desc: 'Eight motor riflemen and two Kornet teams muster at your headquarters and attack-move to the target.', units: [['r_motor', 8], ['r_kornet', 2]] } },
   r_vdv: { shturmwave: { name: 'Airborne Wave', desc: 'A BMD-4M and five motor riflemen muster at your headquarters and attack-move to the target.', units: [['r_bmd4', 1], ['r_motor', 5]] } },
+  a_demo: { convoy: { name: 'Martyr Convoy', desc: 'Four Technicals and two Breachers arrive at your headquarters and attack-move to the target.', units: [['a_technical', 4], ['a_breacher', 2]] } },
   k_arty: RAID, k_missile: RAID,
 };
 for (const g in CALLS) GENERALS[g].calls = CALLS[g];
@@ -717,11 +734,17 @@ POW.paveway = { ...POW.strike, name: 'Paveway Strike', desc: 'A pair of Typhoons
 POW.ukjam = { ...POW.ewjam, name: 'EW Regiment Jamming', desc: POW.ewjam.desc.replace('An electronic attack jet blinds', 'Army electronic warfare teams blind') };
 POW.chinook = { ...POW.airlift, name: 'Chinook Resupply', desc: 'An RAF Chinook delivers $1,500 to your headquarters.' };
 for (const k of ['strike', 'carpet', 'dronestrike', 'barrage', 'firestorm', 'scudstrike', 'tomahawk', 'dongfeng', 'mortars', 'ewjam', 'ukjam', 'paveway', 'harm', 'blackout', 'heist', 'stormshadow', 'brimstone', 'iskander', 'kalibr', 'hwasong', 'kn25salvo']) POW[k].mark = 1;
+/* On the bar from the first rank (`tier`): the ability a general is picked for */
+POW.tanker = { name: 'Tanker', desc: 'A KC-46 circles over the spot for 75 seconds. Your aircraft within 45 m rearm and mend in the air. It is big and slow: keep it away from air defenses.', cd: 140, r: 45, tier: 0, secs: 75 };
+POW.thunder = { name: 'Thunder Run', desc: 'For 14 seconds every tank and IFV of yours in the area drives 60% faster, fires 30% faster and takes 30% less damage.', cd: 110, r: 40, tier: 0, secs: 14, speed: 1.6, rof: 1.3, take: .7 };
+POW.tot = { name: 'Time on Target', desc: 'Every gun and launcher that can reach the spot fires a full salvo, loaded or not, and all of it lands in the same second.', cd: 100, r: 9, tier: 0, dmg: true };
+POW.rodong = { ...POW.scudstrike, name: 'Rodong Salvo', desc: 'Three ballistic missiles from launchers nobody has found fall on the target.' };
 POW.terror = { name: 'Panic Broadcast', desc: 'Pick an enemy building. It shuts down in a panic, and 8 seconds later its crew is gone and it is yours. Headquarters, airfields, superweapons and tunnels cannot be turned. The owner can still sell it in time.', cd: 200, r: 6, gate: 'intel', bld: 'intel', pick: 1 };
 for (const k in POW) { POW[k].id = k; if (POW[k].sw) POW[k].bld = POW[k].gate = 'super'; }
 POW.repair.init = 90; POW.ambush.init = 90;
 /* Every power is researched at a building before it can be used: [building role, cost, seconds]. */
 const RES = {
+  tanker: ['airfield', 800, 20], thunder: ['factory', 800, 20], tot: ['factory', 900, 20], rodong: ['tech', 2500, 45],
   recon: ['hq', 300, 15], strike: ['airfield', 1500, 30], carpet: ['tech', 2500, 45], airdrop: ['dropzone', 2000, 40], dronestrike: ['airfield', 1200, 30], nightraid: ['airfield', 2000, 40],
   tomahawk: ['tech', 2000, 40], ewjam: ['relay', 1200, 30], harm: ['relay', 1400, 30], decoysalvo: ['market', 700, 20], airlift: ['dropzone', 1000, 30],
   repair: ['depot', 600, 20], barrage: ['tech', 1600, 35], firestorm: ['tech', 2500, 45], reserve: ['depot', 2000, 40], gunships: ['airfield', 2000, 40],

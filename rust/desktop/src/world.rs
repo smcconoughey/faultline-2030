@@ -3119,6 +3119,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             Mode::Guard => (30.0, theme::sig(0x66ff99)),
             Mode::Sweep => (14.0, theme::GOLD),
             Mode::RopeDown => (4.0, theme::sig(0x66ff99)),
+            Mode::Edge => (3.0, theme::GOLD),
             Mode::Clear => (faultline_core::sim::clearing::CLEAR_RADIUS as f32 / 1000.0, theme::hex(0xc8a060)),
             Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
             _ => (0.0, Color32::WHITE),
@@ -3858,6 +3859,22 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
         }
         Mode::RopeDown => {
             crate::ops::rope_down(m, units, milli(x), milli(z));
+            m.mode = None;
+        }
+        Mode::Edge => {
+            let g = m.game();
+            let Some(b) = g.edge_button(m.me, &units) else {
+                m.mode = None;
+                return;
+            };
+            let target = target.filter(|t| is_enemy(m, *t));
+            if target.is_none() {
+                m.msg("Choose an enemy.", crate::MsgKind::Warn, None);
+                return;
+            }
+            if m.submit(Command::Edge { ids: b.ids, at: Some((milli(x), milli(z))), target, on: true }) {
+                m.ping(milli(x), milli(z), theme::GOLD);
+            }
             m.mode = None;
         }
         Mode::Sweep => {

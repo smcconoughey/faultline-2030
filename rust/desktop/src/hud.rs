@@ -802,6 +802,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Guard => ("Guard area".into(), "click where"),
             Mode::Sweep => ("Sweep for mines".into(), "click an area"),
             Mode::RopeDown => ("Rope down".into(), "click where, or press the button again for right here"),
+            Mode::Edge => (cat::general(&m.me_player().general).and_then(cat::edge).map_or("", |e| e.0).to_owned(), "click an enemy"),
             Mode::Mission(doc) => (format!("{} zone", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")), "click where"),
             Mode::AttackMove => ("Attack move".into(), "click the destination"),
             Mode::FireAt => ("Force attack".into(), "click ground, a bridge or a building"),
@@ -952,7 +953,8 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     // The name tells what the general is good at and goes without.
     let mut gen_tip = rank_tip.clone();
     if let Some(g) = gen.filter(|_| m.game().lean(m.me)) {
-        gen_tip.desc = format!("{} {} {}", cat::s(g, "desc"), cat::gap_line(g).unwrap_or_default(), gen_tip.desc);
+        let edge = cat::edge(g).map_or(String::new(), |(n, d)| format!("{n}: {d}\n"));
+        gen_tip.desc = format!("{edge}{} {} {}", cat::s(g, "desc"), cat::gap_line(g).unwrap_or_default(), gen_tip.desc);
     }
     all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Semi, 10.5), acc)], tip: gen_tip });
     all.push(Gauge { id: "rank", keep: 4, label: None, bar: None, text: vec![txt(&format!("Rank {}", pl.rank), font(W::Semi, 11.0), theme::tx())], tip: rank_tip });
@@ -1687,6 +1689,12 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                     press(m, &b, false);
                 }
             }
+            Action::Edge => {
+                if let Some(b) = buttons.iter().find(|b| b.icon == Some("edge")).cloned() {
+                    crate::audio::play(crate::audio::Sfx::Click);
+                    press(m, &b, false);
+                }
+            }
             Action::AttackMove | Action::ForceAttack | Action::Guard | Action::Stop => {
                 let units = world::own_units(m);
                 let g = m.game();
@@ -2179,6 +2187,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     Act::Cmd(Command::Unload { carrier: b.id, one: None }),
                 ));
             }
+            out.extend(edge_button(m, g, me, &[b]));
         }
         return out;
     }
@@ -2488,7 +2497,30 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         b.on = on;
         out.push(b);
     }
+    out.extend(edge_button(m, g, me, &units));
     out
+}
+
+/// What only this general's units can do (`sim/edges.rs`).
+fn edge_button(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity]) -> Option<Btn> {
+    let ids: Vec<EntityId> = units.iter().map(|e| e.id).collect();
+    let e = g.edge_button(me, &ids)?;
+    let (name, desc) = cat::general(&g.players[me].general).and_then(cat::edge)?;
+    let tip = Tip {
+        title: name.into(),
+        cls: [e.state.clone(), keys::hint(Action::Edge)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
+        desc: desc.into(),
+        req: e.why.into(),
+        ..Default::default()
+    };
+    let act = if e.aim { Act::Mode(Mode::Edge) } else { Act::Cmd(Command::Edge { ids: e.ids, at: None, target: None, on: !e.on }) };
+    let mut b = Btn::txt("edge", name, tip, act);
+    b.key = keys::cap(Action::Edge);
+    b.sub = Some(e.state).filter(|s| !s.is_empty());
+    b.off = !e.why.is_empty();
+    b.on = e.on || m.mode == Some(Mode::Edge);
+    b.own = true;
+    Some(b)
 }
 
 /* ---------- bottom bar ---------- */
@@ -2518,6 +2550,7 @@ fn places(buttons: &[Btn], room: Option<usize>) -> (usize, Vec<(usize, usize)>) 
         "unload" => Some((0, 4)),
         "autotroops" if !buttons.iter().any(|b| b.icon == Some("gather")) => Some((0, 5)),
         "gather" => Some((0, 5)),
+        "edge" => Some((1, 3)),
         "recruit" => Some((1, 0)),
         "spot" | "sabotage" => Some((1, 1)),
         "disguise" => Some((1, 2)),

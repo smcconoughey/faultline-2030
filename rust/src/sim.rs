@@ -51,6 +51,7 @@ mod weapons;
 mod leash;
 mod shift;
 pub mod autoload;
+pub mod edges;
 mod wingmen;
 pub mod covert;
 mod airships;
@@ -1177,6 +1178,17 @@ pub enum Command {
     UnloadAt { ids: Vec<EntityId>, x: i32, z: i32 },
     /// Carriers that load idle soldiers and set them down under fire by themselves.
     AutoTroops { ids: Vec<EntityId>, on: bool },
+    /// What only these units' general can do (`edges.rs`): at a place, against
+    /// a target, or switched on and off, whichever the ability wants.
+    Edge {
+        ids: Vec<EntityId>,
+        #[serde(default)]
+        at: Option<(i32, i32)>,
+        #[serde(default)]
+        target: Option<EntityId>,
+        #[serde(default)]
+        on: bool,
+    },
     /// Where a building's new units gather.
     Rally {
         building: EntityId,
@@ -1482,6 +1494,9 @@ pub struct Game {
     /// Night raids under way (see `raid.rs`).
     #[serde(default)]
     pub raids: Vec<raid::Raid>,
+    /// What the generals' own abilities keep track of (see `edges.rs`).
+    #[serde(default)]
+    pub edges: edges::Edges,
     next_id: EntityId,
 }
 
@@ -1937,6 +1952,7 @@ impl Game {
             pads: BTreeMap::new(),
             lifts: Vec::new(),
             raids: Vec::new(),
+            edges: edges::Edges::default(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -2396,6 +2412,7 @@ impl Game {
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::UnloadAt { ids, x, z } => self.unload_at(owner, &ids, x, z),
             Command::AutoTroops { ids, on } => self.auto_troops(owner, &ids, on),
+            Command::Edge { ids, at, target, on } => self.order_edge(owner, &ids, at, target, on),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
@@ -2462,6 +2479,7 @@ impl Game {
                     | Command::Unload { .. }
                     | Command::UnloadAt { .. }
                     | Command::AutoTroops { .. }
+                    | Command::Edge { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
@@ -3719,6 +3737,7 @@ impl Game {
             self.update_shift();
             self.update_autoload();
             self.update_limp();
+            self.update_edges();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -5314,7 +5333,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 15;
+        const EDITION: u64 = 16;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5471,6 +5490,9 @@ impl Game {
         }
         for r in &self.raids {
             mix_text(&mut h, &format!("{r:?}"));
+        }
+        if self.edges != edges::Edges::default() {
+            mix_text(&mut h, &format!("{:?}", self.edges));
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);

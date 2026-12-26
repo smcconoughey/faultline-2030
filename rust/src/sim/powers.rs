@@ -349,7 +349,12 @@ impl Game {
             .into_iter()
             .flatten()
             .enumerate()
-            .filter_map(|(i, v)| Some((v.as_str()?.to_owned(), i as u8)))
+            .filter_map(|(i, v)| {
+                let id = v.as_str()?;
+                // What a general is picked for is there from the first rank.
+                let tier = c.power(id).and_then(|p| p["tier"].as_u64()).map_or(i as u8, |t| t as u8);
+                Some((id.to_owned(), tier))
+            })
             .collect();
         ids.extend(
             if self.no_openings { c.whole_force(faction.key(), general) } else { c.force(faction.key(), general) }

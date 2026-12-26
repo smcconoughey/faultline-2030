@@ -198,6 +198,8 @@ pub enum Mode {
     Sweep,
     /// Helicopters with ropes: pick where the men go down.
     RopeDown,
+    /// The general's own ability, where it wants an enemy or a place.
+    Edge,
     Mission(String),
     Power(String),
     /// Recruiters: pick a civilian to win over.
