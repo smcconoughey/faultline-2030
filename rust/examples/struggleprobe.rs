@@ -517,6 +517,11 @@ fn main() {
     let mut whole: BTreeMap<EntityId, i32> = BTreeMap::new();
     let mut slow: Vec<(f64, u64, f64, usize, f64)> = Vec::new();
     let sent = std::env::var("SENT").is_ok();
+    // What people hold away from home at 8:00: when it was lost, when it was
+    // first fought for, both by 15:00. And how near to their headquarters bots'
+    // parties for sites came.
+    let mut outer: BTreeMap<(usize, u32), (P, Option<f64>, Option<f64>)> = BTreeMap::new();
+    let mut strayed: BTreeMap<EntityId, (f64, f64, usize, usize)> = BTreeMap::new();
     // Whose turn it is with whom, every ten seconds from minute five.
     let turns = std::env::var("TURNS").is_ok();
     if turns {
@@ -571,6 +576,43 @@ fn main() {
         }
         let t3 = cpu();
         g.step();
+        if g.tick % 30 == 0 && !humans.is_empty() {
+            let now = g.tick as f64 / 1800.0;
+            let home: BTreeMap<usize, P> = humans.keys().filter(|&&q| !g.players[q].defeated).filter_map(|&q| Some((q, g.entities.values().find(|e| e.owner == q && role(e) == "hq").map(at)?))).collect();
+            if g.tick == 14400 {
+                for o in &g.objectives {
+                    let p = (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0);
+                    if let Some(q) = o.owner.filter(|q| home.get(q).is_some_and(|h| gap(*h, p) > 80.0)) {
+                        outer.insert((q, o.id), (p, None, None));
+                    }
+                }
+            }
+            if now <= 15.0 {
+                for ((q, id), h) in outer.iter_mut().filter(|h| h.1 .1.is_none()) {
+                    let there: i64 = g.entities.values().filter(|e| fights(e) && e.owner < g.players.len() && g.players[e.owner].team != g.players[*q].team && gap(at(e), h.0) < 35.0).map(cost).sum();
+                    if h.2.is_none() && there >= 500 {
+                        h.2 = Some(now);
+                    }
+                    if g.objectives.iter().find(|o| o.id == *id).is_some_and(|o| o.owner != Some(*q)) {
+                        h.1 = Some(now);
+                    }
+                }
+            }
+            if (5.0..20.0).contains(&now) {
+                for (&b, m) in &g.bots {
+                    for (id, _) in m.stance.iter().filter(|s| *s.1 == Stance::Ground) {
+                        let Some(e) = g.entities.get(id) else { continue };
+                        for (&q, &h) in home.iter().filter(|h| g.players[*h.0].team != g.players[b].team) {
+                            let d = gap(at(e), h);
+                            let s = strayed.entry(*id).or_insert((f64::MAX, now, b, q));
+                            if d < s.0 {
+                                *s = (d, now, b, q);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if let Some((_, f)) = save.as_ref().filter(|s| g.tick % 1800 == 0 && s.0.contains(&(g.tick / 1800))) {
             std::fs::write(format!("{f}.{}", g.tick / 1800), serde_json::to_vec(&g).unwrap()).unwrap();
         }
@@ -929,6 +971,13 @@ fn main() {
     let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
     println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0} at tick {worst_at}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
     println!("  sites between the bases changed hands {swaps} times from 4 to 12 min");
+    for ((q, id), (_, gone, fought)) in &outer {
+        let when = |t: &Option<f64>| t.map_or("-".into(), |t| format!("{t:.1}"));
+        println!("  outlying site {id} of {q} at 8:00: lost {}, enemies there {}", when(gone), when(fought));
+    }
+    let mut near: Vec<_> = strayed.values().filter(|s| s.0 < 80.0).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("  parties for sites near people's headquarters: {} under 45 m, {} under 80 m of {}{}", near.iter().filter(|s| s.0 < 45.0).count(), near.len(), strayed.len(), near.iter().take(6).map(|s| format!(", {:.0} m from {}'s at {:.1}", s.0, s.3, s.1)).collect::<String>());
     for (i, f) in felled.iter().enumerate().filter(|f| !f.1.is_empty()) {
         let mut l: Vec<_> = f.iter().collect();
         l.sort_by_key(|k| -k.1);
