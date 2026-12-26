@@ -69,10 +69,10 @@ const AERIAL = {
 /* flags painted on doors and sides: [z share, y share, width] */
 const DOOR = { k_hs17: [.25, .47, .62], c_himars: [.6, .28, .34], c_avenger: [-.17, .28, .36], b_archer: [.42, .4, .5], b_ajax: [-.2, .255, .46], b_mlrs: [.72, .6, .44], b_stormer: [-.5, .5, .4], b_dragonfire: [.72, .55, .46], m_truck: [.7, .6, .46], m_smerch: [.6, .33, .46], m_phl: [.6, .33, .46], m_msta: [-.5, .5, .46], m_btr: [-.5, .55, .42], r_kamaz: [.7, .6, .46], r_btr: [-.55, .55, .42], r_msta: [-.5, .5, .46], r_tornado: [.74, .6, .46], r_krasukha: [.74, .6, .46], k_koksan: [-.4, .5, .46], k_truck: [.7, .6, .46] };
 /* big transports wear the flag on the fin */
-const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7, r_atlant: .8 };
+const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7, c_tanker: .7, r_atlant: .8 };
 
 /* where the mark goes on a helicopter's side when the usual spot is no good, or on a big aircraft that wears one there: [z share, y share, bend allowed, search, largest radius] */
-const SIDE = { c_chinook: [.486, .396, .2, .015, .19], k_md500: [.555, .46, .7, .015], r_ka52: [.42, .4, .7, .02], m_kj500: [.388, .22, .8, .012], r_atlant: [.39, .74, .6, .02, .56] };
+const SIDE = { c_chinook: [.486, .396, .2, .015, .19], k_md500: [.555, .46, .7, .015], r_ka52: [.42, .4, .7, .02], m_kj500: [.388, .22, .8, .012], c_tanker: [.375, .27, .3, .02, .3], r_atlant: [.39, .74, .6, .02, .56] };
 
 /* wing marks that need another spot or size: [span share, largest radius as a share of the half-span] */
 const WING = { c_f35: [.67, .085], c_f47: [.5, .08], b_f35b: [.66, .125] };
