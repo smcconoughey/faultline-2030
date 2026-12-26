@@ -1347,11 +1347,11 @@ impl Game {
                     self.later(start + f64::from(i) * gap + 1.1, e);
                 }
             }
-            "scudstrike" | "tomahawk" | "dongfeng" | "hgv" | "stormshadow" | "kalibr" | "iskander"
+            "scudstrike" | "rodong" | "tomahawk" | "dongfeng" | "hgv" | "stormshadow" | "kalibr" | "iskander"
             | "hwasong" | "oreshnik" | "stormsalvo" | "hwasongsalvo" => {
                 // (count, base offset, random offset, delay gap, flight, dmg, radius, burn)
                 let (n, base, rnd, gap, flight, dmg, br, burn) = match id {
-                    "scudstrike" => (3, 3.0, 5.0, 0.8, 5.0, 520, 9.0, None),
+                    "scudstrike" | "rodong" => (3, 3.0, 5.0, 0.8, 5.0, 520, 9.0, None),
                     "tomahawk" => (4, 2.0, 6.0, 0.45, 3.2, 340, 6.0, None),
                     "dongfeng" => (2, 3.0, 4.0, 1.1, 5.0, 750, 10.0, None),
                     "stormshadow" => (3, 2.0, 5.0, 0.5, 3.4, 380, 6.0, None),

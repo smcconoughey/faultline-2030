@@ -4281,6 +4281,7 @@ impl Game {
                             }
                             move_unit(entity, mx, mz, terrain, &blocked);
                         } else if rolled[entity.owner].is_some()
+                            && !entity.tac.lock
                             && edges::armor::rolls_on(entity, other)
                             && terrain.is_some_and(|t| ground_line_clear(t, blocked, path_clearance(entity), entity.x, entity.z, other.x, other.z, commandos::foot_of(entity)))
                         {
