@@ -2311,7 +2311,9 @@ impl Game {
                 // Done what it came for.
                 beaten |= edge && a.call.is_none() && self.trucks_safe(foe);
                 let score = (self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0) - a.sent_score) as f64;
-                beaten |= limited && (a.broke >= if edge { 1 + u32::from(sharp) } else { 5 } || score > (a.launch_value * if edge { 0.7 } else { 0.5 }).max(if edge { 1500.0 } else { 5000.0 }));
+                // With nobody left to stop them at a person's, not before something is broken.
+                let open = self.players[foe].bot.is_none() && a.broke == 0 && theirs < ours * 0.3;
+                beaten |= limited && (a.broke >= if edge { 1 + u32::from(sharp) } else { 5 } || !open && score > (a.launch_value * if edge { 0.7 } else { 0.5 }).max(if edge { 1500.0 } else { 5000.0 }));
             }
             let back: Vec<EntityId> = attackers
                 .iter()
