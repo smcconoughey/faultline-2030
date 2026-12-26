@@ -119,7 +119,7 @@ fn body(e: &Entity) -> i32 {
     (unit_def(e).and_then(|d| d["r"].as_f64()).unwrap_or(1.5) * 1000.0) as i32
 }
 
-fn halt(e: &mut Entity, order: Order, resume: Option<Order>) {
+pub(super) fn halt(e: &mut Entity, order: Order, resume: Option<Order>) {
     e.order = order;
     e.resume = resume;
     e.path.clear();
