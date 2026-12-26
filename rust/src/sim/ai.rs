@@ -2077,7 +2077,10 @@ impl Game {
         } else if !attackers.is_empty() || t - a.muster > 60.0 || a.prey != a.foe && a.foe.is_none_or(|q| self.players[q].bot.is_none()) {
             a.muster = 0.0;
         }
-        let call = if attackers.is_empty() { self.bot_call(owner, level, a, &homes, start, defence_value * 0.85, t) } else { None };
+        let call = self.bot_call(owner, level, a, &homes, start, defence_value * 0.85, t);
+        // Nothing follows those who are out while a person is waiting.
+        let waiting = !attackers.is_empty() && call.is_some_and(|c| c.2 >= 0.0);
+        let call = call.filter(|_| attackers.is_empty());
         let foe = call.filter(|c| c.2 >= 0.0).map_or(a.foe.unwrap_or(foe), |c| c.0);
         let ending = a.prey == Some(foe);
         a.calling = call.is_some();
@@ -2136,14 +2139,16 @@ impl Game {
                 small = aim.is_some();
             }
         }
-        let go = if small {
+        let go = if waiting && !ending {
+            false
+        } else if small {
             true
-        } else if let Some((_, most, over)) = call {
+        } else if let Some((_, most, over, fair)) = call {
             // Decided here by what stands there: enough of us for the base, or
             // after a while of waiting something weaker further out.
             trim(&mut strike, most);
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-            let enough = force > most * 0.8;
+            let enough = force > fair * 0.8;
             if over >= 0.0 {
                 aim = self.soft_spot(foe, gather, (!enough).then_some(force));
             }

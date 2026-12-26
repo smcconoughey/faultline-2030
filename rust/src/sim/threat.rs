@@ -220,13 +220,13 @@ impl Game {
     /// Whose turn it is to visit a person's base, and how strong at most: until
     /// the finish somebody comes every two minutes or so, with less than what
     /// stands there to meet him, a little more each time. The nearest goes, the
-    /// next one if he can't. Then how long it has been due.
-    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, able: f64, t: f64) -> Option<(usize, f64, f64)> {
+    /// next one if he can't. Then how long it has been due, and what will do.
+    pub(super) fn bot_call(&self, owner: usize, level: u8, a: &BotMemory, homes: &BTreeMap<usize, P>, start: P, able: f64, t: f64) -> Option<(usize, f64, f64, f64)> {
         if level < 2 || t > turns(level) {
             return None;
         }
         let sec = |tick: u64| tick as f64 / f64::from(TICKS_PER_SECOND);
-        let mut best: Option<(usize, f64, f64)> = None;
+        let mut best: Option<(usize, f64, f64, f64)> = None;
         for (&q, &home) in homes.iter().filter(|h| self.players[*h.0].bot.is_none()) {
             let p = &self.players[q];
             let others = || self.bots.iter().filter(|&(&o, _)| o != owner && self.players[o].team != p.team && !self.players[o].defeated && self.players[o].bot.is_some_and(|l| l >= 2));
@@ -257,10 +257,11 @@ impl Game {
                 }
             }
             let share = (0.7 + 0.07 * f64::from(p.calls)).min(0.9);
-            let most = ((there + guns * 0.3).max(whole * 0.6) * share).max(1100.0).max(self.visit_most(q, level, t).unwrap_or(0.0));
+            let fair = ((there + guns * 0.3).max(whole * 0.6) * share).max(if t < 720.0 { 1100.0 } else { 3000.0 });
+            let most = self.visit_most(q, level, t).unwrap_or(fair);
             // Too weak for it, and not for want of a minute: somebody else, later.
-            if over < 60.0 || able > most * 0.5 {
-                best = Some((q, most, over));
+            if over < 60.0 || able > fair * 0.5 {
+                best = Some((q, most, over, fair.min(most)));
             }
         }
         best
