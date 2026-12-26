@@ -968,7 +968,7 @@ impl Game {
         let mine: Vec<Seen> = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !super::edges::fires::is_dummy(e))
             .filter_map(Seen::new)
             .collect();
         a.stance.retain(|id, _| self.entities.contains_key(id));
@@ -3414,6 +3414,7 @@ const DAMAGE_POWERS: &[&str] = &[
     "hwasong",
     "hwasongsalvo",
     "kn25salvo",
+    "tot",
 ];
 
 /// Powers that put troops down at the target.
@@ -3684,6 +3685,8 @@ impl Game {
                     a.chain = Some((p.0, p.1, t + 10.0));
                     a.power_at = t + 2.5;
                 }
+            } else if id == "tot" {
+                at = self.bot_tot(owner, enemies);
             } else if id == "heist" {
                 at = self
                     .entities

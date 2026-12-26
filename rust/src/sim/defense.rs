@@ -162,8 +162,9 @@ impl Game {
             if let Some(s) = self.entities.get_mut(&sid) {
                 s.cb_until = tick + 5 * tps;
             }
+            let fix = self.radar_fix(sid);
             for team in teams {
-                let until = tick + 15 * tps;
+                let until = tick + fix * tps;
                 self.reveals.push(Reveal {
                     team,
                     x: sx,

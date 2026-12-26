@@ -467,7 +467,7 @@ impl Game {
                 hx: 0,
                 hz: 0,
                 owner: e.owner,
-                anchored: e.dig.stage() > super::DigStage::None,
+                anchored: e.dig.stage() > super::DigStage::None || edges::fires::planted(e),
                 near_goal: goal(&e.order).is_some_and(|(gx, gz)| {
                     let r = radius(e) + 6000;
                     (i64::from(gx - e.x)).pow(2) + (i64::from(gz - e.z)).pow(2) < r * r

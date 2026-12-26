@@ -188,6 +188,9 @@ impl Game {
                 round: 0,
             });
             self.ground_burst(&shooter, (x, z), damage, hit_by);
+            if super::edges::fires::is_arty(&shooter) {
+                self.scorch(shooter.owner, (x, z), shooter.spec.splash_milli);
+            }
         }
     }
 
