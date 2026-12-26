@@ -452,9 +452,9 @@ fn plane() -> Mesh {
         for k in 0..4 { let (s, c) = (k as f32 * FRAC_PI_2 + 0.3).sin_cos(); beam(&mut n, v(0.0, 1.75, 0.0), v(c * 1.7, 1.3 - 0.5 * (k % 2) as f32, s * 1.7), 0.2, 0x2a2c2c); }
         m.put(n, Quat::from_rotation_z(-FRAC_PI_2 + tilt), at);
     };
-    wing(&mut front, v(1.6, 3.5, 1.2), v(0.9, 3.0, 9.4), 3.4, 1.9, skin);
-    engine(&mut front, v(2.6, 2.9, 4.6), -0.25);
-    m.put(front, Quat::from_rotation_y(0.12) * Quat::from_rotation_z(-0.07) * Quat::from_rotation_x(0.12), v(1.6, -0.55, 0.4));
+    wing(&mut front, v(1.6, 3.5, 1.2), v(1.1, 3.15, 5.6), 3.4, 2.5, skin);
+    engine(&mut front, v(2.6, 2.9, 3.9), -0.25);
+    m.put(front, Quat::from_rotation_y(0.12) * Quat::from_rotation_z(-0.07) * Quat::from_rotation_x(0.12), v(-2.4, -0.55, 1.2));
     // The tail, slewed round and fallen on its side a little.
     let mut tail = Mesh::default();
     body(&mut tail, &[[2.6, 1.8, 1.9, 1.9], [0.0, 1.85, 1.85, 1.85], [-3.0, 2.25, 1.35, 1.4], [-5.6, 2.75, 0.65, 0.75], [-6.6, 2.95, 0.2, 0.3]], [true, false]);
@@ -462,16 +462,16 @@ fn plane() -> Mesh {
     for g in [-1.0f32, 1.0] {
         let f = fin.map(|p| p + v(0.0, 0.0, 0.11 * g));
         if g > 0.0 { tail.quad(f[3], f[2], f[1], f[0], stripe, 170, 40, 0, WORN) } else { tail.quad(f[0], f[1], f[2], f[3], stripe, 170, 40, 0, WORN) }
-        wing(&mut tail, v(-5.2, 3.0, g * 0.3), v(-5.9, 3.1, g * 3.9), 1.9, 1.1, skin);
+        wing(&mut tail, v(-5.2, 3.0, g * 0.3), v(-5.8, 3.1, g * if g > 0.0 { 3.2 } else { 1.7 }), 1.9, 1.25, skin);
     }
     for w in [(0, 3), (3, 2), (2, 1)] { beam(&mut tail, fin[w.0], fin[w.1], 0.24, skin); }
-    m.put(tail, Quat::from_rotation_y(-0.62) * Quat::from_rotation_x(-0.2), v(-5.2, -0.45, -1.0));
+    m.put(tail, Quat::from_rotation_y(2.86) * Quat::from_rotation_x(-0.2), v(-0.9, -0.45, -4.1));
     // The other wing on the ground, crates out of the hold.
     let mut lost = Mesh::default();
-    wing(&mut lost, v(0.0, 0.0, 0.0), v(-0.7, 0.1, 7.6), 3.3, 1.9, skin);
+    wing(&mut lost, v(0.0, 0.0, 0.0), v(-0.5, 0.1, 6.2), 3.0, 1.9, skin);
     engine(&mut lost, v(1.0, 0.1, 3.0), 0.1);
-    m.put(lost, Quat::from_rotation_y(2.5) * Quat::from_rotation_z(0.05), v(2.0, 0.42, -2.6));
-    for (k, (x, z)) in [(-2.6f32, 1.6f32), (-3.4, 2.8), (-1.6, 3.4), (-3.1, 0.2), (-4.6, 3.9)].into_iter().enumerate() {
+    m.put(lost, Quat::from_rotation_y(0.16) * Quat::from_rotation_z(0.05), v(-5.0, 0.42, 0.2));
+    for (k, (x, z)) in [(-2.3f32, 4.9f32), (-3.2, 3.9), (-0.9, 5.6), (-2.9, -1.4), (-1.9, 6.0)].into_iter().enumerate() {
         m.cube(v(x, 0.35, z), v(1.1, 0.9, 0.9), k as f32 * 1.3, 0.1, if k % 2 == 0 { 0x8a6f48 } else { 0x5f6a4c }, 230, 0, 0, WOOD);
     }
     m

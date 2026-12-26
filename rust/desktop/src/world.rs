@@ -1235,6 +1235,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 push_model(&mut draws, &models.list[mi], b.base, inst, |n| b.part(n));
             }
         }
+        if let Some(mi) = models.get("mark:rotor") {
+            for &(at, yaw, turn) in &m.world.rotors {
+                let base = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_z(turn + time * 1.1), at);
+                push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
+            }
+        }
+        // Steam, thinner up close so that it never hangs before the eye.
+        let near = ((m.cam.dist - 55.0) / 40.0).clamp(0.0, 1.0);
+        for (k, &at) in m.world.vents.iter().enumerate().filter(|_| near > 0.0) {
+            m.world.fx.chimney(at, 6.0, 9.0, 0.9, 0.26 * near, (k as f32 * 0.37).fract());
+        }
         if m.world.city.awake() && !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
             // Only what this viewer sees or knows of moves or stops anybody.
@@ -1259,17 +1270,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
             let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
-            if let Some(mi) = models.get("mark:rotor") {
-                for &(at, yaw, turn) in &m.world.rotors {
-                    let base = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_z(turn + time * 1.1), at);
-                    push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
-                }
-            }
-            // Steam, thinner up close so that it never hangs before the eye.
-            let near = ((m.cam.dist - 55.0) / 40.0).clamp(0.0, 1.0);
-            for (k, &at) in m.world.vents.iter().enumerate().filter(|_| near > 0.0) {
-                m.world.fx.chimney(at, 6.0, 9.0, 0.9, 0.26 * near, (k as f32 * 0.37).fract());
-            }
             for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };
