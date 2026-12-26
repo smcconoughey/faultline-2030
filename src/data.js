@@ -451,7 +451,7 @@ const EDGE = {
   c_ops: { id: 'raid', power: 'nightraid', name: 'Night Raid', desc: 'Delta drops into the enemy base at night, takes the commander and is flown out again.', lacks: 'tanks, IFVs, howitzers and fighters' },
   m_tank: { id: 'twin', name: 'Twin Line', desc: 'Every tank you order rolls out as two.', n: 2, tag: 'tank', lacks: 'everything that flies' },
   m_arty: { id: 'tot', power: 'tot', name: 'Time on Target', desc: 'Every gun and launcher in reach fires at one spot, and all of it lands in the same second.', lacks: 'tanks, jets and helicopters' },
-  m_air: { id: 'wing', name: 'Wing Swarm', desc: 'Z-10s in a fight drop pairs of attack drones that go for whatever they are fighting.', from: 'm_hind', unit: 'm_micro', n: 2, every: 15, lacks: 'tanks and artillery' },
+  m_air: { id: 'wing', name: 'Wing Swarm', desc: 'Z-10s in a fight drop pairs of attack drones that go for whatever they are fighting.', from: 'm_hind', unit: 'm_micro', n: 2, every: 10, army: { m_hind: 1.5 }, lacks: 'tanks and artillery' },
   a_swarm: { id: 'hive', name: 'Every House a Hive', desc: 'Every house your fighters hold sends out attack drones at whatever comes near.', unit: 'a_hornet', every: 12, r: 45, most: 2, lacks: 'tanks, Technicals, rocket trucks and Scuds' },
   a_demo: { id: 'bomb', name: 'Everything Is a Bomb', desc: 'Your vehicles and buildings blow up when they are destroyed, or the moment you say so.', veh: [130, 5.5], bld: [260, 10], fuse: 2, order: 2, lacks: 'tunnels, drones and medics' },
   a_ghost: { id: 'carjack', name: 'Carjack', desc: 'Your fighters climb into crippled enemy vehicles and drive them away. They are yours for good.', under: .35, r: 6, secs: 2.5, lacks: 'gun nests, bunkers and tanks of your own' },
