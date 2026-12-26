@@ -2080,7 +2080,7 @@ impl Game {
         let able = defence_value * 0.85 + attackers.iter().map(|e| e.cost()).sum::<f64>() * 0.5;
         let call = self.bot_call(owner, level, a, &homes, start, able, t);
         // Nothing follows those who are out while a person is waiting.
-        let waiting = !attackers.is_empty() && call.is_some_and(|c| c.2 >= 0.0);
+        let waiting = !attackers.is_empty() && call.is_some_and(|c| c.2 >= if a.prey.is_some() { 60.0 } else { 0.0 });
         let call = call.filter(|_| attackers.is_empty());
         let foe = call.filter(|c| c.2 >= 0.0).map_or(a.foe.unwrap_or(foe), |c| c.0);
         let ending = a.prey == Some(foe);
@@ -2140,7 +2140,7 @@ impl Game {
                 small = aim.is_some();
             }
         }
-        let go = if waiting && !ending {
+        let go = if waiting {
             false
         } else if small {
             true
@@ -2296,6 +2296,8 @@ impl Game {
                 let (ours, theirs) = self.bot_odds(team, &attackers);
                 let bad = [9.0, 1.7, 1.45, 1.4][usize::from(level.min(3))] * if late || a.call.is_some() { 1.4 } else { 1.0 };
                 beaten |= theirs > ours * bad && value < a.launch_value * 0.8 || theirs > ours * bad * 1.7;
+                // A handful that is left, or was dropped in, keeps nobody waiting.
+                beaten |= waiting && a.call.is_none() && value < 2500.0;
                 // Done what it came for.
                 beaten |= edge && a.call.is_none() && self.trucks_safe(foe);
                 let score = (self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0) - a.sent_score) as f64;
