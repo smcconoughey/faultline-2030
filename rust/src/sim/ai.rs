@@ -1201,6 +1201,13 @@ impl Game {
                     None => want = Some("power".into()),
                 }
             }
+            // The next supplies get a depot before the trucks need it.
+            let mut stock = None;
+            let moves_on = playbook::of(&self.players[owner].general).is_some_and(|b| b.moves_on());
+            if want.is_none() && moves_on && sharp && t > 150.0 && fits("depot") && !sites.iter().any(|s| s.role == "depot") {
+                stock = self.next_pile(owner, base, &homes.values().copied().collect::<Vec<_>>());
+                want = stock.map(|_| "depot".into());
+            }
             // Another depot for an army that has outgrown those there are,
             // inside the base and not out at some pile.
             if want.is_none() && level > 0 && bulk >= 8 && t > 200.0 && fits("depot") && self.short_of_depots(owner, has("depot")) && !sites.iter().any(|s| s.role == "depot") {
@@ -1394,7 +1401,9 @@ impl Game {
                         let mut spot = None;
                         let kept = a.runway.iter().copied().find(|&(x, z, _)| role == "airfield" && self.explored(team, x, z));
                         let strips: &[Footprint] = if role == "airfield" { &[] } else { &strips };
-                        if role == "depot" && post.is_none() {
+                        if let Some((x, z)) = stock.filter(|_| role == "depot") {
+                            spot = self.bot_find_spot(owner, dd, x, z, 10.0, 26.0, 1, 1.0, strips);
+                        } else if role == "depot" && post.is_none() {
                             let depots: Vec<(f64, f64)> = buildings
                                 .iter()
                                 .filter(|b| b.role == "depot")
@@ -1605,6 +1614,9 @@ impl Game {
             if !ids.is_empty() {
                 let _ = self.command(owner, Command::Move { ids, x: milli(safe.0), z: milli(safe.1) });
             }
+        }
+        if sharp && self.tick % 60 < 15 && playbook::of(&self.players[owner].general).is_some_and(|b| b.moves_on()) {
+            self.bot_short_ways(owner, &haulers);
         }
         let idle_haulers: Vec<EntityId> =
             haulers.iter().filter(|h| h.idle() && !a.benched.contains(&h.id)).map(|h| h.id).collect();

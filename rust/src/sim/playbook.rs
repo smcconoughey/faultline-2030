@@ -81,6 +81,11 @@ impl Playbook {
     pub(super) fn guns_back(&self) -> bool {
         self.general == "c_ops"
     }
+    /// Too weak to fight for the supplies in the middle: goes on to those on
+    /// the own side when the first run out.
+    pub(super) fn moves_on(&self) -> bool {
+        matches!(self.general, "r_arty" | "b_sf" | "c_ops")
+    }
     pub(super) fn signature(&self, def: &Value) -> bool {
         def["gen"] == self.general || def["id"].as_str().is_some_and(|id| self.sig.contains(&id))
     }
