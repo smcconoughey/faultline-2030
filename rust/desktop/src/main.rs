@@ -28,6 +28,7 @@ mod bases;
 mod digs;
 mod director;
 mod dressing;
+mod edges;
 mod flora;
 mod launch;
 mod liftoff;

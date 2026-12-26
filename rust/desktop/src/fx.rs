@@ -666,7 +666,7 @@ impl Fx {
             };
             // Artillery and rockets fly for as long as the simulation says.
             let (dur, arc) = if v.round > 0 {
-                (v.flight.max(0.1), if battery::ours(&v) { battery::arc(dist) } else if v.kind == D::Arty { 0.3 } else { 0.16 })
+                (v.flight.max(0.1), if battery::ours(&v) { battery::arc(dist) } else if v.flight > 2.2 { (v.flight * v.flight * 2.6 / dist).clamp(0.3, 0.75) } else if v.kind == D::Arty { 0.3 } else { 0.16 })
             } else {
                 ((dist / speed).max(0.03), match v.kind {
                     D::Arty => 0.25,
@@ -1601,6 +1601,11 @@ impl Fx {
         let mid = p + fwd * (foot[1] + foot[2]) * 0.5;
         let (w, l) = (w + soft, l + soft);
         self.shades.push(Sprite { pos: [mid.x, mid.y, mid.z, w], col: [0.0, 0.0, 0.0, k], axis: [fwd.x * l, 0.0, fwd.z * l, 22.0], side: [2.0 * soft / w, 2.0 * soft / l, 0.0, 0.5] });
+    }
+    /// A line of light from `a` to `b`, for this frame.
+    pub fn ray(&mut self, a: Vec3, b: Vec3, w: f32, c: [f32; 3]) {
+        let (q, d) = ((a + b) * 0.5, b - a);
+        self.now.push(Sprite { pos: [q.x, q.y, q.z, w], col: [c[0], c[1], c[2], 0.0], axis: [d.x, d.y, d.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
     }
     /// A small steady light, never less than a pixel or two across.
     pub fn dot(&mut self, p: Vec3, c: [f32; 3], s: f32) {

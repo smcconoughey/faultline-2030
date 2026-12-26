@@ -61,7 +61,7 @@ enum W {
 fn weapon(id: &str) -> Option<(W, usize)> {
     Some(match id {
         "iskander" | "dongfeng" => (W::Ballistic, 2),
-        "scudstrike" => (W::Scud, 3),
+        "scudstrike" | "rodong" => (W::Scud, 3),
         "hwasong" => (W::Hwasong, 3),
         "hwasongsalvo" => (W::Hwasong, 6),
         "oreshnik" => (W::Rods, 6),
@@ -127,6 +127,8 @@ fn arms(id: &str) -> (&'static str, f32, f32) {
         "iskander" => ("pw:iskander", 1.25, 4.2),
         "dongfeng" => ("pw:dongfeng", 1.3, 4.2),
         "scudstrike" => ("pw:scud", 1.15, 4.9),
+        // The same missile half as big again.
+        "rodong" => ("pw:scud", 1.5, 6.4),
         "hwasong" | "hwasongsalvo" => ("pw:hwasong", 1.3, 4.4),
         "hgv" => ("pw:glider", 1.5, 3.4),
         "oreshnik" => ("pw:warhead", 1.2, 1.3),
@@ -271,6 +273,11 @@ enum Act {
     Puff,
     /// One small sharp burst of a string.
     Pop,
+    /// The ring all shells of a Time on Target raise between them.
+    Salvo,
+    /// A car full of explosives, and a building.
+    CarBomb,
+    HouseBomb,
 }
 
 /// A model to draw this frame.
@@ -297,6 +304,8 @@ pub struct View<'a> {
     pub ground: &'a dyn Fn(f32, f32) -> f32,
     /// Where an aircraft is drawn.
     pub drawn: &'a dyn Fn(EntityId) -> Option<Vec3>,
+    /// Which way a unit is drawn facing.
+    pub facing: &'a dyn Fn(EntityId) -> Option<f32>,
 }
 
 #[derive(Default)]
@@ -314,6 +323,7 @@ pub struct Strikes {
     /// Missiles on their way up out of a base.
     pub lifts: crate::liftoff::Lifts,
     pub raid: crate::raids::Staging,
+    pub edges: crate::edges::Edges,
     acts: Vec<(f32, Act, Vec3, f32, Vec2, bool)>,
     /// Aircraft so far.
     flown: u32,
@@ -501,6 +511,18 @@ impl Strikes {
                 fx.shine.push(([p.x, p.y + 6.0, p.z, 55.0], [1.0, 0.66, 0.36, 1.0].map(|c| c * k * 60.0 * self.night)));
             }
         }
+        let mut bodies = std::mem::take(&mut self.bodies);
+        self.edges.frame(fx, v, events, sdt, &mut bodies);
+        self.bodies = bodies;
+        for b in &self.edges.bangs {
+            use crate::edges::Boom;
+            let act = match b.kind {
+                Boom::Salvo => Act::Salvo,
+                Boom::Car => Act::CarBomb,
+                Boom::House => Act::HouseBomb,
+            };
+            self.acts.push((v.now, act, b.at, b.r, Vec2::X, b.own));
+        }
         let mut due = Vec::new();
         self.acts.retain(|a| {
             let go = a.0 <= v.now;
@@ -517,6 +539,7 @@ impl Strikes {
         }
         self.spells(fx, v);
         self.fires(fx, v, sdt);
+        self.edges.scorched(fx, v, self.night);
         self.shine.retain(|s| v.now < s.t0 + s.secs);
         for s in &self.shine {
             let k = s.k * (1.0 - (v.now - s.t0) / s.secs).clamp(0.0, 1.0).powi(2);
@@ -1266,7 +1289,7 @@ impl Strikes {
         }
         // Where, how wide, seconds left, and whether it is this side's.
         let mut all: Vec<(Vec2, (i32, i32), f32, f32, bool)> = self.left.iter().map(|l| (l.at, milli(l.at), l.r, l.till - v.now, l.own)).collect();
-        for z in &v.g.zones {
+        for z in v.g.zones.iter().filter(|z| !z.scorch) {
             let at = Vec2::new(z.x as f32, z.z as f32) / 1000.0;
             let own = self.ours.iter().any(|o| o.0.distance(at) < o.1);
             all.push((at, (z.x, z.z), z.r as f32 / 1000.0, z.until.saturating_sub(v.g.tick) as f32 / TPS, own));
@@ -1864,6 +1887,9 @@ impl Strikes {
     /// The simulation set off a blast. Returns false when it belongs to no
     /// power (a sapper's charge, a wreck cooking off).
     pub fn landed(&mut self, fx: &mut Fx, at: (i32, i32), r: f32, p: Vec3, seen: bool) -> bool {
+        if self.edges.has(at) {
+            return true;
+        }
         let now = self.now;
         let found = self
             .rounds
@@ -2190,10 +2216,13 @@ impl Strikes {
     }
 
     fn act(&mut self, fx: &mut Fx, act: Act, p: Vec3, r: f32, dir: Vec2, own: bool) {
-        let glare = if matches!(act, Act::Erupt | Act::Main) { self.glare() } else { 0.0 };
+        let glare = if matches!(act, Act::Erupt | Act::Main | Act::CarBomb | Act::HouseBomb) { self.glare() } else { 0.0 };
         let jolt = match act {
             Act::Erupt => 1.4,
             Act::Main => 0.8,
+            Act::Salvo => 1.5,
+            Act::CarBomb => 1.1,
+            Act::HouseBomb => 1.6,
             _ => 0.0,
         };
         if jolt > 0.0 {
@@ -2227,6 +2256,45 @@ impl Strikes {
                 k.scorch(p, r * 0.5);
             }
             Act::Puff => k.wall(p, r, 8, 1.3, 0.35),
+            Act::Salvo => {
+                k.shock(p, r * 1.5, 0.5, 0.95);
+                k.dome(p, r * 1.2, 0.34, 0.45);
+                k.ring(p, r * 1.15, 26, 3.0);
+                k.smoke(p, r * 0.7, 6, 0.16, 6.0);
+                k.haze(p, r * 1.1, 5);
+            }
+            Act::CarBomb => {
+                k.flash(p, r * 1.25, [1.0, 0.78, 0.46]);
+                k.shock(p, r * 1.3, 0.36, 0.9);
+                k.dome(p, r, 0.24, 0.35);
+                k.fire(p, r * 0.62, 13, 1.0, 1.9, 1.0, Vec3::ZERO);
+                k.column(p, r * 0.2, r * 1.3, 7);
+                k.clods(p, r * 1.4, 12);
+                k.wall(p, r * 1.15, 16, 2.4, 0.5);
+                k.smoke(p, r * 0.75, 9, 0.02, 7.0);
+                k.sparks(p, r * 1.5, 26, [1.0, 0.72, 0.32]);
+                k.scorch(p, r * 0.95);
+            }
+            Act::HouseBomb => {
+                // Out through every wall at once, then the dust of it.
+                k.flash(p, r * 1.2, [1.0, 0.76, 0.44]);
+                k.shock(p, r * 1.35, 0.44, 1.0);
+                k.dome(p, r * 1.1, 0.3, 0.45);
+                k.fire(p, r * 0.5, 15, 1.1, 1.7, 1.0, Vec3::ZERO);
+                k.column(p, r * 0.3, r * 1.4, 12);
+                k.clods(p, r * 1.5, 24);
+                k.ring(p, r * 1.1, 26, 3.4);
+                k.wall(p, r * 1.2, 18, 3.6, 0.55);
+                k.smoke(p, r * 0.7, 10, 0.05, 8.0);
+                k.haze(p, r, 5);
+                k.sparks(p, r * 1.3, 30, [1.0, 0.72, 0.32]);
+                k.scorch(p, r * 0.9);
+                for i in 0..3 {
+                    let a = i as f32 * 2.2 + p.x;
+                    let q = p + Vec3::new(a.sin(), 0.05, a.cos()) * r * 0.42;
+                    self.acts.push((now + 0.22 + 0.2 * i as f32, Act::Pop, q, r * 0.42, dir, own));
+                }
+            }
             Act::Pop => {
                 k.fx.star(p + Vec3::Y * 0.5, 2.3, 0.08, [1.0, 0.86, 0.6]);
                 k.fx.ground_glow(p, r * 0.45, 0.07);

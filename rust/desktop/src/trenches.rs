@@ -83,7 +83,7 @@ impl Mesh {
         self.i.extend(k);
     }
 
-    fn quad2(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32, rough: u8) {
+    pub(crate) fn quad2(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32, rough: u8) {
         self.quad(a, b, c, d, col, rough, 0);
         self.quad(d, c, b, a, col, rough, 0);
     }
@@ -105,7 +105,7 @@ impl Mesh {
 
     /// A length of wire, three-sided. Too fine to cast more than a trace of
     /// a shadow (`fs_shadow`).
-    fn strand(&mut self, a: Vec3, b: Vec3, r: f32, col: u32) {
+    pub(crate) fn strand(&mut self, a: Vec3, b: Vec3, r: f32, col: u32) {
         let d = (b - a).normalize_or(Vec3::X);
         let x = d.cross(if d.y.abs() > 0.8 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::Z);
         let y = d.cross(x);

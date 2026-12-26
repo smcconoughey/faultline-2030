@@ -115,7 +115,7 @@ fn emblem_svg(id: &str) -> String {
     // The national strike and reinforcement powers share the older glyphs.
     let key = match key {
         "stormshadow" | "stormsalvo" | "kalibr" | "barracuda" => "tomahawk",
-        "iskander" | "oreshnik" | "hwasong" | "hwasongsalvo" | "kn25salvo" => "hgv",
+        "iskander" | "oreshnik" | "hwasong" | "hwasongsalvo" | "kn25salvo" | "rodong" => "hgv",
         "shturmwave" | "masslevy" | "ukcolumn" | "rucolumn" | "tunnelraid" => "levy",
         "lancets" | "kamikazes" | "brimstone" => "shahedwave",
         "paradrop" | "vdvdrop" | "an2drop" | "chinook" | "arsenal" => "airlift",

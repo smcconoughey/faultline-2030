@@ -397,6 +397,7 @@ pub fn models() -> &'static Models {
         }
         plain_roofs(&mut out);
         crate::trenches::add_models(&mut out);
+        crate::edges::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
         crate::marks::add_models(&mut out);

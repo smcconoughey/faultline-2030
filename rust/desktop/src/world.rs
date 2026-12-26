@@ -718,6 +718,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32),
             ground: &|x, z| ground(g, x, z),
             drawn: &|id| views.get(&id).map(|v| Vec3::new(v.x, v.over(ground(g, v.x, v.z)) + v.alt, v.z)),
+            facing: &|id| views.get(&id).map(|v| v.rot),
         };
         m.world.strikes.frame(&mut m.world.fx, &view, &events);
         m.world.landing.frame(g, view.now, &events, &mut m.world.fx, view.ground, view.sees);
@@ -871,7 +872,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let hand = Vec3::new(ex, ground(g, ex, ez) + 1.0, ez);
                     m.world.plant(g, models, target, hand, time + ticks as f32 / 30.0);
                 }
-                m.world.floats.push((Vec3::new(x, ground(g, x, z) + 4.0, z), "C4".to_owned(), time));
+                if by != target {
+                    m.world.floats.push((Vec3::new(x, ground(g, x, z) + 4.0, z), "C4".to_owned(), time));
+                }
             }
             faultline_core::GameEvent::Exited { id, carrier } => {
                 if let Some(d) = m.world.views.get(&carrier).filter(|v| v.alt > 2.0).and_then(|v| v.doors) {
@@ -1145,6 +1148,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 digs.push(crate::digs::Dig { id: t.id | 1 << 31, what: crate::digs::What::Trench, stage, at: slots, front });
             }
         }
+        digs.extend(m.world.strikes.edges.digs());
         if let Some(now) = m.world.digs.now(digs) {
             m.world.digs = Arc::new(now);
         }

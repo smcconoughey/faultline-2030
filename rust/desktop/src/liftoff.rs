@@ -43,6 +43,7 @@ fn plan(id: &str) -> Option<Plan> {
         "iskander" => p("tech", Way::Up, "pw:iskander", 0.9, 2, 0.7, 1.0),
         "hwasong" => p("tech", Way::Up, "pw:hwasong", 0.9, 3, 0.55, 1.1),
         "scudstrike" => p("market", Way::Up, "pw:scud", 0.85, 3, 0.6, 1.15),
+        "rodong" => p("tech", Way::Up, "pw:scud", 1.15, 3, 0.6, 1.35),
         "tomahawk" => p("tech", Way::Up, "pw:tomahawk", 1.0, 4, 0.38, 0.75),
         "kalibr" => p("tech", Way::Up, "pw:kalibr", 1.0, 4, 0.38, 0.75),
         "kn25salvo" => p("tech", Way::Rail, "pw:kn25", 0.9, 8, 0.24, 0.75),
