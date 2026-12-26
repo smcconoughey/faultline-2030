@@ -172,6 +172,9 @@ pub struct FireZone {
     pub dps: i32,
     pub until: u64,
     pub team: u8,
+    /// Left by Volkova's guns: patches close together are one.
+    #[serde(default)]
+    pub scorch: bool,
 }
 
 /// An area a team sees for a while (recon).
@@ -907,7 +910,7 @@ impl Game {
                 }
                 let edge = 1000 - i64::from(falloff) * dd.max(0) / i64::from(r);
                 let armor = i64::from(damage_multiplier_milli(kind, t.spec.class));
-                Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000) as i32))
+                Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000 * self.in_pit(t) / 1000) as i32))
             })
             .collect();
         let tick = self.tick;
@@ -939,13 +942,15 @@ impl Game {
                 self.breach(team, x, z, r, mk);
                 self.events.push(GameEvent::Blast { at: (x, z), r, kind });
                 if let Some((r, dps, secs)) = burn {
-                    self.zones.push(FireZone {
+                    let scorch = self.is_scorch(team, dps);
+                    self.ignite(FireZone {
                         x,
                         z,
                         r,
                         dps,
                         until: self.tick + secs as u64 * TPS,
                         team,
+                        scorch,
                     });
                 }
             }
@@ -1321,10 +1326,11 @@ impl Game {
                     _ => (20, 110, 4.0, 1.5, 0.3),
                 };
                 let rr = f64::from(r) / 1000.0;
+                let burn = self.scorches(owner, (br * 1000.0) as i32).filter(|_| id == "barrage");
                 for i in 0..n {
                     let (dx, dz) = self.random_dir();
                     let d = self.random().sqrt() * rr;
-                    let e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Bomb, None);
+                    let e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Bomb, burn);
                     self.later(start + f64::from(i) * gap + 1.1, e);
                 }
             }
@@ -1595,6 +1601,7 @@ impl Game {
                     at: (x, z),
                 },
             ),
+            "tot" => self.time_on_target(owner, x, z, r)?,
             "decoys" => {
                 let key = format!("{}_decoy", self.players[owner].faction.key());
                 let (Some(d), Some(spec)) = (

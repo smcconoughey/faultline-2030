@@ -119,7 +119,8 @@ pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     // Final approach to a pad, or a kamikaze's terminal dive (which also
     // pitches down onto the target, so it can pull a harder turn).
     let k = if agile {
-        4.0
+        // Beside the pad already: tighter still, or it would circle it for ever.
+        if l < 10_000.0 { 10.0 } else { 4.0 }
     } else if kamikaze && l < 2.0 * r && matches!(e.order, Order::Attack { .. }) {
         2.5
     } else {
