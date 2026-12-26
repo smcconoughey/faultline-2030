@@ -24,6 +24,12 @@ pub fn only(id: &str) -> Vec<&'static Value> {
     own.into_iter().map(|o| o.1).collect()
 }
 
+/// What only general `g` can do: its name and what it does.
+pub fn edge(g: &Value) -> Option<(&str, &str)> {
+    let e = &g["edge"];
+    Some((s(e, "name"), s(e, "desc"))).filter(|(n, _)| !n.is_empty())
+}
+
 /// What general `g` goes without, in one line.
 pub fn gap_line(g: &Value) -> Option<String> {
     Some(s(g, "lacks")).filter(|l| !l.is_empty()).map(|l| format!("Goes without {l}."))

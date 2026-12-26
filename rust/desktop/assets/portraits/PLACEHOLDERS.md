@@ -52,3 +52,5 @@ Most are press pictures, used as stand-ins for the alpha. **We hold no license f
 | `r_bmpt` | BMPT Terminator | https://www.rferl.org/a/russia-deploys-terminator-ukraine/31859993.html | press |
 | `r_medic` | Russian military doctors on exercise, June 2021 | https://www.joint-forces.com/exercise-news/44439-russian-wmd-doctors-battlefield-exercise | press (Russian Ministry of Defence) |
 | `r_tyulpan` | 2S4 Tyulpan on display | https://warhistory.org/2017/04/29/2s4-tyulpan-sm-2402s4/ | check the original |
+| `c_tanker`, `p_tanker`, `p_thunder`, `p_tot` | pictures taken in the game itself | own | own |
+| `p_rodong` | copy of `art/p_scudstrike` | see `CREDITS.md` | public domain |

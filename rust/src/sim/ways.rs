@@ -4,6 +4,7 @@
 //! it follows from the terrain and the buildings standing on it.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use super::{walkable_with_buildings, BuildingGrid, VEHICLE_CLEARANCE};
@@ -104,7 +105,8 @@ impl Known {
 }
 
 thread_local! {
-    static KNOWN: RefCell<Known> = RefCell::default();
+    /// One for each slot of [`BuildingGrid`].
+    static KNOWN: RefCell<BTreeMap<usize, Known>> = RefCell::default();
 }
 
 /// A measured way, as seen from one goal on it.
@@ -145,6 +147,7 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32
         let goal = near(goal, 14)?;
         let way = KNOWN.with(|k| {
             let k = &mut *k.borrow_mut();
+            let k = k.entry(buildings.slot).or_default();
             k.refresh(terrain, buildings);
             let mut find = |at: (i32, i32)| {
                 if let Some(i) = k.ways.iter().position(|w| w.0 == at && w.1 == need) {
@@ -183,6 +186,7 @@ fn land(terrain: &TerrainMap, buildings: &BuildingGrid, foot: Foot) -> Rc<Land> 
     let need = if foot == Foot::Wheels { VEHICLE_CLEARANCE } else { 500 };
     KNOWN.with(|k| {
         let k = &mut *k.borrow_mut();
+        let k = k.entry(buildings.slot).or_default();
         k.refresh(terrain, buildings);
         let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, foot);
         k.land[foot as usize].get_or_insert_with(|| Rc::new(parts(terrain.n as i32, &open))).clone()

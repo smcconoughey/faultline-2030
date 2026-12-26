@@ -718,6 +718,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32),
             ground: &|x, z| ground(g, x, z),
             drawn: &|id| views.get(&id).map(|v| Vec3::new(v.x, v.over(ground(g, v.x, v.z)) + v.alt, v.z)),
+            facing: &|id| views.get(&id).map(|v| v.rot),
         };
         m.world.strikes.frame(&mut m.world.fx, &view, &events);
         m.world.landing.frame(g, view.now, &events, &mut m.world.fx, view.ground, view.sees);
@@ -871,7 +872,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let hand = Vec3::new(ex, ground(g, ex, ez) + 1.0, ez);
                     m.world.plant(g, models, target, hand, time + ticks as f32 / 30.0);
                 }
-                m.world.floats.push((Vec3::new(x, ground(g, x, z) + 4.0, z), "C4".to_owned(), time));
+                if by != target {
+                    m.world.floats.push((Vec3::new(x, ground(g, x, z) + 4.0, z), "C4".to_owned(), time));
+                }
             }
             faultline_core::GameEvent::Exited { id, carrier } => {
                 if let Some(d) = m.world.views.get(&carrier).filter(|v| v.alt > 2.0).and_then(|v| v.doors) {
@@ -1145,6 +1148,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 digs.push(crate::digs::Dig { id: t.id | 1 << 31, what: crate::digs::What::Trench, stage, at: slots, front });
             }
         }
+        digs.extend(m.world.strikes.edges.digs());
         if let Some(now) = m.world.digs.now(digs) {
             m.world.digs = Arc::new(now);
         }
@@ -1513,7 +1517,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 climb = 6.0;
             }
         }
-        if let Some(h) = crate::raids::waiting(g, e) {
+        if let Some(h) = crate::raids::waiting(g, e).or_else(|| m.world.strikes.edges.level(e.id)) {
             alt_goal = h;
         }
         let alt0 = v.alt;
@@ -1687,7 +1691,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.tint[3] = (e.id as u32 % 62) as f32 / 62.0 * 0.4;
             // One of ours that the enemy cannot see turns half see-through,
             // over half a second: below zero its number, then how far.
-            let to = if own_team && unseen(g, e) { 1.0 } else { 0.0 };
+            let to = if own_team && unseen(g, e) && !crate::edges::dug(e) { 1.0 } else { 0.0 };
             v.unseen += (to - v.unseen).clamp(-dt * 2.0, dt * 2.0);
             // Not a soldier, there is too little of him: he has the eye over him.
             if v.unseen > 0.01 && mk != "inf" {
@@ -1744,7 +1748,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 sniper: def.is_some_and(|d| !d["ghillie"].is_null()),
                 // The water's cells reach a little past the shore you see.
                 swim: e.tac.swimming && m.world.map3d.as_ref().is_none_or(|(_, w)| w.height(x, z) < 0.12),
-                busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }),
+                busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }) || g.edges.irregular.digs.iter().any(|d| d.men.contains(&e.id)),
                 scale,
             };
             let roping = m.world.ropes.iter().any(|r| r.0 == e.id);
@@ -1805,10 +1809,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let k = if building { 0.2 } else if mk == "inf" { 0.3 } else { 0.5 };
             m.world.fx.contact(Vec3::new(x + jx, if flies { under } else { gy }, z + jz), if building { building_yaw(e) } else { rot }, foot.map(|f| f * scale), if building { 0.0 } else if flies { alt + gy - under } else { alt }, k);
         }
+        if !model.meta["boom"].is_null() {
+            for (id, at) in m.world.strikes.edges.refuel(e.id, model, base, time, dt) {
+                let Some(mi) = models.get(id) else { continue };
+                push_model(&mut units, &models.list[mi], at, view3d::Inst { tint: [1.0, 1.0, 1.0, 5.0], ..mats.neutral() }, |_| None);
+            }
+        }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let bay = m.world.strikes.bay(e.id);
         let pads = &m.world.strikes.pads;
         let lifts = &m.world.strikes.lifts;
+        let edges = &m.world.strikes.edges;
         // A Little Bird carries men on its benches or guns, never both.
         let manned = model.part("bench").is_some() && !g.occupants(e).is_empty();
         let crew = if mk == "heli" { m.world.crews.turn(e.id, model, base, time, dt) } else { None };
@@ -1828,6 +1839,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
             "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
             "missile" if building => lifts.part(e.id),
+            "boom" | "boomtube" => edges.part(e.id, name, model.meta["boom"]["tilt"].as_f64().unwrap_or(0.0) as f32),
             "legL" => Some(Mat4::from_rotation_x(walk)),
             "legR" => Some(Mat4::from_rotation_x(-walk)),
             "legFL" | "legBR" => Some(Mat4::from_rotation_x(trot(0.0).0 * 0.42 * moving)),
@@ -2296,6 +2308,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Clear of the fog of war, and no road dust up there.
         inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
+        if crate::edges::grounded(&b.model) {
+            let s = if crate::edges::earthen(&b.model) { m.world.dig_soil.map(|c| c * 3.4) } else { [1.0; 3] };
+            inst.tint = [s[0], s[1], s[2], 0.0];
+        }
         // Drawn with the units, after the x-ray: men under a wing don't shine through it.
         let from = units.len();
         push_model(&mut units, &models.list[mi], b.base, inst, |name| crate::flights::part(name, b.pose, time));
@@ -3119,6 +3135,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             Mode::Guard => (30.0, theme::sig(0x66ff99)),
             Mode::Sweep => (14.0, theme::GOLD),
             Mode::RopeDown => (4.0, theme::sig(0x66ff99)),
+            Mode::Edge => (3.0, theme::GOLD),
             Mode::Clear => (faultline_core::sim::clearing::CLEAR_RADIUS as f32 / 1000.0, theme::hex(0xc8a060)),
             Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
             _ => (0.0, Color32::WHITE),
@@ -3460,9 +3477,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 m.world.drag = None;
                 if r.width() > 4.0 || r.height() > 4.0 {
+                    let locked = |id: EntityId| g.entities.get(&id).is_some_and(|e| e.tac.lock);
                     let mut inside: Vec<EntityId> = marks
                         .iter()
-                        .filter(|mk| mk.owner == me && mk.kind == EntityKind::Unit && r.contains(mk.at))
+                        .filter(|mk| mk.owner == me && mk.kind == EntityKind::Unit && r.contains(mk.at) && !locked(mk.id))
                         .map(|mk| mk.id)
                         .collect();
                     // Builders, haulers and other support stay out of a box
@@ -3476,7 +3494,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         inside = army;
                     }
                     let list = if inside.is_empty() {
-                        marks.iter().filter(|mk| mk.owner == me && r.contains(mk.at)).map(|mk| mk.id).take(1).collect()
+                        marks.iter().filter(|mk| mk.owner == me && r.contains(mk.at) && !locked(mk.id)).map(|mk| mk.id).take(1).collect()
                     } else {
                         inside
                     };
@@ -3595,7 +3613,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let same: Vec<EntityId> = marks
                     .iter()
                     .filter(|mk| mine_pick(mk) && rect.contains(mk.at))
-                    .filter(|mk| g.entities[&mk.id].catalog_id.as_deref() == Some(def_id.as_str()))
+                    .filter(|mk| g.entities[&mk.id].catalog_id.as_deref() == Some(def_id.as_str()) && g.entities[&mk.id].tac.lock == e.tac.lock)
                     .map(|mk| mk.id)
                     .collect();
                 if shift {
@@ -3858,6 +3876,22 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
         }
         Mode::RopeDown => {
             crate::ops::rope_down(m, units, milli(x), milli(z));
+            m.mode = None;
+        }
+        Mode::Edge => {
+            let g = m.game();
+            let Some(b) = g.edge_button(m.me, &units) else {
+                m.mode = None;
+                return;
+            };
+            let target = target.filter(|t| is_enemy(m, *t));
+            if target.is_none() {
+                m.msg("Choose an enemy.", crate::MsgKind::Warn, None);
+                return;
+            }
+            if m.submit(Command::Edge { ids: b.ids, at: Some((milli(x), milli(z))), target, on: true }) {
+                m.ping(milli(x), milli(z), theme::GOLD);
+            }
             m.mode = None;
         }
         Mode::Sweep => {

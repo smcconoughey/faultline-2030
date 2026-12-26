@@ -8,9 +8,11 @@ pub const ICON: &[(&str, &str)] = &[
     ("amove", r##"<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>"##),
     ("guard", r##"<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>"##),
     ("stop", r##"<rect x="6" y="6" width="12" height="12" rx="2"/>"##),
+    ("lock", r##"<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11M12 15v2.5"/>"##),
     ("fireat", r##"<path d="M4 20l7-7M9 20l-1-3-3-1M13 3l1.2 4.3L18 5l-1.6 4.1L21 10.5l-4.4 1.3L18.5 16l-4-2.2L13 18l-.9-4.6"/><path d="M12 11L8 7"/>"##),
     ("unload", r##"<path d="M4 14v6h16v-6M12 3v12M7 10l5 5 5-5"/>"##),
     ("autotroops", r##"<path d="M4 14v6h16v-6M8 3v10M4.8 9.8L8 13l3.2-3.2M16 13V3M12.8 6.2L16 3l3.2 3.2"/>"##),
+    ("edge", r##"<path d="M13 2L5 13.5h6L10 22l9-12.5h-6.5z"/>"##),
     ("gather", r##"<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/>"##),
     ("sell", r##"<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.4-1.4-1.6-2.3-3-2.3-1.7 0-3 1-3 2.4s1.3 2.1 3 2.4 3 1 3 2.4-1.3 2.4-3 2.4c-1.4 0-2.6-.9-3-2.3M12 5.5v1.7M12 16.8v1.7"/>"##),
     ("research", r##"<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9"/>"##),
@@ -114,7 +116,7 @@ fn emblem_svg(id: &str) -> String {
     // The national strike and reinforcement powers share the older glyphs.
     let key = match key {
         "stormshadow" | "stormsalvo" | "kalibr" | "barracuda" => "tomahawk",
-        "iskander" | "oreshnik" | "hwasong" | "hwasongsalvo" | "kn25salvo" => "hgv",
+        "iskander" | "oreshnik" | "hwasong" | "hwasongsalvo" | "kn25salvo" | "rodong" => "hgv",
         "shturmwave" | "masslevy" | "ukcolumn" | "rucolumn" | "tunnelraid" => "levy",
         "lancets" | "kamikazes" | "brimstone" => "shahedwave",
         "paradrop" | "vdvdrop" | "an2drop" | "chinook" | "arsenal" => "airlift",

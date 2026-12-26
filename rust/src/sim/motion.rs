@@ -427,6 +427,9 @@ impl Game {
             anchored: bool,
             /// Close to the end of its move: no more sidestepping.
             near_goal: bool,
+            /// One of Orlov's tanks at the wheel, and what it runs over.
+            rolls: bool,
+            soft: bool,
         }
         let heading = |e: &Entity| -> (i64, i64) {
             let (mut dx, mut dz) = before
@@ -446,6 +449,8 @@ impl Game {
                 (dx * 1000 / l, dz * 1000 / l)
             }
         };
+        let rollers = self.rollers();
+        let some_roll = rollers.contains(&true);
         let us: Vec<U> = self
             .entities
             .values()
@@ -467,11 +472,13 @@ impl Game {
                 hx: 0,
                 hz: 0,
                 owner: e.owner,
-                anchored: e.dig.stage() > super::DigStage::None,
+                anchored: e.dig.stage() > super::DigStage::None || edges::fires::planted(e),
                 near_goal: goal(&e.order).is_some_and(|(gx, gz)| {
                     let r = radius(e) + 6000;
                     (i64::from(gx - e.x)).pow(2) + (i64::from(gz - e.z)).pow(2) < r * r
                 }),
+                rolls: rollers[e.owner] && super::edges::armor::steers(e),
+                soft: some_roll && super::edges::armor::soft(e),
             })
             .collect();
         let us: Vec<U> = us
@@ -515,6 +522,9 @@ impl Game {
                     for &j in list {
                         let o = &us[j];
                         if o.id == u.id || o.air != u.air || o.sea != u.sea {
+                            continue;
+                        }
+                        if (u.rolls && !u.still && o.soft || o.rolls && !o.still && u.soft) && self.players[u.owner].team != self.players[o.owner].team {
                             continue;
                         }
                         let (dx, dz) = (u.x - o.x, u.z - o.z);
@@ -688,7 +698,7 @@ impl Game {
         let terrain = self.terrain.clone();
         let h = i64::from(self.half_extent_milli) - 4000;
         for (id, px, pz) in pushes {
-            let Some(e) = self.entities.get_mut(&id) else {
+            let Some(e) = self.entities.get_mut(&id).filter(|e| !edges::fires::planted(e)) else {
                 continue;
             };
             let (nx, nz) = (
@@ -734,7 +744,7 @@ impl Game {
             // Haulers on the road count too; they repath but never give up.
             let hauling = matches!(e.order, Order::Haul { phase: HaulPhase::ToPile | HaulPhase::ToDropoff, .. });
             let (gx, gz) = match e.order {
-                Order::Move { x, z } | Order::AttackMove { x, z } => (x, z),
+                Order::Move { x, z } | Order::AttackMove { x, z } if !edges::fires::planted(e) => (x, z),
                 Order::Haul { .. } if hauling && !e.path.is_empty() => *e.path.last().expect("path"),
                 _ => {
                     e.stuck = 0;
@@ -796,7 +806,7 @@ impl Game {
             if e.kind != EntityKind::Unit {
                 continue;
             }
-            if !matches!(e.order, Order::Idle) || e.inside.is_some() {
+            if !matches!(e.order, Order::Idle) || e.inside.is_some() || edges::fires::planted(e) {
                 e.rest = None;
                 continue;
             }

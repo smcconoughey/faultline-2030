@@ -115,6 +115,8 @@ pub enum Effect {
         at: Option<(i32, i32)>,
         attack_move: bool,
     },
+    /// A trained unit comes down at the rally point (`edges/air.rs`).
+    Jump { owner: usize, unit: String, x: i32, z: i32 },
     DroneStrike {
         owner: usize,
         team: u8,
@@ -172,6 +174,9 @@ pub struct FireZone {
     pub dps: i32,
     pub until: u64,
     pub team: u8,
+    /// Left by Volkova's guns: patches close together are one.
+    #[serde(default)]
+    pub scorch: bool,
 }
 
 /// An area a team sees for a while (recon).
@@ -298,9 +303,12 @@ impl Game {
     pub(super) fn drop_in(&mut self, owner: usize, unit: &str, rally: Option<(i32, i32)>) -> bool {
         const FLIGHT: f64 = 6.0;
         let Some((x, z)) = rally else { return false };
-        if !crate::data::GameCatalog::embedded().unit(unit).is_some_and(|d| json_truthy(&d["para"])) {
+        let Some(d) = catalog().unit(unit) else { return false };
+        let jump = self.jumps(owner, d);
+        if jump.is_none() && !json_truthy(&d["para"]) {
             return false;
         }
+        let secs = jump.unwrap_or(FLIGHT);
         let team = self.players[owner].team;
         let seen = !self.fog || self.vision.size == 0 || self.vision.visible(team, x, z);
         let land = self.terrain.as_ref().is_none_or(|t| {
@@ -310,11 +318,18 @@ impl Game {
         if !seen || !land {
             return false;
         }
+        let unit = unit.to_owned();
+        // The picture puts a lone canopy 3.5 m beside the point it is given.
+        let to = if jump.is_some() { self.landing((x, z), d) } else { (x, z) };
+        let at = if jump.is_some() { (to.0 - 3500, to.1) } else { to };
+        self.events.push(GameEvent::Dropping { owner, unit_id: unit.clone(), at, secs: secs as u32 });
         self.later(
-            FLIGHT,
-            Effect::Reinforce { owner, units: vec![unit.to_owned()], x, z, at: Some((x, z)), attack_move: false },
+            secs,
+            match jump {
+                Some(_) => Effect::Jump { owner, unit, x: to.0, z: to.1 },
+                None => Effect::Reinforce { owner, units: vec![unit], x, z, at: Some((x, z)), attack_move: false },
+            },
         );
-        self.events.push(GameEvent::Dropping { owner, unit_id: unit.to_owned(), at: (x, z), secs: FLIGHT as u32 });
         true
     }
     /// Generals of a faction, in catalog order.
@@ -349,7 +364,12 @@ impl Game {
             .into_iter()
             .flatten()
             .enumerate()
-            .filter_map(|(i, v)| Some((v.as_str()?.to_owned(), i as u8)))
+            .filter_map(|(i, v)| {
+                let id = v.as_str()?;
+                // What a general is picked for is there from the first rank.
+                let tier = c.power(id).and_then(|p| p["tier"].as_u64()).map_or(i as u8, |t| t as u8);
+                Some((id.to_owned(), tier))
+            })
             .collect();
         ids.extend(
             if self.no_openings { c.whole_force(faction.key(), general) } else { c.force(faction.key(), general) }
@@ -861,12 +881,12 @@ impl Game {
         }
     }
 
-    fn random(&mut self) -> f64 {
+    pub(super) fn random(&mut self) -> f64 {
         f64::from(self.rng.next_u32()) / 4_294_967_296.0
     }
 
     /// A random direction from the 32-direction table (JS `rng() * TAU`).
-    fn random_dir(&mut self) -> (f64, f64) {
+    pub(super) fn random_dir(&mut self) -> (f64, f64) {
         DIRS[((self.random() * 32.0) as usize).min(31)]
     }
 
@@ -902,13 +922,13 @@ impl Game {
                 }
                 let edge = 1000 - i64::from(falloff) * dd.max(0) / i64::from(r);
                 let armor = i64::from(damage_multiplier_milli(kind, t.spec.class));
-                Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000) as i32))
+                Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000 * self.in_pit(t) / 1000) as i32))
             })
             .collect();
         let tick = self.tick;
         for (id, amount) in hits {
             if let Some(t) = self.entities.get_mut(&id) {
-                t.hp = t.hp.saturating_sub(amount);
+                t.hp = t.hp.saturating_sub(edges::armor::shrug(t, amount));
                 if amount > 0 {
                     t.hit_at = tick;
                 }
@@ -934,13 +954,15 @@ impl Game {
                 self.breach(team, x, z, r, mk);
                 self.events.push(GameEvent::Blast { at: (x, z), r, kind });
                 if let Some((r, dps, secs)) = burn {
-                    self.zones.push(FireZone {
+                    let scorch = self.is_scorch(team, dps);
+                    self.ignite(FireZone {
                         x,
                         z,
                         r,
                         dps,
                         until: self.tick + secs as u64 * TPS,
                         team,
+                        scorch,
                     });
                 }
             }
@@ -977,6 +999,7 @@ impl Game {
                     let _ = self.command(owner, Command::AttackMove { ids, x, z });
                 }
             }
+            Effect::Jump { owner, unit, x, z } => self.touch_down(owner, &unit, (x, z)),
             Effect::Sorted { team, x, z, r, dmg, mk } => {
                 let best = self
                     .entities
@@ -1316,18 +1339,19 @@ impl Game {
                     _ => (20, 110, 4.0, 1.5, 0.3),
                 };
                 let rr = f64::from(r) / 1000.0;
+                let burn = self.scorches(owner, (br * 1000.0) as i32).filter(|_| id == "barrage");
                 for i in 0..n {
                     let (dx, dz) = self.random_dir();
                     let d = self.random().sqrt() * rr;
-                    let e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Bomb, None);
+                    let e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Bomb, burn);
                     self.later(start + f64::from(i) * gap + 1.1, e);
                 }
             }
-            "scudstrike" | "tomahawk" | "dongfeng" | "hgv" | "stormshadow" | "kalibr" | "iskander"
+            "scudstrike" | "rodong" | "tomahawk" | "dongfeng" | "hgv" | "stormshadow" | "kalibr" | "iskander"
             | "hwasong" | "oreshnik" | "stormsalvo" | "hwasongsalvo" => {
                 // (count, base offset, random offset, delay gap, flight, dmg, radius, burn)
                 let (n, base, rnd, gap, flight, dmg, br, burn) = match id {
-                    "scudstrike" => (3, 3.0, 5.0, 0.8, 5.0, 520, 9.0, None),
+                    "scudstrike" | "rodong" => (3, 3.0, 5.0, 0.8, 5.0, 520, 9.0, None),
                     "tomahawk" => (4, 2.0, 6.0, 0.45, 3.2, 340, 6.0, None),
                     "dongfeng" => (2, 3.0, 4.0, 1.1, 5.0, 750, 10.0, None),
                     "stormshadow" => (3, 2.0, 5.0, 0.5, 3.4, 380, 6.0, None),
@@ -1520,6 +1544,8 @@ impl Game {
                 false,
             )),
             "nightraid" => self.start_raid(owner, (x, z), r, mk)?,
+            "thunder" => self.thunder_run(owner, x, z, r)?,
+            "tanker" => self.call_tanker(owner, (x, z), r, def["secs"].as_u64().unwrap_or(75) as u32)?,
             "blackout" | "heist" => {
                 let grid = id == "blackout";
                 let robbed = self.lights_out(team, x, z, r, if grid { 25 } else { 10 }, grid);
@@ -1590,6 +1616,7 @@ impl Game {
                     at: (x, z),
                 },
             ),
+            "tot" => self.time_on_target(owner, x, z, r)?,
             "decoys" => {
                 let key = format!("{}_decoy", self.players[owner].faction.key());
                 let (Some(d), Some(spec)) = (

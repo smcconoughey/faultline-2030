@@ -427,7 +427,7 @@ impl Seen {
             queue: e.production.iter().map(|p| p.unit_id.clone()).collect(),
             inside: e.inside.is_some() || e.tac.raid,
             base: e.home.map(|h| h.0),
-            parked: aircraft::at_home(e),
+            parked: aircraft::at_home(e) || super::edges::air::on_station(e),
             armed_full: e.ammo >= e.max_ammo,
             mission: e.mission.is_some(),
             sweeping: e.sweep.is_some(),
@@ -879,6 +879,7 @@ impl Game {
         self.bots.insert(owner, memory);
         self.bot_covert(owner);
         self.bot_commandos(owner);
+        self.bot_irregular(owner, level);
         result
     }
 
@@ -968,7 +969,7 @@ impl Game {
         let mine: Vec<Seen> = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !super::edges::fires::is_dummy(e))
             .filter_map(Seen::new)
             .collect();
         a.stance.retain(|id, _| self.entities.contains_key(id));
@@ -1158,7 +1159,7 @@ impl Game {
             shut.extend(f["trains"].as_object().into_iter().flatten().map(|(r, _)| r).filter(|r| *r != "tech" && !self.bot_trains(owner, r)).cloned());
             // Nor what was refused time and again.
             shut.extend(self.refused.get(&owner).into_iter().flatten().filter(|(id, _)| self.left_alone(owner, id)).filter_map(|(id, _)| catalog.building(id)?["role"].as_str()).map(str::to_owned));
-            let fits = |r: &str| !shut.iter().any(|s| s == r);
+            let fits = |r: &str| can_build_role(f, r) && !shut.iter().any(|s| s == r);
             let on_foot = playbook::of(&self.players[owner].general).is_some_and(|b| b.on_foot());
             // Whoever fights from the air keeps ground for his airfields before
             // anything else stands on it.
@@ -1678,6 +1679,8 @@ impl Game {
                 let weight = weight * g.opening_army_w(owner, id);
                 // And each general leans on the machines nobody else has.
                 let weight = if own(def) { weight * 2.5 } else { weight };
+                // The more so on what his own ability lives on.
+                let weight = weight * g.edge(owner).and_then(|e| e["army"][id].as_f64()).unwrap_or(1.0);
                 // Without tanks of his own he needs men who stop them.
                 let weight = if tagged(def, "at") && playbook::of(&general).is_some_and(|b| b.on_foot()) { weight * 1.6 } else { weight };
                 // and on the kinds of unit he does better than others.
@@ -1873,6 +1876,8 @@ impl Game {
                 }
             }
         }
+
+        self.bot_jump(owner, a, base, t);
 
         // Commitments, kits, support units, drones, base works and garrisons.
         if t > a.misc_at {
@@ -2129,7 +2134,7 @@ impl Game {
         let mut strike: Vec<&Seen> = defenders.iter().copied().filter(|e| e.hp * 10 > e.max_hp * 6 || e.cost() < 400.0).collect();
         if drilled {
             // Somebody stays at home, more of them after a raid.
-            let share = match (t - a.danger_at < 45.0, late) {
+            let share: f64 = match (t - a.danger_at < 45.0, late) {
                 _ if ending => 0.1,
                 _ if a.muster > 0.0 => 0.15,
                 (true, _) => 0.4,
@@ -2137,6 +2142,8 @@ impl Game {
                 (false, false) if call.is_some() => 0.12,
                 (false, false) => 0.33,
             };
+            // Without gun nests it takes more of them.
+            let share = if can_build_role(f, "turret") { share } else { (share * 1.4).min(0.5) };
             strike.sort_by(|p, q| home_guard(q).total_cmp(&home_guard(p)).then(p.id.cmp(&q.id)));
             // Whoever holds a post at home is one of them.
             let posted: f64 = if late && (ending || self.players[foe].bot.is_some()) { army.iter().filter(|e| a.stance.get(&e.id) == Some(&Stance::Hold)).map(|e| e.cost()).sum() } else { 0.0 };
@@ -2339,7 +2346,7 @@ impl Game {
             }
             let back: Vec<EntityId> = attackers
                 .iter()
-                .filter(|e| beaten || (e.cost() >= 500.0 && e.hp * 10 < e.max_hp * 3))
+                .filter(|e| beaten || (e.cost() >= 500.0 && e.hp * 10 < e.max_hp * 3 && !self.comes_back(e.id)))
                 .map(|e| e.id)
                 .collect();
             if !back.is_empty() {
@@ -2560,6 +2567,8 @@ impl Game {
                 owner, a, &army, if robots { autos.len() } else { 0 }, &attackers, al, base, gather, fdir, foe, &enemies, t,
             );
         }
+
+        self.bot_tanks(owner);
 
         // Ships: naval yard, fleet and sorties (naval.rs).
         self.bot_navy(owner, level, a, base, foe_home, t);
@@ -3055,7 +3064,7 @@ impl Game {
                 .entities
                 .values()
                 .filter(|e| e.owner == owner && e.kind == EntityKind::Building)
-                .filter(|e| abilities::unit_def(e).is_some_and(|d| truthy(&d["net"])))
+                .filter(|e| abilities::unit_def(e).is_some_and(|d| truthy(&d["net"])) && !self.edges.irregular.holes.contains(&e.id))
                 .map(|e| {
                     (
                         e.id,
@@ -3068,7 +3077,9 @@ impl Game {
             ts.sort_by(|p, q| {
                 dist(p.1, p.2, base.0, base.1).total_cmp(&dist(q.1, q.2, base.0, base.1))
             });
-            if can_build && builder.is_some() && ts.len() < 2 {
+            // Who digs his own ways out needs only the one at home.
+            let digs = self.edge_is(owner, "dig").is_some();
+            if can_build && builder.is_some() && ts.len() < if digs { 1 } else { 2 } {
                 let k = if ts.is_empty() {
                     12.0
                 } else {
@@ -3077,7 +3088,7 @@ impl Game {
                 let sp = near2(self, "tunnel", k);
                 build(self, &mut builder, &format!("{faction}_tunnel"), sp);
             }
-            if ts.len() > 1 && ts[0].3 && ts[1].3 {
+            if ts.len() > 1 && ts[0].3 && ts[1].3 && !digs {
                 let (t0, t1) = (ts[0], ts[ts.len() - 1]);
                 let used = self.entities.get(&t1.0).map_or(0, |c| self.seats_used(c));
                 if used > 0 {
@@ -3113,7 +3124,7 @@ impl Game {
                 .is_some_and(|b| b.iter().any(|r| r == "bunker"));
             let r = if builds_bunker && count_role(self, "bunker") < 2 {
                 Some("bunker")
-            } else if count_role(self, "tower") < 1 {
+            } else if builds_role("tower") && count_role(self, "tower") < 1 {
                 Some("tower")
             } else if t > 300.0 && count_role(self, "traps") < 3 {
                 Some("traps")
@@ -3241,6 +3252,9 @@ impl Game {
         // building at a time around the base and the rally point, up to 40%
         // of the infantry.
         {
+            // Whose houses launch drones wants many of them, a couple of men in each,
+            // and as far out as halfway to the enemy.
+            let hive = self.edge_is(owner, "hive").is_some();
             let cap_free = army.iter().filter(|e| e.flag("capt")).count();
             let inf: Vec<&Seen> = army
                 .iter()
@@ -3268,7 +3282,7 @@ impl Game {
                 |g: &mut Game, sent: &mut Vec<EntityId>, at: (f64, f64), id: EntityId, n: usize| {
                     let mut us: Vec<&&Seen> = inf
                         .iter()
-                        .filter(|e| !sent.contains(&e.id) && dist(e.x, e.z, at.0, at.1) < 75.0)
+                        .filter(|e| !sent.contains(&e.id) && dist(e.x, e.z, at.0, at.1) < if hive { 180.0 } else { 75.0 })
                         .collect();
                     us.sort_by(|p, q| {
                         dist(p.x, p.z, at.0, at.1).total_cmp(&dist(q.x, q.z, at.0, at.1))
@@ -3298,8 +3312,7 @@ impl Game {
             for (id, x, z, free) in own {
                 send(self, &mut sent, (x, z), id, free);
             }
-            let quota = (if d.powers { 10 } else { 4 }).min((inf.len() + held) * 2 / 5) as i64
-                - held as i64;
+            let quota = if hive { [6, 10, 16, 20][usize::from(level.min(3))].min((inf.len() + held) * 3 / 5) } else { (if d.powers { 10 } else { 4 }).min((inf.len() + held) * 2 / 5) } as i64 - held as i64;
             if quota > 0 && t > 90.0 {
                 let mut best: Option<(f64, EntityId, f64, f64, usize)> = None;
                 let civs: Vec<&Entity> = self
@@ -3319,7 +3332,7 @@ impl Game {
                     let (cx, cz) = (f64::from(c.x) / 1000.0, f64::from(c.z) / 1000.0);
                     let db = dist(cx, cz, base.0, base.1);
                     let dg = dist(cx, cz, gather.0, gather.1);
-                    if db.min(dg) > 75.0 {
+                    if if hive { db > dist(cx, cz, foe_home.0, foe_home.1) } else { db.min(dg) > 75.0 } {
                         continue;
                     }
                     let def = abilities::unit_def(c);
@@ -3333,7 +3346,7 @@ impl Game {
                     let ahead =
                         ((cx - base.0) * fdir.0 + (cz - base.1) * fdir.1) / (db + 1.0) * 30.0;
                     let held_bonus = if self.entities.contains_key(&c.id) {
-                        20.0
+                        if hive { -60.0 } else { 20.0 }
                     } else {
                         0.0
                     };
@@ -3341,7 +3354,7 @@ impl Game {
                         .terrain
                         .as_ref()
                         .map_or(0.0, |tm| elevation::ground(tm, c.x, c.z));
-                    let s = kind + ahead - dg * 0.6 + held_bonus + ground * 3.0;
+                    let s = kind + ahead - dg * if hive { 0.3 } else { 0.6 } + held_bonus + ground * 3.0;
                     if best.is_none_or(|b| s > b.0) {
                         best = Some((s, c.id, cx, cz, free as usize));
                     }
@@ -3352,7 +3365,7 @@ impl Game {
                         &mut sent,
                         (x, z),
                         id,
-                        (quota as usize).min(free).min(3),
+                        (quota as usize).min(free).min(if hive { 2 } else { 3 }),
                     );
                 }
             }
@@ -3381,7 +3394,9 @@ impl Game {
 /// How much more this general gets out of a unit than others would.
 pub(super) fn general_edge(general: &str, def: &Value) -> f64 {
     let of = |k: &str| super::powers::general_mod(general, k, def, None);
-    of("dmg") * of("hp") * of("range") / (of("cost") * of("time"))
+    // Price and time are for all he gets of it.
+    let n = f64::from(super::edges::armor::batch(general, def));
+    of("dmg") * of("hp") * of("range") * n * n / (of("cost") * of("time"))
 }
 
 fn can_build_role(force: &Value, role: &str) -> bool {
@@ -3397,6 +3412,7 @@ const DAMAGE_POWERS: &[&str] = &[
     "barrage",
     "firestorm",
     "scudstrike",
+    "rodong",
     "tomahawk",
     "barracuda",
     "dongfeng",
@@ -3414,6 +3430,7 @@ const DAMAGE_POWERS: &[&str] = &[
     "hwasong",
     "hwasongsalvo",
     "kn25salvo",
+    "tot",
 ];
 
 /// Powers that put troops down at the target.
@@ -3605,7 +3622,8 @@ impl Game {
         };
         let at_xz = |e: &Entity| (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0);
         for s in self.players[owner].powers.clone() {
-            if s.left > 0 || self.power_locked(owner, &s) {
+            // The Thunder Run has its own eye for the moment (`edges/armor.rs`).
+            if s.left > 0 || s.id == "thunder" || self.power_locked(owner, &s) {
                 continue;
             }
             let r = catalog
@@ -3616,7 +3634,8 @@ impl Game {
             let id = s.id.as_str();
             // Bombs, landings and the scan come when the wave goes up the ramp.
             // Nobody loses a whole army to one bomb in the opening.
-            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < Phase::Real {
+            let from = if id == "tot" { Phase::Small } else { Phase::Real };
+            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < from {
                 continue;
             }
             if a.crest.is_some() && a.stage.is_some() && alert.is_none() && (id == "recon" || DAMAGE_POWERS.contains(&id) || LANDINGS.contains(&id)) {
@@ -3684,6 +3703,8 @@ impl Game {
                     a.chain = Some((p.0, p.1, t + 10.0));
                     a.power_at = t + 2.5;
                 }
+            } else if id == "tot" {
+                at = self.bot_tot(owner, enemies);
             } else if id == "heist" {
                 at = self
                     .entities
@@ -3774,6 +3795,8 @@ impl Game {
                 }
             } else if id == "firmware" {
                 at = strike.or(al_at.filter(|_| robots > 5));
+            } else if id == "tanker" {
+                at = self.tanker_spot(owner, target, base);
             } else if id == "airdrop" || id == "arsenal" {
                 at = al_at.or(target.map(|_| gather));
             } else if id == "nightraid" {

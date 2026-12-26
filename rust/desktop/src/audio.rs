@@ -2613,6 +2613,14 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 play_at_later(Sfx::Debris, p.0 as f32 / 1000.0, p.1 as f32 / 1000.0, 1.1);
             }
         }
+        GameEvent::Bombed { at: p, building, .. } => {
+            at(if *building { Sfx::ImpactFire } else { Sfx::BigBoom }, p.0, p.1);
+            if seen(p.0, p.1) {
+                let (x, z) = (p.0 as f32 / 1000.0, p.1 as f32 / 1000.0);
+                play_at_later(if *building { Sfx::Collapse } else { Sfx::Debris }, x, z, 0.5);
+            }
+        }
+        GameEvent::Crushed { at: p, what, .. } if *what > 0 => at(if *what == 1 { Sfx::ArmorHit } else { Sfx::Debris }, p.0, p.1),
         GameEvent::RoundDown { at: p, .. } => at(Sfx::Boom, p.0, p.1),
         GameEvent::Intercepted { at: p, .. } => at(Sfx::Boom, p.0, p.1),
         GameEvent::MineBlast {
@@ -2704,6 +2712,10 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             }
         }
         GameEvent::Defected { to, from, .. } | GameEvent::Boarded { to, from, .. } => {
+            // A hatch falls shut.
+            if let GameEvent::Boarded { at: p, .. } = ev {
+                at(Sfx::Locked, p.0, p.1);
+            }
             if mine(*to) {
                 play(Sfx::Rank);
             } else if mine(*from) {

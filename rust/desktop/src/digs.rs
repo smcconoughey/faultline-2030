@@ -14,6 +14,8 @@ pub enum What {
     /// A building's footprint, and how far round it and how high the earth
     /// is turned over.
     Works { hx: f32, hz: f32, yaw: f32, reach: f32, heap: f32 },
+    /// A gun's pit: a bank round three sides of it, higher with each of four stages.
+    Pit { hx: f32, hz: f32, yaw: f32 },
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -142,6 +144,7 @@ impl Dig {
         let r = match self.what {
             What::Trench => 11.5,
             What::Works { hx, hz, reach, .. } => hx.hypot(hz) + reach + 4.0,
+            What::Pit { hx, hz, .. } => hx.hypot(hz) + 8.0,
         };
         let f = |k: fn(&P2) -> f32, m: fn(f32, f32) -> f32, from: f32| self.at.iter().map(k).fold(from, m);
         [f(|p| p.0, f32::min, f32::MAX) - r, f(|p| p.1, f32::min, f32::MAX) - r, f(|p| p.0, f32::max, f32::MIN) + r, f(|p| p.1, f32::max, f32::MIN) + r]
@@ -327,6 +330,20 @@ impl Paint {
                             let e = qx.max(qz).min(0.0) + qx.max(0.0).hypot(qz.max(0.0)) - r;
                             t[1] = t[1].max(soft * heap * (1.0 - sstep(0.1, reach * 0.8, e + (n2 - 0.5) * 0.5)) * (0.55 + 0.6 * n1));
                             t[3] = t[3].max(soft * 0.8 * (1.0 - sstep(-0.4, reach + 2.0, e + (n1 - 0.5) * 1.4)).powf(1.5));
+                        }
+                        (What::Pit { hx, hz, yaw }, _) => {
+                            let (s, c) = yaw.sin_cos();
+                            let (dx, dz) = (x - d.at[0].0, z - d.at[0].1);
+                            let (lx, lz) = (dx * c - dz * s, dx * s + dz * c);
+                            let r = hx.min(hz) * 0.9;
+                            let (qx, qz) = (lx.abs() - hx + r, lz.abs() - hz + r);
+                            let e = qx.max(qz).min(0.0) + qx.max(0.0).hypot(qz.max(0.0)) - r;
+                            let up = f32::from(d.stage) / 4.0;
+                            // Open behind, where it drove in.
+                            let shut = sstep(hx * 0.6, hx * 1.2, lx.abs()).max(sstep(-hz, -hz * 0.4, lz));
+                            let bank = sstep(0.0, 0.85, e + (n2 - 0.5) * 0.3) * (1.0 - sstep(1.0, 2.9, e + (n1 - 0.5) * 0.9));
+                            t[1] = t[1].max(soft * 0.16 * up * bank * shut * (0.62 + 0.55 * n1));
+                            t[3] = t[3].max(soft * (0.35 + 0.6 * up) * (1.0 - sstep(-0.2, 5.4, e + (n1 - 0.5) * 1.8)).powf(1.35));
                         }
                         _ => {}
                     }

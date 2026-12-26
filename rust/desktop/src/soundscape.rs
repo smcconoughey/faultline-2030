@@ -217,6 +217,10 @@ pub fn tick(m: &Match) {
             let own = (1.0 + ((e.id * 37 % 11) as f32 - 5.0) * 0.008) * (1.0 + 0.06 * near);
             let (v, pitch) = if moving { (v, run) } else { (v * idle, rest) };
             sums[kind as usize].add(v, pan, far, pitch * own);
+            // On a charge, or up against a wall: revved higher than any driver would for long.
+            if kind == Loop::Tank && e.tac.edge.as_ref().is_some_and(|s| s.rush || s.target.is_some()) {
+                sums[kind as usize].add(v * 0.9, pan, far, pitch * own * 1.22);
+            }
             if kind == Loop::Tank && moving {
                 sums[Loop::Tracks as usize].add(v, pan, far, pitch * own);
             }
@@ -224,6 +228,16 @@ pub fn tick(m: &Match) {
     }
 
     if !m.paused {
+        // Where the ground itself burns.
+        for z in g.zones.iter().filter(|z| z.scorch) {
+            let (x, y) = (z.x as f32 / 1000.0, z.z as f32 / 1000.0);
+            if !m.sees_all() && z.team != team && g.fog && !g.vision.visible(team, z.x, z.z) {
+                continue;
+            }
+            if let Some((v, pan, far)) = hear(x, y, 0.5) {
+                sums[Loop::Fire as usize].add(v * 0.8, pan, far, 1.0);
+            }
+        }
         for r in &g.raids {
             let ours = m.sees_all() || g.players[r.owner].team == team;
             for (kind, x, z, v) in still_out(r, g.tick) {
@@ -458,7 +472,7 @@ fn signature(id: &str) -> Option<Signature> {
         "mop" => s(Some(Sfx::Jet), bombs, Sfx::ImpactBunker, 4.8, 5.5),
         "barrage" => s(None, whistle, Sfx::BigBoom, 3.1, 9.3),
         "mortars" => s(None, whistle, Sfx::Boom, 2.6, 8.7),
-        "scudstrike" => s(ballistic, None, Sfx::ImpactBallistic, 5.0, 6.7),
+        "scudstrike" | "rodong" => s(ballistic, None, Sfx::ImpactBallistic, 5.0, 6.7),
         "dongfeng" | "iskander" | "hwasong" | "hwasongsalvo" => s(ballistic, None, Sfx::ImpactBallistic, 4.5, 7.6),
         "kn25salvo" => s(ballistic, whistle, Sfx::ImpactCruise, 3.5, 7.8),
         "hgv" => s(ballistic, None, Sfx::ImpactHyper, 3.5, 6.1),
@@ -469,6 +483,9 @@ fn signature(id: &str) -> Option<Signature> {
         "firestorm" => s(Some(Sfx::Missile), whistle, Sfx::ImpactFire, 3.0, 7.2),
         "harm" => s(Some(Sfx::Jet), pass, Sfx::ImpactCruise, 1.8, 4.4),
         "dronestrike" => s(None, Some((Sfx::Sam, 1.0)), Sfx::BigBoom, 1.2, 2.2),
+        "eyes" => s(None, Some((Sfx::Atgm, 0.9)), Sfx::BigBoom, 1.8, 1.8),
+        "tanker" => s(Some(Sfx::Jet), None, Sfx::Boom, 0.0, 0.0),
+        "tot" => s(None, Some((Sfx::Incoming, 1.2)), Sfx::BigBoom, 3.0, 3.6),
         "brimstone" => s(Some(Sfx::Jet), Some((Sfx::Atgm, 0.9)), Sfx::Boom, 1.2, 3.0),
         "shahedwave" | "lancets" | "kamikazes" | "swarm" => s(Some(Sfx::DroneWave), None, Sfx::Boom, 0.0, 0.0),
         "airdrop" | "paradrop" | "vdvdrop" | "an2drop" | "airlift" | "arsenal" => s(Some(Sfx::Jet), None, Sfx::Boom, 0.0, 0.0),

@@ -27,7 +27,7 @@ const patch = (f, b, R, T, a, c, r, col) => f(b, [a, c].map(u => { const q = mix
 const body = (b, rows, col, n = 20, cx = 0) => b.loft(spl(rows).map(q => fus(...q, cx, n)), 0, 0, 0, col, { crease: 1.1 });
 
 /* turbofan nacelle nose at z, length L, radius r: polished lip, dark fan and spinner, hot core with a plug */
-function fan(b, x, y, z, r, L, col, core = .55) {
+export function fan(b, x, y, z, r, L, col, core = .55) {
   lat(b, [[r * .84, 0], [r * .9, .06 * L], [r, -.05 * L], [r * 1.04, -.3 * L], [r * .96, -.62 * L], [r * .8, -.8 * L]], x, y, z, col, { seg: 16, crease: .9 });
   lat(b, [[r * .955, .03 * L], [r * .915, .068 * L], [r * .825, .02 * L], [r * .79, -.06 * L]], x, y, z, LIP, { seg: 16, crease: 1, raw: 1 });
   lat(b, [[r * .82, 0], [r * .8, -.22 * L]], x, y, z, 'k', { seg: 16, raw: 1 }); b.cyl(r * .8, .04, x, y, z - .2 * L, [0x25292d, 0, 0, .6, 0, .4], { rx: HP, seg: 16 }); lat(b, [[.001, 0], [r * .16, -.05 * L], [r * .24, -.18 * L]], x, y, z - .02 * L, 'm', { seg: 8, crease: 1.2 });

@@ -698,7 +698,7 @@ impl Game {
         let alive = self
             .entities
             .values()
-            .filter(|u| u.owner == owner && u.catalog_id.as_deref() == Some(kid.as_str()))
+            .filter(|u| u.owner == owner && u.catalog_id.as_deref() == Some(kid.as_str()) && !self.edges.air.swarm.contains_key(&u.id))
             .count();
         let e = self.entities.get_mut(&id).expect("live");
         e.orbit = Some((ms.x, ms.z));

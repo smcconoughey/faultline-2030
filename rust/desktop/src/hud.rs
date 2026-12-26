@@ -13,6 +13,8 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub struct HudState {
+    /// Asked about closing in the middle of play: staying goes back there.
+    pub closing: bool,
     pub shown_cash: f32,
     pub score_shown: u32,
     /// Power tiles that just became ready (flash once).
@@ -281,6 +283,16 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg_every(30, "A medic saved a soldier.", MsgKind::Good, "rev");
             }
         }
+        GameEvent::Returned { owner, id, was, unit_id, .. } => {
+            if mine(owner) {
+                // Back in the control groups it was in.
+                for g in m.groups.iter_mut().filter(|g| g.contains(&was)) {
+                    g.push(id);
+                }
+                let name = cat::cat().unit(&unit_id).map_or("Tank", |d| cat::s(d, "name"));
+                m.msg_every(8, &format!("{name} back from the regiment."), MsgKind::Good, "regiment");
+            }
+        }
         GameEvent::Downed { .. } => {}
         GameEvent::Converted { agent, role, at, .. } => {
             let g = m.game();
@@ -366,7 +378,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("{name} fitted."), MsgKind::Good, Some("kit"));
             }
         }
-        GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } | GameEvent::GroundCleared { .. } => {}
+        GameEvent::MineBlast { .. } | GameEvent::Crushed { .. } | GameEvent::Cleared { .. } | GameEvent::GroundCleared { .. } => {}
         GameEvent::DugIn { owner, stage, .. } => {
             if mine(owner) && stage == 1 {
                 m.msg_every(60, "Your infantry dug a trench. It gets stronger while they stay.", MsgKind::Good, "dig");
@@ -704,6 +716,8 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::RoundDown { .. }
         | GameEvent::RoundLanded { .. }
         | GameEvent::Blast { .. }
+        | GameEvent::Bombed { .. }
+        | GameEvent::HiveLaunch { .. }
         | GameEvent::CivRuined { .. }
         | GameEvent::Dropping { .. }
         | GameEvent::Smoke { .. }
@@ -802,6 +816,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Guard => ("Guard area".into(), "click where"),
             Mode::Sweep => ("Sweep for mines".into(), "click an area"),
             Mode::RopeDown => ("Rope down".into(), "click where, or press the button again for right here"),
+            Mode::Edge => (cat::general(&m.me_player().general).and_then(cat::edge).map_or("", |e| e.0).to_owned(), "click an enemy"),
             Mode::Mission(doc) => (format!("{} zone", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")), "click where"),
             Mode::AttackMove => ("Attack move".into(), "click the destination"),
             Mode::FireAt => ("Force attack".into(), "click ground, a bridge or a building"),
@@ -952,7 +967,8 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     // The name tells what the general is good at and goes without.
     let mut gen_tip = rank_tip.clone();
     if let Some(g) = gen.filter(|_| m.game().lean(m.me)) {
-        gen_tip.desc = format!("{} {} {}", cat::s(g, "desc"), cat::gap_line(g).unwrap_or_default(), gen_tip.desc);
+        let edge = cat::edge(g).map_or(String::new(), |(n, d)| format!("{n}: {d}\n"));
+        gen_tip.desc = format!("{edge}{} {} {}", cat::s(g, "desc"), cat::gap_line(g).unwrap_or_default(), gen_tip.desc);
     }
     all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Semi, 10.5), acc)], tip: gen_tip });
     all.push(Gauge { id: "rank", keep: 4, label: None, bar: None, text: vec![txt(&format!("Rank {}", pl.rank), font(W::Semi, 11.0), theme::tx())], tip: rank_tip });
@@ -1387,7 +1403,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
     let g = m.src.game();
     let mine = |e: &&Entity| e.owner == m.me && e.kind == EntityKind::Unit && e.inside.is_none();
     let builders = g.entities.values().filter(mine).filter(|e| cat::role_of(e) == "builder" && matches!(e.order, faultline_core::Order::Idle)).count();
-    let air = g.entities.values().filter(mine).filter(|e| e.spec.class == faultline_core::UnitClass::Aircraft && cat::role_of(e).is_empty()).count();
+    let air = g.entities.values().filter(mine).filter(|e| e.spec.class == faultline_core::UnitClass::Aircraft && cat::role_of(e).is_empty() && !e.tac.lock).count();
     let items = [
         ("all", "All", Action::AllUnits, "Select everything that fights or moves", 1.0),
         ("army", "Army", Action::Army, "Select every armed unit", 1.25),
@@ -1542,7 +1558,7 @@ pub fn quick(m: &mut Match, what: &str) {
             m.sel = g
                 .entities
                 .values()
-                .filter(|e| e.owner == me && e.kind == EntityKind::Unit && e.inside.is_none() && keep(e))
+                .filter(|e| e.owner == me && e.kind == EntityKind::Unit && e.inside.is_none() && !e.tac.lock && keep(e))
                 .map(|e| e.id)
                 .collect();
         }
@@ -1550,7 +1566,11 @@ pub fn quick(m: &mut Match, what: &str) {
 }
 fn recall(m: &mut Match, k: usize, jump: bool) {
     let g = m.src.game();
-    let l: Vec<EntityId> = m.groups[k].iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me)).copied().collect();
+    let mut l: Vec<EntityId> = m.groups[k].iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me)).copied().collect();
+    // Locked units come along only in a group of their own.
+    if l.iter().any(|id| !g.entities[id].tac.lock) {
+        l.retain(|id| !g.entities[id].tac.lock);
+    }
     if l.is_empty() {
         return;
     }
@@ -1579,7 +1599,7 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                 m.overlay = Overlay::Options;
             } else if matches!(m.overlay, Overlay::Options | Overlay::Save | Overlay::Load | Overlay::Leave) {
                 m.leaving = None;
-                m.overlay = Overlay::Pause;
+                m.overlay = if m.overlay == Overlay::Leave && std::mem::take(&mut m.hud.closing) { Overlay::None } else { Overlay::Pause };
             } else if m.overlay != Overlay::None {
                 m.overlay = Overlay::None;
             } else if !m.sel.is_empty() {
@@ -1683,6 +1703,13 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
             Action::Unload => unload(m),
             Action::AutoTroops => {
                 if let Some(b) = buttons.iter().find(|b| b.icon == Some("autotroops")).cloned() {
+                    crate::audio::play(crate::audio::Sfx::Click);
+                    press(m, &b, false);
+                }
+            }
+            Action::Edge | Action::Lock => {
+                let icon = if act == Action::Lock { "lock" } else { "edge" };
+                if let Some(b) = buttons.iter().find(|b| b.icon == Some(icon)).cloned() {
                     crate::audio::play(crate::audio::Sfx::Click);
                     press(m, &b, false);
                 }
@@ -1918,6 +1945,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 let full = !g.may_field(me, d);
                 let ok = !full && g.requirements_met(me, req);
                 let queued = b.production.iter().filter(|q| q.unit_id == *id).count() as u32;
+                let pair = g.twins(me, d);
                 let progress = b
                     .production
                     .first()
@@ -1933,7 +1961,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                             Some(q) => format!("{} · only under {}", cat::s(d, "cls"), cat::s(q, "name")),
                             None => cat::s(d, "cls").into(),
                         },
-                        desc: cat::s(d, "desc").into(),
+                        desc: if pair > 1 { format!("{pair} for this price. {}", cat::s(d, "desc")) } else { cat::s(d, "desc").into() },
                         cost: Some(cost),
                         stats: cat::stat_line(d),
                         req: if ok {
@@ -1947,6 +1975,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     Act::Train(b.id, id.clone()),
                 );
                 btn.off = !ok;
+                btn.sub = (pair > 1).then(|| pair.to_string());
                 btn.queued = queued;
                 btn.progress = progress;
                 btn.own = d["gen"].is_string();
@@ -2179,6 +2208,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     Act::Cmd(Command::Unload { carrier: b.id, one: None }),
                 ));
             }
+            out.extend(edge_button(m, g, me, &[b]));
         }
         return out;
     }
@@ -2376,6 +2406,27 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     );
     b.key = keys::cap(Action::Stop);
     out.push(b);
+    let held = units.iter().filter(|e| e.tac.lock).count();
+    let all = held == units.len();
+    let mut b = Btn::txt(
+        "lock",
+        if all { "Unlock" } else { "Lock" },
+        Tip {
+            title: if all { "Unlock" } else { "Lock in place" }.into(),
+            cls: keys::hint(Action::Lock),
+            desc: if all {
+                "Let them go: they join the army again when you select all.".into()
+            } else {
+                format!("They hold this spot and shoot at what comes into range. Selecting all{}, a box or a mixed group leaves them out. Click one to give it an order or unlock it.", keys::cap(Action::Army).map_or(String::new(), |k| format!(" ({k})")))
+            },
+            ..Default::default()
+        },
+        Act::Cmd(Command::Lock { ids: units.iter().filter(|e| e.tac.lock == all).map(|e| e.id).collect(), on: !all }),
+    );
+    b.key = keys::cap(Action::Lock);
+    b.sub = (held > 0).then(|| if all { "Locked".into() } else { format!("{held} of {}", units.len()) });
+    b.on = all;
+    out.push(b);
     let kit_ok = |e: &&Entity| {
         e.kit.is_none()
             && cat::role_of(e).is_empty()
@@ -2488,7 +2539,30 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         b.on = on;
         out.push(b);
     }
+    out.extend(edge_button(m, g, me, &units));
     out
+}
+
+/// What only this general's units can do (`sim/edges.rs`).
+fn edge_button(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity]) -> Option<Btn> {
+    let ids: Vec<EntityId> = units.iter().map(|e| e.id).collect();
+    let e = g.edge_button(me, &ids)?;
+    let (name, desc) = cat::general(&g.players[me].general).and_then(cat::edge)?;
+    let tip = Tip {
+        title: name.into(),
+        cls: [e.state.clone(), keys::hint(Action::Edge)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
+        desc: desc.into(),
+        req: e.why.into(),
+        ..Default::default()
+    };
+    let act = if e.aim { Act::Mode(Mode::Edge) } else { Act::Cmd(Command::Edge { ids: e.ids, at: None, target: None, on: !e.on }) };
+    let mut b = Btn::txt("edge", name, tip, act);
+    b.key = keys::cap(Action::Edge);
+    b.sub = Some(e.state).filter(|s| !s.is_empty());
+    b.off = !e.why.is_empty();
+    b.on = e.on || m.mode == Some(Mode::Edge);
+    b.own = true;
+    Some(b)
 }
 
 /* ---------- bottom bar ---------- */
@@ -2518,6 +2592,15 @@ fn places(buttons: &[Btn], room: Option<usize>) -> (usize, Vec<(usize, usize)>) 
         "unload" => Some((0, 4)),
         "autotroops" if !buttons.iter().any(|b| b.icon == Some("gather")) => Some((0, 5)),
         "gather" => Some((0, 5)),
+        "lock" => {
+            let has = |i: &str| buttons.iter().any(|b| b.icon == Some(i));
+            Some(match (has("unload"), has("gather") || has("autotroops")) {
+                (false, _) => (0, 4),
+                (true, false) => (0, 5),
+                _ => (1, 4),
+            })
+        }
+        "edge" => Some((1, 3)),
         "recruit" => Some((1, 0)),
         "spot" | "sabotage" => Some((1, 1)),
         "disguise" => Some((1, 2)),
@@ -2958,6 +3041,13 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             if poor && theme::shapes() {
                 p.line_segment([cr.left_center(), cr.right_center()], Stroke::new(1.5, Color32::WHITE));
             }
+        }
+        // Comes in twos.
+        if let (Some(n), Act::Train(..)) = (&b.sub, &b.act) {
+            let nt = txt(n, font(W::Heavy, 13.0), Color32::WHITE);
+            let nr = Rect::from_min_size(pos2(r.right() - 20.0, r.top() + 20.0), Vec2::new(17.0, 17.0));
+            p.rect_filled(nr, 4.0, hexa(0x000000c0));
+            nt.paint(p, nr.center(), Align2::CENTER_CENTER);
         }
         if b.queued > 0 {
             let qt = txt(&format!("×{}", b.queued), font(W::Heavy, 11.0), hex(0x1a1204));
