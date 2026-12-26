@@ -254,6 +254,10 @@ pub struct UnitSpec {
     /// The second mount is the one for tanks and buildings.
     #[serde(default)]
     pub secondary_hard: bool,
+    /// What the second mount is for although the main one could do it too: a
+    /// helicopter's gun for soldiers.
+    #[serde(default)]
+    pub secondary_soft: Option<UnitClass>,
     pub splash_milli: i32,
     pub min_range_milli: i32,
     /// Dug in to fire downhill (see `hillguns.rs`): how far the dead ground
@@ -296,6 +300,7 @@ impl UnitSpec {
             secondary_aa: false,
             secondary_ag: false,
             secondary_hard: false,
+            secondary_soft: None,
             splash_milli: 0,
             min_range_milli: 0,
             hill_milli: 0,
@@ -332,6 +337,7 @@ impl UnitSpec {
             secondary_aa: false,
             secondary_ag: false,
             secondary_hard: false,
+            secondary_soft: None,
             splash_milli: 0,
             min_range_milli: 0,
             hill_milli: 0,
@@ -392,7 +398,10 @@ impl UnitSpec {
             && self.secondary_range_milli > self.range_milli
             || self.guards_close() && dist_sq < i64::from(self.min_range_milli).pow(2);
         let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
-        if !self.second_hits(t) || (main && !beyond && !hard) {
+        // Also against soldiers with missiles of their own: closing in and being
+        // done with them costs less than a long exchange.
+        let soft = self.secondary_soft == Some(t.spec.class);
+        if !self.second_hits(t) || (main && !beyond && !hard && !soft) {
             return *self;
         }
         Self {
@@ -527,6 +536,11 @@ impl UnitSpec {
             secondary_aa: alt["aa"].as_bool().unwrap_or(false),
             secondary_ag: alt["ag"].as_bool().unwrap_or(true),
             secondary_hard: tactics::has(&alt["hard"]),
+            secondary_soft: match alt["soft"].as_str() {
+                Some("inf") => Some(UnitClass::Infantry),
+                Some("light") => Some(UnitClass::LightVehicle),
+                _ => None,
+            },
         };
         spec.valid().then_some(spec)
     }
