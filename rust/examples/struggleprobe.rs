@@ -522,6 +522,8 @@ fn main() {
     // parties for sites came.
     let mut outer: BTreeMap<(usize, u32), (P, Option<f64>, Option<f64>)> = BTreeMap::new();
     let mut strayed: BTreeMap<EntityId, (f64, f64, usize, usize)> = BTreeMap::new();
+    let mut dispatched: BTreeMap<EntityId, (usize, u32, u64)> = BTreeMap::new();
+    let mut given: (usize, Vec<(f64, f64)>) = Default::default();
     // Whose turn it is with whom, every ten seconds from minute five.
     let turns = std::env::var("TURNS").is_ok();
     if turns {
@@ -567,6 +569,19 @@ fn main() {
                     g.players[*i].credits += 120;
                 }
             }
+        }
+        // Whoever has just been put on an errand, and whether he stood at a person's headquarters.
+        let afield: BTreeMap<EntityId, (usize, u32, u64)> = g.bots.iter().flat_map(|(&b, m)| m.parties.iter().flat_map(move |p| p.men.iter().chain(&p.escort).map(move |&id| (id, (b, p.site, (p.since * 30.0) as u64))))).collect();
+        if afield != dispatched {
+            for (id, e) in afield.iter().filter(|(id, e)| dispatched.get(id) != Some(e)) {
+                given.0 += 1;
+                let Some(u) = g.entities.get(id) else { continue };
+                let hq = |q: &usize| g.entities.values().find(|h| h.owner == *q && role(h) == "hq").map(at);
+                if let Some(d) = humans.keys().filter(|&&q| !g.players[q].defeated && g.players[q].team != g.players[e.0].team).filter_map(hq).map(|h| gap(at(u), h)).min_by(f64::total_cmp).filter(|d| *d < 80.0) {
+                    given.1.push((d, g.tick as f64 / 1800.0));
+                }
+            }
+            dispatched = afield;
         }
         if turns && g.tick > 9000 && g.tick % 300 == 45 {
             let ago = |tick: u64| (g.tick - tick.min(g.tick)) / 30;
@@ -977,6 +992,7 @@ fn main() {
     }
     let mut near: Vec<_> = strayed.values().filter(|s| s.0 < 80.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("  errands given within 80 m of a person's headquarters: {} of {}{}", given.1.len(), given.0, given.1.iter().take(6).map(|s| format!(", {:.0} m at {:.1}", s.0, s.1)).collect::<String>());
     println!("  parties for sites near people's headquarters: {} under 45 m, {} under 80 m of {}{}", near.iter().filter(|s| s.0 < 45.0).count(), near.len(), strayed.len(), near.iter().take(6).map(|s| format!(", {:.0} m from {}'s at {:.1}", s.0, s.3, s.1)).collect::<String>());
     for (i, f) in felled.iter().enumerate().filter(|f| !f.1.is_empty()) {
         let mut l: Vec<_> = f.iter().collect();
