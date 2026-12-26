@@ -112,3 +112,37 @@ fn new_ones_take_the_setting_and_old_ones_keep_theirs() {
     assert!(g.command(0, Command::AutoTroops { ids: vec![foot], on: true }).is_err());
     assert!(g.command(1, Command::AutoTroops { ids: vec![c], on: false }).is_err());
 }
+
+#[test]
+fn nobody_gets_out_into_the_water() {
+    let pc = |faction, team| PlayerConfig { faction, team, starting_credits: 0 };
+    let sea = |map: &str| {
+        let g = Game::new_on_map(Config { seed: 3, half_extent_milli: 1, players: vec![pc(Faction::Russia, 0), pc(Faction::Meridian, 1)] }, map).ok()?;
+        let t = g.terrain.as_ref()?;
+        let n = t.n as i32;
+        let far = (0..n * n).step_by(7).map(|i| (i % n, i / n)).find(|&(x, z)| t.water_cell(x, z) && t.nearest_walkable(x, z, true, 45).is_none())?;
+        let near = t.nearest_walkable(far.0, far.1, true, n)?;
+        let (at, land) = (t.cell_center(far.0, far.1), t.cell_center(near.0, near.1));
+        Some((g, at, land))
+    };
+    let (mut g, at, land) = ["wake", "atoll", "frozenisles", "breakwater", "tidewater"].iter().find_map(|m| sea(m)).expect("a map with open sea");
+    for (carrier, man) in [("c_dap", "c_delta"), ("r_btr", "r_motor")] {
+        let c = put(&mut g, 0, carrier, land.0, land.1);
+        let men: Vec<EntityId> = (0..3).map(|_| put(&mut g, 0, man, land.0, land.1)).collect();
+        for m in &men {
+            g.entities.get_mut(m).unwrap().inside = Some(c);
+        }
+        g.command(0, Command::AutoTroops { ids: vec![c], on: true }).unwrap();
+        for (place, left) in [(at, 3), (land, 0)] {
+            for _ in 0..3 * TICKS_PER_SECOND {
+                let e = g.entities.get_mut(&c).unwrap();
+                (e.x, e.z) = place;
+                if g.tick % 10 == 0 {
+                    e.hp -= e.spec.hp / 25;
+                }
+                g.step();
+            }
+            assert_eq!(aboard(&g, c), left, "{carrier}");
+        }
+    }
+}
