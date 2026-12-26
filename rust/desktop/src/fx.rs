@@ -1604,8 +1604,14 @@ impl Fx {
     }
     /// A line of light from `a` to `b`, for this frame.
     pub fn ray(&mut self, a: Vec3, b: Vec3, w: f32, c: [f32; 3]) {
-        let (q, d) = ((a + b) * 0.5, b - a);
-        self.now.push(Sprite { pos: [q.x, q.y, q.z, w], col: [c[0], c[1], c[2], 0.0], axis: [d.x, d.y, d.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
+        // A streak fades to both ends: enough of them, each into the next.
+        let n = ((b - a).length() / 3.0).ceil().clamp(3.0, 12.0);
+        let step = (b - a) / n;
+        let d = step / 0.584;
+        for i in 0..n as usize {
+            let q = a + step * (i as f32 + 0.5);
+            self.now.push(Sprite { pos: [q.x, q.y, q.z, w], col: [c[0], c[1], c[2], 0.0], axis: [d.x, d.y, d.z, 2.0], side: [0.0, 0.0, 0.0, 0.0] });
+        }
     }
     /// A small steady light, never less than a pixel or two across.
     pub fn dot(&mut self, p: Vec3, c: [f32; 3], s: f32) {

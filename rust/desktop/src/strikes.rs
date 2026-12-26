@@ -110,6 +110,9 @@ fn flight(w: W) -> f32 {
     }
 }
 
+/// The missile Hale's soldiers call.
+const HALES: &str = "pw:brimstone";
+
 /// The real thing a power sends: model, scale and half its length.
 fn arms(id: &str) -> (&'static str, f32, f32) {
     match id {
@@ -119,7 +122,7 @@ fn arms(id: &str) -> (&'static str, f32, f32) {
         "mop" => ("pw:mop", 0.8, 2.1),
         "dronestrike" => ("pw:hellfire", 1.0, 0.9),
         "brimstone" => ("pw:brimstone", 1.05, 1.1),
-        "eyes" => ("pw:brimstone", 1.5, 1.6),
+        "eyes" => (HALES, 1.5, 1.6),
         "harm" => ("pw:harm", 1.4, 2.7),
         "tomahawk" => ("pw:tomahawk", 1.4, 3.7),
         "stormshadow" | "stormsalvo" => ("pw:stormshadow", 1.45, 3.5),
@@ -1064,6 +1067,10 @@ impl Strikes {
                 let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
                 s.to = Vec3::new(x, (v.ground)(x, z), z);
                 s.key = (e.x, e.z);
+                if s.w == W::Harm && s.arms.0 == HALES {
+                    // Into it, not over it as against a radar.
+                    s.to.y += crate::edges::model_of(e).map_or(1.0, |m| m.top * 0.7).min(8.0) - 3.5;
+                }
             }
             if s.w == W::Rods {
                 for j in 0..RODS {
@@ -2163,6 +2170,16 @@ impl Strikes {
                     let o = flat(Vec2::from_angle(hash(s.i, i) * TAU)) * r * 0.3;
                     self.acts.push((now + late + 0.2 * hash(i, s.i), Act::Pop, p + o, 2.6, s.dir, s.own));
                 }
+            }
+            W::Harm if s.arms.0 == HALES => {
+                let (q, r) = (Vec3::new(p.x, s.to.y + 3.5, p.z), r * 2.0);
+                k.flash(q, r, WARM);
+                k.shock(p, r * 1.2, 0.34, 0.7);
+                k.fire(q, r * 0.5, 9, 0.85, 1.4, 1.0, Vec3::ZERO);
+                k.smoke(q, r * 0.7, 7, 0.08, 5.0);
+                k.sparks(q, r * 1.3, 20, EMBER);
+                k.clods(p, r, 6);
+                k.scorch(p, r * 0.7);
             }
             W::Harm => {
                 // Bursts over the radar and rakes it with fragments.
