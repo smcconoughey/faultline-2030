@@ -61,6 +61,8 @@ pub struct Jack {
 pub struct Plan {
     /// The team that digs; empty between two plans.
     pub men: Vec<EntityId>,
+    /// Out on the flank first, then to where they dig.
+    pub via: Option<(i32, i32)>,
     pub at: (i32, i32),
     pub foe: usize,
     pub hole: Option<EntityId>,
@@ -413,12 +415,12 @@ impl Game {
     /// A bot's soldiers run for crippled vehicles near them.
     fn bot_jacks(&mut self, owner: usize, level: u8, def: &'static Value) {
         let team = self.players[owner].team;
-        let dash = [14_000, 18_000, 26_000, 30_000][usize::from(level.min(3))];
+        let dash = [10_000, 12_000, 16_000, 18_000][usize::from(level.min(3))];
         let mut ripe: Vec<(i32, EntityId, i32, i32)> = self.entities.values().filter(|t| self.stealable(team, t, def) && !self.climbing(team, t.id)).map(|t| (-t.spec.cost, t.id, t.x, t.z)).collect();
         ripe.sort_unstable();
         let mut free: Vec<(EntityId, i32, i32, i32)> = self.thieves(owner).filter(|e| !e.tac.raid || self.edges.irregular.errand.contains(&e.id)).map(|e| (e.id, e.x, e.z, e.spec.cost)).collect();
         let mut going: BTreeSet<EntityId> = BTreeSet::new();
-        for (cost, _, x, z) in ripe.into_iter().take(4) {
+        for (cost, _, x, z) in ripe.into_iter().take(2) {
             let away = |m: &(EntityId, i32, i32, i32)| distance_sq(m.1, m.2, x, z);
             let Some(i) = (0..free.len()).filter(|&i| away(&free[i]) < i64::from(dash).pow(2) && free[i].3 <= -cost).min_by_key(|&i| (away(&free[i]), free[i].0)) else { continue };
             let id = free.remove(i).0;
@@ -646,21 +648,30 @@ impl Game {
         let men: Vec<EntityId> = self.entities.values().filter(|e| !e.tac.raid && !stance.contains_key(&e.id) && e.hp * 2 > e.spec.hp).map(|e| e.id).collect();
         let men: Vec<EntityId> = self.diggers(owner, &men).map(|e| e.id).take([1, 1, 2, 2][l]).collect();
         let lead = self.entities.get(men.first()?)?;
-        let at = self.dig_site(owner, foe, (lead.x, lead.z))?;
-        self.command(owner, Command::Move { ids: men.clone(), x: at.0, z: at.1 }).ok()?;
+        let from = (lead.x, lead.z);
+        let at = self.dig_site(owner, foe)?;
+        // Not down the middle, where the armies meet.
+        let (dx, dz) = (at.0 - from.0, at.1 - from.1);
+        let edge = self.half_extent_milli - 12_000;
+        let sides = [1, -1].map(|s| ((from.0 + dx * 55 / 100 - s * dz * 45 / 100).clamp(-edge, edge), (from.1 + dz * 55 / 100 + s * dx * 45 / 100).clamp(-edge, edge)));
+        let (hx, hz) = self.bot_home(foe).map(|h| ((h.0 * 1000.0) as i32, (h.1 * 1000.0) as i32))?;
+        // The side of the base they dig on.
+        let via = sides.into_iter().max_by_key(|v| i64::from(at.0 - hx) * i64::from(v.0 - hx) + i64::from(at.1 - hz) * i64::from(v.1 - hz)).filter(|_| dx.abs().max(dz.abs()) > 80_000);
+        let to = via.unwrap_or(at);
+        self.command(owner, Command::Move { ids: men.clone(), x: to.0, z: to.1 }).ok()?;
         for id in &men {
             self.errand(*id, true);
         }
-        Some(Plan { men, at, foe, since: self.tick, ..Plan::default() })
+        Some(Plan { men, via, at, foe, since: self.tick, ..Plan::default() })
     }
 
     /// A quiet corner by the base of `foe`: buildings near, guns not.
-    fn dig_site(&mut self, owner: usize, foe: usize, from: (i32, i32)) -> Option<(i32, i32)> {
+    fn dig_site(&mut self, owner: usize, foe: usize) -> Option<(i32, i32)> {
         let team = self.players[owner].team;
         let (hx, hz) = self.bot_home(foe)?;
         let mut best: Option<(f64, (i32, i32))> = None;
         for k in (0..32).step_by(2) {
-            for r in [36.0, 46.0] {
+            for r in [44.0, 54.0] {
                 let (dx, dz) = ai::DIRS[k];
                 let (x, z) = (((hx + dx * r) * 1000.0) as i32, ((hz + dz * r) * 1000.0) as i32);
                 let luck = self.bot_random() * 10.0;
@@ -671,11 +682,10 @@ impl Game {
                     let all = self.entities.values().filter(|e| self.players[e.owner].team != team && e.inside.is_none() && distance_sq(e.x, e.z, x, z) < r * r);
                     all.filter(|e| ok(e)).count() as f64
                 };
-                let guns = near(32_000, &|e| e.kind == EntityKind::Building && e.spec.damage > 0 && self.explored(team, e.x, e.z));
+                let guns = near(34_000, &|e| e.kind == EntityKind::Building && e.spec.damage > 0 && self.explored(team, e.x, e.z));
                 let men = near(26_000, &|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && self.sees(team, e));
-                let prey = near(30_000, &|e| e.kind == EntityKind::Building && e.spec.damage <= 0 && e.spec.cost >= 300 && self.explored(team, e.x, e.z));
-                let way = (distance_sq(x, z, from.0, from.1) as f64).sqrt() / 1000.0;
-                let score = luck + prey.min(4.0) * 3.0 - guns * 12.0 - men * 4.0 - way * 0.08;
+                let prey = near(34_000, &|e| e.kind == EntityKind::Building && e.spec.damage <= 0 && e.spec.cost >= 300 && self.explored(team, e.x, e.z));
+                let score = luck + prey.min(4.0) * 3.0 - guns * 12.0 - men * 4.0;
                 if best.is_none_or(|b| score > b.0) {
                     best = Some((score, (x, z)));
                 }
@@ -697,6 +707,13 @@ impl Game {
             if mine.is_some() {
                 (p.hole, p.since) = (mine, tick);
                 p.sent.extend(std::mem::take(&mut p.men));
+                return true;
+            }
+            if let Some((x, z)) = p.via {
+                if waited > 60 * TPS || p.men.iter().any(|id| near(self, id, (x, z), 14_000)) {
+                    (p.via, p.since) = (None, tick);
+                    self.command(owner, Command::Move { ids: p.men.clone(), x: p.at.0, z: p.at.1 }).ok();
+                }
                 return true;
             }
             let idle: Vec<EntityId> = p.men.iter().copied().filter(|id| self.entities[id].order == Order::Idle).collect();
