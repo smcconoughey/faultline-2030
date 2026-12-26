@@ -1876,6 +1876,8 @@ impl Game {
             }
         }
 
+        self.bot_jump(owner, a, base, t);
+
         // Commitments, kits, support units, drones, base works and garrisons.
         if t > a.misc_at {
             a.misc_at = t + 6.0;

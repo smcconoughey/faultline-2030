@@ -460,7 +460,7 @@ const EDGE = {
   b_sf: { id: 'eyes', name: 'Eyes On', desc: 'Soldiers point a laser at a target, and a missile comes for it. Nobody sees who called.', r: 34, secs: 4, cd: 40, dmg: 320, bld: 620, army: { b_sas: 3 }, lacks: 'tanks, IFVs, Apaches and jets' },
   r_tank: { id: 'roller', name: 'Steamroller', desc: 'Tanks drive straight over walls, soldiers and light vehicles, and ram through defenses.', tag: 'tank', lacks: 'artillery, jets and attack drones' },
   r_arty: { id: 'scorch', name: 'Scorched Earth', desc: 'The ground burns where your shells land, and nobody can stay there.', secs: 9, dps: 16, lacks: 'helicopters, stealth jets and heavy tanks' },
-  r_vdv: { id: 'jump', name: 'Everything Jumps', desc: 'Everything you train comes down by parachute at the rally point, wherever you can see.', secs: 6, lacks: 'tanks and artillery' },
+  r_vdv: { id: 'jump', name: 'Everything Jumps', desc: 'Everything you train comes down by parachute at the rally point, wherever you can see.', secs: 6, army: { r_bmd4: 1.5 }, lacks: 'tanks and artillery' },
   k_arty: { id: 'dugin', name: 'Into the Mountain', desc: 'Guns dig in: aircraft cannot find them, shells hardly hurt them, and they reach farther.', secs: 6, out: 4, take: .3, range: 1.2, near: 12, lacks: 'everything that flies' },
   k_storm: { id: 'dig', name: 'Tunnel Anywhere', desc: 'Storm Corps digs a way out of the tunnels where it stands, even in the enemy base.', secs: 10, cost: 400, most: 3, lacks: 'heavy guns, strike drones and modern tanks' },
   k_missile: { id: 'shells', name: 'Shell Game', desc: 'Nobody sees your launchers until they fire. Then they drive off and leave a dummy behind.', show: 6, near: 12, dummy: 20, lacks: 'howitzers, mortars and suicide drones' },
@@ -487,6 +487,7 @@ GENERALS.b_armour.opening = { units: [{ id: 'b_rifle' }, { id: 'b_nlaw' }, { id:
 GENERALS.b_air.opening = { ...GENERALS.b_armour.opening, mods: { ...OPENING.uk.mods, cost: { airfield: .7 }, time: { ...OPENING.uk.mods.time, airfield: .7 } }, plan: GENERALS.b_armour.opening.plan.replace('Few units, every one worth bringing home.', 'The Airfield costs 30% less and goes up 30% faster: the sooner jets circle over your troops, the better.') };
 GENERALS.b_sf.opening = { units: [{ id: 'b_sas' }, { id: 'b_sas' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'Two SAS Patrols start with you, both Elite. Stand them still in sight of something worth a missile.') };
 GENERALS.r_arty.opening = { units: [{ id: 'r_orlan' }, { id: 'r_shturm' }, { id: 'r_shturm' }], plan: OPENING.russia.plan.replace('two motor riflemen', 'two assault teams') };
+GENERALS.r_vdv.opening = { mods: { cost: { r_orlan: .6 }, time: { inf: .8 } }, plan: 'An Orlan-10 is already up with two motor riflemen under it. For the first five minutes Orlans cost 40% less and infantry trains 20% faster. Set the rally point where the Orlan or your men can see: everything you train comes down there by parachute.' };
 GENERALS.k_missile.opening = { units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rpg' }], plan: OPENING.korea.plan.replace('a mortar team start', 'an RPG team start').replace('cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less', 'cost 25% less and Infiltration Tunnels 40% less') };
 
 const BR = {
