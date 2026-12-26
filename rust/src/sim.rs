@@ -2320,6 +2320,7 @@ impl Game {
         for id in cmd.replaces_queue_of() {
             if let Some(e) = self.entities.get_mut(id).filter(|e| e.owner == owner) {
                 e.tac.orders.clear();
+                edges::air::told(e);
             }
         }
         self.command_inner(owner, cmd)
