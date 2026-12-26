@@ -331,7 +331,7 @@ impl Edges {
             }
         }
         // Many patches at once burn with fewer flames each.
-        let share = (9.0 / seen.len().max(1) as f32).clamp(0.35, 1.0);
+        let share = (8.0 / seen.len().max(1) as f32).clamp(0.35, 1.0);
         for (c, key, r, left, own) in seen {
             fx.open = own;
             let id = key.0.unsigned_abs().wrapping_mul(31) ^ key.1.unsigned_abs();
@@ -341,15 +341,15 @@ impl Edges {
                 None => {
                     self.lit.push((key, v.now));
                     // Black in unequal blots, so that it has no round edge.
-                    fx.charred(on(Vec2::ZERO), r * 1.9, left + 90.0);
-                    for k in 0..4 {
-                        let o = Vec2::from_angle((k as f32 + hash(id, k)) * TAU / 4.0) * r * (0.55 + 0.3 * hash(id, k + 9));
-                        fx.charred(on(o), r * (0.7 + 0.55 * hash(id, k + 17)), left + 90.0);
+                    fx.charred(on(Vec2::ZERO), r * 2.3, left + 90.0);
+                    for k in 0..3 {
+                        let o = Vec2::from_angle((k as f32 + hash(id, k)) * TAU / 3.0) * r * (0.55 + 0.3 * hash(id, k + 9));
+                        fx.charred(on(o), r * (1.0 + 0.6 * hash(id, k + 17)), left + 90.0);
                     }
                     0.0
                 }
             };
-            let n = ((r * 1.9 * share).round() as u32).clamp(3, 11);
+            let n = ((r * 3.1 * share).round() as u32).clamp(4, 15);
             for k in 0..n {
                 let h = |i: u32| hash(id ^ (k * 97 + 5), i);
                 // Spread evenly, each a little off its place.
@@ -360,7 +360,7 @@ impl Edges {
                     continue;
                 }
                 let seed = h(2);
-                let size = 0.62 + 0.6 * h(3);
+                let size = 0.5 + 0.85 * h(3) * h(4);
                 // It runs outwards, licks up here and there, and dies from the rim in.
                 let up = smooth(0.0, 0.9, since - 0.7 * far / r - 0.25 * seed);
                 let out = smooth(0.0, 1.6, left - 1.1 * far / r);

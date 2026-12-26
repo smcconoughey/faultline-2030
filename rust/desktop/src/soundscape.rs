@@ -219,7 +219,6 @@ pub fn tick(m: &Match) {
             sums[kind as usize].add(v, pan, far, pitch * own);
             // Thunder Run: revved far higher than any driver would for long.
             if kind == Loop::Tank && e.tac.edge.as_ref().is_some_and(|s| s.rush) {
-                sums[Loop::Heavy as usize].add(v * 0.35, pan, far, 0.8 * own);
                 sums[kind as usize].add(v * 0.9, pan, far, pitch * own * 1.22);
             }
             if kind == Loop::Tank && moving {
