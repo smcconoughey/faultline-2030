@@ -1820,6 +1820,12 @@ pub enum GameEvent {
         owner: usize,
         active: bool,
     },
+    /// A tank drove over something: 0 a soldier, 1 a vehicle, 2 a wall or field work.
+    Crushed {
+        by: EntityId,
+        at: (i32, i32),
+        what: u8,
+    },
     /// Back from the regiment (`edges/armor.rs`): `id` is what `was` before.
     Returned {
         owner: usize,
@@ -3755,6 +3761,7 @@ impl Game {
             self.update_autoload();
             self.update_limp();
             self.update_edges();
+            self.steamroller(&mut damage, &mut hit_by);
             self.update_fleets();
             self.watch_pressure();
         }
@@ -3768,6 +3775,7 @@ impl Game {
         let snapshot = self.entities.clone();
         let civ_spots = self.civ_spots();
         let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
+        let rolled = self.rolled_ground(&snapshot);
         let spot = self.spot();
         for (id, target, resume, leash) in self.acquire_targets(&snapshot, &spot, &blocked) {
             if let Some(e) = self.entities.get_mut(&id) {
@@ -3825,6 +3833,7 @@ impl Game {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             entity.tac.scooting = entity.tac.scoot_until > tick;
             edges::armor::charge(entity, tick);
+            let blocked = edges::armor::ground(entity, &rolled).unwrap_or(&blocked);
             if entity.burn_ticks > 0 {
                 entity.burn_ticks -= 1;
                 if entity.burn_ticks % TICKS_PER_SECOND == 0 {
@@ -4257,6 +4266,11 @@ impl Game {
                                 continue;
                             }
                             move_unit(entity, mx, mz, terrain, &blocked);
+                        } else if rolled[entity.owner].is_some()
+                            && edges::armor::rolls_on(entity, other)
+                            && terrain.is_some_and(|t| ground_line_clear(t, blocked, path_clearance(entity), entity.x, entity.z, other.x, other.z, commandos::foot_of(entity)))
+                        {
+                            move_unit(entity, other.x, other.z, terrain, blocked);
                         }
                         if dx * dx + dz * dz <= range * range
                             && elevation::clear_shot(terrain, entity, other)
@@ -6107,6 +6121,8 @@ fn walkable_with_buildings(
 pub(crate) struct BuildingGrid {
     /// Which grid this is: another number, another set of buildings.
     serial: u64,
+    /// 0 for everybody's, more for those who see some buildings as ground.
+    slot: usize,
     n: usize,
     cells: Vec<bool>,
     /// Distance from each cell's centre to the nearest wall, milli-units
@@ -6134,22 +6150,27 @@ impl BuildingGrid {
         terrain: Option<&crate::terrain::TerrainMap>,
         entities: &BTreeMap<EntityId, Entity>,
     ) -> std::rc::Rc<Self> {
+        Self::kept(0, terrain, entities.values())
+    }
+
+    /// The last grid of each slot stays.
+    fn kept<'a>(slot: usize, terrain: Option<&crate::terrain::TerrainMap>, entities: impl Iterator<Item = &'a Entity>) -> std::rc::Rc<Self> {
         let size = terrain.map_or((0, 0), |t| (t.n, t.half_extent_milli));
         let walls = terrain.map_or(&[][..], |t| &t.walls);
-        let prints: Vec<_> = entities.values().filter_map(footprint::of).chain(walls.iter().copied()).collect();
+        let prints: Vec<_> = entities.filter_map(footprint::of).chain(walls.iter().copied()).collect();
         LAST_GRID.with(|last| {
             let mut last = last.borrow_mut();
-            if let Some((of, stood, grid)) = last.as_ref() {
+            if let Some((of, stood, grid)) = last.get(&slot) {
                 if *of == size && *stood == prints {
                     return grid.clone();
                 }
             }
-            let serial = last.as_ref().map_or(1, |l| l.2.serial + 1);
+            let serial = last.get(&slot).map_or(1, |l| l.2.serial + 1);
             let grid = std::rc::Rc::new(terrain.map_or(
-                Self { serial, n: 0, cells: Vec::new(), gap: Vec::new() },
-                |t| Self::measure(serial, t, &prints),
+                Self { serial, slot, n: 0, cells: Vec::new(), gap: Vec::new() },
+                |t| Self { slot, ..Self::measure(serial, t, &prints) },
             ));
-            *last = Some((size, prints, grid.clone()));
+            last.insert(slot, (size, prints, grid.clone()));
             grid
         })
     }
@@ -6178,7 +6199,7 @@ impl BuildingGrid {
                 }
             }
         }
-        Self { serial, n, cells, gap }
+        Self { serial, slot: 0, n, cells, gap }
     }
 
     fn blocked_for(&self, cx: i32, cz: i32, need: i64) -> bool {
@@ -6211,7 +6232,7 @@ struct PathScratch {
 
 thread_local! {
     #[allow(clippy::type_complexity)]
-    static LAST_GRID: std::cell::RefCell<Option<((usize, i32), Vec<footprint::Footprint>, std::rc::Rc<BuildingGrid>)>> = const { std::cell::RefCell::new(None) };
+    static LAST_GRID: std::cell::RefCell<BTreeMap<usize, ((usize, i32), Vec<footprint::Footprint>, std::rc::Rc<BuildingGrid>)>> = const { std::cell::RefCell::new(BTreeMap::new()) };
     static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::default());
     /// What this tick may still spend on looking for ways. Set anew at the
     /// start of every step, so it is the same on every machine.

@@ -279,6 +279,12 @@ impl Game {
             return;
         }
         let grid = near_grid(&feet);
+        // What Orlov's tanks drive at is no place to go round.
+        let rolls = self.rollers();
+        let walls: Vec<super::EntityId> = if rolls.contains(&true) { self.entities.values().filter(|e| of(e).is_some()).map(|e| e.id).collect() } else { Vec::new() };
+        let rams = |e: &Entity, i: usize| {
+            rolls[e.owner] && walls.get(i).map(|w| &self.entities[w]).is_some_and(|w| self.players[w.owner].team != self.players[e.owner].team && super::edges::armor::rams(e, w))
+        };
         let near = |x: i32, z: i32| -> &[usize] {
             grid.get(&(i64::from(x).div_euclid(B), i64::from(z).div_euclid(B)))
                 .map_or(&[], |v| v.as_slice())
@@ -311,7 +317,7 @@ impl Game {
                 // Driving at the wall: slide along it toward the corner on
                 // the way, so being pushed straight back is not a standstill.
                 let aim = e.path.get(e.path_index).copied().or(goal);
-                if let Some(aim) = aim {
+                if let Some(aim) = aim.filter(|_| !rams(e, i)) {
                     let pace = i64::from(e.spec.speed_milli) / i64::from(super::TICKS_PER_SECOND);
                     slide = feet[i]
                         .slide((e.x, e.z), out, aim, r, pace)
@@ -321,7 +327,7 @@ impl Game {
             // Orders that end under a roof end at its edge.
             let mut regoal = None;
             if let Some((gx, gz)) = goal {
-                if let Some(&i) = near(gx, gz).iter().find(|&&i| feet[i].contains(gx, gz, r)) {
+                if let Some(&i) = near(gx, gz).iter().find(|&&i| feet[i].contains(gx, gz, r) && !rams(e, i)) {
                     let mut sides = feet[i].exits(gx, gz, r + 200);
                     if i >= built {
                         // Sent to a site: up to it, not round to its far side.
