@@ -856,7 +856,10 @@ impl Fx {
                 let s = self.rnd(0.85, 1.15);
                 self.jet(p, d, 2.7 * s, 1.35 * s, 0.075, 1.25);
                 self.star(p + d * 0.3, 1.7 * s, 0.06, [1.0, 0.66, 0.3]);
-                self.smoke(p + d * 1.0, d * 3.0 + Vec3::Y * 0.4, 1.2, 1.1, 3.0, [0.8, 0.78, 0.74], 0.3, 0.3, 2.0);
+                // Up in the air little of it, or it hides the men below.
+                if near || self.rnd(0.0, 1.0) < 0.25 {
+                    self.smoke(p + d * 1.0, d * 3.0 + Vec3::Y * 0.4, 1.2, 1.1, 3.0, [0.8, 0.78, 0.74], 0.3, 0.3, 2.0);
+                }
                 if land == Land::Water {
                     self.ground_glow(Vec3::new(p.x + d.x * 2.0, 0.0, p.z + d.z * 2.0), 2.4, 0.08);
                 }
