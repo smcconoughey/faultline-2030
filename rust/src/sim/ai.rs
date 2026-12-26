@@ -427,7 +427,7 @@ impl Seen {
             queue: e.production.iter().map(|p| p.unit_id.clone()).collect(),
             inside: e.inside.is_some() || e.tac.raid,
             base: e.home.map(|h| h.0),
-            parked: aircraft::at_home(e),
+            parked: aircraft::at_home(e) || super::edges::air::on_station(e),
             armed_full: e.ammo >= e.max_ammo,
             mission: e.mission.is_some(),
             sweeping: e.sweep.is_some(),
@@ -3776,6 +3776,8 @@ impl Game {
                 }
             } else if id == "firmware" {
                 at = strike.or(al_at.filter(|_| robots > 5));
+            } else if id == "tanker" {
+                at = self.tanker_spot(owner, target, base);
             } else if id == "airdrop" || id == "arsenal" {
                 at = al_at.or(target.map(|_| gather));
             } else if id == "nightraid" {

@@ -150,6 +150,14 @@ fn turned((hx, hz): (f64, f64), (wx, wz): (f64, f64), rate: f64) -> (f64, f64) {
     (nx / n, nz / n)
 }
 
+/// Turn the nose toward `w` by at most `rate` radians.
+pub(super) fn point(e: &mut Entity, w: (f64, f64), rate: f64) {
+    let h = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
+    let (hx, hz) = if e.wing == (0, 0) { w } else { turned(h, w, rate) };
+    e.wing = ((hx * 1000.0).round() as i16, (hz * 1000.0).round() as i16);
+    e.tac.face = e.wing;
+}
+
 /// How much of its speed it flies: a lead waits for its wingmen.
 pub(super) fn pace(e: &Entity) -> f64 {
     if e.tac.pace == 0 { 1.0 } else { f64::from(e.tac.pace) / 100.0 }
@@ -402,6 +410,9 @@ pub(crate) fn fly(
 ) -> Flight {
     if e.kind != EntityKind::Unit || e.spec.class != UnitClass::Aircraft {
         return Flight::Orders;
+    }
+    if edges::air::behind(e) {
+        return Flight::Done;
     }
     if is_jet(e) {
         return jet(e, snapshot, teams, vision, fog, tick, hqs);
