@@ -551,6 +551,7 @@ impl Game {
             for u in self.entities.values() {
                 if u.kind != EntityKind::Unit
                     || u.order != super::Order::Idle
+                    || u.tac.lock
                     || u.inside.is_some()
                     || super::airborne(u)
                     || super::naval::is_naval(u)

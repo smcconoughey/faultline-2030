@@ -44,7 +44,7 @@ impl Game {
             .entities
             .values()
             .filter(|e| e.kind == EntityKind::Unit && e.hp > 0 && (e.tac.limp.is_some() || e.hp < e.spec.hp) && limit(e).is_some())
-            .filter(|e| !e.tac.raid && !self.bots.contains_key(&e.owner))
+            .filter(|e| !e.tac.raid && !e.tac.lock && !self.bots.contains_key(&e.owner))
             .map(|e| e.id)
             .collect();
         for id in ids {

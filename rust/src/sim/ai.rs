@@ -427,7 +427,7 @@ impl Seen {
             queue: e.production.iter().map(|p| p.unit_id.clone()).collect(),
             inside: e.inside.is_some() || e.tac.raid,
             base: e.home.map(|h| h.0),
-            parked: aircraft::at_home(e),
+            parked: aircraft::at_home(e) || super::edges::air::on_station(e),
             armed_full: e.ammo >= e.max_ammo,
             mission: e.mission.is_some(),
             sweeping: e.sweep.is_some(),
@@ -968,7 +968,7 @@ impl Game {
         let mine: Vec<Seen> = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !super::edges::fires::is_dummy(e))
             .filter_map(Seen::new)
             .collect();
         a.stance.retain(|id, _| self.entities.contains_key(id));
@@ -1875,6 +1875,8 @@ impl Game {
                 }
             }
         }
+
+        self.bot_jump(owner, a, base, t);
 
         // Commitments, kits, support units, drones, base works and garrisons.
         if t > a.misc_at {
@@ -3420,6 +3422,7 @@ const DAMAGE_POWERS: &[&str] = &[
     "hwasong",
     "hwasongsalvo",
     "kn25salvo",
+    "tot",
 ];
 
 /// Powers that put troops down at the target.
@@ -3623,7 +3626,8 @@ impl Game {
             let id = s.id.as_str();
             // Bombs, landings and the scan come when the wave goes up the ramp.
             // Nobody loses a whole army to one bomb in the opening.
-            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < Phase::Real {
+            let from = if id == "tot" { Phase::Small } else { Phase::Real };
+            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < from {
                 continue;
             }
             if a.crest.is_some() && a.stage.is_some() && alert.is_none() && (id == "recon" || DAMAGE_POWERS.contains(&id) || LANDINGS.contains(&id)) {
@@ -3691,6 +3695,8 @@ impl Game {
                     a.chain = Some((p.0, p.1, t + 10.0));
                     a.power_at = t + 2.5;
                 }
+            } else if id == "tot" {
+                at = self.bot_tot(owner, enemies);
             } else if id == "heist" {
                 at = self
                     .entities
@@ -3781,6 +3787,8 @@ impl Game {
                 }
             } else if id == "firmware" {
                 at = strike.or(al_at.filter(|_| robots > 5));
+            } else if id == "tanker" {
+                at = self.tanker_spot(owner, target, base);
             } else if id == "airdrop" || id == "arsenal" {
                 at = al_at.or(target.map(|_| gather));
             } else if id == "nightraid" {
