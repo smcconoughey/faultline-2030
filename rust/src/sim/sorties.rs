@@ -1,7 +1,8 @@
 //! How a computer player fights with special operations troops. Its Little
 //! Birds and Black Hawks don't march with the army: they load up at home, fly to
 //! a site or a lonely building that no known air defense covers, put the men
-//! down, cover them, and bring them back. A site they took they keep. SEALs with the army set their charges on what they
+//! down, cover them, and bring them back. The ones without men fly over the
+//! attack and over sites under attack. A site they took they keep. SEALs with the army set their charges on what they
 //! come past, and the men of a night raid go for the headquarters next to them.
 use super::*;
 
@@ -36,6 +37,9 @@ pub struct Sortie {
     pub drop: (i32, i32),
     pub leg: Leg,
     pub since: u64,
+    /// How often they went somewhere else instead of home.
+    #[serde(default)]
+    pub turns: u8,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,19 +229,27 @@ impl Game {
         if loads.is_empty() {
             return Vec::new();
         }
-        let worth: f64 = loads.iter().flat_map(|l| &l.2).filter_map(|id| self.entities.get(id)).map(|e| f64::from(e.spec.cost)).sum();
-        let from = loads[0].1;
+        let men: Vec<EntityId> = loads.iter().flat_map(|l| l.2.iter().copied()).collect();
+        let Some((target, drop)) = self.pick_goal(owner, loads[0].0, loads[0].1, &men, flak) else { return Vec::new() };
+        loads.into_iter().map(|(craft, _, men)| Sortie { craft, men, target, drop, leg: Leg::Load, since: self.tick, turns: 0 }).collect()
+    }
+
+    /// The best site or building `men` can be flown to from `from`, and where
+    /// they get off.
+    fn pick_goal(&self, owner: usize, craft: EntityId, from: P, men: &[EntityId], flak: &[Fire]) -> Option<(Goal, P)> {
+        let team = self.players[owner].team;
+        let worth: f64 = men.iter().filter_map(|id| self.entities.get(id)).map(|e| f64::from(e.spec.cost)).sum();
         let mut best: Option<(f64, Goal, P)> = None;
         for o in self.objectives.iter().filter(|o| o.owner.is_none_or(|p| self.players[p].team != team)) {
             let Some(drop) = self.beside_spot((o.x, o.z), o.radius + 1000, from) else { continue };
             let score = 5.0 / (1.0 + raid::span(from, drop) / 120.0);
-            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, loads[0].0, flak, from, drop) || self.worth_around(team, (o.x, o.z), 24_000) > worth * 0.8 {
+            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, craft, flak, from, drop) || self.worth_around(team, (o.x, o.z), 24_000) > worth * 0.8 {
                 continue;
             }
             best = Some((score, Goal::Site(o.id), drop));
         }
         // Rifles do nothing to a building, that takes someone with a charge.
-        let charges = loads.iter().flat_map(|l| &l.2).filter_map(|id| self.entities.get(id)).any(|e| abilities::unit_def(e).is_some_and(|d| d["c4"].is_object()));
+        let charges = men.iter().filter_map(|id| self.entities.get(id)).any(|e| abilities::unit_def(e).is_some_and(|d| d["c4"].is_object()));
         for t in self.entities.values().filter(|t| charges && t.kind == EntityKind::Building && t.hp > 0 && self.players[t.owner].team != team) {
             let v = abilities::unit_def(t).map_or(0.0, prize);
             if v <= 0.0 || self.fog && !self.explored(team, t.x, t.z) {
@@ -245,13 +257,12 @@ impl Game {
             }
             let Some(drop) = self.beside_it(t, from) else { continue };
             let score = v / (1.0 + raid::span(from, drop) / 120.0);
-            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, loads[0].0, flak, from, drop) || self.worth_around(team, (t.x, t.z), 22_000) > worth * 0.8 {
+            if best.is_some_and(|b| b.0 >= score) || self.covered(owner, craft, flak, from, drop) || self.worth_around(team, (t.x, t.z), 22_000) > worth * 0.8 {
                 continue;
             }
             best = Some((score, Goal::Building(t.id), drop));
         }
-        let Some((_, target, drop)) = best else { return Vec::new() };
-        loads.into_iter().map(|(craft, _, men)| Sortie { craft, men, target, drop, leg: Leg::Load, since: self.tick }).collect()
+        best.map(|b| (b.1, b.2))
     }
 
     /// A few meters off `t`, on the side they come from.
@@ -352,7 +363,15 @@ impl Game {
                     }
                     return !inside.is_empty() && since < 60 * TPS;
                 }
-                self.fly_to(owner, s.craft, home);
+                // Out of the fire: somewhere else, before all of them are flown home.
+                let goal = if s.turns < 3 && !hurt && inside.len() >= 3 && !self.covered(owner, s.craft, flak, at, at) { self.pick_goal(owner, s.craft, at, &inside, flak) } else { None };
+                if let Some((target, drop)) = goal {
+                    s.men = inside;
+                    (s.target, s.drop, s.turns) = (target, drop, s.turns + 1);
+                    next = Leg::Fly;
+                } else {
+                    self.fly_to(owner, s.craft, home);
+                }
             }
         }
         if next != s.leg {
@@ -410,16 +429,41 @@ impl Game {
         }
     }
 
-    /// Crafts without a job wait at home and meet whoever comes near it.
+    /// Where crafts without a job are of use: over men who have enemies at their
+    /// site, or else over the attack.
+    fn help_wanted(&self, owner: usize) -> Vec<P> {
+        let team = self.players[owner].team;
+        let men: Vec<P> = self.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Unit && e.spec.class == UnitClass::Infantry && e.inside.is_none()).map(|e| (e.x, e.z)).collect();
+        let mut all: Vec<P> = self
+            .objectives
+            .iter()
+            .map(|o| (o.x, o.z))
+            .filter(|&o| men.iter().filter(|m| raid::span(**m, o) < 25.0).count() >= 2 && self.worth_around(team, o, 32_000) > 0.0)
+            .collect();
+        let out: Vec<P> = self.bots.get(&owner).into_iter().flat_map(|m| &m.stance).filter(|s| *s.1 == super::ai::Stance::Attack).filter_map(|s| self.entities.get(s.0)).filter(|e| !airborne(e)).map(|e| (e.x, e.z)).collect();
+        if out.len() >= 4 {
+            // Over the one in the middle of them.
+            let n = out.len() as i64;
+            let mid = ((out.iter().map(|p| i64::from(p.0)).sum::<i64>() / n) as i32, (out.iter().map(|p| i64::from(p.1)).sum::<i64>() / n) as i32);
+            all.extend(out.into_iter().min_by_key(|p| (distance_sq(p.0, p.1, mid.0, mid.1), *p)));
+        }
+        all
+    }
+
+    /// Crafts without a job meet whoever comes near home, help out where they
+    /// can, and wait at home otherwise.
     fn crafts_at_home(&mut self, owner: usize, home: P, out: &[Sortie], flak: &[Fire]) {
         let alert = self.players[owner].alert.filter(|a| self.tick.saturating_sub(a.tick) < 6 * TPS).map(|a| (a.x, a.z));
         let flying: BTreeSet<EntityId> = self.raids.iter().flat_map(|r| r.birds.iter().copied()).chain(out.iter().map(|s| s.craft)).collect();
         let idle: Vec<EntityId> = self.entities.values().filter(|e| e.owner == owner && is_craft(e) && !flying.contains(&e.id)).map(|e| e.id).collect();
+        let help = if idle.is_empty() { Vec::new() } else { self.help_wanted(owner) };
         for id in idle {
             let e = &self.entities[&id];
             let at = (e.x, e.z);
             let fit = e.hp * 2 > e.spec.hp && !self.covered(owner, id, flak, at, at);
-            if let Some(p) = alert.filter(|p| fit && raid::span(*p, home) < 45.0 && !self.covered(owner, id, flak, at, *p)) {
+            let clear = |p: &P| fit && !self.covered(owner, id, flak, at, *p);
+            let call = alert.filter(|p| raid::span(*p, home) < 45.0 && clear(p));
+            if let Some(p) = call.or_else(|| help.iter().copied().find(clear)) {
                 self.fight_at(owner, id, p);
             } else if !near(e, home, if fit && matches!(e.order, Order::Attack { .. }) { 40_000 } else { 12_000 }) {
                 // No chases, and nobody hangs about in the fire.
