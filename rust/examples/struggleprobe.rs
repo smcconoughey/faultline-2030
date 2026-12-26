@@ -519,6 +519,13 @@ fn main() {
     let sent = std::env::var("SENT").is_ok();
     // Whose turn it is with whom, every ten seconds from minute five.
     let turns = std::env::var("TURNS").is_ok();
+    if turns {
+        for o in &g.objectives {
+            let p = (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0);
+            let far: Vec<String> = g.starts.iter().map(|s| format!("{:.0}", gap(p, (f64::from(s.0) / 1000.0, f64::from(s.1) / 1000.0)))).collect();
+            println!("  site {} {:?} from the bases: {} m", o.id, o.kind, far.join(" "));
+        }
+    }
     let mut errands: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
     let mut visits: Vec<Vec<Visit>> = vec![Vec::new(); n];
     let mut trips: Vec<Trip> = Vec::new();
