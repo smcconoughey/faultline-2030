@@ -416,7 +416,7 @@ impl Game {
     /// A bot's soldiers run for crippled vehicles near them.
     fn bot_jacks(&mut self, owner: usize, level: u8, def: &'static Value) {
         let team = self.players[owner].team;
-        let dash = [10_000, 12_000, 16_000, 18_000][usize::from(level.min(3))];
+        let dash = [16_000, 16_000, 16_000, 18_000][usize::from(level.min(3))];
         let mut ripe: Vec<(i32, EntityId, i32, i32)> = self.entities.values().filter(|t| self.stealable(team, t, def) && !self.climbing(team, t.id)).map(|t| (-t.spec.cost, t.id, t.x, t.z)).collect();
         ripe.sort_unstable();
         let mut free: Vec<(EntityId, i32, i32, i32)> = self.thieves(owner).filter(|e| !e.tac.raid || self.edges.irregular.errand.contains(&e.id)).map(|e| (e.id, e.x, e.z, e.spec.cost)).collect();
