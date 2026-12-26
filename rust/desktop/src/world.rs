@@ -3837,9 +3837,11 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.mode = None;
         }
         Mode::Repair => {
+            m.queue_next = shift;
             if crate::repairs::click(m, target) && !shift {
                 m.mode = None;
             }
+            m.queue_next = false;
         }
         Mode::RopeDown => {
             crate::ops::rope_down(m, units, milli(x), milli(z));
