@@ -19,6 +19,9 @@ pub struct Edge {
     /// Switched on (dug in, on call).
     #[serde(default)]
     pub on: bool,
+    /// On a Thunder Run (`armor.rs`), over at `until`.
+    #[serde(default)]
+    pub rush: bool,
     /// Busy with it until this tick.
     #[serde(default)]
     pub until: u64,

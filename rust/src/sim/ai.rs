@@ -2563,6 +2563,8 @@ impl Game {
             );
         }
 
+        self.bot_tanks(owner);
+
         // Ships: naval yard, fleet and sorties (naval.rs).
         self.bot_navy(owner, level, a, base, foe_home, t);
 
@@ -3608,7 +3610,8 @@ impl Game {
         };
         let at_xz = |e: &Entity| (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0);
         for s in self.players[owner].powers.clone() {
-            if s.left > 0 || self.power_locked(owner, &s) {
+            // The Thunder Run has its own eye for the moment (`edges/armor.rs`).
+            if s.left > 0 || s.id == "thunder" || self.power_locked(owner, &s) {
                 continue;
             }
             let r = catalog

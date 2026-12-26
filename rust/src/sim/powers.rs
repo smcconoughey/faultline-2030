@@ -916,7 +916,7 @@ impl Game {
         let tick = self.tick;
         for (id, amount) in hits {
             if let Some(t) = self.entities.get_mut(&id) {
-                t.hp = t.hp.saturating_sub(amount);
+                t.hp = t.hp.saturating_sub(edges::armor::shrug(t, amount));
                 if amount > 0 {
                     t.hit_at = tick;
                 }
@@ -1531,6 +1531,7 @@ impl Game {
                 false,
             )),
             "nightraid" => self.start_raid(owner, (x, z), r, mk)?,
+            "thunder" => self.thunder_run(owner, x, z, r)?,
             "blackout" | "heist" => {
                 let grid = id == "blackout";
                 let robbed = self.lights_out(team, x, z, r, if grid { 25 } else { 10 }, grid);
