@@ -260,7 +260,8 @@ impl Game {
             let fair = ((there + guns * 0.3).max(whole * 0.6) * share).max(if t < 720.0 { 1100.0 } else { 3000.0 });
             let most = self.visit_most(q, level, t).unwrap_or(fair);
             // Too weak for it, and not for want of a minute: somebody else, later.
-            if over < 60.0 || able > fair * 0.5 {
+            // Who is a match for everybody still gets a visit now and then.
+            if over < 60.0 || able > fair * (0.6 - over / 600.0).clamp(0.15, 0.5) {
                 best = Some((q, most, over, fair.min(most)));
             }
         }

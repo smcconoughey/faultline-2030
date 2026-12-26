@@ -2077,7 +2077,8 @@ impl Game {
         } else if !attackers.is_empty() || t - a.muster > 60.0 || a.prey != a.foe && a.foe.is_none_or(|q| self.players[q].bot.is_none()) {
             a.muster = 0.0;
         }
-        let call = self.bot_call(owner, level, a, &homes, start, defence_value * 0.85, t);
+        let able = defence_value * 0.85 + attackers.iter().map(|e| e.cost()).sum::<f64>() * 0.5;
+        let call = self.bot_call(owner, level, a, &homes, start, able, t);
         // Nothing follows those who are out while a person is waiting.
         let waiting = !attackers.is_empty() && call.is_some_and(|c| c.2 >= 0.0);
         let call = call.filter(|_| attackers.is_empty());
