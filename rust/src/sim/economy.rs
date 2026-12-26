@@ -5,7 +5,7 @@
 
 use super::abilities::unit_def;
 use super::ai::{BotMemory, Seen};
-use super::{Command, EntityId, EntityKind, Game, GameError, GameEvent, HaulPhase, ObjectiveKind, Order, TICKS_PER_SECOND};
+use super::{distance_sq, Command, EntityId, EntityKind, Game, GameError, GameEvent, HaulPhase, ObjectiveKind, Order, ResourcePile, TICKS_PER_SECOND};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -23,6 +23,8 @@ pub const STRAIN_RATE: [i64; 3] = [60, 100, 150];
 /// Production slowdown by band, in percent (band I pays cash only).
 pub const STRAIN_SLOW: [u32; 4] = [0, 0, 25, 50];
 const LOGI_COST: i32 = 800;
+/// This near a depot supplies count as being by it, in metres.
+const BY_DEPOT: f64 = 40.0;
 
 const VP_DERRICK: i64 = 1;
 const VP_FORT: i64 = 2;
@@ -71,6 +73,10 @@ pub struct StrategicPoints {
     /// them and none of the holder's do.
     #[serde(default)]
     pub contested: Vec<u32>,
+}
+
+fn at(p: &ResourcePile) -> (f64, f64) {
+    (f64::from(p.x) / 1000.0, f64::from(p.z) / 1000.0)
 }
 
 /// Whether a production line skips this tick under strain `band`
@@ -220,6 +226,59 @@ impl Game {
         if !ids.is_empty() {
             let at = |v: f64| (v * 1000.0) as i32;
             let _ = self.command(owner, Command::Move { ids, x: at(base.0 - 14.0 * base.0.signum()), z: at(base.1 + 14.0 * base.1.signum()) });
+        }
+    }
+
+    /// The supplies to go on with once those by our depots are nearly gone: on
+    /// our side of the map, the further from everybody else the better.
+    pub(super) fn next_pile(&self, owner: usize, base: (f64, f64), foes: &[(f64, f64)]) -> Option<(f64, f64)> {
+        let depots = self.drop_points(owner, false);
+        let near = |p: &ResourcePile| depots.iter().any(|d| super::exact_hypot(d.0 - at(p).0, d.1 - at(p).1) < BY_DEPOT);
+        if self.piles.iter().filter(|p| near(p)).map(|p| p.amount).sum::<i32>() > 9000 {
+            return None;
+        }
+        let team = self.players[owner].team;
+        self.piles
+            .iter()
+            .filter(|p| p.amount > 4000 && !near(p))
+            .filter_map(|p| {
+                let ((x, z), gap) = (at(p), |q: (f64, f64)| super::exact_hypot(q.0 - at(p).0, q.1 - at(p).1));
+                let theirs = foes.iter().map(|f| gap(*f)).fold(400.0, f64::min);
+                let watched = self.entities.values().any(|e| e.spec.damage > 0 && self.players[e.owner].team != team && distance_sq(e.x, e.z, p.x, p.z) < 34_000_i64.pow(2) && self.sees(team, e));
+                (gap(base) + 25.0 < theirs && !watched).then_some((gap(base) - theirs * 0.6, x, z))
+            })
+            .min_by(|p, q| p.0.total_cmp(&q.0))
+            .map(|b| (b.1, b.2))
+    }
+
+    /// Where trucks can unload.
+    fn drop_points(&self, owner: usize, done: bool) -> Vec<(f64, f64)> {
+        self.entities
+            .values()
+            .filter(|e| e.owner == owner && e.kind == EntityKind::Building && !(done && e.construction.is_some()))
+            .filter(|e| unit_def(e).is_some_and(|d| d["role"] == "depot" || d["role"] == "hq"))
+            .map(|e| (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0))
+            .collect()
+    }
+
+    /// Trucks on a long way to a pile go to one that has a depot of ours by it.
+    pub(super) fn bot_short_ways(&mut self, owner: usize, haulers: &[&Seen]) {
+        let depots = self.drop_points(owner, true);
+        let near = |p: &&ResourcePile| p.amount > 0 && depots.iter().any(|d| super::exact_hypot(d.0 - at(p).0, d.1 - at(p).1) < BY_DEPOT);
+        let good: Vec<(u32, (f64, f64))> = self.piles.iter().filter(near).map(|p| (p.id, at(p))).collect();
+        let mut go: BTreeMap<u32, Vec<EntityId>> = BTreeMap::new();
+        for h in haulers {
+            let Order::Haul { pile: Some(p), phase: HaulPhase::ToPile, .. } = h.order else { continue };
+            if good.iter().any(|g| g.0 == p) {
+                continue;
+            }
+            let way = |g: &(u32, (f64, f64))| super::exact_hypot(g.1 .0 - h.x, g.1 .1 - h.z);
+            if let Some(g) = good.iter().min_by(|a, b| way(a).total_cmp(&way(b))) {
+                go.entry(g.0).or_default().push(h.id);
+            }
+        }
+        for (pile, ids) in go {
+            let _ = self.command(owner, Command::Haul { ids, pile: Some(pile) });
         }
     }
 
