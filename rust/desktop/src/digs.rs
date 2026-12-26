@@ -342,7 +342,7 @@ impl Paint {
                             // Open behind, where it drove in.
                             let shut = sstep(hx * 0.6, hx * 1.2, lx.abs()).max(sstep(-hz, -hz * 0.4, lz));
                             let bank = sstep(0.0, 0.85, e + (n2 - 0.5) * 0.3) * (1.0 - sstep(1.0, 2.9, e + (n1 - 0.5) * 0.9));
-                            t[1] = t[1].max(soft * 0.98 * up * bank * shut * (0.62 + 0.55 * n1));
+                            t[1] = t[1].max(soft * 0.16 * up * bank * shut * (0.62 + 0.55 * n1));
                             t[3] = t[3].max(soft * (0.35 + 0.6 * up) * (1.0 - sstep(-0.2, 5.4, e + (n1 - 0.5) * 1.8)).powf(1.35));
                         }
                         _ => {}

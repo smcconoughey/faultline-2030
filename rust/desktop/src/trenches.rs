@@ -56,7 +56,7 @@ pub(crate) struct Mesh {
 }
 
 impl Mesh {
-    fn vert(&mut self, p: Vec3, n: Vec3, col: u32, rough: u8, metal: u8) -> u32 {
+    pub(crate) fn vert(&mut self, p: Vec3, n: Vec3, col: u32, rough: u8, metal: u8) -> u32 {
         let n = n.normalize_or_zero();
         let q = |x: f32| (x * 127.0).round().clamp(-127.0, 127.0) as i8;
         self.v.push(ModelVertex {
@@ -81,6 +81,10 @@ impl Mesh {
         let n = (b - a).cross(c - a);
         let k = [a, b, c].map(|p| self.vert(p, n, col, 250, 0));
         self.i.extend(k);
+    }
+
+    pub(crate) fn face(&mut self, i: [u32; 6]) {
+        self.i.extend(i);
     }
 
     pub(crate) fn quad2(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32, rough: u8) {

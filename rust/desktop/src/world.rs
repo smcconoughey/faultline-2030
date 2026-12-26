@@ -1691,7 +1691,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.tint[3] = (e.id as u32 % 62) as f32 / 62.0 * 0.4;
             // One of ours that the enemy cannot see turns half see-through,
             // over half a second: below zero its number, then how far.
-            let to = if own_team && unseen(g, e) { 1.0 } else { 0.0 };
+            let to = if own_team && unseen(g, e) && !crate::edges::dug(e) { 1.0 } else { 0.0 };
             v.unseen += (to - v.unseen).clamp(-dt * 2.0, dt * 2.0);
             // Not a soldier, there is too little of him: he has the eye over him.
             if v.unseen > 0.01 && mk != "inf" {
@@ -2308,6 +2308,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Clear of the fog of war, and no road dust up there.
         inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
+        if crate::edges::grounded(&b.model) {
+            let s = if crate::edges::earthen(&b.model) { m.world.dig_soil.map(|c| c * 3.4) } else { [1.0; 3] };
+            inst.tint = [s[0], s[1], s[2], 0.0];
+        }
         // Drawn with the units, after the x-ray: men under a wing don't shine through it.
         let from = units.len();
         push_model(&mut units, &models.list[mi], b.base, inst, |name| crate::flights::part(name, b.pose, time));

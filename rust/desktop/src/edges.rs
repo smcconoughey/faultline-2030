@@ -21,7 +21,10 @@ const OLD: usize = 18;
 
 const HOSE: &str = "edge:hose";
 const DROGUE: &str = "edge:drogue";
-const NETS: [&str; 3] = ["edge:net", "edge:net-sand", "edge:net-snow"];
+/// What can dig in, by tag.
+const DIGS_IN: &str = "arty";
+const BERM: &str = "edge:berm:";
+const NET: &str = "edge:net:";
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -37,20 +40,50 @@ fn hash(a: u32, b: u32) -> f32 {
     (h & 0xffff) as f32 / 65535.0
 }
 
-/// A gun's pit: which way it faces, how far it is dug and the net over it.
+/// A gun's pit: whose it is, which way it faces, how far it is dug and the net
+/// over it.
 struct Hole {
+    unit: String,
     at: (f32, f32),
     yaw: f32,
-    half: (f32, f32),
-    top: f32,
+    foot: [f32; 3],
     dug: f32,
     net: f32,
 }
 
 impl Hole {
-    fn dig(&self, id: EntityId, stage: u8) -> Dig {
-        Dig { id: id | 1 << 30, what: What::Pit { hx: self.half.0, hz: self.half.1, yaw: self.yaw }, stage, at: vec![self.at], front: (0.0, 1.0) }
+    fn dig(&self, id: EntityId) -> Dig {
+        let what = What::Pit { hx: self.foot[0] + 0.75, hz: (self.foot[2] - self.foot[1]) * 0.5 + 0.5, yaw: self.yaw };
+        let mid = (self.foot[1] + self.foot[2]) * 0.5;
+        let at = (self.at.0 + mid * self.yaw.sin(), self.at.1 + mid * self.yaw.cos());
+        Dig { id: id | 1 << 30, what, stage: (self.dug * 4.0).ceil().clamp(1.0, 4.0) as u8, at: vec![at], front: (0.0, 1.0) }
     }
+
+    /// Where it lies, leaning with the ground.
+    fn base(&self, v: &View) -> Mat4 {
+        let (sin, cos) = self.yaw.sin_cos();
+        let h = |x: f32, z: f32| (v.ground)(self.at.0 + x * cos + z * sin, self.at.1 - x * sin + z * cos);
+        let (w, l) = (self.foot[0] + 1.0, self.foot[2]);
+        let mut m = Mat4::from_translation(Vec3::new(self.at.0, h(0.0, 0.0), self.at.1)) * Mat4::from_rotation_y(self.yaw);
+        m.x_axis.y = (h(w, 0.0) - h(-w, 0.0)) / (2.0 * w);
+        m.z_axis.y = (h(0.0, l) - h(0.0, -l)) / (2.0 * l);
+        m
+    }
+}
+
+/// Whether it stands under its net: its own side needs no other sign of that.
+pub fn dug(e: &Entity) -> bool {
+    e.tac.edge.as_ref().is_some_and(|s| s.pit == Pit::Dug)
+}
+
+/// Whether a model is made of the ground it lies on.
+pub fn earthen(id: &str) -> bool {
+    id.starts_with(BERM)
+}
+
+/// Whether a model stands on the ground, in the fog of war like everything there.
+pub fn grounded(id: &str) -> bool {
+    id.starts_with(BERM) || id.starts_with(NET) || id == BAGROW
 }
 
 /// A tanker in the air: how far its boom is down, out and round, and how much
@@ -91,7 +124,7 @@ pub enum Boom {
 #[derive(Default)]
 pub struct Edges {
     pits: HashMap<EntityId, Hole>,
-    old: Vec<Dig>,
+    old: Vec<(EntityId, Hole)>,
     /// When each patch of burning ground caught.
     lit: Vec<((i32, i32), f32)>,
     /// Tanks charging: where they were a frame ago, and since when.
@@ -210,11 +243,12 @@ impl Edges {
             // They rev up as the order comes.
             let rev = 1.0 - smooth(0.2, 1.4, v.now - since);
             let deck = p + fwd * m.foot[1] * 0.92 + Vec3::Y * (m.top * 0.42).min(1.5);
-            for _ in 0..fx.often(dt * (5.0 + 9.0 * pace + 26.0 * rev) * busy) {
-                let o = side * fx.rnd(-0.45, 0.45) * m.foot[0];
-                let up = Vec3::Y * fx.rnd(1.2, 2.6) * (1.0 + 0.8 * rev) - fwd * fx.rnd(0.8, 2.4);
-                let (l, s, c) = (fx.rnd(0.9, 1.7), fx.rnd(1.5, 2.6), fx.rnd(0.1, 0.17));
-                fx.smoke(deck + o, up, l, 0.42, s, [c, c * 0.97, c * 0.93], 0.5 + 0.25 * rev, 0.25, 1.1);
+            for _ in 0..fx.often(dt * (4.0 + 7.0 * pace + 16.0 * rev) * busy) {
+                // Along the way it came since the last one, so that they run together.
+                let o = side * fx.rnd(-0.6, 0.6) * m.foot[0] + (last - p) * fx.rnd(0.0, 1.0);
+                let up = Vec3::Y * fx.rnd(0.9, 2.0) * (1.0 + 0.8 * rev) + fwd * fx.rnd(0.5, 3.5) * pace;
+                let (l, w, s, c) = (fx.rnd(1.2, 2.2), fx.rnd(0.7, 1.1), fx.rnd(2.6, 4.2), fx.rnd(0.13, 0.22));
+                fx.smoke(deck + o, up, l, w, s, [c, c * 0.95, c * 0.88], 0.27 + 0.16 * rev, 0.2, 1.4);
             }
             if pace > 0.15 && p.y > 0.3 {
                 let (cover, c) = fx.cover.unwrap_or((Cover::Bare, fx.soil.unwrap_or([0.55, 0.47, 0.36])));
@@ -242,22 +276,14 @@ impl Edges {
         let mut there = Vec::new();
         for e in v.g.entities.values() {
             let Some(s) = e.tac.edge.as_ref().filter(|s| s.pit != Pit::None) else { continue };
+            // Whoever has seen it dig still knows the place.
+            there.push(e.id);
             if !shown(v, e) {
-                // Whoever has seen it dig still knows the place.
-                there.push(e.id);
                 continue;
             }
-            let (Some(m), Some(yaw), Some(edge)) = (model_of(e), (v.facing)(e.id), v.g.edge_is(e.owner, "dugin")) else { continue };
-            there.push(e.id);
+            let (Some(m), Some(yaw), Some(edge), Some(unit)) = (model_of(e), (v.facing)(e.id), v.g.edge_is(e.owner, "dugin"), &e.catalog_id) else { continue };
             let left = s.until.saturating_sub(v.g.tick) as f32 / TPS;
-            let h = self.pits.entry(e.id).or_insert_with(|| Hole {
-                at: at(e),
-                yaw,
-                half: (m.foot[0].max(0.9) + 0.35, ((m.foot[2] - m.foot[1]) * 0.5).max(1.2) + 0.3),
-                top: m.top.min(3.3),
-                dug: 0.0,
-                net: 0.0,
-            });
+            let h = self.pits.entry(e.id).or_insert_with(|| Hole { unit: unit.clone(), at: at(e), yaw, foot: m.foot, dug: 0.0, net: 0.0 });
             let (dug, net) = match s.pit {
                 Pit::Digging => (1.0 - left / (cat::n(edge, "secs") as f32).max(0.1), 0.0),
                 Pit::Dug => (1.0, 1.0),
@@ -265,57 +291,61 @@ impl Edges {
             };
             h.dug = dug.clamp(0.05, 1.0);
             h.net += (net - h.net).clamp(-dt * 1.6, dt * 1.1);
-            let (sin, cos) = h.yaw.sin_cos();
-            let spot = |x: f32, z: f32| {
-                let q = Vec2::new(h.at.0 + x * cos + z * sin, h.at.1 - x * sin + z * cos);
-                Vec3::new(q.x, (v.ground)(q.x, q.y), q.y)
-            };
             if s.pit != Pit::Dug {
-                for (x, z) in [(h.half.0 + 0.9, 0.2), (-h.half.0 - 0.9, -0.3), (0.3, h.half.1 + 0.9)] {
-                    fx.dozing(spot(x, z), dt * 0.8);
+                let base = h.base(v);
+                let (w, l) = (h.foot[0] + 1.6, h.foot[2] + 1.4);
+                for (x, z) in [(w, 0.4), (-w, -0.4), (0.3, l)] {
+                    fx.dozing(base.transform_point3(Vec3::new(x, 0.1, z)), dt * 0.6);
                 }
-            }
-            let base = |p: Vec3, turn: f32| Mat4::from_translation(p) * Mat4::from_rotation_y(h.yaw + turn);
-            let body = |model: &str, base: Mat4| Body { model: model.to_owned(), base, owner: usize::MAX, pose: 0.0 };
-            let bags = smooth(0.55, 1.0, h.dug);
-            if bags > 0.05 {
-                let hard = fx.world.as_ref().is_some_and(|w| crate::dressing::paved(w, h.at.0, h.at.1));
-                let y = Vec3::Y * if hard { 0.0 } else { 0.5 };
-                for (x, z, turn) in [(0.0, h.half.1 + 1.25, 0.0), (h.half.0 + 0.35, h.half.1 + 0.75, 0.62), (-h.half.0 - 0.35, h.half.1 + 0.75, -0.62)] {
-                    bodies.push(body(BAGROW, base(spot(x, z) + y, turn) * Mat4::from_scale(Vec3::new(1.0, bags, 1.15))));
-                }
-            }
-            if h.net > 0.02 {
-                let id = match fx.cover {
-                    Some((Cover::Snow, _)) => NETS[2],
-                    Some((Cover::Sand | Cover::Ash, _)) => NETS[1],
-                    _ => NETS[0],
-                };
-                let size = Vec3::new(h.half.0 + 0.55, (h.top + 0.45) * (0.12 + 0.88 * smooth(0.0, 1.0, h.net)), h.half.1 * 0.92 + 0.3);
-                bodies.push(body(id, base(spot(0.0, 0.0), 0.0) * Mat4::from_scale(size)));
             }
         }
-        // The pit stays when the gun has gone.
+        // The pit stays when the gun has gone, a little lower.
         let old = &mut self.old;
         self.pits.retain(|id, h| {
             let stays = there.contains(id);
             if !stays && h.dug > 0.4 {
-                old.retain(|d| d.id != (id | 1 << 30));
-                old.push(h.dig(*id, 2));
+                old.retain(|o| o.0 != *id);
+                old.push((*id, Hole { unit: std::mem::take(&mut h.unit), dug: h.dug * 0.62, net: 0.0, ..*h }));
             }
             stays
         });
         if self.old.len() > OLD {
             self.old.remove(0);
         }
+        let ground = match fx.cover {
+            Some((Cover::Snow, _)) => 2,
+            Some((Cover::Sand | Cover::Ash, _)) => 1,
+            _ => 0,
+        };
+        for h in self.pits.values().chain(self.old.iter().map(|o| &o.1)) {
+            let base = h.base(v);
+            let body = |model: String, base: Mat4| Body { model, base, owner: usize::MAX, pose: 0.0 };
+            let up = smooth(0.0, 1.0, h.dug);
+            bodies.push(body(format!("{BERM}{}", h.unit), base * Mat4::from_translation(Vec3::Y * (up - 1.0) * 0.12) * Mat4::from_scale(Vec3::new(1.0, up * 0.98, 1.0))));
+            // Bags along the crest in front, for as long as somebody is there.
+            let bags = smooth(0.62, 1.0, h.dug);
+            if bags > 0.05 {
+                let round = (h.foot[0] + 0.75) * 0.95;
+                let mid = h.foot[2] + 0.7 - round;
+                for a in [-0.62f32, 0.0, 0.62] {
+                    let o = Vec3::new(a.sin() * (h.foot[0] + 1.35), 0.82, mid + a.cos() * (round + 0.6));
+                    bodies.push(body(BAGROW.to_owned(), base * Mat4::from_translation(o) * Mat4::from_rotation_y(a) * Mat4::from_scale(Vec3::new(1.0, bags, 1.1))));
+                }
+            }
+            if h.net > 0.02 {
+                let k = 0.15 + 0.85 * smooth(0.0, 1.0, h.net);
+                bodies.push(body(format!("{NET}{ground}:{}", h.unit), base * Mat4::from_scale(Vec3::new(1.0, k, 1.0))));
+            }
+        }
     }
 
     /// Earth thrown up round the guns, for the ground to be painted with.
     pub fn digs(&self) -> impl Iterator<Item = Dig> + '_ {
-        let mut now: Vec<Dig> = self.pits.iter().map(|(id, h)| h.dig(*id, (h.dug * 4.0).ceil().clamp(1.0, 4.0) as u8)).collect();
-        now.sort_by_key(|d| d.id);
+        let mut now: Vec<Dig> = self.old.iter().filter(|o| !self.pits.contains_key(&o.0)).map(|(id, h)| h.dig(*id)).collect();
+        now.extend(self.pits.iter().map(|(id, h)| h.dig(*id)));
         now.extend(self.shafts.iter().map(|s| s.0.clone()));
-        self.old.iter().filter(|o| !self.pits.contains_key(&(o.id & !(1 << 30)))).cloned().collect::<Vec<_>>().into_iter().chain(now)
+        now.sort_by_key(|d| d.id);
+        now.into_iter()
     }
 
     /// Ground Volkova's guns have set alight: `dt` seconds of it.
@@ -560,39 +590,111 @@ fn folds(fx: &mut Fx, p: Vec3) {
 
 /* ---------- models ---------- */
 
-/// A net on four poles, two units long and wide and one high, over the back
-/// of a gun: open in front, frayed all round.
-fn net(tones: [u32; 3]) -> Mesh {
+/// The three nets: over grass, sand and snow.
+const TONES: [[u32; 3]; 3] = [[0x2a331a, 0x40401f, 0x1b2212], [0x77654a, 0x93805d, 0x584b34], [0xa9aeb2, 0xc9cdcf, 0x70777a]];
+
+/// A net on poles over the back of a gun `foot` big and `top` high: strips of
+/// cloth tied into it by the hundred, hanging lower between the poles, with a
+/// gap for the barrel.
+fn net(foot: [f32; 3], top: f32, tones: [u32; 3]) -> Mesh {
     let mut m = Mesh::default();
-    const NX: usize = 18;
-    const NZ: usize = 14;
-    let poles = [(-0.86f32, -0.95f32), (0.86, -0.95), (-0.9, 0.22), (0.9, 0.22), (0.0, -0.32)];
-    let at = |i: usize, j: usize| {
-        let (u, w) = (i as f32 / NX as f32 * 2.0 - 1.0, j as f32 / NZ as f32 * 2.0 - 1.0);
-        // Its edge wanders.
-        let (x, z) = (u * (1.2 + 0.07 * (w * 5.3).sin()), -0.38 + w * (0.86 + 0.06 * (u * 4.1 + 1.0).sin()));
+    let (hx, back, front) = (foot[0] + 0.75, foot[1] - 0.7, foot[1] + (foot[2] - foot[1]) * 0.68);
+    let high = top.min(3.2) + 0.35;
+    let mid = (back + front) * 0.5;
+    let poles = [(-hx, back + 0.25), (hx, back + 0.25), (-hx, mid), (hx, mid), (-hx, front), (hx, front), (0.0, back + 0.25)];
+    let y_at = |x: f32, z: f32| {
         let near = poles.iter().map(|p| (p.0 - x).hypot(p.1 - z)).fold(f32::MAX, f32::min);
-        let hang = 0.2 * (1.0 - (-(near * 2.3).powi(2)).exp());
-        // Down to the ground at the sides and behind, propped up in front.
-        let side = ((x.abs() - 0.86) / 0.36).max((-0.95 - z) / 0.3).clamp(0.0, 1.0);
-        let y = (0.98 - hang) * (1.0 - side * side * 0.9) + 0.02 * (x * 9.0 + z * 7.0).sin();
-        Vec3::new(x, y.max(0.03), z)
+        // Out over the last poles it comes down, but not to the ground.
+        let over = (x.abs() - hx).max(back + 0.25 - z).max(z - front).max(0.0);
+        high - 0.42 * (1.0 - (-(near * 0.75).powi(2)).exp()) - over * 1.5 - 0.05 * (x * 3.1 + z * 2.3).sin()
     };
-    for i in 0..NX {
-        for j in 0..NZ {
-            let h = |k: u32| hash((i * 31 + j * 7) as u32, k);
-            let rim = i == 0 || j == 0 || i == NX - 1 || j == NZ - 1;
-            if h(1) < if rim { 0.45 } else { 0.1 } {
+    const STEP: f32 = 0.31;
+    let (nx, nz) = (((hx + 0.75) * 2.0 / STEP) as i32, ((front - back + 1.5) / STEP) as i32);
+    for i in 0..=nx {
+        for j in 0..=nz {
+            let h = |k: u32| hash((i * 131 + j * 7) as u32, k);
+            let x = -hx - 0.75 + (i as f32 + h(1) * 0.9) * STEP;
+            let z = back - 0.75 + (j as f32 + h(2) * 0.9) * STEP;
+            let out = ((x.abs() - hx) / 0.75).max((back - z) / 0.75).max((z - front) / 0.75);
+            let gap = z > mid && x.abs() < 0.42 + 0.2 * h(8);
+            if h(3) < 0.1 + 0.55 * out.clamp(0.0, 1.0).powi(2) || gap || out > 1.0 {
                 continue;
             }
-            // Patches of a colour several meshes wide.
-            let blot = (i as f32 * 0.62).sin() + (j as f32 * 0.71 + i as f32 * 0.23).cos() + h(2) * 0.9;
-            let col = tones[if blot > 1.1 { 0 } else if blot > 0.1 { 1 } else { 2 }];
-            m.quad2(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), col, 250);
+            let at = Vec3::new(x, y_at(x, z), z);
+            let slope = Vec3::new(y_at(x + 0.1, z) - y_at(x - 0.1, z), 0.0, y_at(x, z + 0.1) - y_at(x, z - 0.1)) / 0.2;
+            let n = (Vec3::new(-slope.x, 1.0, -slope.z).normalize() + Vec3::new(h(4) - 0.5, 0.0, h(5) - 0.5) * 0.7).normalize();
+            let a = h(6) * TAU;
+            let u = n.cross(Vec3::new(a.sin(), 0.0, a.cos())).normalize_or(Vec3::X);
+            let w = n.cross(u);
+            let (u, w) = (u * (0.16 + 0.13 * h(7)), w * (0.1 + 0.1 * h(9)));
+            // The colours come in patches a metre or two wide.
+            let blot = (x * 1.7 + 0.6 * z).sin() + (z * 1.45 - 0.5 * x).cos() + (h(10) - 0.5) * 1.3;
+            let col = tones[if blot > 0.8 { 1 } else if blot > -0.5 { 0 } else { 2 }];
+            m.quad2(at - u - w * 0.5, at - u * 0.3 + w, at + u + w * 0.4, at + u * 0.2 - w, col, 250);
         }
     }
-    for (x, z) in &poles[..4] {
-        m.cube(Vec3::new(*x, 0.5, *z), Vec3::new(0.045, 1.0, 0.045), 0.0, 0.0, 0x2e2014, 230, 0);
+    for (x, z) in poles {
+        m.cube(Vec3::new(x, high * 0.5 - 0.1, z), Vec3::new(0.09, high, 0.09), 0.0, 0.0, 0x33261a, 230, 0);
+    }
+    m
+}
+
+/// The bank round a gun `foot` big: loose earth, steep inside and gentle
+/// outside, lower at its two ends behind the gun. Tinted like the ground.
+fn berm(foot: [f32; 3]) -> Mesh {
+    let mut m = Mesh::default();
+    let (hx, back, front) = (foot[0] + 0.75, foot[1], foot[2] + 0.7);
+    // Up one side, round the front in a bow, down the other.
+    let round = hx * 0.95;
+    let (side, bow) = (front - round - back, std::f32::consts::PI * round);
+    let whole = side * 2.0 + bow;
+    let path = |s: f32| -> (Vec2, Vec2) {
+        if s < side {
+            (Vec2::new(-hx, back + s), Vec2::NEG_X)
+        } else if s < side + bow {
+            let a = (s - side) / bow * std::f32::consts::PI;
+            let o = Vec2::new(-a.cos(), a.sin());
+            (Vec2::new(0.0, front - round) + o * Vec2::new(hx, round), o)
+        } else {
+            (Vec2::new(hx, front - round - (s - side - bow)), Vec2::X)
+        }
+    };
+    const ROWS: [(f32, f32); 8] = [(-0.35, -0.16), (0.02, 0.4), (0.3, 0.86), (0.62, 1.0), (1.02, 0.86), (1.55, 0.5), (2.15, 0.18), (2.9, -0.16)];
+    let n = (whole / 0.42).ceil() as usize;
+    let grid: Vec<Vec<Vec3>> = (0..=n)
+        .map(|i| {
+            let s = whole * i as f32 / n as f32;
+            let (c, o) = path(s);
+            let end = smooth(-0.1, 1.9, s.min(whole - s));
+            ROWS.iter()
+                .enumerate()
+                .map(|(j, (d, h))| {
+                    let lump = |k: u32| hash((i * 17 + j) as u32, k) - 0.5;
+                    let wave = 0.13 * (s * 1.3).sin() + 0.09 * (s * 3.1 + j as f32).sin();
+                    let q = c + o * (d + 0.16 * lump(1) + if j > 4 { 0.35 * (s * 0.9 + 1.0).sin() } else { 0.0 });
+                    let y = if *h < 0.0 { *h } else { (h * (0.95 + wave) + 0.1 * lump(2)) * end - 0.12 * (1.0 - end) };
+                    Vec3::new(q.x, y, q.y)
+                })
+                .collect()
+        })
+        .collect();
+    let first = m.v.len() as u32;
+    for i in 0..=n {
+        for j in 0..ROWS.len() {
+            let along = grid[(i + 1).min(n)][j] - grid[i.saturating_sub(1)][j];
+            let across = grid[i][(j + 1).min(ROWS.len() - 1)] - grid[i][j.saturating_sub(1)];
+            let up = along.cross(across);
+            let up = if up.y < 0.0 { -up } else { up };
+            let c = 0x86 + (hash((i * 31 + j) as u32, 5) * 34.0) as u32;
+            m.vert(grid[i][j], up, c << 16 | c << 8 | c, 255, 0);
+        }
+    }
+    let row = ROWS.len() as u32;
+    for i in 0..n as u32 {
+        for j in 0..row - 1 {
+            let a = first + i * row + j;
+            m.face([a, a + row, a + row + 1, a, a + row + 1, a + 1]);
+        }
     }
     m
 }
@@ -620,7 +722,15 @@ fn drogue() -> Mesh {
 pub fn add_models(out: &mut Models) {
     hose().into_model(out, HOSE);
     drogue().into_model(out, DROGUE);
-    net([0x262d17, 0x3a361e, 0x1a2112]).into_model(out, NETS[0]);
-    net([0x7d6a48, 0x9a8560, 0x5f5136]).into_model(out, NETS[1]);
-    net([0xb9bec2, 0xd4d8da, 0x7e8488]).into_model(out, NETS[2]);
+    // For every gun that can dig in, its own.
+    let guns: Vec<_> = out.by_id.iter().filter(|(id, _)| id.strip_prefix("u:k_").is_some()).map(|(id, i)| (id[2..].to_owned(), out.list[*i].foot, out.list[*i].top)).collect();
+    for (id, foot, top) in guns {
+        if !cat::cat().unit(&id).is_some_and(|d| d["tags"].as_array().is_some_and(|t| t.iter().any(|t| t == DIGS_IN))) {
+            continue;
+        }
+        berm(foot).into_model(out, &format!("{BERM}{id}"));
+        for (k, tones) in TONES.into_iter().enumerate() {
+            net(foot, top, tones).into_model(out, &format!("{NET}{k}:{id}"));
+        }
+    }
 }
