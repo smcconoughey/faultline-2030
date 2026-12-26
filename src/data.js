@@ -485,8 +485,9 @@ GENERALS.c_ops.opening = { units: [{ id: 'c_humvee', kit: 'scout' }, { id: 'c_de
 GENERALS.b_armour.opening = { units: [{ id: 'b_rifle' }, { id: 'b_nlaw' }, { id: 'b_sapper' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'A Rifle Section, an NLAW team and a Royal Engineer start with you, all Elite.') };
 GENERALS.b_air.opening = GENERALS.b_armour.opening;
 GENERALS.b_sf.opening = { units: [{ id: 'b_sas' }, { id: 'b_sas' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'Two SAS Patrols start with you, both Elite. Stand them still in sight of something worth a missile.') };
-GENERALS.r_arty.opening = { units: [{ id: 'r_orlan' }, { id: 'r_shturm' }, { id: 'r_shturm' }], plan: OPENING.russia.plan.replace('two motor riflemen', 'two assault teams') };
-GENERALS.k_missile.opening = { units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rpg' }], plan: OPENING.korea.plan.replace('a mortar team start', 'an RPG team start').replace('cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less', 'cost 25% less and Infiltration Tunnels 40% less') };
+GENERALS.r_arty.opening = { units: [{ id: 'r_msta' }, { id: 'r_shturm' }], plan: OPENING.russia.plan.replace('An Orlan-10 is already up with two motor riflemen under it.', 'A Msta howitzer and an assault team start with you.').replace('Drones find, guns finish, the infantry walks in after.', 'Whatever your shells hit keeps burning.') };
+GENERALS.m_arty.opening = { units: [{ id: 'm_msta' }], plan: OPENING.meridian.plan.replace('A Command Track rolls', 'A PLZ-05 howitzer rolls').replace('Keep the mass around the Command Track and under the umbrella.', 'Research Time on Target in the factory early, and add guns.') };
+GENERALS.k_missile.opening = { units: [{ id: 'k_tractor' }, { id: 'k_rifle' }, { id: 'k_rifle' }], plan: OPENING.korea.plan.replace('Three riflemen and a mortar team start', 'A rocket trailer and two riflemen start').replace('cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less. Dig the guns in, then bury', 'cost 25% less and Infiltration Tunnels 40% less. Fire, drive off and let them shoot at the dummy, then bury') };
 
 const BR = {
   /* one to start with and two more, at least 60 apart; the third costs 1000 on top */
@@ -738,7 +739,7 @@ for (const k of ['strike', 'carpet', 'dronestrike', 'barrage', 'firestorm', 'scu
 /* On the bar from the first rank (`tier`): the ability a general is picked for */
 POW.tanker = { name: 'Tanker', desc: 'A KC-46 circles over the spot for 75 seconds. Your aircraft within 45 m rearm and mend in the air. It is big and slow: keep it away from air defenses.', cd: 140, r: 45, tier: 0, secs: 75 };
 POW.thunder = { name: 'Thunder Run', desc: 'For 14 seconds every tank and IFV of yours in the area drives 60% faster, fires 30% faster and takes 30% less damage.', cd: 110, r: 40, tier: 0, secs: 14, speed: 1.6, rof: 1.3, take: .7 };
-POW.tot = { name: 'Time on Target', desc: 'Every gun and launcher that can reach the spot fires a full salvo, loaded or not, and all of it lands in the same second.', cd: 100, r: 9, tier: 0, dmg: true };
+POW.tot = { name: 'Time on Target', desc: 'Every gun and launcher that can reach the spot fires a full salvo, loaded or not, and all of it lands in the same second.', cd: 100, r: 9, shells: 4, tier: 0, dmg: true };
 POW.rodong = { ...POW.scudstrike, name: 'Rodong Salvo', desc: 'Three ballistic missiles from launchers nobody has found fall on the target.' };
 POW.terror = { name: 'Panic Broadcast', desc: 'Pick an enemy building. It shuts down in a panic, and 8 seconds later its crew is gone and it is yours. Headquarters, airfields, superweapons and tunnels cannot be turned. The owner can still sell it in time.', cd: 200, r: 6, gate: 'intel', bld: 'intel', pick: 1 };
 for (const k in POW) { POW[k].id = k; if (POW[k].sw) POW[k].bld = POW[k].gate = 'super'; }

@@ -1374,6 +1374,8 @@ pub enum GameError {
     InvalidUnit,
     InvalidMapTerrain,
     PowerUnavailable,
+    /// None of the player's guns reaches the spot.
+    OutOfReach,
 }
 
 /// Mulberry32, with exactly specified wrapping semantics.
@@ -3358,7 +3360,7 @@ impl Game {
                 // is already shooting at us (`thr` in sim.js acquire).
                 let threat = t.spec.damage > 0
                     && t.spec.can_hit(e);
-                if abilities::unit_def(t).is_some_and(|d| json_truthy(&d["bait"])) {
+                if abilities::unit_def(t).is_some_and(|d| json_truthy(&d["bait"])) || edges::fires::is_dummy(t) {
                     score *= 0.5;
                 } else if t.kind == EntityKind::Building {
                     score *= if t.spec.damage <= 0 { 2.2 } else if threat { 1.0 } else { 1.5 };
@@ -3546,7 +3548,7 @@ impl Game {
         let have: usize = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !edges::fires::is_dummy(e))
             .map(|e| {
                 usize::from(e.kind == EntityKind::Unit && e.catalog_id.as_deref() == Some(id))
                     + e.production.iter().filter(|p| p.unit_id == id).count()
@@ -4506,6 +4508,7 @@ impl Game {
                                                 dps: weapon.fire.1,
                                                 until: tick + u64::from(weapon.fire.2) * u64::from(TICKS_PER_SECOND),
                                                 team: self.players[entity.owner].team,
+                                                scorch: false,
                                             });
                                         }
                                         if weapon.burn_ticks > 0
@@ -5046,6 +5049,7 @@ impl Game {
         }
         let fired_on: Vec<(EntityId, EntityId)> = hit_by.iter().map(|(&id, &(_, by))| (id, by)).collect();
         for (id, amount) in damage {
+            let amount = self.entities.get(&id).map_or(amount, |t| (i64::from(amount) * self.in_pit(t) / 1000) as i32);
             let src = hit_by
                 .get(&id)
                 .and_then(|&(_, by)| self.entities.get(&by))
@@ -5205,7 +5209,8 @@ impl Game {
             i += 1;
             let fallout = self.entities.get(&id).map(|e| self.fallout(e));
             if let Some(entity) = self.entities.remove(&id) {
-                if let Some(&(killer, shooter)) = hit_by.get(&id) {
+                let dummy = edges::fires::is_dummy(&entity);
+                if let Some(&(killer, shooter)) = hit_by.get(&id).filter(|_| !dummy) {
                     if self.players[killer].team != self.players[entity.owner].team {
                         self.refund_loss(&entity);
                         self.credit_kill(shooter, &entity);
@@ -5237,10 +5242,13 @@ impl Game {
                     id,
                     owner: entity.owner,
                     building: entity.kind == EntityKind::Building,
-                    catalog_id: entity.catalog_id.clone(),
+                    catalog_id: entity.catalog_id.clone().filter(|_| !dummy),
                     by: hit_by.get(&id).copied(),
                     at: (entity.x, entity.z),
                 });
+                if dummy {
+                    continue;
+                }
                 self.on_death(&entity);
                 self.airship_down(&entity);
                 self.leave_wreck(&entity, hit_by.get(&id).map(|h| h.1));
@@ -5922,6 +5930,9 @@ fn move_unit(
     terrain: Option<&crate::terrain::TerrainMap>,
     snapshot: &BuildingGrid,
 ) {
+    if edges::fires::stays(entity) {
+        return;
+    }
     let Some(terrain) = terrain else {
         entity.path_retry = 0;
         entity.grade_milli = 0;

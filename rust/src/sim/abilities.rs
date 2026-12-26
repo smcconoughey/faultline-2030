@@ -147,6 +147,9 @@ impl Game {
         if let Some(h) = self.covert_hidden(team, e) {
             return h;
         }
+        if let Some(h) = self.fires_hide(team, e) {
+            return h;
+        }
         let def = unit_def(e);
         let still = e.still_since + 1 < self.tick;
         let camo = has(def, "camo") && self.choice(e.owner) == Some("camo");
@@ -186,7 +189,7 @@ impl Game {
             .values()
             .filter_map(|t| {
                 let net = if t.dig.stage() == super::DigStage::Concealed { super::fieldworks::CONCEAL_SPOT } else { 0 };
-                let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64);
+                let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64).max(self.found_within(t));
                 (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r))
             })
             .collect();
