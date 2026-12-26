@@ -1588,20 +1588,25 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     albedo = mix(albedo, albedo * 0.16 + vec3(0.010, 0.009, 0.008), soot * 0.9);
     rough = mix(rough, 0.95, soot);
   }
-  // A burnt-out hull: char where the paint was, rust coming through it, soot in
+  // A burnt-out hull: char where the paint was, ash on what lies flat, rust
+  // coming through in patches as it cools, streaks of it down the sides, soot in
   // the corners and low down. Its edges have burnt to a dull rust-grey, which is
   // what one finds it by on dark ground.
   if (burnt) {
     let part = mix(0.42, 1.0, smoothstep(0.012, 0.11, lumi(albedo)));
     let q = i.obj + i.tx * 9.0;
-    let rust = smoothstep(0.62, 0.40, fb3(q * 0.9)) * (0.6 + 0.6 * (i.dust.w - 1.0));
-    var hull = mix(vec3(0.060, 0.056, 0.052), vec3(0.098, 0.041, 0.019), rust) * (0.7 + 0.5 * fb3(q * 2.3 + 11.0));
+    let cold = clamp((i.dust.w - 1.0) / 0.4, 0.0, 1.0);
+    let run = fb3(vec3(q.x * 3.2, q.y * 0.5, q.z * 3.2) + 23.0);
+    let rust = smoothstep(0.53, 0.40, mix(fb3(q * 0.9), run, 0.45 * (1.0 - abs(wn.y)))) * mix(0.25, 0.8, cold);
+    var hull = mix(vec3(0.046, 0.046, 0.046), vec3(0.100, 0.055, 0.033), rust) * (0.6 + 0.7 * fb3(q * 2.3 + 11.0));
+    let ash = smoothstep(0.50, 0.68, fb3(q * 1.35 + 47.0)) * smoothstep(0.35, 0.85, wn.y) * mix(1.0, 0.6, cold);
+    hull = mix(hull, vec3(0.215, 0.205, 0.188) * (0.7 + 0.6 * fb3(q * 5.0)), ash * 0.75);
     let edge = smoothstep(0.6, 3.0, length(fwidth(normalize(i.n))) / max(length(fwidth(i.w.xyz)), 0.004));
     let soot = max(smoothstep(1.3, 0.15, i.obj.y) * 0.72, smoothstep(0.66, 0.80, fb3(q * 0.7 + 31.0)) * 0.8);
     hull = mix(hull, vec3(0.012, 0.011, 0.010), max(soot, smoothstep(0.9, 0.4, p_open) * 0.7));
     let scrape = smoothstep(0.84, 0.92, vn3(vec3(q.x * 4.5, q.y * 4.5, q.z * 0.8))) * (1.0 - edge);
     hull = mix(hull, vec3(0.19, 0.18, 0.17), scrape * 0.7) * part;
-    albedo = mix(hull, vec3(0.155, 0.118, 0.092), edge * 0.8);
+    albedo = mix(hull, vec3(0.148, 0.126, 0.106), edge * 0.8);
     rough = 0.88;
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
