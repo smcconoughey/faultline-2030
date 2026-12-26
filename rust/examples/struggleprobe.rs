@@ -571,7 +571,7 @@ fn main() {
         if turns && g.tick > 9000 && g.tick % 300 == 45 {
             let ago = |tick: u64| (g.tick - tick.min(g.tick)) / 30;
             let people: Vec<String> = humans.keys().map(|&q| format!("{q}: door {} called {} pressed {}", ago(g.players[q].door_at), ago(g.players[q].called_at), ago(g.players[q].pressed_at))).collect();
-            let bots: Vec<String> = g.bots.iter().filter(|b| !g.players[*b.0].defeated).map(|(q, b)| format!("{q} {} foe {:?} call {:?} out {} danger {:.0}s wait {:.0}s", if b.calling { "calling" } else { "" }, b.foe, b.call, b.stance.values().filter(|s| **s == Stance::Attack).count(), g.tick as f64 / 30.0 - b.danger_at, g.tick as f64 / 30.0 - b.sent_at)).collect();
+            let bots: Vec<String> = g.bots.iter().filter(|b| !g.players[*b.0].defeated).map(|(q, b)| format!("{q} {} foe {:?} call {:?} out {} danger {:.0}s wait {:.0}s plenty {:.1}", if b.calling { "calling" } else { "" }, b.foe, b.call, b.stance.values().filter(|s| **s == Stance::Attack).count(), g.tick as f64 / 30.0 - b.danger_at, g.tick as f64 / 30.0 - b.sent_at, b.plenty)).collect();
             println!("  turn {:.1} {} | {}", g.tick as f64 / 1800.0, people.join(", "), bots.join(" | "));
         }
         let t3 = cpu();
