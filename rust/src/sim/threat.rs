@@ -245,8 +245,7 @@ impl Game {
             } else {
                 // Others passing by put a visit off, but not for long.
                 let last = sec(p.called_at) + march;
-                let door = if t < 720.0 { sec(p.door_at) } else { sec(p.door_at).min(last + 60.0) };
-                door.max(last) + if t < 720.0 { EARLY_CALLS } else { CALLS } - march
+                sec(p.door_at).min(last + 60.0).max(last) + if t < 720.0 { EARLY_CALLS } else { CALLS } - march
             };
             let nearer = others().filter(|(o, _)| self.bot_start(**o).is_some_and(|s| gap(s, home) < gap(start, home))).count();
             let over = t - due - nearer as f64 * 12.0;
