@@ -13,6 +13,8 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub struct HudState {
+    /// Asked about closing in the middle of play: staying goes back there.
+    pub closing: bool,
     pub shown_cash: f32,
     pub score_shown: u32,
     /// Power tiles that just became ready (flash once).
@@ -1401,7 +1403,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
     let g = m.src.game();
     let mine = |e: &&Entity| e.owner == m.me && e.kind == EntityKind::Unit && e.inside.is_none();
     let builders = g.entities.values().filter(mine).filter(|e| cat::role_of(e) == "builder" && matches!(e.order, faultline_core::Order::Idle)).count();
-    let air = g.entities.values().filter(mine).filter(|e| e.spec.class == faultline_core::UnitClass::Aircraft && cat::role_of(e).is_empty()).count();
+    let air = g.entities.values().filter(mine).filter(|e| e.spec.class == faultline_core::UnitClass::Aircraft && cat::role_of(e).is_empty() && !e.tac.lock).count();
     let items = [
         ("all", "All", Action::AllUnits, "Select everything that fights or moves", 1.0),
         ("army", "Army", Action::Army, "Select every armed unit", 1.25),
@@ -1556,7 +1558,7 @@ pub fn quick(m: &mut Match, what: &str) {
             m.sel = g
                 .entities
                 .values()
-                .filter(|e| e.owner == me && e.kind == EntityKind::Unit && e.inside.is_none() && keep(e))
+                .filter(|e| e.owner == me && e.kind == EntityKind::Unit && e.inside.is_none() && !e.tac.lock && keep(e))
                 .map(|e| e.id)
                 .collect();
         }
@@ -1564,7 +1566,11 @@ pub fn quick(m: &mut Match, what: &str) {
 }
 fn recall(m: &mut Match, k: usize, jump: bool) {
     let g = m.src.game();
-    let l: Vec<EntityId> = m.groups[k].iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me)).copied().collect();
+    let mut l: Vec<EntityId> = m.groups[k].iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me)).copied().collect();
+    // Locked units come along only in a group of their own.
+    if l.iter().any(|id| !g.entities[id].tac.lock) {
+        l.retain(|id| !g.entities[id].tac.lock);
+    }
     if l.is_empty() {
         return;
     }
@@ -1593,7 +1599,7 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                 m.overlay = Overlay::Options;
             } else if matches!(m.overlay, Overlay::Options | Overlay::Save | Overlay::Load | Overlay::Leave) {
                 m.leaving = None;
-                m.overlay = Overlay::Pause;
+                m.overlay = if m.overlay == Overlay::Leave && std::mem::take(&mut m.hud.closing) { Overlay::None } else { Overlay::Pause };
             } else if m.overlay != Overlay::None {
                 m.overlay = Overlay::None;
             } else if !m.sel.is_empty() {
@@ -1701,8 +1707,9 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                     press(m, &b, false);
                 }
             }
-            Action::Edge => {
-                if let Some(b) = buttons.iter().find(|b| b.icon == Some("edge")).cloned() {
+            Action::Edge | Action::Lock => {
+                let icon = if act == Action::Lock { "lock" } else { "edge" };
+                if let Some(b) = buttons.iter().find(|b| b.icon == Some(icon)).cloned() {
                     crate::audio::play(crate::audio::Sfx::Click);
                     press(m, &b, false);
                 }
@@ -2399,6 +2406,27 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     );
     b.key = keys::cap(Action::Stop);
     out.push(b);
+    let held = units.iter().filter(|e| e.tac.lock).count();
+    let all = held == units.len();
+    let mut b = Btn::txt(
+        "lock",
+        if all { "Unlock" } else { "Lock" },
+        Tip {
+            title: if all { "Unlock" } else { "Lock in place" }.into(),
+            cls: keys::hint(Action::Lock),
+            desc: if all {
+                "Let them go: they join the army again when you select all.".into()
+            } else {
+                format!("They hold this spot and shoot at what comes into range. Selecting all{}, a box or a mixed group leaves them out. Click one to give it an order or unlock it.", keys::cap(Action::Army).map_or(String::new(), |k| format!(" ({k})")))
+            },
+            ..Default::default()
+        },
+        Act::Cmd(Command::Lock { ids: units.iter().filter(|e| e.tac.lock == all).map(|e| e.id).collect(), on: !all }),
+    );
+    b.key = keys::cap(Action::Lock);
+    b.sub = (held > 0).then(|| if all { "Locked".into() } else { format!("{held} of {}", units.len()) });
+    b.on = all;
+    out.push(b);
     let kit_ok = |e: &&Entity| {
         e.kit.is_none()
             && cat::role_of(e).is_empty()
@@ -2564,6 +2592,14 @@ fn places(buttons: &[Btn], room: Option<usize>) -> (usize, Vec<(usize, usize)>) 
         "unload" => Some((0, 4)),
         "autotroops" if !buttons.iter().any(|b| b.icon == Some("gather")) => Some((0, 5)),
         "gather" => Some((0, 5)),
+        "lock" => {
+            let has = |i: &str| buttons.iter().any(|b| b.icon == Some(i));
+            Some(match (has("unload"), has("gather") || has("autotroops")) {
+                (false, _) => (0, 4),
+                (true, false) => (0, 5),
+                _ => (1, 4),
+            })
+        }
         "edge" => Some((1, 3)),
         "recruit" => Some((1, 0)),
         "spot" | "sabotage" => Some((1, 1)),
