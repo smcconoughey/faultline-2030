@@ -517,6 +517,8 @@ fn main() {
     let mut whole: BTreeMap<EntityId, i32> = BTreeMap::new();
     let mut slow: Vec<(f64, u64, f64, usize, f64)> = Vec::new();
     let sent = std::env::var("SENT").is_ok();
+    // Whose turn it is with whom, every ten seconds from minute five.
+    let turns = std::env::var("TURNS").is_ok();
     let mut errands: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
     let mut visits: Vec<Vec<Visit>> = vec![Vec::new(); n];
     let mut trips: Vec<Trip> = Vec::new();
@@ -553,6 +555,12 @@ fn main() {
                     g.players[*i].credits += 40;
                 }
             }
+        }
+        if turns && g.tick > 9000 && g.tick % 300 == 45 {
+            let ago = |tick: u64| (g.tick - tick.min(g.tick)) / 30;
+            let people: Vec<String> = humans.keys().map(|&q| format!("{q}: door {} called {} pressed {}", ago(g.players[q].door_at), ago(g.players[q].called_at), ago(g.players[q].pressed_at))).collect();
+            let bots: Vec<String> = g.bots.iter().filter(|b| !g.players[*b.0].defeated).map(|(q, b)| format!("{q} {} foe {:?} call {:?} out {} danger {:.0}s wait {:.0}s", if b.calling { "calling" } else { "" }, b.foe, b.call, b.stance.values().filter(|s| **s == Stance::Attack).count(), g.tick as f64 / 30.0 - b.danger_at, g.tick as f64 / 30.0 - b.sent_at)).collect();
+            println!("  turn {:.1} {} | {}", g.tick as f64 / 1800.0, people.join(", "), bots.join(" | "));
         }
         let t3 = cpu();
         g.step();
