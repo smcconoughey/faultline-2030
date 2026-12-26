@@ -61,6 +61,10 @@ const CALM: f64 = 90.0;
 /// How near enemies have to be to matter at a site.
 const NEAR: f64 = 30.0;
 
+/// A person's site no further from his headquarters than this is part of his
+/// base.
+const DOORSTEP: f64 = 80.0;
+
 fn at(e: &Entity) -> P {
     (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0)
 }
@@ -130,7 +134,8 @@ impl Game {
     }
 
     /// The sites a bot stands guard at: the prize, and those of its own between
-    /// the bases that an enemy has been near a moment ago.
+    /// the bases that an enemy has been near a moment ago, or all of them with
+    /// army to spare.
     fn site_posts(&self, owner: usize, level: u8, a: &BotMemory, base: P, t: f64) -> Vec<(u32, P)> {
         let most = [0, 0, 5, 6][usize::from(level.min(3))];
         if most == 0 || t < 100.0 {
@@ -143,13 +148,28 @@ impl Game {
             .objectives
             .iter()
             .filter(|o| o.owner == Some(owner))
-            .filter(|o| Some(o.id) == prize || a.claims.get(&o.id).is_some_and(|c| c.near_at > 0.0 && t - c.near_at < CALM))
+            .filter(|o| Some(o.id) == prize || a.spare > 0.0 || a.claims.get(&o.id).is_some_and(|c| c.near_at > 0.0 && t - c.near_at < CALM))
             .map(|o| (o, spot(o), gap(spot(o), base)))
             .filter(|(_, p, far)| *far > 40.0 && foes.iter().any(|f| gap(*f, *p) < far * 2.0))
             .map(|(o, p, _)| (worth(o.kind) + super::economy::site_points(o.kind) as f64 * 0.3 + if Some(o.id) == prize { 9.0 } else { 0.0 }, o.id, p))
             .collect();
         own.sort_by(|p, q| q.0.total_cmp(&p.0).then(p.1.cmp(&q.1)));
+        let most = most + (a.spare / 8000.0).min(3.0) as usize;
         own.into_iter().take(most).map(|p| (p.1, p.2)).collect()
+    }
+
+    /// A person's site next to his base: whoever goes there is in his base, and
+    /// that is for the waves (`bot_call`) as long as people have their turns.
+    fn on_doorstep(&self, level: u8, o: &Objective, t: f64) -> bool {
+        level >= 2 && t < super::threat::turns(level) && o.owner.is_some_and(|q| self.players[q].bot.is_none() && self.bot_home(q).is_some_and(|h| gap(h, spot(o)) < DOORSTEP))
+    }
+
+    /// Whoever is left of a wave in a person's base isn't sent on an errand from there.
+    fn clear_of_people(&self, owner: usize) -> impl Fn(&Seen) -> bool {
+        let team = self.players[owner].team;
+        let drilled = self.players[owner].bot.is_some_and(|l| l >= 2);
+        let homes: Vec<P> = self.players.iter().enumerate().filter(|(_, p)| drilled && p.team != team && p.bot.is_none() && !p.defeated).filter_map(|(q, _)| self.bot_home(q)).collect();
+        move |e| homes.iter().all(|h| gap(*h, (e.x, e.z)) >= DOORSTEP)
     }
 
     /// Sites somebody on our side is after already.
@@ -253,7 +273,10 @@ impl Game {
 
         // New ones.
         let k = usize::from(level.min(3));
-        let most = [1, 2, 3, 4][k];
+        // One more than that for what people hold away from home.
+        let theirs = |id: u32| self.objectives.iter().any(|o| o.id == id && o.owner.is_some_and(|q| self.players[q].team != team && self.players[q].bot.is_none()) && !self.on_doorstep(level, o, t));
+        let extra = self.objectives.iter().any(|o| theirs(o.id)) && !a.parties.iter().any(|p| theirs(p.site));
+        let most = [1, 2, 3, 4][k] + usize::from(a.spare > 6000.0) + usize::from(extra);
         let open = self.objectives.iter().any(|o| o.owner != Some(owner) && a.on_foot.get(&o.id).is_none_or(|w| *w));
         let men = army.iter().filter(|e| e.flag("capt")).count();
         a.men_short = open && men < ([2, 4, 6, 8][k]).min(2 + (t / 60.0) as usize);
@@ -266,16 +289,17 @@ impl Game {
         let out = worth_of(&mut busy.iter()) - worth_of(&mut a.sentries.keys());
         // Guards come out of what is left over: with less than two waves in the
         // army they are the first to shrink.
-        let guards = (all - a.next_size * 2.0).clamp(all * 0.1, all * 0.25);
+        let guards = (all - a.next_size * 2.0).clamp(all * 0.1, all * 0.25).max(a.spare * 0.5);
         // Somebody's turn is about to come: nobody new goes out for sites until then.
-        let room = if hot { all * 0.15 } else if a.calling || a.muster > 0.0 { 0.0 } else if a.prey.is_some() && a.prey == a.foe { all * 0.1 } else { (all * 0.5 - still).min(all * 0.3) } - out;
+        let room = if hot { all * 0.15 } else if a.calling || a.muster > 0.0 { 0.0 } else if a.prey.is_some() && a.prey == a.foe { all * 0.1 } else { (all * 0.5 - still).min(all * 0.3) }.max(if hot { 0.0 } else { a.spare * 0.5 }) - out;
         let prize = top;
         let calm = |a: &BotMemory, site: u32| a.claims.get(&site).is_some_and(|c| t - c.near_at > CALM);
         // Nobody of ours at the prize: the nearest three go, whatever they are at.
         if let Some(&(site, to)) = posts.iter().find(|p| Some(p.0) == prize) {
             let there = army.iter().filter(|e| gap((e.x, e.z), to) < 25.0).count();
             if there < 2 && !a.parties.iter().any(|p| p.site == site) {
-                let mut near: Vec<&Seen> = army.iter().copied().filter(|e| (!a.stance.contains_key(&e.id) || a.sentries.contains_key(&e.id)) && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number() && e.def["w"].is_object() && e.hp * 2 > e.max_hp).collect();
+                let clear = self.clear_of_people(owner);
+                let mut near: Vec<&Seen> = army.iter().copied().filter(|e| clear(e) && (!a.stance.contains_key(&e.id) || a.sentries.contains_key(&e.id)) && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number() && e.def["w"].is_object() && e.hp * 2 > e.max_hp).collect();
                 near.sort_by(|p, q| gap((p.x, p.z), to).total_cmp(&gap((q.x, q.z), to)).then(p.id.cmp(&q.id)));
                 let squad: Vec<EntityId> = near.iter().take(3).map(|e| e.id).collect();
                 if squad.len() >= 2 {
@@ -304,11 +328,12 @@ impl Game {
         // an enemy; only the prize keeps somebody.
         if !hot {
             let own: Vec<(u32, P)> = self.objectives.iter().filter(|o| o.owner == Some(owner)).map(|o| (o.id, spot(o))).collect();
+            let clear = self.clear_of_people(owner);
             for &(site, to) in &own {
                 if Some(site) != prize && posts.iter().any(|p| p.0 == site) || !calm(a, site) || a.parties.iter().any(|p| p.site == site) {
                     continue;
                 }
-                let mut there: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0).collect();
+                let mut there: Vec<&Seen> = a.sentries.keys().filter_map(|id| by_id.get(id)).copied().filter(|e| gap((e.x, e.z), to) < 40.0 && clear(e)).collect();
                 let stay = if Some(site) == prize { 3 } else { 0 };
                 if there.len() <= stay {
                     continue;
@@ -339,7 +364,7 @@ impl Game {
                 // As many as it takes for whoever was about.
                 let saw = a.claims.get(&site).map_or(0.0, |c| c.saw.iter().sum::<f64>());
                 let most = (if level >= 3 { 5usize } else { 4 }).saturating_sub(rank).max(2);
-                let want = if calm(a, site) { 2 } else { (1 + (saw / 700.0) as usize).clamp(2, most) } + usize::from(Some(site) == prize);
+                let want = if calm(a, site) { 2 + (a.spare / 5000.0).min(4.0) as usize } else { (1 + (saw / 700.0) as usize).clamp(2, most) } + usize::from(Some(site) == prize);
                 if have.len() * 2 > want {
                     continue;
                 }
@@ -361,7 +386,7 @@ impl Game {
         let due = self
             .objectives
             .iter()
-            .filter(|o| o.owner.is_some_and(|q| self.players[q].team != team) && a.on_foot.get(&o.id) != Some(&false) && !a.parties.iter().any(|p| p.site == o.id) && !self.left_alone(owner, &format!("site {}", o.id)))
+            .filter(|o| o.owner.is_some_and(|q| self.players[q].team != team) && !self.on_doorstep(level, o, t) && a.on_foot.get(&o.id) != Some(&false) && !a.parties.iter().any(|p| p.site == o.id) && !self.left_alone(owner, &format!("site {}", o.id)))
             .filter_map(|o| {
                 let top = Some(o.id) == prize && t > 120.0;
                 let c = a.claims.get(&o.id).filter(|c| level >= 2 && t >= c.wait && (top || c.lost_at > 0.0 && t - c.lost_at < SORE))?;
@@ -412,10 +437,11 @@ impl Game {
             one[class] = 2000.0;
             super::waves::counters(e.def, &one) > 0.95
         };
+        let clear = self.clear_of_people(owner);
         let mut pool: Vec<&Seen> = army
             .iter()
             .copied()
-            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.flag("jet") && !e.flag("auton") && !e.def["leash"].is_number() && e.hp * 10 > e.max_hp * 6)
+            .filter(|e| clear(e) && !a.stance.contains_key(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.flag("jet") && !e.flag("auton") && !e.def["leash"].is_number() && e.hp * 10 > e.max_hp * 6)
             // Guns and helicopters only of those who are good at them.
             .filter(|e| !(gun(e) || e.flag("fly")) || super::ai::general_edge(general, e.def) > 1.08)
             .collect();
@@ -550,13 +576,16 @@ impl Game {
             let danger = self.site_danger(team, p);
             let ally = o.owner.is_some_and(|q| q != owner && self.players[q].team == team);
             let ours = o.owner == Some(owner);
-            if ally || theirs && (ours || o.owner.is_none()) || ours && danger <= 0.0 || level == 0 && o.owner.is_some() && t < 300.0 {
+            if ally || theirs && (ours || o.owner.is_none()) || ours && danger <= 0.0 || level == 0 && o.owner.is_some() && t < 300.0 || self.on_doorstep(level, o, t) {
                 continue;
             }
             let mut v = worth(o.kind) + if self.vp.on { super::economy::site_points(o.kind) as f64 * 0.2 } else { 0.0 };
             if let Some(q) = o.owner {
                 v *= 1.5;
-                if q != owner && (!self.bots.contains_key(&q) || Some(q) == leader) {
+                if level >= 2 && self.players[q].bot.is_none() {
+                    // People feel it most, away from home where it ends nothing.
+                    v *= 2.2;
+                } else if q != owner && (!self.bots.contains_key(&q) || Some(q) == leader) {
                     v *= 1.4;
                 }
             }
@@ -591,7 +620,8 @@ impl Game {
         let danger = self.site_danger(team, to);
         let least = if p.relief { 0 } else if o.held_by_squad() { SQUAD as usize } else if foe { 2 } else { 1 };
         let want = least + usize::from(level >= 2 && !p.relief && (foe && c.failed > 0 || o.held_by_squad() || !foe && worth(o.kind) > 1.5 && t > 150.0));
-        let free = |e: &&&Seen| !a.stance.contains_key(&e.id) && !p.men.contains(&e.id) && !p.escort.contains(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number();
+        let clear = self.clear_of_people(owner);
+        let free = |e: &&&Seen| clear(e) && !a.stance.contains_key(&e.id) && !p.men.contains(&e.id) && !p.escort.contains(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number();
         let order = |l: &mut Vec<&&Seen>| l.sort_by(|x, y| gap((x.x, x.z), near).total_cmp(&gap((y.x, y.z), near)).then(x.id.cmp(&y.id)));
         let mut men: Vec<&&Seen> = army.iter().filter(free).filter(|e| e.flag("capt") && e.hp * 2 > e.max_hp).collect();
         order(&mut men);
@@ -760,6 +790,10 @@ impl Game {
                 return false;
             }
             let here = by_id.get(&p.men[0]).map_or(base, |e| (e.x, e.z));
+            let clear = self.clear_of_people(owner);
+            if p.men.iter().chain(&p.escort).filter_map(|id| by_id.get(id)).any(|e| !clear(e)) {
+                return false;
+            }
             let Some((site, false)) = self.next_site(owner, level, a, here, t, false) else { return false };
             let army: Vec<&Seen> = by_id.values().copied().collect();
             let mut next = Party { site, men: std::mem::take(&mut p.men), escort: std::mem::take(&mut p.escort), since: t, ..Party::default() };

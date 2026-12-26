@@ -307,9 +307,15 @@ pub struct BotMemory {
     /// Due to set out for a person's base any moment.
     #[serde(default)]
     pub calling: bool,
-    /// What it could send right now.
+    /// Army nobody needs for the next attack: there are only people to go for,
+    /// and they get no more than so much at once.
     #[serde(default)]
     pub spare: f64,
+    /// How many times over the army at home is enough: for the next attack, and
+    /// against the strongest of the enemies. From two on there are better things
+    /// to spend money on.
+    #[serde(default)]
+    pub plenty: f64,
     /// The enemy the wave was after is out.
     #[serde(default)]
     pub won: bool,
@@ -2098,15 +2104,24 @@ impl Game {
         } else if !attackers.is_empty() || t - a.muster > 60.0 || a.prey != a.foe && a.foe.is_none_or(|q| self.players[q].bot.is_none()) {
             a.muster = 0.0;
         }
-        let call = if attackers.is_empty() { self.bot_call(owner, level, a, &homes, start, defence_value * 0.85, t) } else { None };
+        let able = defence_value * 0.85 + attackers.iter().map(|e| e.cost()).sum::<f64>() * 0.5;
+        let call = self.bot_call(owner, level, a, &homes, start, able, t);
+        // Nothing follows those who are out while a person is waiting.
+        let waiting = !attackers.is_empty() && call.is_some_and(|c| c.2 >= if a.prey.is_some() { 60.0 } else { 0.0 });
+        let call = call.filter(|_| attackers.is_empty());
         let foe = call.filter(|c| c.2 >= 0.0).map_or(a.foe.unwrap_or(foe), |c| c.0);
         let ending = a.prey == Some(foe);
         a.calling = call.is_some();
-        a.spare = if attackers.is_empty() { defence_value * 0.75 } else { 0.0 };
         a.next_size = call.map_or_else(|| self.bot_match(a, foe) * 0.4, |c| c.1);
+        let next = match homes.get(&foe) {
+            Some(&home) if drilled && self.players[foe].bot.is_some() => self.bot_need(team, foe, self.bot_match(a, foe), home),
+            _ => self.visit_most(foe, level, t).unwrap_or(a.next_size),
+        };
+        a.spare = if !drilled || t < super::threat::OPENING || enemies.iter().any(|&q| self.players[q].bot.is_some()) { 0.0 } else { (army.iter().map(|e| e.cost()).sum::<f64>() * 0.75 - next.max(3000.0) * 1.3).max(0.0) };
+        a.plenty = if drilled { defence_value / a.rivals.values().map(|r| r.army * 0.5).fold(next.max(4000.0), f64::max) } else { 0.0 };
         // Early attacks break something at the edge of a base and go home.
         let phase = super::threat::phase(level, t);
-        let limited = drilled && phase < Phase::Finish;
+        let limited = drilled && (phase < Phase::Finish || a.call.is_some_and(|q| self.players[q].bot.is_none()));
         // Well ahead late in the match: go and end it.
         let ahead = sharp && t > 840.0 && a.rivals.get(&foe).is_some_and(|r| worth > (r.army + r.guns) * 1.5);
         let waited = if ahead { waited + gap * 0.5 } else { waited };
@@ -2157,15 +2172,16 @@ impl Game {
                 small = aim.is_some();
             }
         }
-        let go = if small {
+        let go = if waiting {
+            false
+        } else if small {
             true
-        } else if let Some((_, most, over, pal)) = call {
+        } else if let Some((_, most, over, fair)) = call {
             // Decided here by what stands there: enough of us for the base, or
             // after a while of waiting something weaker further out.
             trim(&mut strike, most);
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-            // Somebody else comes along where one alone is too weak.
-            let enough = force > most * 0.8 || over > 6.0 && force > most * 0.4 && force + pal * 0.8 > most * 0.9;
+            let enough = force > fair * 0.8;
             if over >= 0.0 {
                 aim = self.soft_spot(foe, gather, (!enough).then_some(force));
             }
@@ -2238,8 +2254,15 @@ impl Game {
             }
         };
         // One wave follows another, not three at a time.
-        let go = go && a.follow.is_empty();
-        if go && late && sharp && strike.len() >= 12 {
+        let mut go = go && a.follow.is_empty();
+        // What has gone for a person already counts, whoever sent it.
+        if let Some(most) = self.visit_most(foe, level, t).filter(|_| go && call.is_none()) {
+            let mine: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
+            let theirs: f64 = self.bots.iter().filter(|b| *b.0 != owner && b.1.foe == Some(foe) && b.1.target.is_some()).map(|b| b.1.launch_value).sum();
+            trim(&mut strike, most - mine - theirs);
+            go = mine + theirs < most * 0.6 && strike.len() >= 2;
+        }
+        if go && late && sharp && call.is_none() && strike.len() >= 12 {
             // The quick ones go for the supply lines at the same time.
             let quick: Vec<EntityId> = strike.iter().filter(|e| super::waves::raider(e)).take(5).map(|e| e.id).collect();
             if quick.len() >= 2 {
@@ -2305,10 +2328,14 @@ impl Game {
                 let (ours, theirs) = self.bot_odds(team, &attackers);
                 let bad = [9.0, 1.7, 1.45, 1.4][usize::from(level.min(3))] * if late || a.call.is_some() { 1.4 } else { 1.0 };
                 beaten |= theirs > ours * bad && value < a.launch_value * 0.8 || theirs > ours * bad * 1.7;
+                // A handful that is left, or was dropped in, keeps nobody waiting.
+                beaten |= waiting && a.call.is_none() && value < 2500.0;
                 // Done what it came for.
                 beaten |= edge && a.call.is_none() && self.trucks_safe(foe);
                 let score = (self.players[foe].hurt_by.get(&owner).copied().unwrap_or(0) - a.sent_score) as f64;
-                beaten |= limited && (a.broke >= if edge { 1 + u32::from(sharp) } else { 5 } || score > (a.launch_value * if edge { 0.7 } else { 0.5 }).max(if edge { 1500.0 } else { 5000.0 }));
+                // With nobody left to stop them at a person's, not before something is broken.
+                let open = self.players[foe].bot.is_none() && a.broke == 0 && theirs < ours * 0.3;
+                beaten |= limited && (a.broke >= if edge { 1 + u32::from(sharp) } else { 5 } || !open && score > (a.launch_value * if edge { 0.7 } else { 0.5 }).max(if edge { 1500.0 } else { 5000.0 }));
             }
             let back: Vec<EntityId> = attackers
                 .iter()
