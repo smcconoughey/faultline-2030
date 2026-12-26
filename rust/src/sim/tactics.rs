@@ -208,6 +208,12 @@ pub struct Tactics {
     /// Locked where it stands: see `lock.rs`.
     #[serde(default)]
     pub lock: bool,
+    /// The patrol it is with, 0 for none: see `patrol.rs`.
+    #[serde(default)]
+    pub patrol: u32,
+    /// No faster than this on its rounds, so that they stay together.
+    #[serde(default)]
+    pub march: i32,
     /// Badly hit and on its way to be repaired: see `limp.rs`.
     #[serde(default)]
     pub limp: Option<super::limp::Limp>,

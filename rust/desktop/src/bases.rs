@@ -16,6 +16,18 @@ pub enum Cover {
     Slabs,
     /// Rolled earth, and tracks instead of roads.
     Earth,
+    /// Bright new concrete, great even bays: China.
+    Pale,
+    /// Red-brown block paving: Britain.
+    Brick,
+    /// Clinker and coal dust rolled flat, with tracks: North Korea.
+    Cinder,
+}
+
+impl Cover {
+    pub fn loose(self) -> bool {
+        matches!(self, Cover::Earth | Cover::Cinder)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -591,8 +603,8 @@ fn eased(pts: &[[f32; 2]]) -> Vec<[f32; 2]> {
 fn stores(cover: Cover, tan: bool, h: f32) -> &'static str {
     let list: [&str; 6] = match (cover, tan) {
         (Cover::Concrete, true) => ["env:load_tan", "env:drums_tan", "env:genset_tan", "env:box_tan", "env:reel", "env:barrier"],
-        (Cover::Earth, true) => ["env:drums_tan", "env:crates", "env:drums_tan", "env:load_tan", "env:woodpile", "env:crates"],
-        (Cover::Earth, false) => ["env:drums", "env:crates", "env:load", "env:drums", "env:reel", "env:woodpile"],
+        (Cover::Earth | Cover::Cinder, true) => ["env:drums_tan", "env:crates", "env:drums_tan", "env:load_tan", "env:woodpile", "env:crates"],
+        (Cover::Earth | Cover::Cinder, false) => ["env:drums", "env:crates", "env:load", "env:drums", "env:reel", "env:woodpile"],
         (Cover::Slabs, _) => ["env:load", "env:drums", "env:genset", "env:box", "env:reel", "env:slabs"],
         _ => ["env:load", "env:drums", "env:genset", "env:box", "env:reel", "env:barrier"],
     };
@@ -642,7 +654,7 @@ impl Base {
         let walls = |x: f32, z: f32| sites.iter().map(|s| s.inside(x, z, 0.0)).fold(-99.0, f32::max);
         let tan = sites.first().is_some_and(|s| s.tan);
         // Nothing in the way on the sides of a landing pad.
-        let clear = self.owner >= OIL && self.cover == Cover::Earth;
+        let clear = self.owner >= OIL && self.cover.loose();
         for s in sites.iter().filter(|s| s.done && !s.back && !clear) {
             let (sn, c) = s.yaw.sin_cos();
             for (side, (ux, uz, half, out)) in [(-1.0f32, 0.0f32, s.hz, s.hx), (1.0, 0.0, s.hz, s.hx), (0.0, -1.0, s.hx, s.hz)].into_iter().enumerate() {
@@ -697,7 +709,7 @@ impl Base {
         if let Some(g) = gate {
             let clear = |k: &[f32; 3]| (k[0] - g[0]).hypot(k[1] - g[1]) > 5.5;
             kit.retain(|(_, k)| clear(k));
-            kit.push((if tan { "env:gate_tan" } else if self.cover == Cover::Concrete { "env:gate" } else { "env:gate_east" }, g));
+            kit.push((if tan { "env:gate_tan" } else if matches!(self.cover, Cover::Concrete | Cover::Pale | Cover::Brick) { "env:gate" } else { "env:gate_east" }, g));
         }
         self.kit = kit;
     }
@@ -859,7 +871,7 @@ impl Base {
         let wide = r.x1 - r.x0;
         let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
         let at = |i: usize| (i as f32 + 0.5) * ts - ld;
-        let dirt = self.dirt || self.cover == Cover::Earth;
+        let dirt = self.dirt || self.cover.loose();
         // Out in the open a drive is painted as part of the yard, so the two run
         // into each other without a seam; a dirt one is a track like any other.
         let half = if dirt { 1.9 } else { HALF };
@@ -962,6 +974,9 @@ impl Base {
             Cover::Concrete => 3.0,
             Cover::Slabs => 4.0,
             Cover::Earth => 5.0,
+            Cover::Brick => 1.0,
+            Cover::Pale => 2.0,
+            Cover::Cinder => 6.0,
         };
         let turn = half_float(self.trig.0.atan2(self.trig.1));
         // A drive that would end right in front of its own yard stops on the forecourt.

@@ -13,8 +13,8 @@
 //! bot in your seat while the frames run, `end:win` or `end:lose` calls the match.
 //! `over:<yours|free|theirs|contested>` looks at such a site with the mouse on it (a
 //! 1920x1080 window), `free`, `yours`, `theirs` there too but without the mouse, `hurt` at
-//! a damaged building and `foe` at the most enemies in sight; `hold:<landpad|battery>` hands you
-//! the nearest one and looks there; `zoom:<dist>`; `right` without a place clicks where the mouse is.
+//! a damaged building and `foe` at the most enemies in sight; `hold:<landpad|battery>[,<seat>]` hands you
+//! (or that seat) the nearest one and looks there; `zoom:<dist>`, `turn:<radians>`; `right` without a place clicks where the mouse is.
 //! To play by hand: `wait:<secs>` goes on without the bot, `sel:<unit>[,<n>]` selects your
 //! nearest ones, `on:<unit or role>` looks at the nearest and rests the mouse on it, `on:house` on an
 //! empty town building, `on:held` on one of theirs with men in it, `enemy:<unit>,<x>,<z>` puts one of theirs down and `inside:<unit>` puts one in the
@@ -152,6 +152,7 @@ pub fn show(m: &mut Match, k: usize) {
                 m.cam.dist = n.get(2).copied().unwrap_or(m.cam.dist);
             }
             "zoom" => m.cam.dist = n.first().copied().unwrap_or(m.cam.dist),
+            "turn" => m.cam.yaw = n.first().copied().unwrap_or(m.cam.yaw),
             "battery" => {
                 let g = m.game();
                 let far = |o: &&faultline_core::Objective| (f64::from(o.x) / 1000.0 - f64::from(m.cam.x)).hypot(f64::from(o.z) / 1000.0 - f64::from(m.cam.z)) as i64;
@@ -191,7 +192,8 @@ pub fn show(m: &mut Match, k: usize) {
                 }
             }
             "hold" => {
-                let (me, cam) = (m.me, (m.cam.x, m.cam.z));
+                let (arg, seat) = arg.split_once(',').unwrap_or((arg, ""));
+                let (me, cam) = (seat.parse().unwrap_or(m.me), (m.cam.x, m.cam.z));
                 let near = |o: &faultline_core::Objective| (o.x as f32 / 1000.0 - cam.0).hypot(o.z as f32 / 1000.0 - cam.1) as i64;
                 let at = m.src.game_mut().objectives.iter_mut().filter(|o| o.kind.id() == arg).min_by_key(|o| near(o)).map(|o| {
                     o.owner = Some(me);

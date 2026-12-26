@@ -9,6 +9,7 @@ pub const ICON: &[(&str, &str)] = &[
     ("guard", r##"<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>"##),
     ("stop", r##"<rect x="6" y="6" width="12" height="12" rx="2"/>"##),
     ("lock", r##"<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11M12 15v2.5"/>"##),
+    ("patrol", r##"<circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="6" r="2.2"/><path d="M7.2 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8.8"/>"##),
     ("fireat", r##"<path d="M4 20l7-7M9 20l-1-3-3-1M13 3l1.2 4.3L18 5l-1.6 4.1L21 10.5l-4.4 1.3L18.5 16l-4-2.2L13 18l-.9-4.6"/><path d="M12 11L8 7"/>"##),
     ("unload", r##"<path d="M4 14v6h16v-6M12 3v12M7 10l5 5 5-5"/>"##),
     ("autotroops", r##"<path d="M4 14v6h16v-6M8 3v10M4.8 9.8L8 13l3.2-3.2M16 13V3M12.8 6.2L16 3l3.2 3.2"/>"##),

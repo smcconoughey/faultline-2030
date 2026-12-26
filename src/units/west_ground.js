@@ -5,7 +5,7 @@ import { TANK, IFV, SPG } from './armor.js';
 import { CAR, TRUCK } from './wheeled.js';
 import { gunner } from './people.js';
 import {
-  TAU, lat, P2, P3, LAMP, TAIL, AMB, BEACON, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, mir, plate, gear, road, tyre, frame, bar, rail, grille, fan, hatch, cupola, lampSet, tail, eye, smokes, whip, jerry, roll, crate, lump, basket, cage, sight, ball, cannon, autogun, mg, rws, lean, pane, pane2, quadS, groove, groove2, bolts, pod, sitter, skirt, plain, grow, bars, guard, M_TANK, M_LORRY,
+  TAU, lat, P2, P3, LAMP, TAIL, AMB, BEACON, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, mir, plate, gear, road, tyre, frame, bar, rail, grille, fan, hatch, cupola, lampSet, tail, eye, smokes, whip, jerry, roll, crate, lump, basket, cage, sight, ball, cannon, autogun, mg, rws, lean, pane, pane2, quadS, groove, groove2, bolts, pod, sitter, skirt, grow, bars, guard, M_TANK, M_LORRY,
 } from './west_kit.js';
 
 const OLVT = [0x55603f, 0, 0, .05, 0, .6], REDCAP = [0xa8372a, 0, 0, .05, 0, .6], SAND = 0x94804f, NET = 0x6a6f45, SLATE = [0x6d7672, 0, 0, .3, 0, .6], PALE = [0xa9a78a, 0, 0, .1, 0, .65], ICE = [0x2f9cf0, 0, 0, .2, .55, .2], CRANE = [0xc4860c, 0, 0, .15, 0, .55], AMB2 = [0xe07a10, 0, 0, .1, .15, .4], CREAM = [0xd9d4bf, 0, 0, .1, 0, .5];
@@ -217,7 +217,7 @@ Object.assign(TRUCK, {
       /* cable loom over the top */
       for (const [a, c] of [[-.05, -.42], [.02, .4], [.07, .52]]) b.tube([[a, y + .1, z - .5], [a, y + .42, z - .3], [a * 1.4, y + .55, z - .06], [(a + c) / 2, y + .5, z + .1], [c, y + .44, z + .04]], .032, 'k', { seg: 6, n: 14 });
     }); b.meta.muzzle = up([-.66, 3.74, -2.2]); b.meta.recoil = 0; b.meta.mh = 4.3;
-    plain(b, 0xc0a57a); grow(b, M_TANK);
+    grow(b, M_TANK);
   },
 });
 
@@ -407,7 +407,7 @@ Object.assign(IFV, {
     /* sight tower behind the left hatch, second sight and hatches on the roof */
     b.box(.56, .36, .6, .28, 2.68, -1.56, 'p', { bevel: .04 }); b.box(.4, .1, .4, .28, 2.88, -1.54, 'd', { bevel: .03 }); b.box(.42, .4, .42, .28, 3.0 - .08, -1.5, 'p', { bevel: .04 }); b.box(.28, .22, .02, .28, 2.94, -1.285, SENS); b.box(.44, .03, .12, .28, 3.11, -1.27, 'p', { bevel: .01 }); hatch(b, .28, 2.59, -.66, .29); hatch(b, -.56, 2.59, -.78, .3); for (let i = 0; i < 5; i++) { const t = -.9 + i * .45; b.box(.17, .09, .05, -.56 + Math.sin(t) * .4, 2.65, -.78 + Math.cos(t) * .4, SENS, { ry: t }); } sight(b, .34, .2, .36, -.44, 2.58, .06); b.box(2.3, .02, .95, 0, 2.022, -2.72, 't', { bevel: .006 }); whip(b, -.96, 2.58, -1.8, 1.6); whip(b, .74, 2.58, -1.84, 1.6); whip(b, 1.2, 2.0, -3.1, 1.4);
     b.part('barrel', [T, 2.3, .8], 'turret'); cv(b, [-1, 1].flatMap(s => [[T + s * .34, 2.1, .7], [T + s * .34, 2.54, .7], [T + s * .28, 2.12, 1.46], [T + s * .28, 2.42, 1.4], [T + s * .3, 2.52, 1.0]]), P2, { bv: .035 }); b.cyl(.05, .2, T + .2, 2.42, 1.4, SENS, { rx: HP, seg: 10 }); lat(b, [[.001, 0], [.11, 0], [.11, .22], [.078, .28], [.056, .34], [.05, 1.86], [.082, 1.9], [.09, 1.94], [.09, 2.08], [.075, 2.12], [.04, 2.12], [.036, 1.9]], T, 2.28, 1.4, 'p', { seg: 18, crease: .5 }); lat(b, [[.05, .36], [.0565, .38], [.0515, 1.84], [.049, 1.86]], T, 2.28, 1.4, GUNM, { seg: 16 }); b.cyl(.03, .3, T - .2, 2.24, 1.5, GUNM, { rx: HP, seg: 8 });
-    b.meta.muzzle = [T, 2.28, 3.58]; b.meta.recoil = .14; b.meta.mh = 3.7; plain(b, 0x343a2c); grow(b, M_TANK);
+    b.meta.muzzle = [T, 2.28, 3.58]; b.meta.recoil = .14; b.meta.mh = 3.7; grow(b, M_TANK);
   },
 });
 Object.assign(CAR, {

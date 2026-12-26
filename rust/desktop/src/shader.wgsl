@@ -1217,6 +1217,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     discard;
   }
   let heap = mode > 3.02 && mode < 3.08;
+  // A bank thrown up round a gun (edges.rs).
+  let earth = mode > 3.082 && mode < 3.098;
   // The deck laid at the height reached.
   let deck = site && i.w.y > i.team.w - 0.02;
   var diff = srgb_dec(i.col.rgb);
@@ -1336,6 +1338,13 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let wr = dirt.a;
   let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
   var base = diff * tn * skc * i.tint.rgb * (0.92 + 0.15 * wr);
+  // Flags keep their true colours: no walls' dust, fading or grime on them.
+  let flag = i.kind == 1u && i.uv.x >= 0.5 && i.uv.y <= select(0.08, 0.25, i.uv.x >= 0.75);
+  let cloth = flag && i.mat.z < 0.05;
+  let clean = cloth || flag && mode > 2.5 && mode < 3.5;
+  if (clean) {
+    base = skc * 0.8;
+  }
   // The asphalt on a bridge is as light as the roads of the map.
   if (i.kind == 10u && mode > 1.5 && mode < 2.5) {
     base *= i.pa.rgb;
@@ -1343,7 +1352,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
   // Photo concrete projected along the object axes (buildings).
-  if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
+  if (mode > 2.5 && mode < 3.5 && i.kind < 3u && !clean) {
     let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
     if (tm > 0.0) {
       var bw = pow(an, vec3(4.0));
@@ -1451,21 +1460,22 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var clings = array<f32, 8>(0.3, 0.4, 0.15, 0.06, 0.32, 0.3, 0.4, 0.3);
   let cling = select(1.0, clings[clamp(i.kind, 15u, 22u) - 15u], fine);
   var du = cling * swept * fract(i.pb.w) * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
+  du *= f32(!clean);
   if (du > 0.0) {
     du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
   }
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
-  if (!fol && !fine) {
+  if (!fol && !fine && !clean) {
     let lm = dot(base, vec3(0.3, 0.59, 0.11));
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   let building = mode > 2.5 && mode < 3.5;
-  if (building && i.mat.w < 0.01 && i.kind < STONE) {
+  if (building && i.mat.w < 0.01 && i.kind < STONE && !clean) {
     // Less of it where the soil share is below a wall's 0.5.
     base = aged(base, i.dust.rgb, max(i.mat.x, 1.0 - i.dust.w * 2.0), dirt, panel, onp, px, own, odd, an.y > 0.75);
-  } else if (unit && i.mat.w < 0.01) {
+  } else if (unit && i.mat.w < 0.01 && !clean) {
     base *= 1.0 - 0.16 * own * (1.0 - i.mat.x);
     if (i.kind != 1u && fract(odd * 3.7 + own * 2.3) < 0.055) {
       // One plate from another vehicle, or painted over in the field.
@@ -1478,6 +1488,19 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (mode < 0.5 && g.cover.x > 2.5 && g.cover.x < 3.5) {
     let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - i.mat.x);
     albedo = mix(albedo, vec3(lumi(albedo)) * vec3(0.78, 0.68, 0.47), 0.75 * tan);
+  }
+  // From high up a hull shows its paint, not the dark of its seams: whose
+  // nation it is has to read at once. Dark coats gain most, tan hardly, and
+  // rubber and glass stay black.
+  if (mode < 0.5 && i.dust.w < 0.9) {
+    let l = lumi(albedo);
+    let coat = smoothstep(0.1, 0.6, i.mat.y);
+    let away = smoothstep(35.0, 120.0, i.w.w) * (1.0 - i.mat.x) * max(coat, mix(0.3, 0.9, smoothstep(0.018, 0.045, l)));
+    albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(3.1, mix(1.15, 1.5, coat), smoothstep(0.02, 0.16, l)), away);
+  } else if (mode > 2.5 && mode < 3.03 && i.mat.w < 0.01) {
+    let l = lumi(albedo);
+    let away = 0.85 * smoothstep(50.0, 140.0, i.w.w) * (1.0 - i.mat.x) * smoothstep(0.006, 0.03, l);
+    albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(2.1, 1.0, smoothstep(0.02, 0.2, l)), away);
   }
   // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
   if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5 && diff.g < diff.r * 1.15) {
@@ -1504,7 +1527,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var soil = 0.0;
   var slab = 0.0;
-  if (over < select(0.8625, 1.15, building || site) && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
+  if (over < select(0.8625, 1.15, building || site) && over > -0.7 && mode < 4.5 && !card && !heap && !earth && !pit && !burnt) {
     // Ragged with the ground where it stands, with the hull on what drives.
     let rq = select(i.w.xyz, i.obj + own * 37.0, unit || (mode > 2.5 && mode < 2.95));
     let rag = fb3(vec3(rq.x, rq.y * 0.5, rq.z) * 1.7);
@@ -1541,7 +1564,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (pit) {
     sh_in = pit_sun(i.w.xyz, i.p.xy);
   }
-  if (!fol && !card && !pit && i.mat.w < 0.01) {
+  if (cloth) {
+    sh_in = shadow(i.w.xyz, wn * select(-1.0, 1.0, dot(wn, g.sun.xyz) > 0.0), i.p.xy);
+  } else if (!fol && !card && !pit && !clean && i.mat.w < 0.01) {
     // Turned from the sun a wall gets none, whatever stands between. Glints on
     // glass and the outline of a unit still ask.
     if (mode > 0.5 && i.dust.w > -0.5 && !fine && i.mat.z < 0.65 && dot(wn, g.sun.xyz) <= 0.0) {
@@ -1566,27 +1591,31 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   // Fire has blackened a building in patches, the higher up the more.
   let hurt = select(0.0, wounds(i.pb.w), building);
-  let flag = i.kind == 1u && i.uv.x >= 0.75 && i.uv.y <= 0.25;
   if (hurt > 0.0 && i.mat.w < 0.01 && !flag) {
     let at = fb3(i.obj * vec3(0.55, 0.38, 0.55) + own * 31.0) + 0.02 * min(i.obj.y, 6.0);
     let soot = smoothstep(0.70 - 0.32 * hurt, 0.84 - 0.30 * hurt, at) * (1.0 - 0.45 * i.mat.x) * (1.0 - 0.7 * slab);
     albedo = mix(albedo, albedo * 0.16 + vec3(0.010, 0.009, 0.008), soot * 0.9);
     rough = mix(rough, 0.95, soot);
   }
-  // A burnt-out hull: char where the paint was, rust coming through it, soot in
+  // A burnt-out hull: char where the paint was, ash on what lies flat, rust
+  // coming through in patches as it cools, streaks of it down the sides, soot in
   // the corners and low down. Its edges have burnt to a dull rust-grey, which is
   // what one finds it by on dark ground.
   if (burnt) {
     let part = mix(0.42, 1.0, smoothstep(0.012, 0.11, lumi(albedo)));
     let q = i.obj + i.tx * 9.0;
-    let rust = smoothstep(0.62, 0.40, fb3(q * 0.9)) * (0.6 + 0.6 * (i.dust.w - 1.0));
-    var hull = mix(vec3(0.060, 0.056, 0.052), vec3(0.098, 0.041, 0.019), rust) * (0.7 + 0.5 * fb3(q * 2.3 + 11.0));
+    let cold = clamp((i.dust.w - 1.0) / 0.4, 0.0, 1.0);
+    let run = fb3(vec3(q.x * 3.2, q.y * 0.5, q.z * 3.2) + 23.0);
+    let rust = smoothstep(0.53, 0.40, mix(fb3(q * 0.9), run, 0.45 * (1.0 - abs(wn.y)))) * mix(0.25, 0.8, cold);
+    var hull = mix(vec3(0.046, 0.046, 0.046), vec3(0.100, 0.055, 0.033), rust) * (0.6 + 0.7 * fb3(q * 2.3 + 11.0));
+    let ash = smoothstep(0.50, 0.68, fb3(q * 1.35 + 47.0)) * smoothstep(0.35, 0.85, wn.y) * mix(1.0, 0.6, cold);
+    hull = mix(hull, vec3(0.215, 0.205, 0.188) * (0.7 + 0.6 * fb3(q * 5.0)), ash * 0.75);
     let edge = smoothstep(0.6, 3.0, length(fwidth(normalize(i.n))) / max(length(fwidth(i.w.xyz)), 0.004));
     let soot = max(smoothstep(1.3, 0.15, i.obj.y) * 0.72, smoothstep(0.66, 0.80, fb3(q * 0.7 + 31.0)) * 0.8);
     hull = mix(hull, vec3(0.012, 0.011, 0.010), max(soot, smoothstep(0.9, 0.4, p_open) * 0.7));
     let scrape = smoothstep(0.84, 0.92, vn3(vec3(q.x * 4.5, q.y * 4.5, q.z * 0.8))) * (1.0 - edge);
     hull = mix(hull, vec3(0.19, 0.18, 0.17), scrape * 0.7) * part;
-    albedo = mix(hull, vec3(0.155, 0.118, 0.092), edge * 0.8);
+    albedo = mix(hull, vec3(0.148, 0.126, 0.106), edge * 0.8);
     rough = 0.88;
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
@@ -1657,6 +1686,20 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     albedo = mix(albedo, bed.rgb * (0.62 + 0.36 * wr), 0.65 * (1.0 - smoothstep(0.02, 0.36, up)));
     out_alpha = smoothstep(-0.06, 0.12, up);
   }
+  if (earth) {
+    // Clods and crumbs of the ground it was dug from, lost in it at the foot.
+    let clod = fb3(i.w.xyz * 1.9);
+    let crumb = vn3(i.w.xyz * 8.5);
+    let near = smoothstep(130.0, 40.0, i.w.w);
+    let lie = min(over, 2.0) + 0.5 * (clod - 0.5) + 0.16 * (crumb - 0.5);
+    albedo = mix(albedo, bed.rgb * vec3(0.7, 0.64, 0.58), 0.7) * (0.55 + 0.62 * clod) * mix(1.0, 0.72 + 0.56 * crumb, near);
+    albedo = mix(bed.rgb, albedo, smoothstep(0.02, 0.5, lie));
+    rough = 0.95;
+    let q = i.w.xyz * 3.7;
+    let bump = vec3(vn3(q + vec3(0.35, 0.0, 0.0)) - vn3(q - vec3(0.35, 0.0, 0.0)), 0.0, vn3(q + vec3(0.0, 0.0, 0.35)) - vn3(q - vec3(0.0, 0.0, 0.35)));
+    wn = normalize(wn - bump * 0.75 * near);
+    out_alpha = smoothstep(0.02, 0.2, lie);
+  }
   let v = normalize(g.eye.xyz - i.w.xyz);
   // Zoom-invariant world-space geometric curvature for metallic chipped-steel edge wear
   // on painted military armor bevels, turret ridges, ERA blocks & hatches.
@@ -1716,6 +1759,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     c = shade_fine(albedo, n, v, rough, metal, fin.coat * (1.0 - du), sh);
   } else {
     c = shade(albedo, n, v, rough, metal, mix(0.66, 0.85, metal), sh);
+  }
+  if (cloth) {
+    // The sun shines through from behind.
+    c += albedo * g.sun_col.rgb * (SUN / PI * 0.6 * max(-dot(n, g.sun.xyz), 0.0) * sh);
   }
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the moon doesn't reach.

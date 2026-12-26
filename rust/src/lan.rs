@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 19;
+pub const LAN_PROTOCOL: u32 = 20;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3845,6 +3845,7 @@ fn command_value(c: &Command) -> Value {
         Command::UnloadAt { ids, x, z } => json!({"k":"unload-at","ids":ids,"x":x,"z":z}),
         Command::AutoTroops { ids, on } => json!({"k":"auto-troops","ids":ids,"on":on}),
         Command::Lock { ids, on } => json!({"k":"lock","ids":ids,"on":on}),
+        Command::Patrol { ids, on } => json!({"k":"patrol","ids":ids,"on":on}),
         Command::Edge { ids, at, target, on } => json!({"k":"edge","ids":ids,"at":at,"target":target,"on":on}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
@@ -4055,6 +4056,10 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             person: u32_value(&v["person"])?,
         },
         "lock" => Command::Lock {
+            ids: ids()??,
+            on: v["on"].as_bool()?,
+        },
+        "patrol" => Command::Patrol {
             ids: ids()??,
             on: v["on"].as_bool()?,
         },
@@ -4276,6 +4281,7 @@ mod tests {
             Command::UnloadAt { ids: vec![12, 13], x: 5, z: -6 },
             Command::AutoTroops { ids: vec![12, 13], on: true },
             Command::Lock { ids: vec![12, 13], on: true },
+            Command::Patrol { ids: vec![12, 13], on: true },
             Command::Edge { ids: vec![12, 13], at: Some((5, -6)), target: None, on: true },
             Command::Edge { ids: vec![14], at: None, target: Some(9), on: false },
             Command::Unload {

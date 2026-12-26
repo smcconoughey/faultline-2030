@@ -624,7 +624,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 owner: e.owner,
                 cover: match g.players.get(e.owner).map_or("", |p| p.faction.key()) {
                     "russia" => Cover::Slabs,
-                    "korea" | "ashfall" => Cover::Earth,
+                    "ashfall" => Cover::Earth,
+                    "korea" => Cover::Cinder,
+                    "meridian" => Cover::Pale,
+                    "uk" => Cover::Brick,
                     _ => Cover::Concrete,
                 },
                 tan: g.players.get(e.owner).is_some_and(|p| matches!(p.faction.key(), "coalition" | "ashfall")),
@@ -1232,6 +1235,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 push_model(&mut draws, &models.list[mi], b.base, inst, |n| b.part(n));
             }
         }
+        if let Some(mi) = models.get("mark:rotor") {
+            for &(at, yaw, turn) in &m.world.rotors {
+                let base = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_z(turn + time * 1.1), at);
+                push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
+            }
+        }
+        // Steam, thinner up close so that it never hangs before the eye.
+        let near = ((m.cam.dist - 55.0) / 40.0).clamp(0.0, 1.0);
+        for (k, &at) in m.world.vents.iter().enumerate().filter(|_| near > 0.0) {
+            m.world.fx.chimney(at, 6.0, 9.0, 0.9, 0.26 * near, (k as f32 * 0.37).fract());
+        }
         if m.world.city.awake() && !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
             // Only what this viewer sees or knows of moves or stops anybody.
@@ -1256,17 +1270,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
             let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
-            if let Some(mi) = models.get("mark:rotor") {
-                for &(at, yaw, turn) in &m.world.rotors {
-                    let base = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_z(turn + time * 1.1), at);
-                    push_model(&mut draws, &models.list[mi], base, view3d::civ_inst(), |_| None);
-                }
-            }
-            // Steam, thinner up close so that it never hangs before the eye.
-            let near = ((m.cam.dist - 55.0) / 40.0).clamp(0.0, 1.0);
-            for (k, &at) in m.world.vents.iter().enumerate().filter(|_| near > 0.0) {
-                m.world.fx.chimney(at, 6.0, 9.0, 0.9, 0.26 * near, (k as f32 * 0.37).fract());
-            }
             for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };
@@ -2157,11 +2160,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 "flag" | "side" | "sidebeam" if !held => Some(Mat4::from_scale(Vec3::ZERO)),
                 // A port turns to the water, its flag still blows across the view.
                 "flag" => Some(Mat4::from_rotation_y(-turn)),
-                "crew" | "flame" if !earns => Some(Mat4::from_scale(Vec3::ZERO)),
+                "crew" if !earns => Some(Mat4::from_scale(Vec3::ZERO)),
+                // Drawn as fire, below.
+                "flame" => Some(Mat4::from_scale(Vec3::ZERO)),
                 "beam" if earns => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
                 "spin" if held => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
                 _ => None,
             });
+            if earns && o.kind == ObjectiveKind::Refinery && in_sight(o.x, o.z) {
+                m.world.fx.torch(base.transform_point3(Vec3::new(4.99, 9.95, 0.2)), (k as f32 * 0.37).fract());
+            }
         }
         // A fortress gun nobody has manned yet; once held it is a building.
         if let Some(mi) = models.get("b:fortgun").filter(|_| o.kind == ObjectiveKind::Battery && (o.gun.is_none() || !known)) {
@@ -2309,8 +2317,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
         if crate::edges::grounded(&b.model) {
-            let s = if crate::edges::earthen(&b.model) { m.world.dig_soil.map(|c| c * 3.4) } else { [1.0; 3] };
-            inst.tint = [s[0], s[1], s[2], 0.0];
+            let earth = crate::edges::earthen(&b.model);
+            let s = if earth { m.world.dig_soil.map(|c| c * 3.4) } else { [1.0; 3] };
+            inst.tint = [s[0], s[1], s[2], if earth { crate::edges::EARTH } else { 0.0 }];
         }
         // Drawn with the units, after the x-ray: men under a wing don't shine through it.
         let from = units.len();

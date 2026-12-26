@@ -2377,7 +2377,7 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
                 let Some(e) = plan.earth(s.owner, x, z).filter(|e| *e > -3.0) else { continue };
                 let i = (iz * sp + ix) * 4;
                 let k = sstep(-3.0, 0.5, e + (crate::dressing::vnoise(x * 0.3, z * 0.3, 11) - 0.5) * 3.0);
-                if s.cover == Cover::Earth {
+                if s.cover.loose() {
                     live.splat_px[i] = live.splat_px[i].max((k * 200.0) as u8);
                 }
                 live.splat_px[i + 3] = (f32::from(live.splat_px[i + 3]) * (1.0 - k)) as u8;
