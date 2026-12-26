@@ -305,6 +305,11 @@ pub struct BotMemory {
     /// and they get no more than so much at once.
     #[serde(default)]
     pub spare: f64,
+    /// How many times over the army at home is enough: for the next attack, and
+    /// against the strongest of the enemies. From two on there are better things
+    /// to spend money on.
+    #[serde(default)]
+    pub plenty: f64,
     /// The enemy the wave was after is out.
     #[serde(default)]
     pub won: bool,
@@ -2091,6 +2096,7 @@ impl Game {
             _ => self.visit_most(foe, level, t).unwrap_or(a.next_size),
         };
         a.spare = if !drilled || t < super::threat::OPENING || enemies.iter().any(|&q| self.players[q].bot.is_some()) { 0.0 } else { (army.iter().map(|e| e.cost()).sum::<f64>() * 0.75 - next.max(3000.0) * 1.3).max(0.0) };
+        a.plenty = if drilled { defence_value / a.rivals.values().map(|r| r.army * 0.5).fold(next.max(4000.0), f64::max) } else { 0.0 };
         // Early attacks break something at the edge of a base and go home.
         let phase = super::threat::phase(level, t);
         let limited = drilled && (phase < Phase::Finish || a.call.is_some_and(|q| self.players[q].bot.is_none()));
