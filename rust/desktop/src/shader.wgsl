@@ -1489,6 +1489,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let coat = smoothstep(0.1, 0.6, i.mat.y);
     let away = smoothstep(35.0, 120.0, i.w.w) * (1.0 - i.mat.x) * max(coat, mix(0.3, 0.9, smoothstep(0.018, 0.045, l)));
     albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(3.1, mix(1.15, 1.5, coat), smoothstep(0.02, 0.16, l)), away);
+  } else if (mode > 2.5 && mode < 3.03 && i.mat.w < 0.01) {
+    let l = lumi(albedo);
+    let away = 0.85 * smoothstep(50.0, 140.0, i.w.w) * (1.0 - i.mat.x) * smoothstep(0.006, 0.03, l);
+    albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(2.1, 1.0, smoothstep(0.02, 0.2, l)), away);
   }
   // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
   if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5 && diff.g < diff.r * 1.15) {

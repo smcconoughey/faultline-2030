@@ -730,6 +730,25 @@ fn mirrored(i: TV) -> vec4<f32> {
     c = mix(c, gravel * mix(vec3(1.05), vec3(0.84, 0.81, 0.77), smoothstep(0.4, 0.7, na.a * 0.5 + nb.g * 0.3 + (1.0 - grit) * 0.4 + 0.1)), loose);
     c = c * (1.0 - 0.38 * gap * smoothstep(0.4, 0.06, px));
     var r = q.r * mix(0.95, 1.1, loose);
+    // Each nation's own ground (bases.rs, `Cover`), told apart from high up.
+    let what = i32(floor(own.w + 0.05));
+    let cl = lumi(c);
+    switch (what) {
+      case 1: {
+        let b2 = q2 * vec2(2.5, 5.0);
+        let bw = abs(fract(b2 + vec2(0.5 * floor(b2.y), 0.0)) - 0.5);
+        let brick = h31(vec3(floor(b2 + vec2(0.5 * floor(b2.y), 0.0)), 3.0));
+        let fine = smoothstep(0.09, 0.03, px);
+        let course = max(smoothstep(0.44, 0.49, bw.x), smoothstep(0.4, 0.48, bw.y));
+        c = cl * mix(vec3(1.2, 0.86, 0.7), vec3(1.02, 0.8, 0.7), bay) * mix(1.0, (0.82 + 0.36 * brick) * (1.0 - 0.35 * course), fine);
+      }
+      case 2: { c = cl * vec3(1.4, 1.42, 1.42); }
+      case 3: { c = c * vec3(1.14, 1.04, 0.87); }
+      case 4: { c = cl * vec3(0.84, 0.89, 0.94); }
+      case 5: { c = c * vec3(1.12, 0.94, 0.76); }
+      case 6: { c = cl * mix(vec3(0.6, 0.6, 0.62), vec3(0.78, 0.74, 0.7), nb.b); }
+      default: {}
+    }
     if (way > 0.0) {
       let qr = lay(4, p, gx.xz, gy.xz, near);
       let tar = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;

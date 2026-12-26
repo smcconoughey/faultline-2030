@@ -624,7 +624,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 owner: e.owner,
                 cover: match g.players.get(e.owner).map_or("", |p| p.faction.key()) {
                     "russia" => Cover::Slabs,
-                    "korea" | "ashfall" => Cover::Earth,
+                    "ashfall" => Cover::Earth,
+                    "korea" => Cover::Cinder,
+                    "meridian" => Cover::Pale,
+                    "uk" => Cover::Brick,
                     _ => Cover::Concrete,
                 },
                 tan: g.players.get(e.owner).is_some_and(|p| matches!(p.faction.key(), "coalition" | "ashfall")),
