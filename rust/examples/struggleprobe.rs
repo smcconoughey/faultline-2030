@@ -2,7 +2,8 @@
 //! `cargo run --release --example struggleprobe -- <map> <seats> <seed> [minutes]`
 //! Seats by start: `faction[.general]:who[@team]`, who is a bot level 0-3, `b` for a
 //! stand-in that builds and defends and attacks late, or `m` for one that also
-//! attacks from minute 7, `s` for that one with squads out for sites. e.g. `crossroads2 uk:b,russia:3,korea:3,coalition:3 1 30`.
+//! attacks from minute 7, `s` for that one with squads out for sites, `k` for
+//! one that stays at home behind a proper army, on extra money. e.g. `crossroads2 uk:b,russia:3,korea:3,coalition:3 1 30`.
 //! The stand-ins know nothing the bots know: they are scripted here, on purpose,
 //! so that two builds of the bots can be compared against the same opponent.
 use faultline_core::*;
@@ -475,7 +476,12 @@ fn main() {
         g = serde_json::from_slice(&std::fs::read(f).unwrap()).unwrap();
     }
     let save = std::env::var("SAVE").ok().and_then(|v| v.split_once(':').map(|(m, f)| (m.split(',').filter_map(|m| m.parse::<u64>().ok()).collect::<Vec<_>>(), f.to_owned())));
-    let mut humans: BTreeMap<usize, Human> = seats.iter().enumerate().filter(|(_, s)| matches!(s.2.as_str(), "b" | "m" | "s")).map(|(i, s)| (i, Human::new(s.2 == "b", s.2 == "s", seed + i as u32))).collect();
+    let mut humans: BTreeMap<usize, Human> = seats.iter().enumerate().filter(|(_, s)| matches!(s.2.as_str(), "b" | "m" | "s" | "k")).map(|(i, s)| (i, Human::new(s.2 == "b", s.2 == "s", seed + i as u32))).collect();
+    // These stay at home, and money keeps their army up.
+    for (i, h) in humans.iter_mut().filter(|h| seats[*h.0].2 == "k") {
+        println!("  seat {i} keeps an army");
+        h.next = f64::MAX;
+    }
     let teams: Vec<u8> = seats.iter().map(|s| s.3).collect();
 
     let mut lost = vec![0i64; n];
@@ -543,6 +549,9 @@ fn main() {
         if !humans.is_empty() {
             for (i, h) in &mut humans {
                 h.play(&mut g, *i);
+                if h.next == f64::MAX && g.tick > 7200 && g.tick % 30 == 0 {
+                    g.players[*i].credits += 40;
+                }
             }
         }
         let t3 = cpu();
