@@ -243,6 +243,7 @@ impl Limp {
 #[derive(Clone, Copy)]
 enum Cue {
     Muzzle(Volley),
+    Spark(Volley),
     Pod(Volley),
     /// The fireball rolling up into smoke.
     Soot(Vec3, f32),
@@ -712,10 +713,12 @@ impl Fx {
             (DamageKind::Bullet, Some(guns), _) => {
                 if shots % 11 < 7 {
                     for (i, from) in guns.into_iter().enumerate() {
-                        self.stream(Volley { from, scar: v.scar.filter(|_| i == 0), ..v }, 0.1);
+                        self.stream(Volley { from, scar: v.scar.filter(|_| i == 0), ..v }, 0.1, Vec3::ZERO);
                     }
                 }
             }
+            // Left and right in turn, from under the inner pylons.
+            (DamageKind::Autocannon, _, Some(pods)) => self.fired(Volley { from: pods[shots as usize % 2], ..v }),
             // Two at a time, one from each side.
             (DamageKind::Rocket, _, Some(pods)) if v.round == 0 => {
                 for (i, from) in pods.into_iter().enumerate() {
@@ -728,26 +731,28 @@ impl Fx {
     }
 
     /// A minigun: a thin line of rounds, one close behind the other, walking
-    /// a little over the target. `secs` is how long this piece of it lasts.
-    pub fn stream(&mut self, v: Volley, secs: f32) {
+    /// a little over the target. `secs` is how long this piece of it lasts,
+    /// `drift` how fast the gun itself moves.
+    pub fn stream(&mut self, v: Volley, secs: f32, drift: Vec3) {
         let way = v.to - v.from;
         let (d, dist) = (way.normalize_or(Vec3::Z), way.length());
         let dur = (dist / 260.0).max(0.03);
         let near = if self.eye == Vec3::ZERO { 60.0 } else { (v.from - self.eye).length() };
-        // Far off fewer and longer ones make the same line.
+        // Far off fewer, longer and wider ones make the same line.
         let gap = if near > 70.0 { 0.022 } else { 0.014 };
+        let gap = f32::max(gap, secs / 14.0);
         let n = (secs / gap).ceil().clamp(1.0, 14.0) as usize;
         let walk = |t: f32| Vec3::new((t * 7.3).sin(), 0.0, (t * 5.9).cos()) * 0.55;
         for i in 0..n {
             let wait = i as f32 * gap;
-            let mut v = Volley { tracer: v.tracer.map(|c| c * 1.35), ..v };
+            let mut v = Volley { from: v.from + drift * wait, tracer: v.tracer.map(|c| c * 1.35), ..v };
             v.to += walk(self.time + wait) + self.any() * 0.22;
             v.scar = v.scar.take().filter(|_| i == 0);
             if i % 4 == 0 {
                 self.later.push((wait, Cue::Muzzle(v)));
             }
             self.count += 1;
-            self.shots.push(Shot { v, t: -wait, dur, arc: 0.0, weave: 0.0, trail: self.count, seen: true, line: (0.048, gap * 260.0 * 0.85), hits: i % 3 == 0 });
+            self.shots.push(Shot { v, t: -wait, dur, arc: 0.0, weave: 0.0, trail: self.count, seen: true, line: (0.048 * (gap / 0.014).sqrt(), gap * 260.0 * 0.85), hits: i % 3 == 0 });
         }
         if !v.dark && self.rnd(0.0, 1.0) < 0.35 {
             self.smoke(v.from + d * 0.3, d * 1.2 + Vec3::Y * 0.3, 0.9, 0.2, 0.8, [0.8, 0.79, 0.77], 0.22, 0.2, 1.5);
@@ -756,9 +761,13 @@ impl Fx {
 
     /// Someone firing out of a helicopter's door: a short burst with every
     /// round showing, so that it reads from the height the game is played at.
-    pub fn door(&mut self, v: Volley) {
+    pub fn door(&mut self, v: Volley, drift: Vec3) {
         let dur = ((v.to - v.from).length() / 200.0).max(0.04);
-        self.spark(&v);
+        // A flash of 0.18 s that goes along with the helicopter.
+        for i in 0..3 {
+            let wait = 0.06 * i as f32;
+            self.later.push((wait, Cue::Spark(Volley { from: v.from + drift * wait, ..v })));
+        }
         for i in 0..3 {
             let mut v = v;
             if i > 0 {
@@ -774,9 +783,9 @@ impl Fx {
             return;
         }
         let (d, s) = ((v.to - v.from).normalize_or(Vec3::Z), self.rnd(0.9, 1.1));
-        self.jet(v.from, d, 1.2 * s, 0.55 * s, 0.18, 1.3);
-        // This one also throws a little light on the hull; the flame outlasts it.
-        self.star(v.from + d * 0.2, 1.2 * s, 0.13, [1.0, 0.66, 0.3]);
+        self.jet(v.from, d, 1.2 * s, 0.55 * s, 0.065, 1.3);
+        // This one also throws a little light on the hull.
+        self.star(v.from + d * 0.2, 1.2 * s, 0.05, [1.0, 0.66, 0.3]);
     }
 
     /// A suppressed rifle: a wisp of gas, and a tracer now and then.
@@ -847,7 +856,10 @@ impl Fx {
                 let s = self.rnd(0.85, 1.15);
                 self.jet(p, d, 2.7 * s, 1.35 * s, 0.075, 1.25);
                 self.star(p + d * 0.3, 1.7 * s, 0.06, [1.0, 0.66, 0.3]);
-                self.smoke(p + d * 1.0, d * 3.0 + Vec3::Y * 0.4, 1.2, 1.1, 3.0, [0.8, 0.78, 0.74], 0.3, 0.3, 2.0);
+                // Up in the air little of it, or it hides the men below.
+                if near || self.rnd(0.0, 1.0) < 0.25 {
+                    self.smoke(p + d * 1.0, d * 3.0 + Vec3::Y * 0.4, 1.2, 1.1, 3.0, [0.8, 0.78, 0.74], 0.3, 0.3, 2.0);
+                }
                 if land == Land::Water {
                     self.ground_glow(Vec3::new(p.x + d.x * 2.0, 0.0, p.z + d.z * 2.0), 2.4, 0.08);
                 }
@@ -1186,6 +1198,7 @@ impl Fx {
     fn cue(&mut self, c: Cue) {
         match c {
             Cue::Muzzle(v) => self.muzzle(v),
+            Cue::Spark(v) => self.spark(&v),
             Cue::Pod(v) => self.pod(v),
             Cue::Soot(p, s) => {
                 // Less its own dust.

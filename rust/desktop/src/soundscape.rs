@@ -35,7 +35,7 @@ static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e3
 /// Miniguns firing: the last round of each, and from where.
 static BURSTS: Mutex<Vec<(EntityId, Instant, f32, f32)>> = Mutex::new(Vec::new());
 /// Seconds without a round after which the barrels run out.
-const LULL: f32 = 0.28;
+const LULL: f32 = 0.38;
 
 impl State {
     /// 0..1.

@@ -66,6 +66,7 @@ pub struct WorldCache {
     pub fx_events: Vec<faultline_core::GameEvent>,
     /// Soldiers seen on the helicopter they ride on.
     riders: crate::riders::Riders,
+    crews: crate::crewguns::CrewGuns,
     /// "+$32" over whatever just earned us money: where, text, born at.
     floats: Vec<(Vec3, String, f32)>,
     /// Soldiers on their way down a helicopter's rope: who, from where and since when.
@@ -903,7 +904,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     m.world.shots.push((f.x, f.z, time));
                     m.world.shots.push((t.x, t.z, time));
                 }
-                if let Some(v) = m.world.views.get_mut(&by) {
+                let crew = m.world.crews.fired(g, by, kind, f, t, time);
+                if let Some(v) = m.world.views.get_mut(&by).filter(|_| crew.is_none()) {
                     v.aim = Some((target, time));
                     if matches!(kind, faultline_core::DamageKind::Cannon | faultline_core::DamageKind::Arty) {
                         v.recoil_at = time;
@@ -940,7 +942,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // A shot leaves the weapon where it was last drawn.
                 let v = m.world.views.get(&by);
                 // From the seat of someone riding outside, or at least from that door.
-                let cabin = m.world.riders.muzzle(by, time).or_else(|| {
+                let cabin = crew.or_else(|| m.world.riders.muzzle(by, time)).or_else(|| {
                     let u = g.entities.get(&by).filter(|u| u.tac.door > 0)?;
                     m.world.views.get(&u.inside?)?.doors.map(|d| d[usize::from(u.tac.door - 1)])
                 });
@@ -975,8 +977,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (to, scar) = met.unwrap_or((to, None));
                 let shot = crate::fx::Volley { from, feet: f, to, kind, splash, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship, scar };
                 let arms = m.world.views.get(&by).filter(|_| g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "heli")).map(|v| ([v.guns, v.pods], v.shots));
+                if crew.is_some() {
+                    m.world.fx.stream(shot, 0.3, m.world.crews.speed(by));
+                    continue;
+                }
                 if cabin.is_some() && kind == faultline_core::DamageKind::Bullet {
-                    m.world.fx.door(shot);
+                    let on = g.entities.get(&by).and_then(|u| u.inside).map_or(Vec3::ZERO, |c| m.world.crews.speed(c));
+                    m.world.fx.door(shot, on);
                     continue;
                 }
                 m.world.fx.arms(shot, g.entities.get(&by).and_then(|e| e.catalog_id.as_deref()).unwrap_or(""), arms);
@@ -1784,6 +1791,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let lifts = &m.world.strikes.lifts;
         // A Little Bird carries men on its benches or guns, never both.
         let manned = model.part("bench").is_some() && !g.occupants(e).is_empty();
+        let crew = if mk == "heli" { m.world.crews.turn(e.id, model, base, time, dt) } else { None };
         // Four-legged robots trot: opposite corners together, the shin folding on the way forward.
         let trot = |half: f32| (time * 12.0 + e.id as f32 + half * std::f32::consts::PI).sin_cos();
         // Aircraft are drawn after the outlines, or they would show the men
@@ -1807,6 +1815,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
             "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
+            "gunL" | "gunR" => crew.map(|c| c[usize::from(name == "gunR")]),
             "guns" => manned.then_some(Mat4::from_scale(Vec3::ZERO)),
             "bench" => (!manned).then_some(Mat4::from_scale(Vec3::ZERO)),
             "quad" => {
