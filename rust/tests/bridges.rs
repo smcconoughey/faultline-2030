@@ -53,7 +53,7 @@ fn maps_with_rivers_have_bridges() {
 fn every_general_has_a_second_way_to_rebuild_a_bridge() {
     let cat = data::GameCatalog::embedded();
     let hands = |id: &str| cat.unit(id).is_some_and(|d| d["role"] != "builder" && (d["span"].is_number() || d["eng"] == 1 || d["eng"] == true));
-    let mut all = std::collections::BTreeSet::new();
+    let mut all = std::collections::BTreeMap::new();
     for f in Faction::PLAYABLE {
         for general in Game::generals_of(f) {
             let mut g = game("deathvalley");
@@ -66,12 +66,14 @@ fn every_general_has_a_second_way_to_rebuild_a_bridge() {
             second.extend(outfits.iter().map(String::as_str));
             second.retain(|u| hands(u) && !gone.as_array().is_some_and(|w| w.iter().any(|x| x == u)));
             assert!(!second.is_empty(), "{general} has only builders");
-            all.extend(second.into_iter().map(String::from));
+            all.extend(second.into_iter().map(|u| (u.to_owned(), (f, general.clone()))));
         }
     }
     let t = game("deathvalley").terrain.clone().unwrap();
-    for unit in all {
+    for (unit, (f, general)) in all {
         let mut g = game("deathvalley");
+        g.players[0].faction = f;
+        g.set_general(0, &general).unwrap();
         g.players[0].credits = 50_000;
         let b = g.bridges[0].at;
         let (cx, cz) = t.world_cell(b.0, b.1);
@@ -85,7 +87,7 @@ fn every_general_has_a_second_way_to_rebuild_a_bridge() {
         for _ in 0..90 * TICKS_PER_SECOND {
             g.step();
         }
-        assert!(!g.bridges[0].needs_work(), "{unit} never finished");
+        assert!(!g.bridges[0].needs_work(), "{unit} never finished: {:?}", g.entities.get(&id).map(|e| (&e.order, e.x - b.0, e.z - b.1, e.stall)));
     }
 }
 
