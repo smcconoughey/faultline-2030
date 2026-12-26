@@ -343,6 +343,7 @@ impl Game {
                 && e.hp > 0
                 && e.inside.is_none()
                 && e.emp_ticks == 0
+                && !e.tac.lock
                 && e.spec.damage > 0
                 && (e.spec.class == UnitClass::Infantry || matches!(e.catalog_id.as_deref(), Some("a_bike" | "a_quad")))
                 && !self.edges.irregular.jacks.iter().any(|j| j.by == e.id)
@@ -416,7 +417,7 @@ impl Game {
     /// A bot's soldiers run for crippled vehicles near them.
     fn bot_jacks(&mut self, owner: usize, level: u8, def: &'static Value) {
         let team = self.players[owner].team;
-        let dash = [10_000, 12_000, 16_000, 18_000][usize::from(level.min(3))];
+        let dash = [16_000, 16_000, 16_000, 18_000][usize::from(level.min(3))];
         let mut ripe: Vec<(i32, EntityId, i32, i32)> = self.entities.values().filter(|t| self.stealable(team, t, def) && !self.climbing(team, t.id)).map(|t| (-t.spec.cost, t.id, t.x, t.z)).collect();
         ripe.sort_unstable();
         let mut free: Vec<(EntityId, i32, i32, i32)> = self.thieves(owner).filter(|e| !e.tac.raid || self.edges.irregular.errand.contains(&e.id)).map(|e| (e.id, e.x, e.z, e.spec.cost)).collect();
@@ -646,8 +647,9 @@ impl Game {
         if t < from || self.players[owner].credits < num(def, "cost") as i32 + 200 || !self.entities.values().any(|b| tunnel_of(owner, b)) {
             return None;
         }
+        let (ox, oz) = self.bot_home(owner).map(|h| ((h.0 * 1000.0) as i32, (h.1 * 1000.0) as i32))?;
         let stance = &self.bots[&owner].stance;
-        let men: Vec<EntityId> = self.entities.values().filter(|e| !e.tac.raid && !stance.contains_key(&e.id) && e.hp * 2 > e.spec.hp).map(|e| e.id).collect();
+        let men: Vec<EntityId> = self.entities.values().filter(|e| !e.tac.raid && !stance.contains_key(&e.id) && e.hp * 2 > e.spec.hp && distance_sq(e.x, e.z, ox, oz) < 70_000 * 70_000).map(|e| e.id).collect();
         let men: Vec<EntityId> = self.diggers(owner, &men).map(|e| e.id).take([1, 1, 2, 2][l]).collect();
         let lead = self.entities.get(men.first()?)?;
         let from = (lead.x, lead.z);
@@ -691,7 +693,7 @@ impl Game {
                 let prey = near(34_000, &|e| e.kind == EntityKind::Building && e.spec.damage <= 0 && e.spec.cost >= 300 && self.explored(team, e.x, e.z));
                 // In front of it their army stands.
                 let front = ((ox - hx) * dx + (oz - hz) * dz) / gap;
-                let score = luck + prey.min(4.0) * 3.0 - guns * 12.0 - men * 4.0 - (r - 52.0) * 0.2 - (front - 0.4).max(0.0) * 40.0;
+                let score = luck + prey.min(4.0) * 3.0 - guns * 12.0 - men * 4.0 - (r - 52.0) * 0.2 - (front + 0.2).max(0.0) * 25.0;
                 if best.is_none_or(|b| score > b.0) {
                     best = Some((score, (x, z)));
                 }
@@ -723,9 +725,16 @@ impl Game {
             }
             let idle: Vec<EntityId> = p.men.iter().copied().filter(|id| self.entities[id].order == Order::Idle).collect();
             let there = p.men.iter().filter(|id| near(self, id, p.at, 9_000)).count();
-            // As close as they get will do in the end.
-            if there == p.men.len() || waited > 90 * TPS && p.men.iter().any(|id| near(self, id, p.at, 22_000)) {
-                let ids = p.men.iter().copied().filter(|id| near(self, id, p.at, 22_000)).collect();
+            // Wherever they are at its edge and alone will do.
+            let team = self.players[owner].team;
+            let alone = |id: &EntityId| {
+                let e = &self.entities[id];
+                let foes = || self.entities.values().filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team);
+                foes().any(|b| b.owner == p.foe && b.kind == EntityKind::Building && b.spec.cost >= 300 && !civ::is_civ(b) && distance_sq(e.x, e.z, b.x, b.z) < 45_000 * 45_000)
+                    && !foes().any(|t| t.kind == EntityKind::Unit && t.spec.damage > 0 && distance_sq(e.x, e.z, t.x, t.z) < 26_000 * 26_000 && self.sees(team, t))
+            };
+            if there == p.men.len() || p.men.iter().any(alone) {
+                let ids = p.men.clone();
                 self.command(owner, Command::Edge { ids, at: None, target: None, on: true }).ok();
             } else if !idle.is_empty() {
                 self.command(owner, Command::Move { ids: idle, x: p.at.0, z: p.at.1 }).ok();
