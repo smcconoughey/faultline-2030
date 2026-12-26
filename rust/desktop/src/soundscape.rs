@@ -217,8 +217,8 @@ pub fn tick(m: &Match) {
             let own = (1.0 + ((e.id * 37 % 11) as f32 - 5.0) * 0.008) * (1.0 + 0.06 * near);
             let (v, pitch) = if moving { (v, run) } else { (v * idle, rest) };
             sums[kind as usize].add(v, pan, far, pitch * own);
-            // Thunder Run: revved far higher than any driver would for long.
-            if kind == Loop::Tank && e.tac.edge.as_ref().is_some_and(|s| s.rush) {
+            // On a charge, or up against a wall: revved higher than any driver would for long.
+            if kind == Loop::Tank && e.tac.edge.as_ref().is_some_and(|s| s.rush || s.target.is_some()) {
                 sums[kind as usize].add(v * 0.9, pan, far, pitch * own * 1.22);
             }
             if kind == Loop::Tank && moving {

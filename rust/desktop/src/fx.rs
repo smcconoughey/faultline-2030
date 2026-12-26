@@ -460,7 +460,7 @@ impl Fx {
         }
     }
     /// Sparks thrown mostly one way: `d` is the way, `wide` how far they stray.
-    fn shower(&mut self, p: Vec3, d: Vec3, n: f32, sp: f32, wide: f32) {
+    pub(crate) fn shower(&mut self, p: Vec3, d: Vec3, n: f32, sp: f32, wide: f32) {
         for _ in 0..self.few(p, n) {
             let k = self.rnd(0.25, 1.0);
             let v = (d + self.any() * wide).normalize_or(d) * sp * k;

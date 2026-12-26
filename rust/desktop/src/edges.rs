@@ -175,6 +175,7 @@ impl Edges {
                     let kind = if building { Boom::House } else { Boom::Car };
                     self.bangs.push(Bang { kind, at: Vec3::new(x, (v.ground)(x, z), z), r: r as f32 / 1000.0, own: false });
                 }
+                GameEvent::Crushed { by, at, what } => flat(fx, v, by, at, what),
                 GameEvent::HiveLaunch { house, at } => self.hatch(fx, v, house, at),
                 GameEvent::Departed { id } | GameEvent::EntityDestroyed { id, .. } => {
                     if let Some(p) = self.dummies.remove(&id).filter(|p| (v.sees)(p.x, p.z)) {
@@ -187,6 +188,7 @@ impl Edges {
         self.eyes(fx, v);
         self.runs(fx, v, dt);
         self.salvo(v);
+        rams(fx, v, dt);
         self.guns(fx, v, dt, bodies);
         self.tankers(v, dt);
         self.climbs(v);
@@ -573,6 +575,65 @@ impl Edges {
             let up = o * fx.rnd(1.2, 2.8) + Vec3::Y * fx.rnd(0.2, 1.0);
             fx.smoke(roof + o * wide * fx.rnd(0.1, 0.8), up, l, 0.6, s, [0.62, 0.58, 0.52], 0.4, 0.1, 1.6);
         }
+    }
+}
+
+/// Something has gone under the tracks of `by`: 0 a soldier, 1 a vehicle, 2 a
+/// wall or gun nest. Dust, and what it was made of.
+fn flat(fx: &mut Fx, v: &View, by: EntityId, at: (i32, i32), what: u8) {
+    let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+    if !(v.sees)(x, z) && !v.g.entities.get(&by).is_some_and(|e| ours(v, e.owner)) {
+        return;
+    }
+    let p = Vec3::new(x, (v.ground)(x, z), z);
+    let rot = (v.facing)(by).unwrap_or(0.0);
+    let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
+    let soil = fx.soil.unwrap_or([0.55, 0.47, 0.36]);
+    let (puffs, bits, reach) = [(4, 0, 0.8), (9, 16, 1.6), (12, 20, 1.8)][usize::from(what.min(2))];
+    for _ in 0..puffs {
+        let a = fx.rnd(0.0, TAU);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let (l, s, k) = (fx.rnd(1.0, 2.0), fx.rnd(1.6, 3.0) * reach / 1.6, fx.rnd(0.8, 1.05));
+        let u = out * fx.rnd(1.0, 2.6) * reach + fwd * 1.5 + Vec3::Y * fx.rnd(0.3, 1.2);
+        fx.smoke(p + out * reach * 0.5 + Vec3::Y * 0.3, u, l, 0.5 * reach, s, soil.map(|c| c * k), 0.5, 0.05, 1.5);
+    }
+    for _ in 0..bits {
+        let a = fx.rnd(0.0, TAU);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let (l, s, c) = (fx.rnd(3.0, 6.0), fx.rnd(0.1, 0.32), fx.rnd(0.12, 0.3));
+        let c = if what == 1 { [c, c, c * 1.04] } else { [c * 1.5, c * 1.35, c * 1.1] };
+        let u = out * fx.rnd(1.2, 5.0) + fwd * fx.rnd(0.0, 3.5) + Vec3::Y * fx.rnd(1.5, 5.5);
+        fx.emit(Kind::Chunk, p + out * reach * 0.4 + Vec3::Y * fx.rnd(0.3, 1.3), u, l, s, s, c, 1.0, -14.0, 0.15);
+    }
+    if what == 1 {
+        fx.shower(p + Vec3::Y * 0.8, (fwd + Vec3::Y * 0.6).normalize(), 14.0, 8.0, 1.0);
+    }
+}
+
+/// Orlov's tanks leaning on a gun position: concrete breaking off where bow
+/// and wall meet, dust, and the tracks digging in.
+fn rams(fx: &mut Fx, v: &View, dt: f32) {
+    for e in v.g.entities.values() {
+        let Some(t) = e.tac.edge.as_ref().and_then(|s| s.target).filter(|_| v.g.edge_is(e.owner, "roller").is_some()) else { continue };
+        let (Some(_), Some(p), Some(rot)) = (v.g.entities.get(&t).filter(|_| shown(v, e)), (v.drawn)(e.id), (v.facing)(e.id)) else { continue };
+        let Some(m) = model_of(e) else { continue };
+        let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
+        let side = Vec3::new(fwd.z, 0.0, -fwd.x);
+        let bow = p + fwd * m.foot[2] * 0.95;
+        for _ in 0..fx.often(dt * 13.0) {
+            let q = bow + side * fx.rnd(-1.0, 1.0) * m.foot[0] + Vec3::Y * fx.rnd(0.4, 1.6);
+            let (l, s, k) = (fx.rnd(1.0, 2.2), fx.rnd(1.6, 3.2), fx.rnd(0.5, 0.68));
+            let u = side * fx.rnd(-1.8, 1.8) - fwd * fx.rnd(0.0, 1.2) + Vec3::Y * fx.rnd(0.4, 1.8);
+            fx.smoke(q, u, l, 0.5, s, [k, k * 0.97, k * 0.91], 0.42, 0.1, 1.4);
+        }
+        for _ in 0..fx.often(dt * 9.0) {
+            let q = bow + side * fx.rnd(-1.0, 1.0) * m.foot[0] + Vec3::Y * fx.rnd(0.8, 2.0);
+            let (l, s, c) = (fx.rnd(2.5, 5.0), fx.rnd(0.1, 0.34), fx.rnd(0.35, 0.55));
+            let u = side * fx.rnd(-3.0, 3.0) - fwd * fx.rnd(0.5, 3.0) + Vec3::Y * fx.rnd(1.0, 4.0);
+            fx.emit(Kind::Chunk, q, u, l, s, s, [c, c * 0.97, c * 0.92], 1.0, -14.0, 0.15);
+        }
+        fx.dozing(p - fwd * m.foot[2] * 0.4 + side * m.foot[0] * 0.8, dt * 0.6);
+        fx.dozing(p - fwd * m.foot[2] * 0.4 - side * m.foot[0] * 0.8, dt * 0.6);
     }
 }
 

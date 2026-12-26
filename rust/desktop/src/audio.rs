@@ -2620,6 +2620,7 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 play_at_later(if *building { Sfx::Collapse } else { Sfx::Debris }, x, z, 0.5);
             }
         }
+        GameEvent::Crushed { at: p, what, .. } if *what > 0 => at(if *what == 1 { Sfx::ArmorHit } else { Sfx::Debris }, p.0, p.1),
         GameEvent::RoundDown { at: p, .. } => at(Sfx::Boom, p.0, p.1),
         GameEvent::Intercepted { at: p, .. } => at(Sfx::Boom, p.0, p.1),
         GameEvent::MineBlast {
