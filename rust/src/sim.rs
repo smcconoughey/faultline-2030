@@ -3548,7 +3548,7 @@ impl Game {
         let have: usize = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !edges::fires::is_dummy(e))
             .map(|e| {
                 usize::from(e.kind == EntityKind::Unit && e.catalog_id.as_deref() == Some(id))
                     + e.production.iter().filter(|p| p.unit_id == id).count()
