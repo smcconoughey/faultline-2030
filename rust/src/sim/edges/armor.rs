@@ -307,3 +307,171 @@ impl Game {
         }
     }
 }
+
+/* ---- Steamroller ---- */
+
+/// Ticks between two looks at what is under the tracks.
+const GRIND: u64 = 3;
+/// This close to a wall, milli-units, they lean on it.
+const TOUCH: i64 = 500;
+
+/// What becomes of something one of Orlov's tanks drives into.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Under {
+    Soldier,
+    Vehicle,
+    /// Walls, traps, sandbags, gun nests: flat at once.
+    Work,
+    /// Turrets, bunkers: rammed until they fall.
+    Defense,
+}
+
+fn under(e: &Entity) -> Option<Under> {
+    let def = abilities::unit_def(e)?;
+    if e.kind == EntityKind::Building {
+        if json_truthy(&def["mine"]) {
+            return None;
+        }
+        return match def["role"].as_str()? {
+            "traps" | "sandbag" | "wire" | "mgnest" => Some(Under::Work),
+            "turret" | "aa" | "bunker" | "pillbox" | "tower" | "hillgun" => Some(Under::Defense),
+            r if r.starts_with("fb_") => Some(Under::Defense),
+            _ => None,
+        };
+    }
+    if airborne(e) || naval::is_naval(e) {
+        return None;
+    }
+    match e.spec.class {
+        UnitClass::Infantry => Some(Under::Soldier),
+        UnitClass::LightVehicle if !tagged(e, &["tank", "ifv"]) => Some(Under::Vehicle),
+        _ => None,
+    }
+}
+
+/// The ground as Orlov's tanks see it, per player; None for everybody else.
+pub(crate) type Rolled = Vec<Option<std::rc::Rc<BuildingGrid>>>;
+
+impl Game {
+    /// Whose tanks roll over things.
+    pub(crate) fn rollers(&self) -> Vec<bool> {
+        (0..self.players.len()).map(|p| self.edge_is(p, "roller").is_some()).collect()
+    }
+
+    /// Nothing the enemy put up against tanks is in their way.
+    pub(crate) fn rolled_ground(&self, entities: &BTreeMap<EntityId, Entity>) -> Rolled {
+        let grid = |p: usize| {
+            let team = self.players[p].team;
+            let keep = |e: &&Entity| self.players[e.owner].team == team || under(e).is_none();
+            BuildingGrid::kept(1 + usize::from(team), self.terrain.as_ref(), entities.values().filter(keep))
+        };
+        self.rollers().into_iter().enumerate().map(|(p, rolls)| rolls.then(|| grid(p))).collect()
+    }
+
+    /// Whatever is under the tracks of Orlov's tanks.
+    pub(crate) fn steamroller(&mut self, damage: &mut BTreeMap<EntityId, i32>, hit_by: &mut BTreeMap<EntityId, (usize, EntityId)>) {
+        let tick = self.tick;
+        if tick % GRIND != 0 {
+            return;
+        }
+        let rolls = self.rollers();
+        if !rolls.contains(&true) {
+            return;
+        }
+        let tanks: Vec<EntityId> =
+            self.entities.values().filter(|e| rolls[e.owner] && e.hp > 0 && e.inside.is_none() && e.emp_ticks == 0 && tagged(e, &["tank"])).map(|e| e.id).collect();
+        if tanks.is_empty() {
+            return;
+        }
+        const B: i32 = 8000;
+        let mut near: BTreeMap<(i32, i32), Vec<(EntityId, Under)>> = BTreeMap::new();
+        for e in self.entities.values().filter(|e| e.hp > 0 && e.inside.is_none()) {
+            if let Some(what) = under(e) {
+                near.entry((e.x.div_euclid(B), e.z.div_euclid(B))).or_default().push((e.id, what));
+            }
+        }
+        let mut flat = BTreeSet::new();
+        for id in tanks {
+            let t = &self.entities[&id];
+            let (owner, team, r) = (t.owner, self.players[t.owner].team, motion::radius(t));
+            let cfg = self.edge(owner).expect("a roller");
+            let of = |k: &str| cfg[k].as_i64().unwrap_or(0) as i32;
+            let drives = t.still_since + 1 >= tick;
+            // Pushed back by the wall it leans on, it stands still.
+            let sent = drives || !matches!(t.order, Order::Idle | Order::Guard { .. });
+            let mut ram = None;
+            let mut gone = Vec::new();
+            for (gx, gz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+                for &(v, what) in near.get(&(t.x.div_euclid(B) + gx, t.z.div_euclid(B) + gz)).into_iter().flatten() {
+                    let Some(o) = self.entities.get(&v).filter(|o| self.players[o.owner].team != team && !flat.contains(&v)) else { continue };
+                    let gap = if o.kind == EntityKind::Building {
+                        let Some(def) = abilities::unit_def(o) else { continue };
+                        footprint::Footprint::at(def, o.x, o.z, o.facing).gap(t.x, t.z) - r * 85 / 100
+                    } else {
+                        isqrt(distance_sq(t.x, t.z, o.x, o.z) as u64) as i64 - r - motion::radius(o) / 2
+                    };
+                    match what {
+                        Under::Defense if gap < TOUCH => {
+                            *damage.entry(v).or_default() += of("ram") * GRIND as i32 / TICKS_PER_SECOND as i32;
+                            hit_by.insert(v, (owner, id));
+                            ram = ram.or(Some(v));
+                        }
+                        Under::Work if gap < TOUCH && sent => {
+                            flat.insert(v);
+                            gone.push((v, 2));
+                        }
+                        Under::Soldier | Under::Vehicle if gap < 0 && drives => {
+                            let dealt = damage.entry(v).or_default();
+                            let alive = *dealt < o.hp;
+                            *dealt += if what == Under::Soldier { o.spec.hp.max(1000) } else { of("crush") };
+                            hit_by.insert(v, (owner, id));
+                            if alive && *dealt >= o.hp {
+                                gone.push((v, u8::from(what == Under::Vehicle)));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            for (v, what) in gone {
+                let at = (self.entities[&v].x, self.entities[&v].z);
+                self.events.push(GameEvent::Crushed { by: id, at, what });
+                if what == 2 {
+                    let w = self.entities.remove(&v).expect("just seen");
+                    self.events.push(GameEvent::EntityDestroyed { id: v, owner: w.owner, building: true, catalog_id: w.catalog_id, by: Some((owner, id)), at });
+                }
+            }
+            let t = self.entities.get_mut(&id).expect("just seen");
+            if ram.is_some() {
+                // Leaning on it is not being stuck.
+                (t.stuck, t.stuck_tries) = (0, 0);
+            }
+            if ram.is_some() || t.tac.edge.as_ref().is_some_and(|s| s.target.is_some()) {
+                share(t).target = ram;
+            }
+        }
+    }
+}
+
+/// Shooting at something they can flatten, his tanks go on right at it.
+pub(crate) fn rolls_on(e: &Entity, t: &Entity) -> bool {
+    matches!(e.resume, None | Some(Order::AttackMove { .. })) && under(t).is_some() && tagged(e, &["tank"]) && !abilities::unit_def(e).is_some_and(|d| d["leash"].is_number())
+}
+
+/// The ground this one drives on.
+pub(crate) fn ground<'a>(e: &Entity, rolled: &'a Rolled) -> Option<&'a std::rc::Rc<BuildingGrid>> {
+    rolled[e.owner].as_ref().filter(|_| tagged(e, &["tank"]))
+}
+
+/// Soldiers and light vehicles: they don't get pushed aside, they get run over.
+pub(crate) fn soft(e: &Entity) -> bool {
+    matches!(under(e), Some(Under::Soldier | Under::Vehicle))
+}
+
+pub(crate) fn steers(e: &Entity) -> bool {
+    tagged(e, &["tank"])
+}
+
+pub(crate) fn rams(e: &Entity, wall: &Entity) -> bool {
+    tagged(e, &["tank"]) && under(wall).is_some()
+}

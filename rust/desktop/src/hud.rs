@@ -376,7 +376,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("{name} fitted."), MsgKind::Good, Some("kit"));
             }
         }
-        GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } | GameEvent::GroundCleared { .. } => {}
+        GameEvent::MineBlast { .. } | GameEvent::Crushed { .. } | GameEvent::Cleared { .. } | GameEvent::GroundCleared { .. } => {}
         GameEvent::DugIn { owner, stage, .. } => {
             if mine(owner) && stage == 1 {
                 m.msg_every(60, "Your infantry dug a trench. It gets stronger while they stay.", MsgKind::Good, "dig");

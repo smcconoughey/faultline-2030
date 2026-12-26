@@ -427,6 +427,9 @@ impl Game {
             anchored: bool,
             /// Close to the end of its move: no more sidestepping.
             near_goal: bool,
+            /// One of Orlov's tanks at the wheel, and what it runs over.
+            rolls: bool,
+            soft: bool,
         }
         let heading = |e: &Entity| -> (i64, i64) {
             let (mut dx, mut dz) = before
@@ -446,6 +449,8 @@ impl Game {
                 (dx * 1000 / l, dz * 1000 / l)
             }
         };
+        let rollers = self.rollers();
+        let some_roll = rollers.contains(&true);
         let us: Vec<U> = self
             .entities
             .values()
@@ -472,6 +477,8 @@ impl Game {
                     let r = radius(e) + 6000;
                     (i64::from(gx - e.x)).pow(2) + (i64::from(gz - e.z)).pow(2) < r * r
                 }),
+                rolls: rollers[e.owner] && super::edges::armor::steers(e),
+                soft: some_roll && super::edges::armor::soft(e),
             })
             .collect();
         let us: Vec<U> = us
@@ -515,6 +522,9 @@ impl Game {
                     for &j in list {
                         let o = &us[j];
                         if o.id == u.id || o.air != u.air || o.sea != u.sea {
+                            continue;
+                        }
+                        if (u.rolls && !u.still && o.soft || o.rolls && !o.still && u.soft) && self.players[u.owner].team != self.players[o.owner].team {
                             continue;
                         }
                         let (dx, dz) = (u.x - o.x, u.z - o.z);
