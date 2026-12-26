@@ -65,9 +65,6 @@ const NEAR: f64 = 30.0;
 /// base.
 const DOORSTEP: f64 = 80.0;
 
-/// Nobody on his way to a site walks past a person's headquarters this close.
-const PASSING: f64 = 60.0;
-
 fn at(e: &Entity) -> P {
     (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0)
 }
@@ -597,23 +594,7 @@ impl Game {
                 best = Some((v, o.id, ours));
             }
         }
-        let (_, id, ours) = best?;
-        if level >= 2 && t < super::threat::turns(level) && self.past_a_person(team, from, id) {
-            // Another one next time; the road may be a different one in a while.
-            self.refused.entry(owner).or_default().insert(format!("site {id}"), (1, t + 240.0));
-            return None;
-        }
-        Some((id, ours))
-    }
-
-    /// Whether the road from here to a site leads through a person's base.
-    fn past_a_person(&self, team: u8, from: P, site: u32) -> bool {
-        let homes: Vec<P> = (0..self.players.len()).filter(|&q| self.players[q].team != team && self.players[q].bot.is_none() && !self.players[q].defeated).filter_map(|q| self.bot_home(q)).collect();
-        let Some(to) = self.objectives.iter().find(|o| o.id == site).map(spot).filter(|_| !homes.is_empty()) else { return false };
-        self.bot_way(from, to).windows(2).any(|w| {
-            let n = (gap(w[0], w[1]) / 8.0).ceil().max(1.0) as u32;
-            (0..=n).map(|k| f64::from(k) / f64::from(n)).any(|k| homes.iter().any(|h| gap(*h, (w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k)) < PASSING))
-        })
+        best.map(|b| (b.1, b.2))
     }
 
     /// Men and escort for a party, topping up what is there. False when they
