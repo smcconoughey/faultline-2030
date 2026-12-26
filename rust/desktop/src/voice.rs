@@ -13,11 +13,13 @@
 //! commander is saying. What the camera is on is not told.
 //!
 //! Units speak from where they stand, much quieter than the commander and
-//! at the same time if need be. One too far from the view to be heard says
-//! nothing, and nobody says it in its place. They answer orders, and tell what
-//! happens to them: that only into silence, at most every six seconds, and in
-//! a heavy fight only losses and calls for help. News of one kind gets rarer
-//! the more there is of it, until it has been quiet for a while.
+//! at the same time if need be. In a hard fight they speak up, and effects and
+//! music give way a little to one that answers a click. One too far from the
+//! view to be heard says nothing, and nobody says it in its place. They answer
+//! orders, and tell what happens to them: that only into silence, at most every
+//! six seconds, and in a heavy fight only losses and calls for help. News of
+//! one kind gets rarer the more there is of it, until it has been quiet for a
+//! while.
 //!
 //! Wordings are dealt from a shuffled pack, so each is heard once before any
 //! comes again. The packs last from match to match.
@@ -209,11 +211,13 @@ pub struct Booth {
     pub level: f32,
     cur: f32,
     dip: (f32, f32),
+    /// How much of the units is left under the commander.
+    way: f32,
 }
 
 impl Booth {
     pub const fn new() -> Self {
-        Self { on: None, off: None, field: [None, None, None], level: 0.0, cur: 0.0, dip: (1.0, 1.0) }
+        Self { on: None, off: None, field: [None, None, None], level: 0.0, cur: 0.0, dip: (1.0, 1.0), way: 1.0 }
     }
 
     /// Cut off the commander's line and start `next`. Returns the take no
@@ -245,12 +249,14 @@ impl Booth {
     }
 
     /// The next frame of speech, left and right, and the gains it leaves
-    /// effects and music.
-    pub fn next(&mut self, rate: f32) -> ([f32; 2], f32, f32) {
+    /// effects and music. The fiercer the fight (`fury`, 0..1), the louder
+    /// units have to be.
+    pub fn next(&mut self, rate: f32, fury: f32) -> ([f32; 2], f32, f32) {
         self.cur += (self.level - self.cur) / (0.025 * rate);
         let mut out = 0.0;
         let mut field = [0.0; 2];
         let mut want: (f32, f32) = (1.0, 1.0);
+        let mut alone = true;
         let mut under = |t: &Take| {
             if t.fall == 0.0 && self.level > 0.0 {
                 want = (want.0.min(t.dip.0), want.1.min(t.dip.1));
@@ -259,6 +265,7 @@ impl Booth {
         for t in [&mut self.on, &mut self.off].into_iter().flatten().filter(|t| !t.over()) {
             out += t.next();
             under(t);
+            alone &= t.fall > 0.0;
         }
         for c in self.field.iter_mut().flatten().filter(|c| !c.take.over()) {
             for (now, want) in c.now.iter_mut().zip(c.want) {
@@ -269,10 +276,12 @@ impl Booth {
             field[1] += c.z * c.now[1];
             under(&c.take);
         }
-        let slew = |now: f32, to: f32| now + (to - now) / (if to < now { 0.05 } else { 0.35 } * rate);
+        let slew = |now: f32, to: f32| now + (to - now) / (if to < now { 0.07 } else { 0.45 } * rate);
         self.dip = (slew(self.dip.0, want.0), slew(self.dip.1, want.1));
+        self.way = slew(self.way, if alone { 1.0 } else { 0.5 });
         // Units make way for the commander, more than any other sound out there.
-        (field.map(|f| (out + f * self.dip.0 * self.dip.0) * self.cur), self.dip.0, self.dip.1)
+        let field = field.map(|f| f * self.way * (1.0 + SHOUT * fury));
+        (field.map(|f| (out + f) * self.cur), self.dip.0, self.dip.1)
     }
 }
 
@@ -444,6 +453,12 @@ struct Desk {
 const COMMANDER: &str = "announcer";
 /// How loud a unit right in front of the camera is next to the commander.
 const UNIT: f32 = 0.5;
+/// How much louder it gets in the fiercest fight.
+const SHOUT: f32 = 1.0;
+/// What is left of effects and music under a unit that answers a click, and
+/// under one that only reports.
+const ANSWER: (f32, f32) = (0.6, 0.65);
+const REPORT: (f32, f32) = (1.0, 0.9);
 /// A voice that comes over fainter than this, where one right in front of
 /// the camera is 1, cannot be made out ([`audio::voice_at`]): it is not said.
 const EARSHOT: f32 = 0.08;
@@ -556,7 +571,7 @@ impl Desk {
         self.talked = self.talked.max(Some(until));
         audio::with_booth(|b, out| {
             let want = h.mix(UNIT, out);
-            b.join(Caller { id, take: Take::new(pcm, rate / out, (1.0, 0.9)), want, now: want, z: 0.0 })
+            b.join(Caller { id, take: Take::new(pcm, rate / out, if replies(when) { ANSWER } else { REPORT }), want, now: want, z: 0.0 })
         });
         true
     }
@@ -646,9 +661,8 @@ impl Desk {
             }
             return true;
         }
-        let replies = |t: &Talk| matches!(t.when, "select" | "move" | "capture" | "attack" | "work");
         self.talk.retain(|t| {
-            let cut = replies(t) || t.id == id;
+            let cut = replies(t.when) || t.id == id;
             if cut {
                 audio::with_booth(|b, out| b.quit(Some(t.id), out));
             }
@@ -676,6 +690,11 @@ impl Desk {
             self.report = Some(Report { id: e.id, class, when, key, born: Instant::now() });
         }
     }
+}
+
+/// Said because of a click.
+fn replies(when: &str) -> bool {
+    matches!(when, "select" | "move" | "capture" | "attack" | "work")
 }
 
 /// How a voice at `at` comes over in the present view.

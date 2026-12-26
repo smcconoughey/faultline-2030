@@ -262,7 +262,8 @@ Object.assign(HELI, {
     bar(b, [-1.0, 2.3, -7.3], [1.0, 2.3, -7.3], .045, WORN, 8); b.sym(s => { bar(b, [s * .86, 2.3, -7.3], [s * .9, 2.58, -7.3], .035, D, 6); bar(b, [s * .3, 2.3, -7.3], [s * .3, 2.86, -7.2], .03, D, 6); box(b, .09, .14, .11, s * .72, 2.28, -7.3, YEL, { bevel: .015 }); b.cyl(.035, .3, s * .72, 2.1, -7.3, A(0x3f4a30, 0, .95), { seg: 7 }); });
 
     /* ---- side guns ---- */
-    minigun(b, 1.42, 2.12, 5.16, HP - .1); man(b, [.78, 1.42, 5.22], HP - .1, { lean: .12, legs: kneel, hands: [[-.08, .52, .4], [.1, .5, .4]] }); minigun(b, -1.42, 2.08, 4.77, -HP + .1); man(b, [-.78, 1.42, 4.73], -HP + .1, { lean: .12, legs: kneel, hands: [[-.1, .5, .4], [.08, .52, .4]] });
+    b.part('gunL', [1.42, 2.12, 5.16]); minigun(b, 1.42, 2.12, 5.16, HP - .1); b.part('gunR', [-1.42, 2.08, 4.77]); minigun(b, -1.42, 2.08, 4.77, -HP + .1); b.part('body');
+    man(b, [.78, 1.42, 5.22], HP - .1, { lean: .12, legs: kneel, hands: [[-.08, .52, .4], [.1, .5, .4]] }); man(b, [-.78, 1.42, 4.73], -HP + .1, { lean: .12, legs: kneel, hands: [[-.1, .5, .4], [.08, .52, .4]] });
     b.sym(s => { mg240(b, s * 1.36, 2.18, -3.2, s * (HP + .35), .22); box(b, .05, .05, .84, s * 1.24, 1.93, -3.16, WORN); });
 
     /* ---- fat tanks and the fairings behind them ---- */
@@ -328,6 +329,6 @@ Object.assign(HELI, {
     put(b, J, LINE); put(b, V, RIV); put(b, fade, L); put(b, fresh, DARK); put(b, oil, OIL);
 
     head(b, 'rotor', 4.3, 5.93, 1, .4); head(b, 'rotor2', 5.68, -5.93, -1, .4 + PI / 3); b.part('body');
-    b.meta.mh = 6.1; b.bare = true; b.meta.exhaust = [[1.14, 3.38, -6.38], [-1.14, 3.38, -6.38]]; b.meta.doors = [[.72, 2.25, -7.3], [-.72, 2.25, -7.3]]; grow(b, .55, -.65);
+    b.meta.mh = 6.1; b.bare = true; b.meta.crew = { yaw: HP - .1, out: .47 }; b.meta.exhaust = [[1.14, 3.38, -6.38], [-1.14, 3.38, -6.38]]; b.meta.doors = [[.72, 2.25, -7.3], [-.72, 2.25, -7.3]]; grow(b, .55, -.65);
   },
 });
