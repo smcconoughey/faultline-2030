@@ -2,6 +2,7 @@
 //! whole army jumps.
 
 use super::*;
+use crate::sim::ai::{BotMemory, Stance};
 use crate::sim::abilities::unit_def;
 use crate::sim::aircraft::is_jet;
 use crate::sim::powers::{general_mod, hypot};
@@ -28,6 +29,11 @@ const HOSE: (f64, f64) = (10_000.0, 5_200.0);
 /// (percent) comes back every half second.
 const LOAD: u32 = 100;
 const MEND: i32 = 6;
+/// How often the attack drones look for a target, how long they fly and how
+/// many pairs of a helicopter's are in the air at once.
+const SWARM: u64 = 6;
+const BATTERY: u64 = 20 * TPS;
+const PAIRS: u64 = 2;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct State {
@@ -39,6 +45,12 @@ pub struct State {
     /// Tanker and aircraft, wherever fuel and ammunition flow right now.
     #[serde(default)]
     pub serving: Vec<(EntityId, EntityId)>,
+    /// Who has just come down, for the bot that sent for them.
+    #[serde(default)]
+    pub landed: BTreeMap<usize, Vec<EntityId>>,
+    /// Chen's attack drones and the helicopter each came from.
+    #[serde(default)]
+    pub swarm: BTreeMap<EntityId, EntityId>,
 }
 
 /// A KC-46 of Voss's.
@@ -109,6 +121,9 @@ impl Game {
             if let Some(e) = self.edge_is(owner, "cabrank") {
                 self.fly_cab_rank(owner, (e["r"].as_f64().unwrap_or(40.0) * 1000.0) as i32);
             }
+        }
+        if self.tick % SWARM == 0 {
+            self.fly_swarm();
         }
     }
 
@@ -561,5 +576,177 @@ impl Game {
             e.wing = (0, 0);
         }
         *share(e) = Edge { n, ..Edge::default() };
+    }
+
+    /// Seconds in the air for `unit`, if it is one that jumps.
+    pub(in crate::sim) fn jumps(&self, owner: usize, unit: &serde_json::Value) -> Option<f64> {
+        let e = self.edge_is(owner, "jump")?;
+        let stays = json_truthy(&unit["fly"]) || naval::def_is_naval(unit) || matches!(unit["role"].as_str(), Some("builder" | "hauler"));
+        (!stays).then(|| e["secs"].as_f64().unwrap_or(6.0))
+    }
+
+    /// Where the next one comes down: a few metres from the rally point.
+    pub(in crate::sim) fn landing(&mut self, (x, z): (i32, i32), d: &serde_json::Value) -> (i32, i32) {
+        let (dx, dz) = self.random_dir();
+        let off = 1500.0 + self.random() * 5500.0;
+        self.clear_spot(x + (dx * off) as i32, z + (dz * off) as i32, d["armor"] == "inf")
+    }
+
+    pub(in crate::sim) fn touch_down(&mut self, owner: usize, unit: &str, (x, z): (i32, i32)) {
+        let Some(spec) = UnitSpec::from_catalog(unit).filter(|_| !self.players[owner].defeated) else { return };
+        let mut spec = self.outfit(owner, unit, spec);
+        self.doctrine_outfit(owner, unit, &mut spec);
+        let (x, z) = self.clear_spot(x, z, spec.class == UnitClass::Infantry);
+        let Ok(id) = self.insert_entity(owner, EntityKind::Unit, x, z, spec, Some(unit.to_owned()), None) else { return };
+        self.birth_rank(id);
+        if self.players[owner].bot.is_some() {
+            self.edges.air.landed.entry(owner).or_default().push(id);
+        }
+    }
+
+    /// Bekov's bot sends everybody new to whoever is out: behind the wave,
+    /// behind a raid on a flank, to a site of its own that is under attack. At
+    /// home only while nobody is.
+    pub(in crate::sim) fn bot_jump(&mut self, owner: usize, a: &mut BotMemory, base: (f64, f64), t: f64) {
+        if self.edge_is(owner, "jump").is_none() {
+            return;
+        }
+        let m = |v: i32| f64::from(v) / 1000.0;
+        let team = self.players[owner].team;
+        let out = |g: &Game, a: &BotMemory, stance: Stance| {
+            let men: Vec<(f64, f64, f64)> = a
+                .stance
+                .iter()
+                .filter(|s| *s.1 == stance && !a.follow.contains(s.0))
+                .filter_map(|s| g.entities.get(s.0))
+                .filter(|e| e.hp > 0 && e.inside.is_none() && !airborne(e))
+                .map(|e| (m(e.x), m(e.z), f64::from(e.spec.cost) * f64::from(e.hp) / f64::from(e.spec.hp.max(1))))
+                .collect();
+            let n = men.len() as f64;
+            (men.len() >= 2).then(|| (men.iter().map(|p| p.0).sum::<f64>() / n, men.iter().map(|p| p.1).sum::<f64>() / n, men.iter().map(|p| p.2).sum::<f64>()))
+        };
+        let gap = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)).sqrt();
+        let wave = a.target.and_then(|to| out(self, a, Stance::Attack).map(|w| (w, to, Stance::Attack)));
+        let raid = a.raid_at.filter(|_| t < a.raid_until).and_then(|to| out(self, a, Stance::Raid).map(|w| (w, to, Stance::Raid)));
+        let groups: Vec<_> = wave.into_iter().chain(raid).collect();
+        // Whoever is down goes with the group he was sent to.
+        for id in self.edges.air.landed.remove(&owner).unwrap_or_default() {
+            let Some(p) = self.entities.get(&id).map(|e| (m(e.x), m(e.z))) else { continue };
+            if let Some((_, to, stance)) = groups.iter().find(|g| gap(p, (g.0 .0, g.0 .1)) < 55.0) {
+                a.stance.insert(id, *stance);
+                let _ = self.command(owner, Command::AttackMove { ids: vec![id], x: (to.0 * 1000.0) as i32, z: (to.1 * 1000.0) as i32 });
+            }
+        }
+        let calm = t - a.danger_at > 6.0;
+        // Against a person only for those who fell.
+        let person = |q: Option<usize>| q.is_some_and(|q| self.players[q].bot.is_none());
+        let place = groups
+            .iter()
+            .filter(|_| calm)
+            .filter(|(w, _, s)| *s != Stance::Attack || !person(a.foe) || w.2 < a.launch_value * 0.9)
+            .map(|(w, to, _)| {
+                let d = gap(*to, (w.0, w.1)).max(1.0);
+                (w.0 - (to.0 - w.0) / d * 10.0, w.1 - (to.1 - w.1) / d * 10.0)
+            })
+            .find(|p| gap(*p, base) > 45.0);
+        let place = place.or_else(|| {
+            let hot = |o: &&Objective| o.owner == Some(owner) && self.entities.values().any(|e| self.players[e.owner].team != team && e.kind == EntityKind::Unit && e.spec.damage > 0 && distance_sq(e.x, e.z, o.x, o.z) < 34_000i64.pow(2) && self.sees(team, e));
+            let site = self.objectives.iter().filter(|_| calm).find(hot)?;
+            // On the near side of it.
+            let (x, z) = (m(site.x), m(site.z));
+            let d = gap((x, z), base).max(1.0);
+            (d > 45.0).then(|| (x + (base.0 - x) / d * 12.0, z + (base.1 - z) / d * 12.0))
+        });
+        let Some((x, z)) = place else {
+            // Nobody out there: back to the usual place, which the bot sets itself.
+            for e in self.entities.values_mut().filter(|e| e.owner == owner && e.kind == EntityKind::Building) {
+                if e.rally.is_some_and(|r| gap((m(r.0), m(r.1)), base) > 60.0) {
+                    e.rally = None;
+                }
+            }
+            return;
+        };
+        let at = self.clear_spot((x * 1000.0) as i32, (z * 1000.0) as i32, false);
+        let catalog = crate::data::GameCatalog::embedded();
+        let works: Vec<EntityId> = self
+            .entities
+            .values()
+            .filter(|b| b.owner == owner && b.kind == EntityKind::Building)
+            .filter(|b| b.production.first().and_then(|p| catalog.unit(&p.unit_id)).is_some_and(|d| self.jumps(owner, d).is_some()))
+            .map(|b| b.id)
+            .collect();
+        for id in works {
+            self.entities.get_mut(&id).expect("listed").rally = Some(at);
+        }
+    }
+
+    /// Chen's helicopters let go of a pair of drones as soon as they fight,
+    /// and every few seconds after that.
+    fn fly_swarm(&mut self) {
+        let tick = self.tick;
+        let mut swarm = std::mem::take(&mut self.edges.air.swarm);
+        swarm.retain(|id, _| self.entities.get(id).is_some_and(|e| e.hp > 0));
+        let mut drops: Vec<(EntityId, EntityId, u64, u64)> = Vec::new();
+        for owner in 0..self.players.len() {
+            let Some(cfg) = self.edge_is(owner, "wing") else { continue };
+            let (n, every) = (cfg["n"].as_u64().unwrap_or(2), (cfg["every"].as_f64().unwrap_or(15.0) * TPS as f64) as u64);
+            for e in self.entities.values() {
+                if e.owner != owner || e.hp <= 0 || e.catalog_id.as_deref() != cfg["from"].as_str() || !e.fired_at.is_some_and(|t| tick < t + 2 * TPS) {
+                    continue;
+                }
+                let up = swarm.values().filter(|m| **m == e.id).count() as u64;
+                if e.tac.edge.as_ref().is_some_and(|s| s.ready > tick) || up + n > n * PAIRS {
+                    continue;
+                }
+                let target = match e.order {
+                    Order::Attack { target } if self.entities.get(&target).is_some_and(|t| t.hp > 0) => Some(target),
+                    _ => self.drone_prey(owner, (e.x, e.z)),
+                };
+                drops.extend(target.map(|t| (e.id, t, n, tick + every)));
+            }
+        }
+        for (mother, target, n, ready) in drops {
+            let e = self.entities.get_mut(&mother).expect("listed");
+            share(e).ready = ready;
+            let (owner, x, z, (fx, fz)) = (e.owner, e.x, e.z, (i32::from(e.tac.face.0), i32::from(e.tac.face.1)));
+            let Some(unit) = self.edge(owner).and_then(|c| c["unit"].as_str()) else { continue };
+            let Some(spec) = UnitSpec::from_catalog(unit) else { continue };
+            let spec = self.outfit(owner, unit, spec);
+            for i in 0..n as i32 {
+                // Off the stub wings, one on either side.
+                let side = if i % 2 == 0 { 2 } else { -2 };
+                if let Ok(id) = self.insert_entity(owner, EntityKind::Unit, x - fz * side, z + fx * side, spec, Some(unit.to_owned()), None) {
+                    let e = self.entities.get_mut(&id).expect("just made");
+                    e.order = Order::Attack { target };
+                    e.tac.expires = tick + BATTERY;
+                    swarm.insert(id, mother);
+                }
+            }
+        }
+        for (&id, &mother) in &swarm {
+            let e = &self.entities[&id];
+            if matches!(e.order, Order::Attack { target } if self.entities.get(&target).is_some_and(|t| t.hp > 0)) {
+                continue;
+            }
+            // That one is done for: the next, or back to the helicopter.
+            let next = self.drone_prey(e.owner, (e.x, e.z)).map(|target| Order::Attack { target });
+            let home = self.entities.get(&mother).map(|m| Order::Move { x: m.x, z: m.z });
+            if let Some(order) = next.or(home) {
+                self.entities.get_mut(&id).expect("listed").order = order;
+            }
+        }
+        self.edges.air.swarm = swarm;
+    }
+
+    /// The nearest enemy a drone at `at` can go for, armed ones first.
+    fn drone_prey(&self, owner: usize, at: (i32, i32)) -> Option<EntityId> {
+        let team = self.players[owner].team;
+        self.entities
+            .values()
+            .filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team)
+            .map(|t| (hypot(i64::from(t.x - at.0), i64::from(t.z - at.1)) + if t.spec.damage > 0 { 0 } else { 20_000 }, t))
+            .filter(|(d, t)| *d < 45_000 && self.sees(team, t) && !civ::is_civ(t) && !unit_def(t).is_some_and(|d| json_truthy(&d["obst"]) || json_truthy(&d["auto"])))
+            .min_by_key(|(d, t)| (*d, t.id))
+            .map(|(_, t)| t.id)
     }
 }
