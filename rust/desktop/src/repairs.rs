@@ -185,15 +185,21 @@ pub fn hint(m: &Match) -> Option<String> {
     })
 }
 
-/// Say so when the money runs out and a bridge crew stands idle.
+/// Say so when a bridge crew stands idle for want of money, once per job.
 pub fn watch(m: &mut Match) {
-    let me = m.me;
-    if m.spectate || m.me_player().credits >= INSTALMENT {
+    let g = m.src.game();
+    m.world.unpaid.retain(|&b| g.bridges.get(b as usize).is_some_and(|b| b.needs_work()));
+    if m.spectate || g.players[m.me].credits >= INSTALMENT {
         return;
     }
-    let waits = |e: &Entity| e.owner == me && matches!(e.order, Order::Bridge { repair: true, .. }) && e.tac.clear_at.is_some() && e.tac.clear_go.is_none();
-    if m.game().entities.values().any(waits) {
-        m.msg_every(30, "Out of money: work on the bridge has stopped.", MsgKind::Warn, "bridge-money");
+    let waits = |e: &Entity| match e.order {
+        Order::Bridge { bridge, repair: true } if e.owner == m.me && e.tac.clear_at.is_some() && e.tac.clear_go.is_none() => Some(bridge),
+        _ => None,
+    };
+    if let Some(b) = g.entities.values().filter_map(waits).find(|b| !m.world.unpaid.contains(b)) {
+        let at = g.bridges[b as usize].at;
+        m.world.unpaid.push(b);
+        m.msg_from(at, "Bridge repair waits for money.", MsgKind::Warn);
     }
 }
 

@@ -387,6 +387,7 @@ pub fn show(m: &mut Match, k: usize) {
                     *MOUSE.lock().unwrap() = cam.project(glam::Vec3::new(m.cam.x, up, m.cam.z));
                 }
             }
+            "money" => m.src.game_mut().players[me].credits = n.first().map_or(0, |n| *n as i32),
             "bank" => {
                 let mut f = arg.split(',');
                 let unit = f.next().unwrap_or("").to_owned();

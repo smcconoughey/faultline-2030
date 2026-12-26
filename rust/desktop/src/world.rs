@@ -116,6 +116,8 @@ pub struct WorldCache {
     /// The bridge under it, and where the bars over damaged ones are.
     pub bridge: Option<usize>,
     pub bridge_tags: Vec<(usize, Rect)>,
+    /// Bridges whose crew is known to be out of money.
+    pub unpaid: Vec<u32>,
     /// Camera of the last frame, for the minimap view box.
     pub camera: Option<view3d::Camera>,
     pub rect: Option<Rect>,
