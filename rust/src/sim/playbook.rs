@@ -46,9 +46,9 @@ const BOOKS: [Playbook; 18] = [
     row("a_ghost", [0, 0, 0, 0, 0, 0, 5, 45, 50], [0, 0, 0, 0, 0, 14, 6, 30, 50], &["a_saboteur", "a_technical"]),
     row("b_armour", [0, 0, 0, 30, 35, 0, 5, 30, 0], [0, 6, 0, 36, 24, 14, 6, 14, 0], &["b_challenger"]),
     row("b_air", [0, 20, 0, 0, 30, 0, 5, 45, 0], [40, 16, 10, 0, 12, 0, 6, 16, 0], &["b_typhoon", "b_wildcat"]),
-    row("b_sf", [0, 0, 0, 0, 0, 0, 5, 50, 45], [0, 16, 8, 0, 0, 10, 6, 34, 26], &["b_sniper"]),
+    row("b_sf", [0, 0, 0, 0, 0, 0, 5, 50, 45], [0, 26, 0, 0, 0, 22, 4, 22, 26], &["b_wildcat", "b_archer"]),
     row("r_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 6, 0, 54, 12, 8, 6, 14, 0], &["r_t90m"]),
-    row("r_arty", [0, 0, 5, 15, 25, 15, 5, 35, 0], [2, 0, 12, 8, 10, 46, 6, 16, 0], &["r_msta"]),
+    row("r_arty", [0, 0, 0, 12, 28, 15, 5, 40, 0], [0, 0, 4, 4, 14, 48, 6, 24, 0], &["r_msta", "r_kornet"]),
     row("r_vdv", [0, 5, 10, 0, 25, 0, 5, 45, 10], [4, 16, 8, 0, 36, 0, 6, 26, 4], &["r_bmd4", "r_ka52"]),
     row("k_arty", [0, 0, 5, 15, 20, 20, 5, 35, 0], [0, 0, 8, 10, 10, 46, 6, 20, 0], &["k_koksan"]),
     row("k_storm", [0, 10, 15, 10, 10, 0, 5, 50, 0], [6, 20, 10, 10, 6, 2, 6, 40, 0], &[]),
@@ -79,12 +79,17 @@ impl Playbook {
     /// Few guns or dear ones, and little to put in front of them: when enemies
     /// come near home these fire from well behind the others.
     pub(super) fn guns_back(&self) -> bool {
-        self.general == "c_ops"
+        matches!(self.general, "r_arty" | "b_sf" | "c_ops")
     }
     /// Too weak to fight for the supplies in the middle: goes on to those on
     /// the own side when the first run out.
     pub(super) fn moves_on(&self) -> bool {
         matches!(self.general, "r_arty" | "b_sf" | "c_ops")
+    }
+    /// Has the upper hand early or never: when well ahead, goes with all there
+    /// is and does not wait for the end of the match.
+    pub(super) fn presses(&self) -> bool {
+        self.general == "b_sf"
     }
     pub(super) fn signature(&self, def: &Value) -> bool {
         def["gen"] == self.general || def["id"].as_str().is_some_and(|id| self.sig.contains(&id))

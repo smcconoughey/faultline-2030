@@ -2065,7 +2065,11 @@ impl Game {
         } else {
             a.wave as usize
         };
-        let late = drilled && t > super::threat::late(level);
+        let press = sharp
+            && t > 420.0
+            && playbook::of(&self.players[owner].general).is_some_and(|b| b.presses())
+            && a.foe.is_some_and(|q| self.players[q].bot.is_some() && a.rivals.get(&q).is_some_and(|r| worth > r.army * 1.7));
+        let late = drilled && (press || t > super::threat::late(level));
         // Whoever has a full army and the money for the next one does not rest,
         // and nobody rests long once it is about finishing.
         let gap = d.gap * if strained || drilled && full && credits > 9000 { 0.5 } else if late { 0.65 } else { 1.0 };
@@ -2137,10 +2141,10 @@ impl Game {
         a.spare = if !drilled || t < super::threat::OPENING || enemies.iter().any(|&q| self.players[q].bot.is_some()) { 0.0 } else { (army.iter().map(|e| e.cost()).sum::<f64>() * 0.75 - next.max(3000.0) * 1.3).max(0.0) };
         a.plenty = if drilled { defence_value / a.rivals.values().map(|r| r.army * 0.5).fold(next.max(4000.0), f64::max) } else { 0.0 };
         // Early attacks break something at the edge of a base and go home.
-        let phase = super::threat::phase(level, t);
+        let phase = if press { Phase::Finish } else { super::threat::phase(level, t) };
         let limited = drilled && (phase < Phase::Finish || a.call.is_some_and(|q| self.players[q].bot.is_none()));
         // Well ahead late in the match: go and end it.
-        let ahead = sharp && t > 840.0 && a.rivals.get(&foe).is_some_and(|r| worth > (r.army + r.guns) * 1.5);
+        let ahead = press || sharp && t > 840.0 && a.rivals.get(&foe).is_some_and(|r| worth > (r.army + r.guns) * 1.5);
         let waited = if ahead { waited + gap * 0.5 } else { waited };
         let edge = drilled && (phase < Phase::Real || call.is_some() || a.call.is_some());
         let mut strike: Vec<&Seen> = defenders.iter().copied().filter(|e| e.hp * 10 > e.max_hp * 6 || e.cost() < 400.0).collect();
