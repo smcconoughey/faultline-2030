@@ -1532,6 +1532,7 @@ impl Game {
             )),
             "nightraid" => self.start_raid(owner, (x, z), r, mk)?,
             "thunder" => self.thunder_run(owner, x, z, r)?,
+            "tanker" => self.call_tanker(owner, (x, z), r, def["secs"].as_u64().unwrap_or(75) as u32)?,
             "blackout" | "heist" => {
                 let grid = id == "blackout";
                 let robbed = self.lights_out(team, x, z, r, if grid { 25 } else { 10 }, grid);

@@ -160,7 +160,7 @@ impl Game {
 
     /// Where along the edge to come from: a short way with little known air
     /// defense beside it.
-    fn raid_edge(&self, owner: usize, at: (i32, i32), struck: &[EntityId]) -> (i32, i32) {
+    pub(super) fn raid_edge(&self, owner: usize, at: (i32, i32), struck: &[EntityId]) -> (i32, i32) {
         let flak = self.known_flak(self.players[owner].team);
         let reach = self.low_flight()[owner] as f64 / 1000.0;
         let lim = f64::from(self.half_extent_milli - 5000);
@@ -248,7 +248,7 @@ impl Game {
         self.raids = raids;
     }
 
-    fn raider(&mut self, owner: usize, unit: &str, at: (i32, i32)) -> Option<EntityId> {
+    pub(super) fn raider(&mut self, owner: usize, unit: &str, at: (i32, i32)) -> Option<EntityId> {
         let spec = self.outfit(owner, unit, UnitSpec::from_catalog(unit)?);
         let id = self.insert_entity(owner, EntityKind::Unit, at.0, at.1, spec, Some(unit.into()), None).ok()?;
         self.birth_rank(id);
@@ -269,7 +269,7 @@ impl Game {
         false
     }
 
-    fn off_map(&mut self, id: EntityId) {
+    pub(super) fn off_map(&mut self, id: EntityId) {
         if self.entities.remove(&id).is_some() {
             self.events.push(GameEvent::Departed { id });
         }

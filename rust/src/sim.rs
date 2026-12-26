@@ -2323,10 +2323,11 @@ impl Game {
             return self.queue_order(owner, *cmd);
         }
         // A plain order replaces the units' queued waypoints.
+        let tick = self.tick;
         for id in cmd.replaces_queue_of() {
             if let Some(e) = self.entities.get_mut(id).filter(|e| e.owner == owner) {
                 e.tac.orders.clear();
-                edges::air::told(e);
+                edges::air::told(e, tick);
             }
         }
         self.command_inner(owner, cmd)
