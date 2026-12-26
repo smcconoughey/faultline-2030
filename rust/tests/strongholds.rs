@@ -202,3 +202,42 @@ fn the_bank_pays_and_the_state_survives_a_snapshot() {
     }
     assert_eq!(g.fingerprint(), back.fingerprint());
 }
+
+/// A Fortress Gun and a house somebody holds are buildings like any other:
+/// every nation's builder mends them.
+#[test]
+fn every_nations_builder_mends_a_held_gun_and_a_held_house() {
+    let sides = [
+        (Faction::Coalition, "c_dozer", "c_ranger"),
+        (Faction::Meridian, "m_dozer", "m_conscript"),
+        (Faction::Ashfall, "a_worker", "a_militia"),
+        (Faction::Uk, "b_terrier", "b_rifle"),
+        (Faction::Russia, "r_imr", "r_motor"),
+        (Faction::Korea, "k_worker", "k_rifle"),
+    ];
+    for (f, builder, rifle) in sides {
+        let mut g = game(&[f, if f == Faction::Russia { Faction::Uk } else { Faction::Russia }]);
+        let o = site(&g, ObjectiveKind::Battery);
+        g.objectives.iter_mut().find(|q| q.id == o.id).unwrap().owner = Some(0);
+        g.step();
+        let gun = site(&g, ObjectiveKind::Battery).gun.expect("the site has its gun");
+        let (house, x, z) = g.civ.iter().filter_map(|s| s.vacant.as_ref()).map(|v| (v.id, v.x, v.z)).min_by_key(|v| (v.1 - g.starts[0].0).abs() + (v.2 - g.starts[0].1).abs()).expect("a house");
+        let man = spawn(&mut g, 0, rifle, x + 9000, z);
+        g.command(0, Command::Enter { ids: vec![man], target: house }).unwrap();
+        for _ in 0..30 * 40 {
+            g.step();
+        }
+        assert_eq!(g.entities.get(&house).map(|h| h.owner), Some(0), "{f:?} never got into the house");
+        for b in [gun, house] {
+            let e = g.entities.get_mut(&b).unwrap();
+            e.hp = e.spec.hp / 2;
+            let (x, z, full) = (e.x, e.z, e.spec.hp);
+            let by = spawn(&mut g, 0, builder, x, z + 16_000);
+            g.command(0, Command::Work { builders: vec![by], building: b }).unwrap();
+            for _ in 0..30 * 90 {
+                g.step();
+            }
+            assert_eq!(g.entities[&b].hp, full, "{builder} on {:?}", g.entities[&b].catalog_id);
+        }
+    }
+}

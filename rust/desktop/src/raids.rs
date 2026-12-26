@@ -81,6 +81,11 @@ pub struct Staging {
     flares: HashMap<EntityId, (f32, Vec3)>,
 }
 
+/// Helicopters that carry flares themselves.
+pub fn throws(e: &Entity) -> bool {
+    cat::def_of(e).is_some_and(|d| cat::n(d, "flares") > 0.0)
+}
+
 impl Staging {
     pub fn frame(&mut self, fx: &mut Fx, v: &View, events: &[GameEvent], dt: f32, night: f32) {
         self.nights.clear();
@@ -233,10 +238,16 @@ impl Staging {
         }
     }
 
-    /// Shot at, its helicopters throw flares out to both sides.
+    /// Shot at, its helicopters throw flares out to both sides, and so do those
+    /// with flares of their own when these draw off a missile.
     fn decoys(&mut self, fx: &mut Fx, v: &View, events: &[GameEvent], dt: f32, night: f32) {
         let now = v.now;
         for e in events {
+            if let GameEvent::Intercepted { id, .. } = e {
+                if let Some(p) = (v.drawn)(*id).filter(|_| v.g.entities.get(id).is_some_and(throws)) {
+                    self.flares.insert(*id, (now, p));
+                }
+            }
             let GameEvent::Fired { target, kind, .. } = e else { continue };
             if !v.g.raids.iter().any(|r| r.chinook == Some(*target) || r.birds.contains(target)) {
                 continue;

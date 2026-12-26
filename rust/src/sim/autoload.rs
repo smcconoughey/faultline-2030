@@ -331,6 +331,7 @@ impl Game {
             && e.emp_ticks == 0
             && !e.parked
             && !e.fixing
+            && !limp::away(e)
             && (e.hit_at == 0 || self.tick > e.hit_at + QUIET)
             && self.seats_used(e) < self.seats(e)
             && !self.foe_near(e.owner, (e.x, e.z), NEAR)

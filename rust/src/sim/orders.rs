@@ -304,6 +304,7 @@ impl Game {
                     && e.resume.is_none()
                     && e.tac.queue.is_empty()
                     && !autoload::busy(e)
+                    && !limp::away(e)
             })
             .map(|e| e.id)
             .collect();

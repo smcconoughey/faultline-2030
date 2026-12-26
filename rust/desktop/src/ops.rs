@@ -5,6 +5,7 @@ use crate::skin::Skin;
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{cat, world, Match, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Vec2};
+use faultline_core::sim::limp::Limp;
 use faultline_core::sim::naval;
 use faultline_core::sim::raid::{Raid, Stage, HOLD, REACH, WAIT};
 use faultline_core::{Command, Entity, EntityId, EntityKind, Game, GameEvent, Order, UnitClass, TICKS_PER_SECOND};
@@ -77,6 +78,55 @@ pub fn can_rope(m: &Match) -> bool {
     !laden(m, &m.sel).is_empty()
 }
 
+/// So far soldiers are called to an empty helicopter, thousandths of a metre.
+const CALL: i32 = 45_000;
+
+/// The selected helicopters with ropes, when nobody sits in any of them.
+fn empty(m: &Match) -> Vec<EntityId> {
+    let g = m.game();
+    let ours: Vec<&Entity> = m.sel.iter().filter_map(|id| g.entities.get(id)).filter(|e| e.owner == m.me && !e.tac.raid && has(e, "ropes")).collect();
+    if ours.iter().any(|e| !g.occupants(e).is_empty()) { Vec::new() } else { ours.iter().map(|e| e.id).collect() }
+}
+
+pub fn can_load(m: &Match) -> bool {
+    !empty(m).is_empty()
+}
+
+/// Soldiers into the empty helicopters selected: those selected with them, or
+/// else the nearest with nothing to do. The helicopter comes to them.
+pub fn load(m: &mut Match) {
+    let g = m.game();
+    let mut taken: Vec<EntityId> = Vec::new();
+    let mut plan = Vec::new();
+    for c in empty(m).iter().filter_map(|id| g.entities.get(id)) {
+        let free = (g.seats(c) - g.seats_used(c)).max(0) as usize;
+        let mut men: Vec<EntityId> = m.sel.iter().filter(|id| !taken.contains(id) && g.entities.get(id).is_some_and(|u| g.can_enter(u, c))).copied().take(free).collect();
+        if men.is_empty() {
+            men = g.men_for(c, CALL, |u| !taken.contains(&u.id));
+        }
+        let n = men.len() as i64;
+        if n == 0 {
+            continue;
+        }
+        let sum = men.iter().map(|id| &g.entities[id]).fold((0, 0), |s, u| (s.0 + i64::from(u.x), s.1 + i64::from(u.z)));
+        let at = ((sum.0 / n) as i32, (sum.1 / n) as i32);
+        let far = f64::from(c.x - at.0).hypot(f64::from(c.z - at.1)) > 6000.0;
+        taken.extend(&men);
+        plan.push((c.id, men, at, far));
+    }
+    if plan.is_empty() {
+        m.msg("No soldiers free within 45 m.", MsgKind::Info, Some("load"));
+        return;
+    }
+    for (c, ids, at, far) in plan {
+        m.submit(Command::Enter { ids, target: c });
+        if far {
+            m.submit(Command::Move { ids: vec![c], x: at.0, z: at.1 });
+        }
+        m.ping(at.0, at.1, theme::hex(0x6fc3ff));
+    }
+}
+
 pub fn rope_down(m: &mut Match, units: Vec<EntityId>, x: i32, z: i32) {
     let ids = laden(m, &units);
     if ids.is_empty() {
@@ -89,7 +139,14 @@ pub fn rope_down(m: &mut Match, units: Vec<EntityId>, x: i32, z: i32) {
 /// What a right click on the thing under the pointer would do, where that is
 /// more than moving or shooting.
 fn hint(m: &Match) -> Option<String> {
-    if m.spectate || m.mode.is_some() || m.overlay != Overlay::None {
+    let mending = m.mode == Some(crate::Mode::Repair);
+    if m.spectate || m.mode.is_some() && !mending || m.overlay != Overlay::None {
+        return None;
+    }
+    if let Some(text) = crate::repairs::hint(m) {
+        return Some(text);
+    }
+    if mending {
         return None;
     }
     let g = m.game();
@@ -166,6 +223,10 @@ pub fn chips(g: &Game, e: &Entity) -> Vec<(String, String)> {
         let own = g.players[e.owner].team;
         let seen = g.players.iter().any(|p| p.team != own && !g.hidden(p.team, e));
         out.push(("Enemy".into(), if seen { "Sees them" } else { "Doesn't see them" }.into()));
+    }
+    if let Some(Limp::Away { at, .. }) = &e.tac.limp {
+        let there = f64::from(e.x - at.0).hypot(f64::from(e.z - at.1)) < 8000.0;
+        out.push(("Badly hit".into(), if there { "Being repaired, then back" } else { "Flying home for repairs" }.into()));
     }
     if let Some((x, z, _)) = e.tac.ashore {
         let left = f64::from(e.x - x).hypot(f64::from(e.z - z)) / f64::from(e.spec.speed_milli.max(1));

@@ -126,6 +126,21 @@ impl Btn {
     }
 }
 
+fn repair_button(m: &Match, own: &[&Entity]) -> Btn {
+    let tip = Tip {
+        title: "Repair".into(),
+        cls: "Then click a bridge or a building".into(),
+        desc: format!(
+            "Sends those who can to a damaged building or bridge. A fallen bridge costs ${} to rebuild. A right click on it does the same.",
+            faultline_core::sim::bridges::REBUILD_COST
+        ),
+        ..Default::default()
+    };
+    let mut b = Btn::txt("kit", "Repair", tip, Act::Mode(Mode::Repair));
+    b.on = m.mode == Some(Mode::Repair) || (m.mode.is_none() && own.iter().any(|e| matches!(e.order, faultline_core::Order::Bridge { repair: true, .. })));
+    b
+}
+
 /// Recruit, Disguise, Spot and Sabotage for the units that have them.
 fn covert_buttons(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity], out: &mut Vec<Btn>) {
     use faultline_core::{covert, Command, Role};
@@ -674,12 +689,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         GameEvent::Healed { .. } | GameEvent::Suppressed { .. } => {}
         GameEvent::BridgeDown { at, .. } => {
             if m.sees_all() || m.game().sees_point(m.team(), at.0, at.1) || m.game().explored(m.team(), at.0, at.1) {
-                m.msg("A bridge is down. Builders can rebuild it.", MsgKind::Warn, Some("bridge"));
+                m.msg_from(at, "A bridge is down. Builders and engineers can rebuild it. Click to go there.", MsgKind::Warn);
             }
         }
-        GameEvent::BridgeRebuilt { owner, .. } => {
+        GameEvent::BridgeRebuilt { owner, at, .. } => {
             if owner.is_some_and(mine) {
-                m.msg("Bridge rebuilt.", MsgKind::Good, Some("bridge"));
+                m.msg_from(at, "Bridge rebuilt.", MsgKind::Good);
             }
         }
         GameEvent::ChargeSet { .. } | GameEvent::Exited { .. } => crate::ops::on_event(m, &ev),
@@ -764,7 +779,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
         }
     }
     let mut tip = top_bar(ui, &p, m, screen, own, dt, rig).or(tip);
-    messages(&p, m, screen, acc);
+    messages(ui, &p, m, screen, acc);
     briefing(&p, m, screen);
     // Each nation opens differently: the briefing card says the line, this
     // says what the first five minutes give you.
@@ -793,6 +808,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Recruit => ("Recruit".into(), "click a civilian"),
             Mode::Sabotage => ("Sabotage".into(), "click an enemy building or vehicle"),
             Mode::Clear => ("Clear ground".into(), "click trees or rock"),
+            Mode::Repair => ("Repair".into(), "click a bridge or a damaged building"),
         };
         let tt = txt(&what, font(W::Bold, 14.0), theme::gold());
         let ht = txt(&format!("{how}  ·  right click or Esc cancels"), font(W::Regular, 12.5), theme::tx());
@@ -812,6 +828,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
     let top = crate::ops::clocks(ui, &p, m, screen, top, rig.map(|r| r.0));
     announcer(&p, m, screen, top.max(84.0));
     crate::ops::draw_hint(&p, m, screen);
+    crate::repairs::watch(m);
     if !m.status.is_empty() && m.src.online() {
         let tt = txt(&m.status, font(W::Regular, 13.0), theme::gold());
         let s = tt.size(&ctx);
@@ -1238,12 +1255,13 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
     limit
 }
 
-fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
+fn messages(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
     crate::hudshots::hold(m);
     let now = Instant::now();
     m.msgs.retain(|x| now.duration_since(x.at).as_secs_f32() < 7.0);
     let mut y = screen.top() + 46.0;
-    for msg in &m.msgs {
+    let mut go = None;
+    for (i, msg) in m.msgs.iter().enumerate() {
         let age = now.duration_since(msg.at).as_secs_f32();
         let a = if age < 5.6 { 1.0 } else { 1.0 - (age - 5.6) / 1.4 };
         let (edge, color) = match msg.kind {
@@ -1264,6 +1282,20 @@ fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
         p.rect_filled(Rect::from_min_size(r.min, Vec2::new(3.0, r.height())), 0.0, theme::alpha(edge, a));
         t.paint(p, pos2(r.left() + 13.0, r.top() + 4.0), Align2::LEFT_TOP);
         y = r.bottom() + 3.0;
+        if let Some(at) = msg.go {
+            m.hud.panels.push(r);
+            let resp = ui.interact(r, ui.scope_id().with(("msg", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if resp.hovered() {
+                theme::ring(p, r, 0.0, 1.5, theme::gold());
+            }
+            if resp.clicked() {
+                go = Some(at);
+            }
+        }
+    }
+    if let Some((x, z)) = go {
+        crate::audio::play(crate::audio::Sfx::Click);
+        (m.cam.x, m.cam.z) = (x as f32 / 1000.0, z as f32 / 1000.0);
     }
 }
 
@@ -1767,6 +1799,9 @@ fn press(m: &mut Match, b: &Btn, shift: bool) {
 
 /// Everybody out of whatever is selected.
 fn unload(m: &mut Match) {
+    if crate::ops::can_load(m) {
+        return crate::ops::load(m);
+    }
     // Those with ropes fly to where they are told; asked twice, it is here and now.
     if m.mode != Some(Mode::RopeDown) && crate::ops::can_rope(m) {
         m.mode = Some(Mode::RopeDown);
@@ -2211,6 +2246,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         );
         b.on = m.mode == Some(Mode::Clear) || (m.mode.is_none() && own.iter().any(|e| matches!(e.order, faultline_core::Order::Clear { .. })));
         out.push(b);
+        out.push(repair_button(m, &own));
         return out;
     }
     let units: Vec<&Entity> = own.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
@@ -2285,6 +2321,9 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         );
         b.on = m.mode == Some(Mode::Sweep) || (m.mode.is_none() && units.iter().any(|e| e.sweep.is_some()));
         out.push(b);
+    }
+    if crate::repairs::offered(m, &units) {
+        out.push(repair_button(m, &own));
     }
     covert_buttons(m, g, me, &units, &mut out);
     let armed = units.iter().any(|e| e.spec.damage > 0);
@@ -2402,7 +2441,8 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     if units.iter().any(|e| g.seats(e) > 0 && !e.tac.raid) {
         let craft = units.iter().filter(|e| g.seats(e) > 0).all(|e| faultline_core::sim::naval::is_naval(e));
         let ropes = units.iter().filter(|e| g.seats(e) > 0).all(|e| cat::def_of(e).is_some_and(|d| cat::n(d, "ropes") > 0.0));
-        let word = if ropes { "Rope down" } else { "Unload" };
+        let load = crate::ops::can_load(m);
+        let word = if load { "Load men" } else if ropes { "Rope down" } else { "Unload" };
         let mut b = Btn::txt(
             "unload",
             word,
@@ -2411,13 +2451,15 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 cls: [if craft { "Landing craft" } else { "Transport" }.to_owned(), keys::hint(Action::Unload)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
                 desc: if craft {
                     "Everyone aboard goes down the ramp onto dry ground within 16 m. Right-click the craft with ground units selected to board them from the beach; send it to a point ashore and it lands them there."
+                } else if load {
+                    "The nearest soldiers with nothing to do within 45 m get in, and the helicopter comes to them. To choose who goes, select them together with the helicopter first."
                 } else if ropes {
-                    "Click where the men go down: it flies there and ropes everyone out. Press twice to let them out right here, even in flight. Over water only SEALs jump, the rest go to the nearest shore. To load it, select soldiers and right-click the helicopter."
+                    "Click where the men go down: it flies there and ropes everyone out. Press twice to let them out right here, even in flight. Over water only SEALs jump, the rest go to the nearest shore. To load it empty, press this button or select soldiers and right-click the helicopter."
                 } else {
                     "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board."
                 }
                 .into(),
-                req: if units.iter().any(|e| g.seats(e) > 0 && !g.occupants(e).is_empty()) { "" } else { "Nobody aboard." }.into(),
+                req: if load || units.iter().any(|e| g.seats(e) > 0 && !g.occupants(e).is_empty()) { "" } else { "Nobody aboard." }.into(),
                 ..Default::default()
             },
             Act::UnloadAll,
