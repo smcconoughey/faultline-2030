@@ -4146,6 +4146,7 @@ fn parse_any_command(v: &Value) -> Option<Command> {
                     secondary_aa: false,
                     secondary_ag: false,
                     secondary_hard: false,
+                    secondary_soft: None,
                 },
             }
         }
