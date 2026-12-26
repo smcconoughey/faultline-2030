@@ -3807,6 +3807,7 @@ impl Game {
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             entity.tac.scooting = entity.tac.scoot_until > tick;
+            edges::armor::charge(entity, tick);
             if entity.burn_ticks > 0 {
                 entity.burn_ticks -= 1;
                 if entity.burn_ticks % TICKS_PER_SECOND == 0 {
@@ -5068,6 +5069,7 @@ impl Game {
                 }
             }
             if let Some(e) = self.entities.get_mut(&id) {
+                let amount = edges::armor::shrug(e, amount);
                 e.hp = e.hp.saturating_sub(amount);
                 if amount > 0 {
                     e.hit_at = tick;
@@ -5882,6 +5884,7 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     if e.tac.covert.disguised {
         speed = speed.min(covert::disguise_speed());
     }
+    let speed = edges::armor::pace(e, speed);
     let speed = (i64::from(speed) * elevation::speed_milli(e.grade_milli) / 1000) as i32;
     if length > 0 {
         e.tac.face = ((dx * 1000 / length) as i16, (dz * 1000 / length) as i16);
