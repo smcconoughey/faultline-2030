@@ -109,10 +109,6 @@ impl Game {
         }
     }
 
-    fn general_has(&self, id: &str) -> bool {
-        (0..self.players.len()).any(|p| !self.players[p].defeated && self.edge_is(p, id).is_some())
-    }
-
     /* ---------- Time on Target ---------- */
 
     /// The guns and launchers of `owner` that reach (x, z).
@@ -548,7 +544,8 @@ impl Game {
             self.entities.remove(&id);
             self.events.push(GameEvent::Departed { id });
         }
-        if !self.general_has("shells") {
+        let owners: Vec<usize> = (0..self.players.len()).filter(|&p| self.edge_is(p, "shells").is_some()).collect();
+        if owners.is_empty() {
             return;
         }
         for e in self.entities.values_mut().filter(|e| is_dummy(e) && e.order != Order::Idle) {
@@ -556,7 +553,7 @@ impl Game {
             e.resume = None;
             e.tac.orders.clear();
         }
-        let launchers: Vec<EntityId> = self.entities.values().filter(|e| e.hp > 0 && self.is_launcher(e)).map(|e| e.id).collect();
+        let launchers: Vec<EntityId> = self.entities.values().filter(|e| owners.contains(&e.owner) && e.hp > 0 && self.is_launcher(e)).map(|e| e.id).collect();
         self.edges.fires.drives.retain(|id, _| launchers.binary_search(id).is_ok());
         for &id in &launchers {
             let e = self.entities.get_mut(&id).expect("live");
