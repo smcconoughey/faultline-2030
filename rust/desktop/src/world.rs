@@ -1517,7 +1517,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 climb = 6.0;
             }
         }
-        if let Some(h) = crate::raids::waiting(g, e) {
+        if let Some(h) = crate::raids::waiting(g, e).or_else(|| m.world.strikes.edges.level(e.id).filter(|_| airborne)) {
             alt_goal = h;
         }
         let alt0 = v.alt;
@@ -1809,10 +1809,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let k = if building { 0.2 } else if mk == "inf" { 0.3 } else { 0.5 };
             m.world.fx.contact(Vec3::new(x + jx, if flies { under } else { gy }, z + jz), if building { building_yaw(e) } else { rot }, foot.map(|f| f * scale), if building { 0.0 } else if flies { alt + gy - under } else { alt }, k);
         }
+        if !model.meta["boom"].is_null() {
+            for (id, at) in m.world.strikes.edges.refuel(e.id, model, base, time, dt) {
+                let Some(mi) = models.get(id) else { continue };
+                push_model(&mut units, &models.list[mi], at, view3d::Inst { tint: [1.0, 1.0, 1.0, 5.0], ..mats.neutral() }, |_| None);
+            }
+        }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let bay = m.world.strikes.bay(e.id);
         let pads = &m.world.strikes.pads;
         let lifts = &m.world.strikes.lifts;
+        let edges = &m.world.strikes.edges;
         // A Little Bird carries men on its benches or guns, never both.
         let manned = model.part("bench").is_some() && !g.occupants(e).is_empty();
         let crew = if mk == "heli" { m.world.crews.turn(e.id, model, base, time, dt) } else { None };
@@ -1832,6 +1839,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
             "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
             "missile" if building => lifts.part(e.id),
+            "boom" | "boomtube" => edges.part(e.id, name, model.meta["boom"]["tilt"].as_f64().unwrap_or(0.0) as f32),
             "legL" => Some(Mat4::from_rotation_x(walk)),
             "legR" => Some(Mat4::from_rotation_x(-walk)),
             "legFL" | "legBR" => Some(Mat4::from_rotation_x(trot(0.0).0 * 0.42 * moving)),

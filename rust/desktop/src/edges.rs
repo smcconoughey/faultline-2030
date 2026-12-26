@@ -6,7 +6,7 @@ use crate::assets3d::{models, Model, Models};
 use crate::cat;
 use crate::digs::{Dig, What};
 use crate::fx::{Fx, Kind};
-use crate::strikes::{Body, View};
+use crate::strikes::{aim, Body, View};
 use crate::trenches::{Mesh, BAGROW};
 use crate::weather::Cover;
 use faultline_core::sim::edges::fires::Pit;
@@ -19,6 +19,8 @@ const TPS: f32 = faultline_core::TICKS_PER_SECOND as f32;
 /// Pits their guns have left: they stay in the ground, the oldest filled in first.
 const OLD: usize = 18;
 
+const HOSE: &str = "edge:hose";
+const DROGUE: &str = "edge:drogue";
 const NETS: [&str; 3] = ["edge:net", "edge:net-sand", "edge:net-snow"];
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -51,6 +53,22 @@ impl Hole {
     }
 }
 
+/// A tanker in the air: how far its boom is down, out and round, and how much
+/// of either hose is out.
+#[derive(Default)]
+struct Rig {
+    down: f32,
+    out: f32,
+    round: f32,
+    hoses: [f32; 2],
+    /// Who is behind it, from its own middle: the boom's, and either hose's.
+    line: [Option<(EntityId, Vec3)>; 3],
+    turn: f32,
+}
+
+/// How far below the tanker one behind it flies, on the boom, on a hose and waiting.
+const BELOW: [f32; 3] = [2.5, 1.5, 3.6];
+
 /// A blast of an ability for `strikes` to play: what, where, how wide, and
 /// whether its own side sent it.
 pub struct Bang {
@@ -80,6 +98,9 @@ pub struct Edges {
     salvos: Vec<((i32, i32), u64)>,
     /// Launchers that aren't any, and where they stand.
     dummies: HashMap<EntityId, Vec3>,
+    rigs: HashMap<EntityId, Rig>,
+    /// Heights of the aircraft behind a tanker.
+    levels: HashMap<EntityId, f32>,
     /// Where bombs of Kahn's went off this frame.
     bombed: Vec<(i32, i32)>,
     pub bangs: Vec<Bang>,
@@ -130,6 +151,7 @@ impl Edges {
         self.runs(fx, v, dt);
         self.salvo(v);
         self.guns(fx, v, dt, bodies);
+        self.tankers(v, dt);
         self.dummies = v.g.entities.values().filter(|e| faultline_core::sim::edges::fires::is_dummy(e)).filter_map(|e| Some((e.id, (v.drawn)(e.id)?))).collect();
     }
 
@@ -348,6 +370,117 @@ impl Edges {
         fx.open = false;
     }
 
+    /// Who is behind each tanker, and where from it.
+    fn tankers(&mut self, v: &View, dt: f32) {
+        self.levels.clear();
+        let air = &v.g.edges.air;
+        self.rigs.retain(|id, _| air.tankers.iter().any(|t| t.id == *id));
+        for t in &air.tankers {
+            let rig = self.rigs.entry(t.id).or_default();
+            let (Some(p), Some(rot)) = ((v.drawn)(t.id), (v.facing)(t.id)) else { continue };
+            let level = p.y - (v.ground)(p.x, p.z);
+            let back = Mat4::from_rotation_y(-rot);
+            rig.line = [None; 3];
+            for (i, id) in t.line.iter().enumerate() {
+                let Some((id, e)) = id.and_then(|id| Some((id, v.g.entities.get(&id)?))) else { continue };
+                let (x, z) = at(e);
+                // It comes down to its place once it is close.
+                let near = 1.0 - smooth(14.0, 40.0, (x - p.x).hypot(z - p.z));
+                if near <= 0.0 {
+                    continue;
+                }
+                self.levels.insert(id, level - BELOW[i.div_ceil(2).min(2)] * near);
+                if let Some(q) = (v.drawn)(id).filter(|_| i < 3 && air.serving.contains(&(t.id, id))) {
+                    rig.line[i] = Some((id, back.transform_vector3(q - p)));
+                }
+            }
+            // The boom comes down with somebody behind it, and stays down between two of them.
+            let ease = |v: &mut f32, to: f32, k: f32| *v += (to - *v) * (dt * k).min(1.0);
+            let any = t.line.iter().take(3).any(Option::is_some);
+            ease(&mut rig.turn, f32::from(u8::from(any && t.until > 0)), 1.2);
+            for k in 0..2 {
+                let to = if rig.line[k + 1].is_some() { 1.0 } else { 0.55 * rig.turn };
+                rig.hoses[k] += (to - rig.hoses[k]).clamp(-dt * 0.5, dt * 0.7);
+            }
+        }
+    }
+
+    /// The height an aircraft behind a tanker holds.
+    pub fn level(&self, id: EntityId) -> Option<f32> {
+        self.levels.get(&id).copied()
+    }
+
+    /// The boom and hoses of a tanker drawn at `base`: where they are now, and
+    /// the hoses to draw.
+    pub fn refuel(&mut self, id: EntityId, model: &Model, base: Mat4, time: f32, dt: f32) -> Vec<(&'static str, Mat4)> {
+        let Some(rig) = self.rigs.get_mut(&id) else { return Vec::new() };
+        let num = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
+        let point = |v: &serde_json::Value| Vec3::new(num(&v[0]), num(&v[1]), num(&v[2]));
+        let boom = &model.meta["boom"];
+        let (hinge, tilt, long) = (point(&boom["at"]), num(&boom["tilt"]), num(&boom["long"]));
+        let k = base.x_axis.truncate().length().max(0.01);
+        // A place behind the tanker, in its own model's measure.
+        let level = |rel: Vec3| {
+            let turn = Mat4::from_rotation_y(base.z_axis.x.atan2(base.z_axis.z));
+            base.inverse().transform_point3(base.w_axis.truncate() + turn.transform_vector3(rel))
+        };
+        let sway = Vec3::new((time * 0.9).sin() * 0.05, (time * 1.3).sin() * 0.05, 0.0);
+        let mut want = (0.42 * rig.turn - tilt * (1.0 - rig.turn), 0.12 * long * rig.turn, 0.0);
+        if let Some((_, rel)) = rig.line[0] {
+            // Behind the cockpit, on its back.
+            let d = level(rel + Vec3::Y * 0.55) - hinge + sway * 0.4;
+            let down = (-d.y).atan2(d.x.hypot(d.z));
+            let far = d.length();
+            if (0.05..1.1).contains(&down) && far < long * 1.6 {
+                want = (down, (far - long).max(-0.05), (-d.x).atan2(-d.z).clamp(-0.4, 0.4));
+            }
+        }
+        let e = (dt * 3.5).min(1.0);
+        rig.down += (want.0 - rig.down) * e;
+        rig.out += (want.1 - rig.out) * e;
+        rig.round += (want.2 - rig.round) * e;
+        let mut out = Vec::new();
+        for (i, pod) in model.meta["pods"].as_array().into_iter().flatten().enumerate().take(2) {
+            let from = point(pod);
+            let much = rig.hoses[i];
+            if much < 0.03 {
+                continue;
+            }
+            // line[1] flies on the side its model calls +x.
+            let trail = from + Vec3::new(0.0, -1.5, -6.6) / k * much + sway * 2.0;
+            let to = rig.line[i + 1].map_or(trail, |(_, rel)| {
+                let nose = level(rel + Vec3::new(0.0, 0.25, 2.2));
+                // Not across the sky to one that is still on its way in.
+                trail.lerp(nose, 1.0 - smooth(1.5, 4.5, (nose - trail).length() * k))
+            });
+            // It hangs: straight out of the pod, then down, then with the wind.
+            const N: usize = 9;
+            let long = (to - from).length();
+            let at = |t: f32| {
+                let (a, b) = (from + Vec3::NEG_Z * long * 0.42, to + Vec3::new(0.0, -0.08, 0.36) * long);
+                let u = 1.0 - t;
+                let p = from * u * u * u + a * 3.0 * u * u * t + b * 3.0 * u * t * t + to * t * t * t;
+                p + Vec3::Y * (t * 9.0 - time * 5.0).sin() * 0.035 * t * u * 4.0
+            };
+            for s in 0..N {
+                let (a, b) = (at(s as f32 / N as f32), at((s + 1) as f32 / N as f32));
+                out.push((HOSE, base * aim((a + b) * 0.5, b - a) * Mat4::from_scale(Vec3::new(1.0, 1.0, (b - a).length() * 1.03))));
+            }
+            out.push((DROGUE, base * aim(to, to - at(0.93))));
+        }
+        out
+    }
+
+    /// Where a tanker's `boom` or `boomtube` is.
+    pub fn part(&self, id: EntityId, name: &str, tilt: f32) -> Option<Mat4> {
+        let rig = self.rigs.get(&id)?;
+        Some(if name == "boom" {
+            Mat4::from_rotation_y(rig.round) * Mat4::from_rotation_x(-(rig.down + tilt))
+        } else {
+            Mat4::from_translation(Vec3::new(0.0, tilt.sin(), -tilt.cos()) * rig.out)
+        })
+    }
+
     /// Drones coming up out of a house: a breath of dust off its roof.
     fn hatch(&mut self, fx: &mut Fx, v: &View, house: EntityId, p: (i32, i32)) {
         let (x, z) = (p.0 as f32 / 1000.0, p.1 as f32 / 1000.0);
@@ -415,7 +548,29 @@ fn net(tones: [u32; 3]) -> Mesh {
     m
 }
 
+/// A length of hose, one unit along z, and the basket at its end.
+fn hose() -> Mesh {
+    let mut m = Mesh::default();
+    m.strand(Vec3::Z * -0.5, Vec3::Z * 0.5, 0.045, 0x17181a);
+    m
+}
+
+fn drogue() -> Mesh {
+    let mut m = Mesh::default();
+    let at = |k: usize, r: f32, z: f32| {
+        let (s, c) = (k as f32 / 10.0 * TAU).sin_cos();
+        Vec3::new(c * r, s * r, z)
+    };
+    for k in 0..10 {
+        m.quad2(at(k, 0.06, -0.1), at(k + 1, 0.06, -0.1), at(k + 1, 0.2, 0.26), at(k, 0.2, 0.26), if k % 2 == 0 { 0x3a3d40 } else { 0x25272a }, 200);
+        m.quad2(at(k, 0.2, 0.26), at(k + 1, 0.2, 0.26), at(k + 1, 0.23, 0.36), at(k, 0.23, 0.36), 0xc9c4b2, 230);
+    }
+    m
+}
+
 pub fn add_models(out: &mut Models) {
+    hose().into_model(out, HOSE);
+    drogue().into_model(out, DROGUE);
     net([0x262d17, 0x3a361e, 0x1a2112]).into_model(out, NETS[0]);
     net([0x7d6a48, 0x9a8560, 0x5f5136]).into_model(out, NETS[1]);
     net([0xb9bec2, 0xd4d8da, 0x7e8488]).into_model(out, NETS[2]);
