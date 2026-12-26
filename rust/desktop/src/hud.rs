@@ -716,6 +716,8 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::RoundDown { .. }
         | GameEvent::RoundLanded { .. }
         | GameEvent::Blast { .. }
+        | GameEvent::Bombed { .. }
+        | GameEvent::HiveLaunch { .. }
         | GameEvent::CivRuined { .. }
         | GameEvent::Dropping { .. }
         | GameEvent::Smoke { .. }

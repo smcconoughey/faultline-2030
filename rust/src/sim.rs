@@ -1547,6 +1547,10 @@ pub enum GameEvent {
     ChargeSet { by: EntityId, target: EntityId, at: (i32, i32), ticks: u32 },
     /// A power's bomb or charge went off.
     Blast { at: (i32, i32), r: i32, kind: DamageKind },
+    /// One of Kahn's cars or buildings went up; a `Blast` comes with it.
+    Bombed { id: EntityId, at: (i32, i32), r: i32, building: bool },
+    /// A drone left one of the houses Rahl's infantry holds.
+    HiveLaunch { house: EntityId, at: (i32, i32) },
     /// A civilian was won over and became `agent`.
     Converted { by: EntityId, agent: EntityId, at: (i32, i32), role: Role },
     /// A saboteur's charge went off on `target`.
@@ -3334,6 +3338,7 @@ impl Game {
                     || (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t))
                     || (bot && spared.contains(&t.id))
                     || t.inside.is_some()
+                    || self.climbing(team, t.id)
                     || self.players[t.owner].team == team
                     || !self.sees(team, t)
                     // Wire and sandbags are cleared by engineers, not shot at.
@@ -5296,6 +5301,7 @@ impl Game {
                 self.airship_down(&entity);
                 self.leave_wreck(&entity, hit_by.get(&id).map(|h| h.1));
                 self.dead_mans_switch(&entity);
+                self.go_off(&entity);
                 if entity.kind == EntityKind::Building {
                     let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();
                     self.players[entity.owner].credits =
