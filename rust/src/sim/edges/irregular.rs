@@ -735,7 +735,9 @@ impl Game {
             };
             if there == p.men.len() || p.men.iter().any(alone) {
                 let ids = p.men.clone();
-                self.command(owner, Command::Edge { ids, at: None, target: None, on: true }).ok();
+                if self.command(owner, Command::Edge { ids, at: None, target: None, on: true }).is_ok() {
+                    p.at = self.edges.irregular.digs.last().map_or(p.at, |d| d.at);
+                }
             } else if !idle.is_empty() {
                 self.command(owner, Command::Move { ids: idle, x: p.at.0, z: p.at.1 }).ok();
             }
