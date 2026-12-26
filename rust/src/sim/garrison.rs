@@ -200,17 +200,18 @@ impl Game {
 
     /// Who gets into `c` when nobody is named: soldiers with nothing to do
     /// within `reach`, those who can shoot from its doors first, then the
-    /// nearest. Seats of people already on their way in stay theirs.
-    pub fn men_for(&self, c: &Entity, reach: i32) -> Vec<EntityId> {
+    /// nearest. Seats of people already on their way in stay theirs, and only
+    /// those that are `ok` count.
+    pub fn men_for(&self, c: &Entity, reach: i32, ok: impl Fn(&Entity) -> bool) -> Vec<EntityId> {
         let coming = self.entities.values().filter(|u| u.owner == c.owner && u.order == (Order::Enter { target: c.id })).count() as i32;
         let free = (capacity(c) - self.seats_used(c) - coming).max(0) as usize;
         let mut men: Vec<(bool, i64, EntityId)> = self
             .entities
             .values()
             .filter(|u| u.owner == c.owner && u.kind == EntityKind::Unit && u.hp > 0 && u.order == Order::Idle && u.mission.is_none() && !u.tac.raid)
+            .filter(|u| distance_sq(u.x, u.z, c.x, c.z) <= i64::from(reach) * i64::from(reach) && ok(u))
             .filter(|u| def(u).is_some_and(|d| is_inf(d) && d["role"] != "builder") && self.can_enter(u, c))
             .map(|u| (u.spec.damage_kind != DamageKind::Bullet || u.spec.damage <= 0, distance_sq(u.x, u.z, c.x, c.z), u.id))
-            .filter(|m| m.1 <= i64::from(reach) * i64::from(reach))
             .collect();
         men.sort_unstable();
         men.into_iter().take(free).map(|m| m.2).collect()

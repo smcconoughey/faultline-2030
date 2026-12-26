@@ -748,7 +748,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.microwave(Vec3::new(x, ground(g, x, z) + 2.0, z), Vec3::new(dir.0 as f32, 0.0, dir.1 as f32), 24.0);
             }
-            faultline_core::GameEvent::Intercepted { id, at } if in_sight(at.0, at.1) => {
+            faultline_core::GameEvent::Intercepted { id, at } if in_sight(at.0, at.1) && !g.entities.get(&id).is_some_and(crate::raids::throws) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 let (h, _, _) = height_of(id, &m.world.views);
                 m.world.fx.intercept(Vec3::new(x, ground(g, x, z) + h + 2.2, z));
@@ -1447,7 +1447,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let rate = def.map_or(2.0, |d| cat::n(d, "turn")).clamp(0.3, 4.0) as f32 * if mk == "blimp" { 0.5 } else if mk == "heli" { 1.1 - 0.5 * heft } else { 0.8 };
             let (vx, vz) = v.fl.vel;
             let speed = (vx * vx + vz * vz).sqrt();
-            let want = if speed > 1.5 && moved > 0.0005 || speed > 3.0 {
+            // One that circles its target keeps its nose on it.
+            let circling = matches!(e.order, faultline_core::Order::Attack { .. }) && def.is_some_and(|d| cat::n(d, "strafe") > 0.0);
+            let want = if circling && aim.is_some() {
+                aim
+            } else if speed > 1.5 && moved > 0.0005 || speed > 3.0 {
                 Some(vx.atan2(vz))
             } else if mk != "blimp" {
                 aim.or_else(|| (e.tac.hold_face != (0, 0)).then(|| (e.tac.hold_face.0 as f32).atan2(e.tac.hold_face.1 as f32)))

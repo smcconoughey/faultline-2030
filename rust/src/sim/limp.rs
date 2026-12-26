@@ -144,7 +144,7 @@ impl Game {
         Some((b.id, ((b.x + dx).clamp(-h, h), (b.z + dz).clamp(-h, h))))
     }
 
-    /// Every third of a second: 4% of their health a second over an airfield.
+    /// Every third of a second: 2.5% of their health a second over an airfield.
     pub(super) fn mend_at_airfields(&mut self) {
         let tick = self.tick;
         let fields: Vec<(usize, i32, i32, i64)> = self
@@ -163,7 +163,7 @@ impl Game {
                 && limit(e).is_some()
                 && fields.iter().any(|f| f.0 == e.owner && distance_sq(f.1, f.2, e.x, e.z) < f.3 * f.3)
             {
-                e.hp = (e.hp + (e.spec.hp * 4 / 300).max(1)).min(e.spec.hp);
+                e.hp = (e.hp + ((e.spec.hp * 25 + 1500) / 3000).max(1)).min(e.spec.hp);
                 if tick % 30 == 0 {
                     mended.push(GameEvent::Healed { id: e.id });
                 }

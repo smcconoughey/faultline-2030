@@ -1760,6 +1760,9 @@ fn press(m: &mut Match, b: &Btn, shift: bool) {
 
 /// Everybody out of whatever is selected.
 fn unload(m: &mut Match) {
+    if crate::ops::can_load(m) {
+        return crate::ops::load(m);
+    }
     // Those with ropes fly to where they are told; asked twice, it is here and now.
     if m.mode != Some(Mode::RopeDown) && crate::ops::can_rope(m) {
         m.mode = Some(Mode::RopeDown);
@@ -2395,7 +2398,8 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     if units.iter().any(|e| g.seats(e) > 0 && !e.tac.raid) {
         let craft = units.iter().filter(|e| g.seats(e) > 0).all(|e| faultline_core::sim::naval::is_naval(e));
         let ropes = units.iter().filter(|e| g.seats(e) > 0).all(|e| cat::def_of(e).is_some_and(|d| cat::n(d, "ropes") > 0.0));
-        let word = if ropes { "Rope down" } else { "Unload" };
+        let load = crate::ops::can_load(m);
+        let word = if load { "Load men" } else if ropes { "Rope down" } else { "Unload" };
         let mut b = Btn::txt(
             "unload",
             word,
@@ -2404,13 +2408,15 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 cls: [if craft { "Landing craft" } else { "Transport" }.to_owned(), keys::hint(Action::Unload)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
                 desc: if craft {
                     "Everyone aboard goes down the ramp onto dry ground within 16 m. Right-click the craft with ground units selected to board them from the beach; send it to a point ashore and it lands them there."
+                } else if load {
+                    "The nearest soldiers with nothing to do within 45 m get in, and the helicopter comes to them. To choose who goes, select them together with the helicopter first."
                 } else if ropes {
-                    "Click where the men go down: it flies there and ropes everyone out. Press twice to let them out right here, even in flight. Over water only SEALs jump, the rest go to the nearest shore. To load it, select soldiers and right-click the helicopter."
+                    "Click where the men go down: it flies there and ropes everyone out. Press twice to let them out right here, even in flight. Over water only SEALs jump, the rest go to the nearest shore. To load it empty, press this button or select soldiers and right-click the helicopter."
                 } else {
                     "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board."
                 }
                 .into(),
-                req: if units.iter().any(|e| g.seats(e) > 0 && !g.occupants(e).is_empty()) { "" } else { "Nobody aboard." }.into(),
+                req: if load || units.iter().any(|e| g.seats(e) > 0 && !g.occupants(e).is_empty()) { "" } else { "Nobody aboard." }.into(),
                 ..Default::default()
             },
             Act::UnloadAll,
