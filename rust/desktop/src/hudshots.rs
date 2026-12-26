@@ -339,8 +339,8 @@ pub fn show(m: &mut Match, k: usize) {
                     let (x, z) = (x as i32 * 1000, z as i32 * 1000);
                     g.command(me, faultline_core::Command::Construct { builders: vec![by], building_id: def.clone(), x, z, rot: 0 }).is_ok()
                 });
-                eprintln!("FL_HUD: {arg} at {spot:?}");
                 if let (Some(spot), Some(id)) = (spot, g.entities.keys().max().copied()) {
+                    eprintln!("FL_HUD: {arg} is {id}, at {spot:?}");
                     g.entities.get_mut(&by).unwrap().order = was;
                     let e = g.entities.get_mut(&id).unwrap();
                     e.construction = None;
@@ -390,6 +390,11 @@ pub fn show(m: &mut Match, k: usize) {
                     m.cam.y = y;
                     let cam = crate::view3d::Camera::orbit(rect, glam::Vec3::new(m.cam.x, y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
                     *MOUSE.lock().unwrap() = cam.project(glam::Vec3::new(m.cam.x, up, m.cam.z));
+                }
+            }
+            "health" => {
+                for e in m.game().entities.values().filter(|e| e.owner == me && cat::role_of(e) == arg) {
+                    eprintln!("FL_HUD: {arg} {} has {} of {}", e.id, e.hp, e.spec.hp);
                 }
             }
             "money" => m.src.game_mut().players[me].credits = n.first().map_or(0, |n| *n as i32),
