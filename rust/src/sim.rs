@@ -397,9 +397,9 @@ impl UnitSpec {
             && self.secondary_range_milli > self.range_milli
             || self.guards_close() && dist_sq < i64::from(self.min_range_milli).pow(2);
         let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
-        // Closing in for the gun is no good against somebody who reaches further.
-        let soft = self.secondary_soft == Some(t.spec.class)
-            && (dist_sq <= i64::from(self.secondary_range_milli).pow(2) || !t.spec.aa || t.spec.range_milli <= self.secondary_range_milli);
+        // Also against soldiers with missiles of their own: closing in and being
+        // done with them costs less than a long exchange.
+        let soft = self.secondary_soft == Some(t.spec.class);
         if !self.second_hits(t) || (main && !beyond && !hard && !soft) {
             return *self;
         }
