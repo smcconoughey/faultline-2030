@@ -4272,7 +4272,8 @@ impl Game {
                                             && !abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["w"]["noflare"]))
                                         {
                                             // They draw off what one launcher fires; a second one gets through.
-                                            if tick >= tj.tac.flare_ready && !flares.iter().any(|f| f.0 == target) {
+                                            // One that breaks off has none left.
+                                            if tick >= tj.tac.flare_ready && !limp::away(tj) && !flares.iter().any(|f| f.0 == target) {
                                                 flares.push((target, entity.id));
                                                 amount = 0;
                                             } else if tick < tj.tac.flare_until && tj.tac.flare_for == entity.id {
