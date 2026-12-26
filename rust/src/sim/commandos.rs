@@ -81,12 +81,15 @@ impl Game {
     /// A person's SEALs hold their fire while no enemy sees them, unless they
     /// are told to attack or somebody has just hit them.
     pub(super) fn lies_low(&self, e: &Entity) -> bool {
-        if !abilities::unit_def(e).is_some_and(|d| tactics::has(&d["quiet"])) {
+        // Hale's patrols are there to look, not to shoot; a computer player's
+        // while they are out on their own.
+        let eyes = abilities::unit_def(e).is_some_and(|d| tactics::has(&d["infil"])) && self.edge_is(e.owner, "eyes").is_some();
+        if !eyes && !abilities::unit_def(e).is_some_and(|d| tactics::has(&d["quiet"])) {
             return false;
         }
         // Aboard it is the helicopter they see, not the man on the bench.
         let e = e.inside.and_then(|c| self.entities.get(&c)).unwrap_or(e);
-        !self.bots.contains_key(&e.owner)
+        (!self.bots.contains_key(&e.owner) || eyes && e.tac.raid)
             && self.tick > e.hit_at + 4 * u64::from(TICKS_PER_SECOND)
             && !self.players.iter().any(|p| p.team != self.players[e.owner].team && self.sees(p.team, e))
     }

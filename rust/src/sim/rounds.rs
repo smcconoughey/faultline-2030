@@ -206,6 +206,10 @@ impl Game {
             }
             let mut struck = false;
             let gun = self.entities.get(&r.by);
+            // Shells and rockets of guns, not grenades and missiles.
+            let shell = r.by != 0
+                && matches!(r.kind, DamageKind::Arty | DamageKind::Rocket | DamageKind::Thermo)
+                && gun.is_none_or(super::edges::fires::is_arty);
             let hits: Vec<(EntityId, i32)> = self
                 .entities
                 .values()
@@ -262,7 +266,8 @@ impl Game {
                 hit_by.insert(id, (r.owner, r.by));
             }
             out.push((r.by, r.target, r.to, struck));
-            if r.fire.0 > 0 {
+            let burns = shell && self.scorch(r.owner, r.to, r.splash);
+            if r.fire.0 > 0 && !burns {
                 self.zones.push(FireZone {
                     x: r.to.0,
                     z: r.to.1,
@@ -270,6 +275,7 @@ impl Game {
                     dps: r.fire.1,
                     until: self.tick + u64::from(r.fire.2) * u64::from(TICKS_PER_SECOND),
                     team: r.team,
+                    scorch: false,
                 });
             }
             self.events.push(GameEvent::RoundLanded {

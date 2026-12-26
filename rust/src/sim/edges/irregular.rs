@@ -322,6 +322,7 @@ impl Game {
             && self.players[t.owner].team != team
             && !airborne(t)
             && !naval::is_naval(t)
+            && !fires::is_dummy(t)
             && abilities::unit_def(t).is_some_and(|d| {
                 let has = |k: &str| tactics::has(&d[k]);
                 !has("fly") && !has("auton") && !has("auto") && (d["role"] != "builder" || self.tick > 10 * TPS)
@@ -505,6 +506,7 @@ impl Game {
                     autoload::halt(e, Order::Idle, None);
                 }
                 e.cooldown = e.cooldown.max(15);
+                e.dodge_at = e.dodge_at.max(tick + TPS);
                 let stays = e.order == Order::Idle && e.inside.is_none() && distance_sq(e.x, e.z, d.at.0, d.at.1) < TEAM * TEAM * 4;
                 if !stays || tick >= d.due {
                     let s = share(e);
@@ -614,7 +616,7 @@ impl Game {
         p.men.retain(|id| self.entities.contains_key(id));
         p.sent.retain(|id| self.entities.contains_key(id));
         let lost = self.players[p.foe].defeated || p.hole.is_some_and(|h| !self.entities.contains_key(&h)) && p.sent.is_empty();
-        if !p.men.is_empty() && !lost || !p.sent.is_empty() && !self.players[p.foe].defeated {
+        if (!p.men.is_empty() || p.hole.is_some()) && !lost || !p.sent.is_empty() && !self.players[p.foe].defeated {
             if self.step_dig(owner, l, &mut p) {
                 self.edges.irregular.plans.insert(owner, p);
                 return;
@@ -669,9 +671,11 @@ impl Game {
     fn dig_site(&mut self, owner: usize, foe: usize) -> Option<(i32, i32)> {
         let team = self.players[owner].team;
         let (hx, hz) = self.bot_home(foe)?;
+        let (ox, oz) = self.bot_home(owner)?;
+        let gap = exact_hypot(ox - hx, oz - hz).max(1.0);
         let mut best: Option<(f64, (i32, i32))> = None;
         for k in (0..32).step_by(2) {
-            for r in [44.0, 54.0] {
+            for r in [52.0, 62.0, 74.0] {
                 let (dx, dz) = ai::DIRS[k];
                 let (x, z) = (((hx + dx * r) * 1000.0) as i32, ((hz + dz * r) * 1000.0) as i32);
                 let luck = self.bot_random() * 10.0;
@@ -685,7 +689,9 @@ impl Game {
                 let guns = near(34_000, &|e| e.kind == EntityKind::Building && e.spec.damage > 0 && self.explored(team, e.x, e.z));
                 let men = near(26_000, &|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && self.sees(team, e));
                 let prey = near(34_000, &|e| e.kind == EntityKind::Building && e.spec.damage <= 0 && e.spec.cost >= 300 && self.explored(team, e.x, e.z));
-                let score = luck + prey.min(4.0) * 3.0 - guns * 12.0 - men * 4.0;
+                // In front of it their army stands.
+                let front = ((ox - hx) * dx + (oz - hz) * dz) / gap;
+                let score = luck + prey.min(4.0) * 3.0 - guns * 12.0 - men * 4.0 - (r - 52.0) * 0.2 - (front - 0.4).max(0.0) * 40.0;
                 if best.is_none_or(|b| score > b.0) {
                     best = Some((score, (x, z)));
                 }
@@ -706,7 +712,6 @@ impl Game {
             let mine = self.edges.irregular.holes.iter().rev().find(|h| near(self, h, p.at, 25_000) && self.entities[h].owner == owner).copied();
             if mine.is_some() {
                 (p.hole, p.since) = (mine, tick);
-                p.sent.extend(std::mem::take(&mut p.men));
                 return true;
             }
             if let Some((x, z)) = p.via {
@@ -728,7 +733,7 @@ impl Game {
             return waited < 150 * TPS;
         };
         let open = self.entities.contains_key(&hole);
-        let calm = self.bots.get(&owner).is_some_and(|b| tick as f64 / TPS as f64 - b.danger_at > 12.0);
+        let calm = self.bots.get(&owner).is_some_and(|b| tick as f64 / TPS as f64 - b.danger_at > 6.0);
         let most = [5, 8, 16, 22][l];
         if open && calm && p.sent.len() < most && tick % (3 * TPS) < 15 {
             // Two thirds of who is at home, those who fit down there.
@@ -751,7 +756,7 @@ impl Game {
         let coming = p.sent.len() - out.len();
         let ready = coming == 0 || out.len() >= most / 2 || waited > 45 * TPS;
         if ready && out.len() > 1 || !open {
-            let ids: Vec<EntityId> = out.iter().copied().filter(|id| self.entities[id].order == Order::Idle).collect();
+            let ids: Vec<EntityId> = out.iter().chain(&p.men).copied().filter(|id| self.entities[id].order == Order::Idle).collect();
             let from = out.first().map_or(p.at, |id| (self.entities[id].x, self.entities[id].z));
             let prey = self
                 .entities
@@ -764,8 +769,8 @@ impl Game {
                 self.command(owner, Command::AttackMove { ids, x, z }).ok();
             }
         }
-        // Nobody left to send, and nobody out there.
-        !p.sent.is_empty() && (open || !out.is_empty())
+        // Nobody came, or nobody is left.
+        if open { !p.sent.is_empty() || waited < 60 * TPS } else { !out.is_empty() }
     }
 }
 
