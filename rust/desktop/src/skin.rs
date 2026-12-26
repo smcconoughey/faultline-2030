@@ -718,8 +718,15 @@ impl Skin {
             }
             let c = if b.off { theme::mix(theme::dim(), Color32::BLACK, 0.12) } else if b.own { theme::gold() } else { theme::tx() };
             let top = self.name(p, inner, &b.label, c);
+            let mut under = inner.right_top() + sunk;
             if let Some(t) = price {
-                strike(self.tag(p, inner.right_top() + sunk, true, &theme::fit_line(t, inner.width() * 0.6, &ctx)));
+                let r = self.tag(p, under, true, &theme::fit_line(t, inner.width() * 0.6, &ctx));
+                strike(r);
+                under.y = r.bottom() + 1.0;
+            }
+            // How many come for that price.
+            if let (Some(n), crate::hud::Act::Train(..)) = (&b.sub, &b.act) {
+                self.tag(p, under, true, &txt(n, font(W::Heavy, 13.0), Color32::WHITE));
             }
             let mut y = inner.top();
             if let Some(key) = &b.key {

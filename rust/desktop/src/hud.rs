@@ -3005,7 +3005,7 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             }
         }
         // Comes in twos.
-        if let Some(n) = &b.sub {
+        if let (Some(n), Act::Train(..)) = (&b.sub, &b.act) {
             let nt = txt(n, font(W::Heavy, 13.0), Color32::WHITE);
             let nr = Rect::from_min_size(pos2(r.right() - 20.0, r.top() + 20.0), Vec2::new(17.0, 17.0));
             p.rect_filled(nr, 4.0, hexa(0x000000c0));
