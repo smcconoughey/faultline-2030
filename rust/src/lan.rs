@@ -3844,6 +3844,7 @@ fn command_value(c: &Command) -> Value {
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
         Command::UnloadAt { ids, x, z } => json!({"k":"unload-at","ids":ids,"x":x,"z":z}),
         Command::AutoTroops { ids, on } => json!({"k":"auto-troops","ids":ids,"on":on}),
+        Command::Lock { ids, on } => json!({"k":"lock","ids":ids,"on":on}),
         Command::Edge { ids, at, target, on } => json!({"k":"edge","ids":ids,"at":at,"target":target,"on":on}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
@@ -4052,6 +4053,10 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         "convert" => Command::Convert {
             ids: ids()??,
             person: u32_value(&v["person"])?,
+        },
+        "lock" => Command::Lock {
+            ids: ids()??,
+            on: v["on"].as_bool()?,
         },
         "auto-troops" => Command::AutoTroops {
             ids: ids()??,
@@ -4270,6 +4275,7 @@ mod tests {
             },
             Command::UnloadAt { ids: vec![12, 13], x: 5, z: -6 },
             Command::AutoTroops { ids: vec![12, 13], on: true },
+            Command::Lock { ids: vec![12, 13], on: true },
             Command::Edge { ids: vec![12, 13], at: Some((5, -6)), target: None, on: true },
             Command::Edge { ids: vec![14], at: None, target: Some(9), on: false },
             Command::Unload {

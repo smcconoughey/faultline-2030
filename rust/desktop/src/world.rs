@@ -3461,9 +3461,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 m.world.drag = None;
                 if r.width() > 4.0 || r.height() > 4.0 {
+                    let locked = |id: EntityId| g.entities.get(&id).is_some_and(|e| e.tac.lock);
                     let mut inside: Vec<EntityId> = marks
                         .iter()
-                        .filter(|mk| mk.owner == me && mk.kind == EntityKind::Unit && r.contains(mk.at))
+                        .filter(|mk| mk.owner == me && mk.kind == EntityKind::Unit && r.contains(mk.at) && !locked(mk.id))
                         .map(|mk| mk.id)
                         .collect();
                     // Builders, haulers and other support stay out of a box
@@ -3477,7 +3478,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         inside = army;
                     }
                     let list = if inside.is_empty() {
-                        marks.iter().filter(|mk| mk.owner == me && r.contains(mk.at)).map(|mk| mk.id).take(1).collect()
+                        marks.iter().filter(|mk| mk.owner == me && r.contains(mk.at) && !locked(mk.id)).map(|mk| mk.id).take(1).collect()
                     } else {
                         inside
                     };
@@ -3596,7 +3597,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let same: Vec<EntityId> = marks
                     .iter()
                     .filter(|mk| mine_pick(mk) && rect.contains(mk.at))
-                    .filter(|mk| g.entities[&mk.id].catalog_id.as_deref() == Some(def_id.as_str()))
+                    .filter(|mk| g.entities[&mk.id].catalog_id.as_deref() == Some(def_id.as_str()) && g.entities[&mk.id].tac.lock == e.tac.lock)
                     .map(|mk| mk.id)
                     .collect();
                 if shift {

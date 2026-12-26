@@ -564,7 +564,7 @@ impl Game {
             }
             let emptied = e.fired_at.is_some_and(|f| f + 1 >= tick) && e.tac.salvo == 0 && e.cooldown > 0;
             // Told to stop or to guard a place, it stays there.
-            let held = e.tac.stay || matches!(e.resume, Some(Order::Guard { .. })) || !matches!(e.order, Order::Attack { .. } | Order::FireAt { .. });
+            let held = e.tac.stay || e.tac.lock || matches!(e.resume, Some(Order::Guard { .. })) || !matches!(e.order, Order::Attack { .. } | Order::FireAt { .. });
             if emptied && !held && e.inside.is_none() && e.emp_ticks == 0 {
                 self.shell_away(id);
             }

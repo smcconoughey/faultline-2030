@@ -424,8 +424,9 @@ impl Game {
             // Sent somewhere on purpose a moment ago: not pulled into a
             // trench that was already there, but free to fill one its own
             // group lays out where it was sent (or to dig in itself).
-            let ordered_at = e.dig.out_until.saturating_sub(OUT_SECS * TPS);
-            let recalled = tick < e.dig.out_until;
+            // Locked units dig in on the spot too, but go to no older trench.
+            let ordered_at = if e.tac.lock { e.tac.told } else { e.dig.out_until.saturating_sub(OUT_SECS * TPS) };
+            let recalled = e.tac.lock || tick < e.dig.out_until;
             let mut best: Option<(i64, (i32, i32))> = None;
             for t in self
                 .trenches

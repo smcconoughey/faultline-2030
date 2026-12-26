@@ -853,6 +853,11 @@ enum Act {
     Folder(PathBuf),
 }
 
+/// About to start again as the new build.
+pub fn closing() -> bool {
+    matches!(st().phase, Phase::Closing)
+}
+
 /// Every frame, before the screens: the Updates box, the restart after an
 /// install and the "updated" notice. Drawn above everything else.
 pub fn overlay(ctx: &egui::Context, in_match: bool) {
