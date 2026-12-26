@@ -124,6 +124,11 @@ fn main() -> eframe::Result {
             .with_inner_size([1600.0, 900.0])
             .with_min_inner_size([1100.0, 680.0]),
         wgpu_options,
+        // The standard menu closes the game on Cmd+Q before it hears of it.
+        #[cfg(target_os = "macos")]
+        event_loop_builder: Some(Box::new(|b| {
+            winit::platform::macos::EventLoopBuilderExtMacOS::with_default_menu(b, false);
+        })),
         ..Default::default()
     };
     audio::init(prefs::get().levels());
@@ -535,6 +540,7 @@ impl Match {
                     _ if why.is_some() => why.unwrap_or_default(),
                     faultline_core::GameError::InsufficientCredits => "Not enough cash.".to_owned(),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
+                    faultline_core::GameError::OutOfReach => "None of your guns reaches that spot.".to_owned(),
                     faultline_core::GameError::InvalidBuilding => "You can't build there.".to_owned(),
                     faultline_core::GameError::InvalidCommand if afloat => "No beach close enough to land on.".to_owned(),
                     faultline_core::GameError::InvalidCommand if queueing => {
@@ -2144,6 +2150,11 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         hudshots::mouse(raw);
     }
+    /// On macOS a quit from the Dock ends the program right after this.
+    fn on_exit(&mut self) {
+        let _ = saves::flush();
+        prefs::clean_exit();
+    }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // A match without a picture is no use to anybody either.
         let blank = view3d::BLANK.load(std::sync::atomic::Ordering::Relaxed) > 30;
@@ -2181,6 +2192,30 @@ impl App {
         self.note = Some(("The match was closed by an error", format!("{go_on}: open Load game to go on. The details are in crash.txt, beside your saved games.")));
     }
 
+    /// Cmd+Q or the close button in the middle of a match asks first.
+    fn ask_to_close(&mut self, ctx: &egui::Context) {
+        let key = cfg!(target_os = "macos") && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q));
+        let close = ctx.input(|i| i.viewport().close_requested());
+        if !key && !close {
+            return;
+        }
+        let live = self.screen == Screen::Match && !tour::on() && !update::closing();
+        match self.m.as_mut().filter(|m| live && m.ended.is_none() && m.replay.is_none()) {
+            Some(m) => {
+                if close {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                }
+                if m.overlay != Overlay::Leave {
+                    m.hud.closing = m.overlay == Overlay::None;
+                    m.leaving = Some(true);
+                    m.overlay = Overlay::Leave;
+                }
+            }
+            None if key => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            None => {}
+        }
+    }
+
     fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
@@ -2188,6 +2223,7 @@ impl App {
         soundtrack::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
         voice::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
         let screen = ctx.content_rect();
+        self.ask_to_close(&ctx);
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {

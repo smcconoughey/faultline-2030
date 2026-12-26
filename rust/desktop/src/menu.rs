@@ -1091,13 +1091,13 @@ fn general_cards(ui: &mut egui::Ui, p: &egui::Painter, art: &mut Art, area: Rect
         if let Some(gap) = &gap {
             job.append(gap, 0.0, egui::TextFormat { font_id: font(W::Semi, 12.0), color: theme::TX, ..Default::default() });
         }
-        if all {
+        if all || edge.is_none() {
             let desc = g.map_or("", |g| cat::s(g, "desc"));
             let desc = if gap.is_some() { format!("\n{desc}") } else { desc.to_owned() };
             job.append(&desc, 0.0, egui::TextFormat { font_id: font(W::Regular, 12.0), color: theme::DIM, ..Default::default() });
         }
         job.wrap.max_width = w - 20.0;
-        job.wrap.max_rows = if all { 9 } else { 6 };
+        job.wrap.max_rows = if all { 10 } else { 8 };
         ctx.fonts_mut(|f| f.layout_job(job))
     };
     let height = |all: bool| gens.iter().map(|id| perk(id, all).size().y).fold(0.0, f32::max);
@@ -2589,7 +2589,7 @@ pub fn match_overlays(
                 Some(saves::Leave::Drop) => if exit { MatchAct::Exit } else { MatchAct::Quit },
                 Some(saves::Leave::Stay) => {
                     m.leaving = None;
-                    m.overlay = Overlay::Pause;
+                    m.overlay = if std::mem::take(&mut m.hud.closing) { Overlay::None } else { Overlay::Pause };
                     MatchAct::None
                 }
                 None => MatchAct::None,
@@ -2640,6 +2640,7 @@ pub fn match_overlays(
             }
             if savable && !saves::fresh(m) && matches!(act, MatchAct::Quit | MatchAct::Exit) {
                 m.leaving = Some(matches!(act, MatchAct::Exit));
+                m.hud.closing = false;
                 m.overlay = Overlay::Leave;
                 act = MatchAct::None;
             }

@@ -205,6 +205,9 @@ pub struct Tactics {
     pub told: u64,
     #[serde(default)]
     pub stay: bool,
+    /// Locked where it stands: see `lock.rs`.
+    #[serde(default)]
+    pub lock: bool,
     /// Badly hit and on its way to be repaired: see `limp.rs`.
     #[serde(default)]
     pub limp: Option<super::limp::Limp>,

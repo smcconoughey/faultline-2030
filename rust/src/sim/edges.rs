@@ -32,6 +32,12 @@ pub struct Edge {
     pub target: Option<EntityId>,
     #[serde(default)]
     pub at: Option<(i32, i32)>,
+    /// A gun digging in.
+    #[serde(default)]
+    pub pit: fires::Pit,
+    /// Only looks like a launcher.
+    #[serde(default)]
+    pub dummy: bool,
 }
 
 /// The same for the whole match.

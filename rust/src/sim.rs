@@ -49,6 +49,7 @@ mod scrap;
 mod tow;
 mod weapons;
 mod leash;
+mod lock;
 mod shift;
 pub mod autoload;
 pub mod edges;
@@ -1178,6 +1179,8 @@ pub enum Command {
     UnloadAt { ids: Vec<EntityId>, x: i32, z: i32 },
     /// Carriers that load idle soldiers and set them down under fire by themselves.
     AutoTroops { ids: Vec<EntityId>, on: bool },
+    /// Hold these units where they are, or let them go again (`lock.rs`).
+    Lock { ids: Vec<EntityId>, on: bool },
     /// What only these units' general can do (`edges.rs`): at a place, against
     /// a target, or switched on and off, whichever the ability wants.
     Edge {
@@ -1374,6 +1377,8 @@ pub enum GameError {
     InvalidUnit,
     InvalidMapTerrain,
     PowerUnavailable,
+    /// None of the player's guns reaches the spot.
+    OutOfReach,
 }
 
 /// Mulberry32, with exactly specified wrapping semantics.
@@ -2414,6 +2419,7 @@ impl Game {
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::UnloadAt { ids, x, z } => self.unload_at(owner, &ids, x, z),
             Command::AutoTroops { ids, on } => self.auto_troops(owner, &ids, on),
+            Command::Lock { ids, on } => self.order_lock(owner, &ids, on),
             Command::Edge { ids, at, target, on } => self.order_edge(owner, &ids, at, target, on),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
@@ -2481,6 +2487,7 @@ impl Game {
                     | Command::Unload { .. }
                     | Command::UnloadAt { .. }
                     | Command::AutoTroops { .. }
+                    | Command::Lock { .. }
                     | Command::Edge { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
@@ -3271,7 +3278,7 @@ impl Game {
             let (cx, cz, reach, leash, resume) = match e.order {
                 Order::Idle if e.inside.is_some() => (e.x, e.z, range, None, Order::Idle),
                 // Manning a trench: fire from it, don't leave it to chase.
-                Order::Idle if e.dig.trench.is_some() => (e.x, e.z, range, None, Order::Idle),
+                Order::Idle if e.dig.trench.is_some() || e.tac.lock => (e.x, e.z, range, None, Order::Idle),
                 Order::AttackMove { x, z } => (
                     e.x,
                     e.z,
@@ -3343,7 +3350,7 @@ impl Game {
                 // its (height-stretched) range and over the crest; units
                 // that can move prefer targets they can already hit.
                 let clear = elevation::clear_shot(terrain, e, t);
-                if e.inside.is_some()
+                if (e.inside.is_some() || lock::fixed(e))
                     && (!clear || dd > elevation::range_vs(terrain, e, t, range))
                 {
                     continue;
@@ -3360,7 +3367,7 @@ impl Game {
                 // is already shooting at us (`thr` in sim.js acquire).
                 let threat = t.spec.damage > 0
                     && t.spec.can_hit(e);
-                if abilities::unit_def(t).is_some_and(|d| json_truthy(&d["bait"])) {
+                if abilities::unit_def(t).is_some_and(|d| json_truthy(&d["bait"])) || edges::fires::is_dummy(t) {
                     score *= 0.5;
                 } else if t.kind == EntityKind::Building {
                     score *= if t.spec.damage <= 0 { 2.2 } else if threat { 1.0 } else { 1.5 };
@@ -3391,6 +3398,7 @@ impl Game {
                     && (!elevation::across_cliff(terrain, e, t, range * link)
                         || (!matches!(e.order, Order::Move { .. })
                             && e.dig.trench.is_none()
+                            && !lock::fixed(e)
                             && over_the_edge(terrain, blocked, e, t, range * link, elevation::STEP_UP).is_some_and(|v| v.1)))
                 {
                     best = Some((score, t.id));
@@ -3421,6 +3429,7 @@ impl Game {
                 || self.players[src.owner].team == team
                 || aircraft::is_fixed_wing(t)
                 || limp::away(t)
+                || lock::fixed(t)
                 || abilities::unit_def(t).is_some_and(|d| {
                     d["role"].as_str().is_some_and(|r| !r.is_empty()) || json_truthy(&d["auton"])
                 })
@@ -3548,7 +3557,7 @@ impl Game {
         let have: usize = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !edges::fires::is_dummy(e))
             .map(|e| {
                 usize::from(e.kind == EntityKind::Unit && e.catalog_id.as_deref() == Some(id))
                     + e.production.iter().filter(|p| p.unit_id == id).count()
@@ -4229,6 +4238,13 @@ impl Game {
                             entity.path_target = None;
                             continue;
                         }
+                        if entity.tac.lock
+                            && entity.resume == Some(Order::Idle)
+                            && (dx * dx + dz * dz > range * range || !elevation::clear_shot(terrain, entity, other))
+                        {
+                            autoload::halt(entity, Order::Idle, None);
+                            continue;
+                        }
                         if let Some(Order::Move { x: mx, z: mz }) =
                             entity.resume.clone().filter(|_| entity.tac.on_move)
                         {
@@ -4508,6 +4524,7 @@ impl Game {
                                                 dps: weapon.fire.1,
                                                 until: tick + u64::from(weapon.fire.2) * u64::from(TICKS_PER_SECOND),
                                                 team: self.players[entity.owner].team,
+                                                scorch: false,
                                             });
                                         }
                                         if weapon.burn_ticks > 0
@@ -5048,6 +5065,7 @@ impl Game {
         }
         let fired_on: Vec<(EntityId, EntityId)> = hit_by.iter().map(|(&id, &(_, by))| (id, by)).collect();
         for (id, amount) in damage {
+            let amount = self.entities.get(&id).map_or(amount, |t| (i64::from(amount) * self.in_pit(t) / 1000) as i32);
             let src = hit_by
                 .get(&id)
                 .and_then(|&(_, by)| self.entities.get(&by))
@@ -5207,7 +5225,8 @@ impl Game {
             i += 1;
             let fallout = self.entities.get(&id).map(|e| self.fallout(e));
             if let Some(entity) = self.entities.remove(&id) {
-                if let Some(&(killer, shooter)) = hit_by.get(&id) {
+                let dummy = edges::fires::is_dummy(&entity);
+                if let Some(&(killer, shooter)) = hit_by.get(&id).filter(|_| !dummy) {
                     if self.players[killer].team != self.players[entity.owner].team {
                         self.refund_loss(&entity);
                         self.credit_kill(shooter, &entity);
@@ -5239,10 +5258,13 @@ impl Game {
                     id,
                     owner: entity.owner,
                     building: entity.kind == EntityKind::Building,
-                    catalog_id: entity.catalog_id.clone(),
+                    catalog_id: entity.catalog_id.clone().filter(|_| !dummy),
                     by: hit_by.get(&id).copied(),
                     at: (entity.x, entity.z),
                 });
+                if dummy {
+                    continue;
+                }
                 self.on_death(&entity);
                 self.airship_down(&entity);
                 self.leave_wreck(&entity, hit_by.get(&id).map(|h| h.1));
@@ -5544,6 +5566,7 @@ impl Game {
                 mix_text(&mut h, &format!("{:?}", e.tac.covert));
             }
             mix(&mut h, e.tac.spy_ready);
+            mix(&mut h, u64::from(e.tac.lock));
             for v in [
                 u64::from(e.kills),
                 e.slow_until,
@@ -5924,6 +5947,9 @@ fn move_unit(
     terrain: Option<&crate::terrain::TerrainMap>,
     snapshot: &BuildingGrid,
 ) {
+    if edges::fires::stays(entity) {
+        return;
+    }
     let Some(terrain) = terrain else {
         entity.path_retry = 0;
         entity.grade_milli = 0;

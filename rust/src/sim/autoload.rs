@@ -179,6 +179,7 @@ impl Game {
             Command::Unload { carrier, .. } => aboard(carrier).chain([(*carrier, false)]).collect(),
             Command::UnloadAt { ids, .. } => ids.iter().flat_map(aboard).chain(ids.iter().map(|&id| (id, false))).collect(),
             Command::Stop { ids } => ids.iter().map(|&id| (id, true)).collect(),
+            Command::Lock { ids, on } => ids.iter().map(|&id| (id, *on)).collect(),
             _ => cmd.replaces_queue_of().iter().map(|&id| (id, false)).collect(),
         }
     }
@@ -203,7 +204,7 @@ impl Game {
                 }
             }
         }
-        let ids: Vec<EntityId> = self.entities.values().filter(|e| e.hp > 0 && is_on(e) && !self.bots.contains_key(&e.owner)).map(|e| e.id).collect();
+        let ids: Vec<EntityId> = self.entities.values().filter(|e| e.hp > 0 && is_on(e) && !e.tac.lock && !self.bots.contains_key(&e.owner)).map(|e| e.id).collect();
         for id in ids {
             let e = self.entities.get_mut(&id).expect("live");
             let Some(mut a) = e.tac.auto.take() else { continue };
@@ -353,6 +354,7 @@ impl Game {
             && t.covert.recruit.is_none()
             && !t.covert.disguised
             && !t.stay
+            && !t.lock
             && (t.told == 0 || tick > t.told + 8 * TPS)
             && tick > m.still_since + 2 * TPS
             && (m.hit_at == 0 || tick > m.hit_at + QUIET)
@@ -464,7 +466,7 @@ impl Game {
     }
 
     /// Switched off: whatever it was doing for its men ends here.
-    fn let_go(&mut self, id: EntityId) {
+    pub(super) fn let_go(&mut self, id: EntityId) {
         let Some(mut a) = self.entities.get_mut(&id).and_then(|e| e.tac.auto.take()) else { return };
         self.call_back(id, &mut a);
         let Some(e) = self.entities.get_mut(&id) else { return };

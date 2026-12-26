@@ -604,18 +604,31 @@ pub enum Leave {
 pub fn leave_box(ui: &mut egui::Ui, screen: Rect, m: &Match) -> Option<Leave> {
     let p = ui.painter().clone();
     p.rect_filled(screen, 0.0, hexa(0x05080bd9));
-    let r = Rect::from_center_size(screen.center(), Vec2::new(460.0, 330.0));
+    let (savable, exit) = (can_save(m), m.leaving == Some(true));
+    let r = Rect::from_center_size(screen.center(), Vec2::new(460.0, if savable { 330.0 } else { 268.0 }));
     p.rect_filled(r, 0.0, theme::PAN);
     theme::ring(&p, r, 0.0, 1.0, theme::ACC);
-    txt("Leave the match", font(W::Heavy, 22.0), theme::TX).spaced(0.14).upper().paint(&p, pos2(r.center().x, r.top() + 24.0), Align2::CENTER_TOP);
-    let what = if m.spectate {
+    txt(if exit { "Close the game" } else { "Leave the match" }, font(W::Heavy, 22.0), theme::TX).spaced(0.14).upper().paint(&p, pos2(r.center().x, r.top() + 24.0), Align2::CENTER_TOP);
+    let what = if savable && fresh(m) {
+        "The match is saved."
+    } else if m.camp.is_some() {
+        NO_MISSIONS
+    } else if m.spectate {
         "The match has progress that is not saved."
+    } else if !savable {
+        "Leaving now counts as a loss."
     } else {
         "Leaving without saving counts as a loss."
     };
     txt(what, font(W::Regular, 13.0), theme::DIM).paint(&p, pos2(r.center().x, r.top() + 64.0), Align2::CENTER_TOP);
     let mut out = None;
-    for (i, (label, l)) in [("Save and leave", Leave::Save), ("Leave without saving", Leave::Drop), ("Stay", Leave::Stay)].into_iter().enumerate() {
+    let drop = match (savable && !fresh(m), exit) {
+        (true, _) => "Leave without saving",
+        (_, true) => "Close",
+        _ => "Leave",
+    };
+    let all = [("Save and leave", Leave::Save), (drop, Leave::Drop), ("Stay", Leave::Stay)];
+    for (i, (label, l)) in all.into_iter().skip(usize::from(!savable)).enumerate() {
         let b = Rect::from_min_size(pos2(r.center().x - 160.0, r.top() + 104.0 + i as f32 * 62.0), Vec2::new(320.0, 48.0));
         if theme::big_button(ui, b, label, i == 0) {
             out = Some(l);

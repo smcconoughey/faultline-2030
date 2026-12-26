@@ -968,7 +968,7 @@ impl Game {
         let mine: Vec<Seen> = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !super::edges::fires::is_dummy(e))
             .filter_map(Seen::new)
             .collect();
         a.stance.retain(|id, _| self.entities.contains_key(id));
@@ -3418,6 +3418,7 @@ const DAMAGE_POWERS: &[&str] = &[
     "hwasong",
     "hwasongsalvo",
     "kn25salvo",
+    "tot",
 ];
 
 /// Powers that put troops down at the target.
@@ -3620,7 +3621,8 @@ impl Game {
             let id = s.id.as_str();
             // Bombs, landings and the scan come when the wave goes up the ramp.
             // Nobody loses a whole army to one bomb in the opening.
-            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < Phase::Real {
+            let from = if id == "tot" { Phase::Small } else { Phase::Real };
+            if DAMAGE_POWERS.contains(&id) && super::threat::phase(self.players[owner].bot.unwrap_or(0), t) < from {
                 continue;
             }
             if a.crest.is_some() && a.stage.is_some() && alert.is_none() && (id == "recon" || DAMAGE_POWERS.contains(&id) || LANDINGS.contains(&id)) {
@@ -3688,6 +3690,8 @@ impl Game {
                     a.chain = Some((p.0, p.1, t + 10.0));
                     a.power_at = t + 2.5;
                 }
+            } else if id == "tot" {
+                at = self.bot_tot(owner, enemies);
             } else if id == "heist" {
                 at = self
                     .entities
