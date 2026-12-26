@@ -8,7 +8,8 @@
 
 use crate::audio::{self, Loop, Sfx, Steer};
 use crate::{cat, looks, Match};
-use faultline_core::{Entity, EntityId, EntityKind, TICKS_PER_SECOND};
+use faultline_core::sim::raid::{Raid, Stage};
+use faultline_core::{Entity, EntityId, EntityKind, UnitSpec, TICKS_PER_SECOND};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -222,6 +223,20 @@ pub fn tick(m: &Match) {
         }
     }
 
+    if !m.paused {
+        for r in &g.raids {
+            let ours = m.sees_all() || g.players[r.owner].team == team;
+            for (kind, x, z, v) in still_out(r, g.tick) {
+                // On the way in whoever sees the place hears them; the way back is ours to know.
+                if ours || r.stage == Stage::Called && (!g.fog || g.vision.visible(team, r.at.0, r.at.1)) {
+                    if let Some((near, pan, far)) = hear(x, z, if kind == Loop::Chinook { FAR } else { 0.9 }) {
+                        sums[kind as usize].add(near * v, pan, far, 1.03);
+                    }
+                }
+            }
+        }
+    }
+
     let mut firing = false;
     if !m.paused {
         if let Ok(mut l) = BURSTS.lock() {
@@ -270,6 +285,37 @@ pub fn tick(m: &Match) {
     if !m.paused && m.map_id == "sanfrancisco" {
         foghorn(m, &mut st, now, reach);
     }
+}
+
+/// Seconds between the call for a raid and its helicopters on the map, and
+/// how long before the Chinook is back it can be heard.
+const OUTBOUND: f32 = 3.0;
+const INBOUND: f32 = 7.0;
+
+/// A raid's helicopters that have yet to cross the edge of the map: the sound
+/// of each, where it would be by now, and how much of it is there already.
+fn still_out(r: &Raid, tick: u64) -> Vec<(Loop, f32, f32, f32)> {
+    let (dx, dz) = ((r.edge.0 - r.at.0) as f32 / 1000.0, (r.edge.1 - r.at.1) as f32 / 1000.0);
+    let way = dx.hypot(dz).max(1.0);
+    let speed = UnitSpec::from_catalog("c_mh47g").map_or(19.0, |s| s.speed_milli as f32 / 1000.0);
+    let secs = |t: u64| t as f32 / TICKS_PER_SECOND as f32;
+    // Seconds until it is there, and since it was first heard.
+    let (left, whole) = match (r.stage, r.pickup) {
+        (Stage::Called, _) => (OUTBOUND - secs(tick - r.called), OUTBOUND),
+        (Stage::Ground, Some(p)) if r.chinook.is_none() => (secs(p.saturating_sub(tick)) - way / speed, INBOUND),
+        _ => return Vec::new(),
+    };
+    if !(0.0..whole).contains(&left) {
+        return Vec::new();
+    }
+    let out = 1.0 + left * speed / way;
+    let (x, z) = (r.at.0 as f32 / 1000.0 + dx * out, r.at.1 as f32 / 1000.0 + dz * out);
+    let mut all = vec![(Loop::Chinook, x, z, 1.0 - left / whole)];
+    if r.stage == Stage::Called {
+        let (sx, sz) = (-dz / way * 7.0, dx / way * 7.0);
+        all.extend([-1.0, 1.0].map(|k| (Loop::LittleBird, x + sx * k, z + sz * k, 1.0 - left / whole)));
+    }
+    all
 }
 
 /// A charge beeps slowly at first, then quicker and quicker.
