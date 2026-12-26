@@ -2589,7 +2589,7 @@ pub fn match_overlays(
                 Some(saves::Leave::Drop) => if exit { MatchAct::Exit } else { MatchAct::Quit },
                 Some(saves::Leave::Stay) => {
                     m.leaving = None;
-                    m.overlay = Overlay::Pause;
+                    m.overlay = if std::mem::take(&mut m.hud.closing) { Overlay::None } else { Overlay::Pause };
                     MatchAct::None
                 }
                 None => MatchAct::None,
@@ -2640,6 +2640,7 @@ pub fn match_overlays(
             }
             if savable && !saves::fresh(m) && matches!(act, MatchAct::Quit | MatchAct::Exit) {
                 m.leaving = Some(matches!(act, MatchAct::Exit));
+                m.hud.closing = false;
                 m.overlay = Overlay::Leave;
                 act = MatchAct::None;
             }

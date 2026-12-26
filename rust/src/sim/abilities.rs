@@ -341,6 +341,7 @@ impl Game {
         for e in self.entities.values() {
             if e.kind != EntityKind::Unit
                 || e.inside.is_some()
+                || e.tac.lock
                 || e.parked
                 || e.emp_ticks > 0
                 || e.hp <= 0

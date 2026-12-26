@@ -49,6 +49,7 @@ mod scrap;
 mod tow;
 mod weapons;
 mod leash;
+mod lock;
 mod shift;
 pub mod autoload;
 pub mod edges;
@@ -1178,6 +1179,8 @@ pub enum Command {
     UnloadAt { ids: Vec<EntityId>, x: i32, z: i32 },
     /// Carriers that load idle soldiers and set them down under fire by themselves.
     AutoTroops { ids: Vec<EntityId>, on: bool },
+    /// Hold these units where they are, or let them go again (`lock.rs`).
+    Lock { ids: Vec<EntityId>, on: bool },
     /// What only these units' general can do (`edges.rs`): at a place, against
     /// a target, or switched on and off, whichever the ability wants.
     Edge {
@@ -2414,6 +2417,7 @@ impl Game {
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::UnloadAt { ids, x, z } => self.unload_at(owner, &ids, x, z),
             Command::AutoTroops { ids, on } => self.auto_troops(owner, &ids, on),
+            Command::Lock { ids, on } => self.order_lock(owner, &ids, on),
             Command::Edge { ids, at, target, on } => self.order_edge(owner, &ids, at, target, on),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
@@ -2481,6 +2485,7 @@ impl Game {
                     | Command::Unload { .. }
                     | Command::UnloadAt { .. }
                     | Command::AutoTroops { .. }
+                    | Command::Lock { .. }
                     | Command::Edge { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
@@ -3271,7 +3276,7 @@ impl Game {
             let (cx, cz, reach, leash, resume) = match e.order {
                 Order::Idle if e.inside.is_some() => (e.x, e.z, range, None, Order::Idle),
                 // Manning a trench: fire from it, don't leave it to chase.
-                Order::Idle if e.dig.trench.is_some() => (e.x, e.z, range, None, Order::Idle),
+                Order::Idle if e.dig.trench.is_some() || e.tac.lock => (e.x, e.z, range, None, Order::Idle),
                 Order::AttackMove { x, z } => (
                     e.x,
                     e.z,
@@ -3343,7 +3348,7 @@ impl Game {
                 // its (height-stretched) range and over the crest; units
                 // that can move prefer targets they can already hit.
                 let clear = elevation::clear_shot(terrain, e, t);
-                if e.inside.is_some()
+                if (e.inside.is_some() || lock::fixed(e))
                     && (!clear || dd > elevation::range_vs(terrain, e, t, range))
                 {
                     continue;
@@ -3391,6 +3396,7 @@ impl Game {
                     && (!elevation::across_cliff(terrain, e, t, range * link)
                         || (!matches!(e.order, Order::Move { .. })
                             && e.dig.trench.is_none()
+                            && !lock::fixed(e)
                             && over_the_edge(terrain, blocked, e, t, range * link, elevation::STEP_UP).is_some_and(|v| v.1)))
                 {
                     best = Some((score, t.id));
@@ -3421,6 +3427,7 @@ impl Game {
                 || self.players[src.owner].team == team
                 || aircraft::is_fixed_wing(t)
                 || limp::away(t)
+                || lock::fixed(t)
                 || abilities::unit_def(t).is_some_and(|d| {
                     d["role"].as_str().is_some_and(|r| !r.is_empty()) || json_truthy(&d["auton"])
                 })
@@ -4227,6 +4234,13 @@ impl Game {
                             entity.leash = None;
                             entity.path.clear();
                             entity.path_target = None;
+                            continue;
+                        }
+                        if entity.tac.lock
+                            && entity.resume == Some(Order::Idle)
+                            && (dx * dx + dz * dz > range * range || !elevation::clear_shot(terrain, entity, other))
+                        {
+                            autoload::halt(entity, Order::Idle, None);
                             continue;
                         }
                         if let Some(Order::Move { x: mx, z: mz }) =
@@ -5550,6 +5564,7 @@ impl Game {
                 mix_text(&mut h, &format!("{:?}", e.tac.covert));
             }
             mix(&mut h, e.tac.spy_ready);
+            mix(&mut h, u64::from(e.tac.lock));
             for v in [
                 u64::from(e.kills),
                 e.slow_until,
