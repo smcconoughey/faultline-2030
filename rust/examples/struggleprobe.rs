@@ -203,7 +203,7 @@ impl Human {
                     best = Some((s, id));
                 }
             }
-            if let Some((_, id)) = best.filter(|_| army.len() < 34) {
+            if let Some((_, id)) = best.filter(|_| army.len() < if self.next == f64::MAX { 60 } else { 34 }) {
                 g.command(me, Command::Train { building: b.id, unit_id: id.into() }).ok();
             }
         }
@@ -559,7 +559,7 @@ fn main() {
             for (i, h) in &mut humans {
                 h.play(&mut g, *i);
                 if h.next == f64::MAX && g.tick > 7200 && g.tick % 30 == 0 {
-                    g.players[*i].credits += 40;
+                    g.players[*i].credits += 120;
                 }
             }
         }
