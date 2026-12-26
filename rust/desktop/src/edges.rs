@@ -686,30 +686,47 @@ fn net(foot: [f32; 3], top: f32, tones: [u32; 3]) -> Mesh {
         let over = (x.abs() - hx).max(back + 0.25 - z).max(z - front).max(0.0);
         high - 0.42 * (1.0 - (-(near * 0.75).powi(2)).exp()) - over * 1.5 - 0.05 * (x * 3.1 + z * 2.3).sin()
     };
-    const STEP: f32 = 0.31;
-    let (nx, nz) = (((hx + 0.75) * 2.0 / STEP) as i32, ((front - back + 1.5) / STEP) as i32);
-    for i in 0..=nx {
-        for j in 0..=nz {
-            let h = |k: u32| hash((i * 131 + j * 7) as u32, k);
-            let x = -hx - 0.75 + (i as f32 + h(1) * 0.9) * STEP;
-            let z = back - 0.75 + (j as f32 + h(2) * 0.9) * STEP;
-            let out = ((x.abs() - hx) / 0.75).max((back - z) / 0.75).max((z - front) / 0.75);
-            let gap = z > mid && x.abs() < 0.42 + 0.2 * h(8);
-            if h(3) < 0.1 + 0.55 * out.clamp(0.0, 1.0).powi(2) || gap || out > 1.0 {
+    // Off the poles it hangs in rags, and there is a gap for the barrel.
+    let torn = |x: f32, z: f32, h: f32| {
+        let out = ((x.abs() - hx) / 0.75).max((back - z) / 0.75).max((z - front) / 0.75);
+        out > 1.0 || h < 0.7 * out.clamp(0.0, 1.0).powi(2) || z > mid && x.abs() < 0.45
+    };
+    // The colours come in patches a metre or two wide.
+    let blot = |x: f32, z: f32, h: f32| {
+        let k = (x * 1.7 + 0.6 * z).sin() + (z * 1.45 - 0.5 * x).cos() + (h - 0.5) * 1.3;
+        tones[if k > 0.8 { 1 } else if k > -0.5 { 0 } else { 2 }]
+    };
+    let dark = |c: u32| (c >> 16) * 5 / 9 << 16 | (c >> 8 & 255) * 5 / 9 << 8 | (c & 255) * 5 / 9;
+    // The net itself, dark, with holes in it.
+    const CELL: f32 = 0.27;
+    let (nx, nz) = (((hx + 0.75) * 2.0 / CELL) as i32, ((front - back + 1.5) / CELL) as i32);
+    let knot = |i: i32, j: i32| {
+        let h = |k: u32| hash((i * 131 + j * 7) as u32, k) - 0.5;
+        let (x, z) = (-hx - 0.75 + (i as f32 + 0.6 * h(1)) * CELL, back - 0.75 + (j as f32 + 0.6 * h(2)) * CELL);
+        Vec3::new(x, y_at(x, z) + 0.07 * h(3), z)
+    };
+    for i in 0..nx {
+        for j in 0..nz {
+            let h = |k: u32| hash((i * 57 + j * 113) as u32, k + 20);
+            let c = knot(i, j);
+            if h(1) < 0.2 || torn(c.x, c.z, h(2)) {
                 continue;
             }
-            let at = Vec3::new(x, y_at(x, z), z);
-            let slope = Vec3::new(y_at(x + 0.1, z) - y_at(x - 0.1, z), 0.0, y_at(x, z + 0.1) - y_at(x, z - 0.1)) / 0.2;
-            let n = (Vec3::new(-slope.x, 1.0, -slope.z).normalize() + Vec3::new(h(4) - 0.5, 0.0, h(5) - 0.5) * 0.7).normalize();
-            let a = h(6) * TAU;
-            let u = n.cross(Vec3::new(a.sin(), 0.0, a.cos())).normalize_or(Vec3::X);
-            let w = n.cross(u);
-            let (u, w) = (u * (0.16 + 0.13 * h(7)), w * (0.1 + 0.1 * h(9)));
-            // The colours come in patches a metre or two wide.
-            let blot = (x * 1.7 + 0.6 * z).sin() + (z * 1.45 - 0.5 * x).cos() + (h(10) - 0.5) * 1.3;
-            let col = tones[if blot > 0.8 { 1 } else if blot > -0.5 { 0 } else { 2 }];
-            m.quad2(at - u - w * 0.5, at - u * 0.3 + w, at + u + w * 0.4, at + u * 0.2 - w, col, 250);
+            m.quad2(c, knot(i, j + 1), knot(i + 1, j + 1), knot(i + 1, j), dark(blot(c.x, c.z, h(3))), 250);
         }
+    }
+    // Strips of cloth tied into it, every way round.
+    for k in 0..(nx * nz) as u32 * 2 {
+        let h = |i: u32| hash(k * 5 + 3, i + 40);
+        let (x, z) = ((h(1) * 2.0 - 1.0) * (hx + 0.75), back - 0.75 + h(2) * (front - back + 1.5));
+        if torn(x, z, h(3)) {
+            continue;
+        }
+        let at = Vec3::new(x, y_at(x, z) + 0.03 + 0.05 * h(4), z);
+        let (sin, cos) = (h(5) * TAU).sin_cos();
+        let u = Vec3::new(cos, 0.7 * (h(6) - 0.5), sin) * (0.1 + 0.13 * h(7));
+        let w = Vec3::new(-sin, 0.7 * (h(8) - 0.5), cos) * (0.03 + 0.05 * h(9));
+        m.quad2(at - u, at - u * 0.2 + w, at + u, at + u * 0.1 - w * 1.2, blot(x, z, h(10)), 250);
     }
     for (x, z) in poles {
         m.cube(Vec3::new(x, high * 0.5 - 0.1, z), Vec3::new(0.09, high, 0.09), 0.0, 0.0, 0x33261a, 230, 0);
