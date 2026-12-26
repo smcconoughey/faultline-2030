@@ -2160,11 +2160,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 "flag" | "side" | "sidebeam" if !held => Some(Mat4::from_scale(Vec3::ZERO)),
                 // A port turns to the water, its flag still blows across the view.
                 "flag" => Some(Mat4::from_rotation_y(-turn)),
-                "crew" | "flame" if !earns => Some(Mat4::from_scale(Vec3::ZERO)),
+                "crew" if !earns => Some(Mat4::from_scale(Vec3::ZERO)),
+                // Drawn as fire, below.
+                "flame" => Some(Mat4::from_scale(Vec3::ZERO)),
                 "beam" if earns => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
                 "spin" if held => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
                 _ => None,
             });
+            if earns && o.kind == ObjectiveKind::Refinery && in_sight(o.x, o.z) {
+                m.world.fx.torch(base.transform_point3(Vec3::new(4.99, 9.95, 0.2)), (k as f32 * 0.37).fract());
+            }
         }
         // A fortress gun nobody has manned yet; once held it is a building.
         if let Some(mi) = models.get("b:fortgun").filter(|_| o.kind == ObjectiveKind::Battery && (o.gun.is_none() || !known)) {

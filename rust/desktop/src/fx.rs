@@ -1417,6 +1417,18 @@ impl Fx {
         self.now.push(s);
     }
 
+    /// Gas burning off at the top of a refinery's stack, for this frame.
+    pub fn torch(&mut self, p: Vec3, seed: f32) {
+        let mut out = std::mem::take(&mut self.now);
+        let gust = 0.85 + 0.15 * (self.time * 1.7 + seed * 9.0).sin();
+        for (k, size) in [2.9f32, 2.2, 1.5].into_iter().enumerate() {
+            let k = k as f32;
+            out.push(self.flame(p + WIND * k * 0.32 + Vec3::Y * k * 0.3, size * gust, 1.0 - 0.12 * k, (seed + 0.37 * k).fract()));
+        }
+        out.push(self.stack(p + WIND * 0.7 + Vec3::Y * 1.4, 2.6, 7.0, WIND * 0.6, 0.2, 0.34, 0.24, seed));
+        self.now = out;
+    }
+
     /// Ground on fire at `p`, for this frame: as `blaze`.
     pub fn alight(&mut self, p: Vec3, r: f32, h: f32, fire: f32, smoke: f32, seed: f32) {
         let mut out = std::mem::take(&mut self.now);
