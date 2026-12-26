@@ -1482,11 +1482,13 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     albedo = mix(albedo, vec3(lumi(albedo)) * vec3(0.78, 0.68, 0.47), 0.75 * tan);
   }
   // From high up a hull shows its paint, not the dark of its seams: whose
-  // nation it is has to read at once. Dark coats gain most, tan hardly.
+  // nation it is has to read at once. Dark coats gain most, tan hardly, and
+  // rubber and glass stay black.
   if (mode < 0.5 && i.dust.w < 0.9) {
-    let away = smoothstep(35.0, 120.0, i.w.w) * (1.0 - i.mat.x) * mix(0.3, 1.0, smoothstep(0.1, 0.6, i.mat.y));
     let l = lumi(albedo);
-    albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(3.1, 1.5, smoothstep(0.02, 0.16, l)), away);
+    let coat = smoothstep(0.1, 0.6, i.mat.y);
+    let away = smoothstep(35.0, 120.0, i.w.w) * (1.0 - i.mat.x) * max(coat, mix(0.3, 0.9, smoothstep(0.018, 0.045, l)));
+    albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(3.1, mix(1.15, 1.5, coat), smoothstep(0.02, 0.16, l)), away);
   }
   // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
   if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5 && diff.g < diff.r * 1.15) {
