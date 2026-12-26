@@ -2309,8 +2309,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
         if crate::edges::grounded(&b.model) {
-            let s = if crate::edges::earthen(&b.model) { m.world.dig_soil.map(|c| c * 3.4) } else { [1.0; 3] };
-            inst.tint = [s[0], s[1], s[2], 0.0];
+            let earth = crate::edges::earthen(&b.model);
+            let s = if earth { m.world.dig_soil.map(|c| c * 3.4) } else { [1.0; 3] };
+            inst.tint = [s[0], s[1], s[2], if earth { crate::edges::EARTH } else { 0.0 }];
         }
         // Drawn with the units, after the x-ray: men under a wing don't shine through it.
         let from = units.len();

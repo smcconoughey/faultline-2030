@@ -25,6 +25,8 @@ const DROGUE: &str = "edge:drogue";
 /// What can dig in, by tag.
 const DIGS_IN: &str = "arty";
 const BERM: &str = "edge:berm:";
+/// `Inst::tint[3]` of loose earth (`earth` in shader.wgsl).
+pub const EARTH: f32 = 3.09;
 const NET: &str = "edge:net:";
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {

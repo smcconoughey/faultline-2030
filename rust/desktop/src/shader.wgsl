@@ -1217,6 +1217,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     discard;
   }
   let heap = mode > 3.02 && mode < 3.08;
+  // A bank thrown up round a gun (edges.rs).
+  let earth = mode > 3.082 && mode < 3.098;
   // The deck laid at the height reached.
   let deck = site && i.w.y > i.team.w - 0.02;
   var diff = srgb_dec(i.col.rgb);
@@ -1511,7 +1513,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var soil = 0.0;
   var slab = 0.0;
-  if (over < select(0.8625, 1.15, building || site) && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
+  if (over < select(0.8625, 1.15, building || site) && over > -0.7 && mode < 4.5 && !card && !heap && !earth && !pit && !burnt) {
     // Ragged with the ground where it stands, with the hull on what drives.
     let rq = select(i.w.xyz, i.obj + own * 37.0, unit || (mode > 2.5 && mode < 2.95));
     let rag = fb3(vec3(rq.x, rq.y * 0.5, rq.z) * 1.7);
@@ -1663,6 +1665,20 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let up = i.obj.y - 0.12 * vn3(i.w.xyz * 2.6);
     albedo = mix(albedo, bed.rgb * (0.62 + 0.36 * wr), 0.65 * (1.0 - smoothstep(0.02, 0.36, up)));
     out_alpha = smoothstep(-0.06, 0.12, up);
+  }
+  if (earth) {
+    // Clods and crumbs of the ground it was dug from, lost in it at the foot.
+    let clod = fb3(i.w.xyz * 1.9);
+    let crumb = vn3(i.w.xyz * 8.5);
+    let near = smoothstep(130.0, 40.0, i.w.w);
+    let lie = min(over, 2.0) + 0.5 * (clod - 0.5) + 0.16 * (crumb - 0.5);
+    albedo = mix(albedo, bed.rgb * vec3(0.7, 0.64, 0.58), 0.7) * (0.55 + 0.62 * clod) * mix(1.0, 0.72 + 0.56 * crumb, near);
+    albedo = mix(bed.rgb, albedo, smoothstep(0.02, 0.5, lie));
+    rough = 0.95;
+    let q = i.w.xyz * 3.7;
+    let bump = vec3(vn3(q + vec3(0.35, 0.0, 0.0)) - vn3(q - vec3(0.35, 0.0, 0.0)), 0.0, vn3(q + vec3(0.0, 0.0, 0.35)) - vn3(q - vec3(0.0, 0.0, 0.35)));
+    wn = normalize(wn - bump * 0.75 * near);
+    out_alpha = smoothstep(0.02, 0.2, lie);
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   // Zoom-invariant world-space geometric curvature for metallic chipped-steel edge wear
