@@ -61,6 +61,10 @@ const CALM: f64 = 90.0;
 /// How near enemies have to be to matter at a site.
 const NEAR: f64 = 30.0;
 
+/// A person's site no further from his headquarters than this is part of his
+/// base.
+const DOORSTEP: f64 = 80.0;
+
 fn at(e: &Entity) -> P {
     (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0)
 }
@@ -152,6 +156,12 @@ impl Game {
         own.sort_by(|p, q| q.0.total_cmp(&p.0).then(p.1.cmp(&q.1)));
         let most = most + (a.spare / 8000.0).min(3.0) as usize;
         own.into_iter().take(most).map(|p| (p.1, p.2)).collect()
+    }
+
+    /// A person's site next to his base: whoever goes there is in his base, and
+    /// that is for the waves (`bot_call`) as long as people have their turns.
+    fn on_doorstep(&self, level: u8, o: &Objective, t: f64) -> bool {
+        level >= 2 && t < super::threat::turns(level) && o.owner.is_some_and(|q| self.players[q].bot.is_none() && self.bot_home(q).is_some_and(|h| gap(h, spot(o)) < DOORSTEP))
     }
 
     /// Sites somebody on our side is after already.
@@ -255,7 +265,10 @@ impl Game {
 
         // New ones.
         let k = usize::from(level.min(3));
-        let most = [1, 2, 3, 4][k] + usize::from(a.spare > 6000.0);
+        // One more than that for what people hold away from home.
+        let theirs = |id: u32| self.objectives.iter().any(|o| o.id == id && o.owner.is_some_and(|q| self.players[q].team != team && self.players[q].bot.is_none()) && !self.on_doorstep(level, o, t));
+        let extra = self.objectives.iter().any(|o| theirs(o.id)) && !a.parties.iter().any(|p| theirs(p.site));
+        let most = [1, 2, 3, 4][k] + usize::from(a.spare > 6000.0) + usize::from(extra);
         let open = self.objectives.iter().any(|o| o.owner != Some(owner) && a.on_foot.get(&o.id).is_none_or(|w| *w));
         let men = army.iter().filter(|e| e.flag("capt")).count();
         a.men_short = open && men < ([2, 4, 6, 8][k]).min(2 + (t / 60.0) as usize);
@@ -363,7 +376,7 @@ impl Game {
         let due = self
             .objectives
             .iter()
-            .filter(|o| o.owner.is_some_and(|q| self.players[q].team != team) && a.on_foot.get(&o.id) != Some(&false) && !a.parties.iter().any(|p| p.site == o.id) && !self.left_alone(owner, &format!("site {}", o.id)))
+            .filter(|o| o.owner.is_some_and(|q| self.players[q].team != team) && !self.on_doorstep(level, o, t) && a.on_foot.get(&o.id) != Some(&false) && !a.parties.iter().any(|p| p.site == o.id) && !self.left_alone(owner, &format!("site {}", o.id)))
             .filter_map(|o| {
                 let top = Some(o.id) == prize && t > 120.0;
                 let c = a.claims.get(&o.id).filter(|c| level >= 2 && t >= c.wait && (top || c.lost_at > 0.0 && t - c.lost_at < SORE))?;
@@ -552,13 +565,16 @@ impl Game {
             let danger = self.site_danger(team, p);
             let ally = o.owner.is_some_and(|q| q != owner && self.players[q].team == team);
             let ours = o.owner == Some(owner);
-            if ally || theirs && (ours || o.owner.is_none()) || ours && danger <= 0.0 || level == 0 && o.owner.is_some() && t < 300.0 {
+            if ally || theirs && (ours || o.owner.is_none()) || ours && danger <= 0.0 || level == 0 && o.owner.is_some() && t < 300.0 || self.on_doorstep(level, o, t) {
                 continue;
             }
             let mut v = worth(o.kind) + if self.vp.on { super::economy::site_points(o.kind) as f64 * 0.2 } else { 0.0 };
             if let Some(q) = o.owner {
                 v *= 1.5;
-                if q != owner && (!self.bots.contains_key(&q) || Some(q) == leader) {
+                if level >= 2 && self.players[q].bot.is_none() {
+                    // People feel it most, away from home where it ends nothing.
+                    v *= 2.2;
+                } else if q != owner && (!self.bots.contains_key(&q) || Some(q) == leader) {
                     v *= 1.4;
                 }
             }

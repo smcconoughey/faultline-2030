@@ -2086,7 +2086,11 @@ impl Game {
         let ending = a.prey == Some(foe);
         a.calling = call.is_some();
         a.next_size = call.map_or_else(|| self.bot_match(a, foe) * 0.4, |c| c.1);
-        a.spare = if enemies.iter().any(|&q| self.players[q].bot.is_some()) { 0.0 } else { self.visit_most(foe, level, t).map_or(0.0, |most| (army.iter().map(|e| e.cost()).sum::<f64>() * 0.75 - most * 1.3).max(0.0)) };
+        let next = match homes.get(&foe) {
+            Some(&home) if drilled && self.players[foe].bot.is_some() => self.bot_need(team, foe, self.bot_match(a, foe), home),
+            _ => self.visit_most(foe, level, t).unwrap_or(a.next_size),
+        };
+        a.spare = if !drilled || t < super::threat::OPENING || enemies.iter().any(|&q| self.players[q].bot.is_some()) { 0.0 } else { (army.iter().map(|e| e.cost()).sum::<f64>() * 0.75 - next.max(3000.0) * 1.3).max(0.0) };
         // Early attacks break something at the edge of a base and go home.
         let phase = super::threat::phase(level, t);
         let limited = drilled && (phase < Phase::Finish || a.call.is_some_and(|q| self.players[q].bot.is_none()));
