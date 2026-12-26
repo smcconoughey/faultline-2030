@@ -1,6 +1,8 @@
 //! Brings down (or hurts) every bridge of every map and sends each kind of
 //! builder at it from every bank and from every start, and says who never
 //! got it done: `cargo run --release --example bridgeprobe [map] [unit,unit]`.
+//! With `bots [map] [level]` two bots play, and after four minutes the bridge
+//! next to each one's base falls: how long until it stands again.
 use faultline_core::*;
 use std::collections::BTreeMap;
 
@@ -51,7 +53,65 @@ fn banks(g: &Game, i: usize) -> Vec<(i32, i32)> {
     out.iter().filter(|a| a.len() > 8).map(|a| *a.last().unwrap()).map(|(x, z)| t.cell_center(x, z)).collect()
 }
 
+fn bots(map: &str, level: u8) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let sides: Vec<(String, Faction)> = Faction::PLAYABLE.into_iter().flat_map(|f| {
+        let all = Game::generals_of(f);
+        let auto = all.iter().find(|g| *g == "c_auto").cloned();
+        all.into_iter().take(1).chain(auto).map(move |g| (g, f)).collect::<Vec<_>>()
+    }).collect();
+    std::thread::scope(|s| {
+        for _ in 0..2 {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let Some((name, f)) = sides.get(i) else { break };
+                let foe = sides[(i + 2) % sides.len()].clone();
+                let n = data::GameCatalog::embedded().map(map).map_or(2, |m| m["players"].as_u64().unwrap_or(2) as usize);
+                let player = |p: usize| PlayerConfig { faction: if p == 0 { *f } else { foe.1 }, team: p as u8, starting_credits: 12_000 };
+                let mut g = Game::new_on_map(Config { seed: 5 + i as u32, half_extent_milli: 1, players: (0..n.min(2)).map(player).collect() }, map).expect("map");
+                g.set_general(0, name).unwrap();
+                g.set_general(1, &foe.0).unwrap();
+                let play = |g: &mut Game| {
+                    (0..2).for_each(|p| _ = g.ai_step(p, level));
+                    g.step();
+                    g.drain_events();
+                };
+                while g.tick < 30 * 240 && !g.over {
+                    play(&mut g);
+                }
+                let home = g.starts[0];
+                let far = |p: (i32, i32)| f64::hypot((p.0 - home.0) as f64, (p.1 - home.1) as f64);
+                let Some(b) = (0..g.bridges.len()).min_by_key(|&b| far(g.bridges[b].at) as i64) else { break };
+                let share = far(g.bridges[b].at) / far(g.starts[1]);
+                g.bridges[b].hp = 1;
+                let at = g.bridges[b].at;
+                let by = spawn(&mut g, "c_paladin", home.0 + 12_000, home.1).expect("gun");
+                g.entities.get_mut(&by).unwrap().spec.range_milli = 2_000_000;
+                let _ = g.command(0, Command::Bridge { ids: vec![by], bridge: b as u32, repair: false });
+                while !g.bridges[b].down && g.tick < 30 * 260 {
+                    play(&mut g);
+                }
+                g.entities.remove(&by);
+                g.players[0].credits = 4000;
+                let (t0, mut sent) = (g.tick, None);
+                while g.bridges[b].down && g.tick < t0 + 30 * 420 && !g.over {
+                    play(&mut g);
+                    if sent.is_none() && g.entities.values().any(|e| e.owner == 0 && matches!(e.order, Order::Bridge { repair: true, .. })) {
+                        sent = Some((g.tick - t0) / 30);
+                    }
+                }
+                let builders = g.entities.values().filter(|e| e.owner == 0 && e.catalog_id.as_deref().and_then(|c| data::GameCatalog::embedded().unit(c)).is_some_and(|d| d["role"] == "builder")).count();
+                println!("{name:9} level {level} {map} #{b} at {},{} ({share:.2} of the way): sent after {sent:?} s, {} after {} s; {builders} builders, ${}, over {}", at.0 / 1000, at.1 / 1000, if g.bridges[b].down { "STILL DOWN" } else { "up" }, (g.tick - t0) / 30, g.players[0].credits, g.over);
+            });
+        }
+    });
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("bots") {
+        let arg = |i| std::env::args().nth(i);
+        return bots(&arg(2).unwrap_or("deathvalley".into()), arg(3).and_then(|l| l.parse().ok()).unwrap_or(3));
+    }
     let only = std::env::args().nth(1).filter(|m| m != "all");
     let units = std::env::args().nth(2).unwrap_or("c_dozer,k_worker".into());
     let cat = data::GameCatalog::embedded();

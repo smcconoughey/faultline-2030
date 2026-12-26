@@ -93,7 +93,7 @@ fn hint(m: &Match) -> Option<String> {
     if m.spectate || m.mode.is_some() && !mending || m.overlay != Overlay::None {
         return None;
     }
-    if let Some(text) = crate::repairs::hint(m).filter(|_| mending || m.world.hover.is_none()) {
+    if let Some(text) = crate::repairs::hint(m) {
         return Some(text);
     }
     if mending {

@@ -4129,6 +4129,11 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         }
     }
     if let Some(t) = t {
+        // Before getting in: a damaged bunker has seats, but none for a Dozer.
+        if crate::repairs::mendable(m, t) {
+            crate::repairs::mend(m, t.id);
+            return;
+        }
         if t.owner == me {
             let carrier = t.id;
             let fits: Vec<EntityId> = units.iter().filter(|u| u.id != carrier && g.can_enter(u, t)).map(|u| u.id).collect();
@@ -4145,13 +4150,6 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 return;
             }
             if t.kind == EntityKind::Building {
-                let builders: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "builder").map(|u| u.id).collect();
-                if !builders.is_empty() && (t.construction.is_some() || t.hp < t.spec.hp) {
-                    let (tx, tz, tid) = (t.x, t.z, t.id);
-                    m.submit(Command::Work { builders, building: tid });
-                    m.ping(tx, tz, theme::hex(0x6fc3ff));
-                    return;
-                }
                 let haulers: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "hauler").map(|u| u.id).collect();
                 let role = cat::role_of(t);
                 if !haulers.is_empty() && (role == "depot" || role == "hq") {

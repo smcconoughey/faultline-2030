@@ -324,6 +324,26 @@ pub fn show(m: &mut Match, k: usize) {
                 look(m, x, z);
             }
             // What is selected has fought, or works on an upgrade.
+            // A finished building of that role, half shot up, where the camera looks,
+            // the pointer on it.
+            "shot" => {
+                let g = m.game();
+                let def = cat::bld_for(g, me, arg).map(|d| cat::s(d, "id").to_owned());
+                let by = g.entities.values().find(|e| e.owner == me && cat::role_of(e) == "builder").map(|e| (e.id, e.order.clone()));
+                let (Some(def), Some((by, was))) = (def, by) else { continue };
+                let spot = ((m.cam.x * 1000.0) as i32, (m.cam.z * 1000.0) as i32);
+                let g = m.src.game_mut();
+                g.players[me].credits += 5000;
+                let done = g.command(me, faultline_core::Command::Construct { builders: vec![by], building_id: def, x: spot.0, z: spot.1, rot: 0 });
+                eprintln!("FL_HUD: {arg}: {done:?}");
+                if let (Ok(()), Some(id)) = (done, g.entities.keys().max().copied()) {
+                    g.entities.get_mut(&by).unwrap().order = was;
+                    let e = g.entities.get_mut(&id).unwrap();
+                    e.construction = None;
+                    e.hp = e.spec.hp / 2;
+                    *MOUSE.lock().unwrap() = m.world.rect.map(|r| r.center());
+                }
+            }
             // `bridge:0,down,label`: that bridge fallen, `hurt` or as it is, the pointer on
             // its deck, on its `label` or on the `water` below. `bank:c_dozer,0,1`:
             // one of yours at one end of it.

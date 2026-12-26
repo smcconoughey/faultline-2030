@@ -18,7 +18,7 @@ fn mends(e: &Entity) -> bool {
     cat::def_of(e).is_some_and(|d| d["heal"]["tag"] == "veh")
 }
 
-/// Whether the player knows of this bridge.
+/// Whether the player knows how this bridge is doing.
 fn known(m: &Match, i: usize) -> bool {
     let g = m.game();
     let at = g.bridges[i].at;
@@ -38,7 +38,6 @@ pub fn under(m: &Match, camera: &view3d::Camera, p: Pos2, ground: Option<(f32, f
         .map(|(i, _)| *i)
         .or_else(|| camera.pick(p, |_, _| DECK_HEIGHT as f32).and_then(at))
         .or_else(|| ground.and_then(at))
-        .filter(|&i| known(m, i))
 }
 
 fn milli(v: f32) -> i32 {
@@ -72,7 +71,7 @@ pub fn wanted(m: &Match, i: usize, target: Option<EntityId>) -> bool {
     let other = target.is_some_and(|id| {
         g.entities.get(&id).is_none_or(|t| g.players[t.owner].team != m.team() || units.iter().any(|u| g.can_enter(u, t)))
     });
-    !other && known(m, i) && meant(g, i, &units)
+    !other && meant(g, i, &units)
 }
 
 /// Right click on a bridge, `x`, `z` in milli-units: those who can go and
@@ -85,6 +84,28 @@ pub fn right_click(m: &mut Match, i: usize, x: i32, z: i32) {
     if !rest.is_empty() {
         m.submit(Command::Move { ids: rest, x, z });
     }
+}
+
+/// Whether a right click on this building sends builders to work on it.
+pub fn mendable(m: &Match, t: &Entity) -> bool {
+    t.owner == m.me
+        && t.kind == EntityKind::Building
+        && (t.construction.is_some() || t.hp < t.spec.hp)
+        && chosen(m).iter().any(|e| cat::role_of(e) == "builder")
+}
+
+/// Builders to a building of ours; soldiers among them get in if they fit.
+pub fn mend(m: &mut Match, building: EntityId) {
+    let g = m.game();
+    let Some(t) = g.entities.get(&building) else { return };
+    let (x, z) = (t.x, t.z);
+    let (builders, others): (Vec<&Entity>, Vec<&Entity>) = chosen(m).into_iter().partition(|e| cat::role_of(e) == "builder");
+    let (builders, fits) = (ids(builders.iter()), ids(others.iter().filter(|e| g.can_enter(e, t))));
+    m.submit(Command::Work { builders, building });
+    if !fits.is_empty() {
+        m.submit(Command::Enter { ids: fits, target: building });
+    }
+    m.ping(x, z, theme::hex(0x6fc3ff));
 }
 
 fn send(m: &mut Match, i: usize, crew: Vec<EntityId>) {
@@ -143,10 +164,14 @@ pub fn offered(m: &Match, units: &[&Entity]) -> bool {
     units.iter().any(|e| e.kind == EntityKind::Unit && trade(e)) || units.iter().any(|e| bridge_work(e).is_some()) && down()
 }
 
-/// What the pointer says over a bridge that somebody selected could work on.
+/// What the pointer says over a damaged building of ours, or a bridge that
+/// somebody selected could work on.
 pub fn hint(m: &Match) -> Option<String> {
     let g = m.game();
-    let i = m.world.bridge?;
+    if let Some(t) = m.world.hover.and_then(|id| g.entities.get(&id)) {
+        return (mendable(m, t) && t.construction.is_none()).then(|| "Right click: repair".into());
+    }
+    let i = m.world.bridge.filter(|&i| known(m, i))?;
     let b = &g.bridges[i];
     let units = chosen(m);
     let armed = m.mode == Some(crate::Mode::Repair);
