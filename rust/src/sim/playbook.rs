@@ -37,7 +37,7 @@ const fn row(general: &'static str, open: [u8; CLASSES], later: [u8; CLASSES], s
 const BOOKS: [Playbook; 18] = [
     row("c_air", [0, 20, 0, 0, 30, 0, 5, 33, 12], [48, 16, 0, 0, 13, 0, 6, 14, 3], &["c_apache"]),
     row("c_armor", [0, 0, 0, 38, 27, 0, 5, 30, 0], [0, 6, 0, 48, 20, 8, 6, 12, 0], &["c_abrams"]),
-    row("c_ops", [0, 14, 0, 0, 0, 0, 5, 58, 23], [6, 20, 8, 0, 0, 16, 6, 40, 4], &["c_javelin"]),
+    row("c_ops", [0, 14, 0, 0, 0, 0, 2, 61, 23], [6, 20, 4, 0, 0, 22, 2, 42, 4], &["c_javelin"]),
     row("m_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 0, 0, 60, 12, 6, 6, 16, 0], &["m_t90"]),
     row("m_arty", [0, 0, 10, 20, 20, 15, 5, 30, 0], [0, 0, 8, 10, 10, 48, 6, 18, 0], &["m_msta"]),
     row("m_air", [0, 25, 0, 0, 30, 0, 5, 35, 5], [22, 38, 0, 0, 12, 0, 6, 18, 4], &["m_hind"]),
@@ -161,6 +161,13 @@ impl Plan {
             return false;
         }
         let cost = def["cost"].as_f64().unwrap_or(0.0);
+        // Everybody he has shoots at aircraft anyway: one or two launchers, and
+        // more only for what is really up there.
+        if class == AA && book.on_foot() {
+            let enough = 1.5 + a.seen_army[3] / 1_500.0;
+            let lately = def["id"].as_str().and_then(|id| a.bought.get(id)).copied().unwrap_or(0.0);
+            return n as f64 >= enough || lately > enough * cost * 0.6;
+        }
         let basic = common(def) || class == INF && cost < 250.0;
         let most = if self.early || class == AA || !basic { 0.25 } else if a.men_short && class == INF { 0.12 } else { 0.08 };
         // With money to burn and few to command, more of anything will do.

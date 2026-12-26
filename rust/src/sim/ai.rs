@@ -1655,6 +1655,8 @@ impl Game {
                 let weight = weight * g.opening_army_w(owner, id);
                 // And each general leans on the machines nobody else has.
                 let weight = if own(def) { weight * 2.5 } else { weight };
+                // Without tanks of his own he needs men who stop them.
+                let weight = if tagged(def, "at") && playbook::of(&general).is_some_and(|b| b.on_foot()) { weight * 1.6 } else { weight };
                 // and on the kinds of unit he does better than others.
                 let better = general_edge(&general, def);
                 Some(weight * (better * better).clamp(1.0, 2.2))
