@@ -5057,12 +5057,17 @@ impl Game {
         self.react_to_fire(&fired_on);
         self.zones.extend(new_zones);
         for (id, from) in flares {
+            let jet = self.entities.get(&from).is_some_and(aircraft::is_jet);
             let owner = self.entities.get(&id).map_or(0, |e| e.owner);
             let quick = self.players[owner].upgrades.iter().any(|u| {
                 json_truthy(&crate::data::GameCatalog::embedded().raw()["upgradesById"][u.as_str()]["flare"])
             });
             if let Some(e) = self.entities.get_mut(&id) {
-                let (ready, burn) = aircraft::flare_ticks(e);
+                let (mut ready, burn) = aircraft::flare_ticks(e);
+                if jet && burn > 0 {
+                    // A fighter is back before a helicopter has the next ones ready.
+                    ready = ready.max(6 * u64::from(TICKS_PER_SECOND));
+                }
                 e.tac.flare_ready = tick + if quick { ready / 2 } else { ready };
                 (e.tac.flare_until, e.tac.flare_for) = (tick + burn, from);
                 self.events.push(GameEvent::Intercepted { id, at: (e.x, e.z) });
