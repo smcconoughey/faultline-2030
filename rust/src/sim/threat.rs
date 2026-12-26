@@ -240,7 +240,10 @@ impl Game {
                 // Helicopters are there in half the time.
                 FIRST_CALL + (q * 23 % 50) as f64 - march * 0.45
             } else {
-                sec(p.door_at).max(sec(p.called_at) + march) + CALLS - march
+                // Others passing by put a visit off, but not for long.
+                let last = sec(p.called_at) + march;
+                let door = if t < 720.0 { sec(p.door_at) } else { sec(p.door_at).min(last + 60.0) };
+                door.max(last) + CALLS - march
             };
             let nearer = others().filter(|(o, _)| self.bot_start(**o).is_some_and(|s| gap(s, home) < gap(start, home))).count();
             let over = t - due - nearer as f64 * 12.0;
