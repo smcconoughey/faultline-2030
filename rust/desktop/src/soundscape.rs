@@ -228,6 +228,16 @@ pub fn tick(m: &Match) {
     }
 
     if !m.paused {
+        // Where the ground itself burns.
+        for z in g.zones.iter().filter(|z| z.scorch) {
+            let (x, y) = (z.x as f32 / 1000.0, z.z as f32 / 1000.0);
+            if !m.sees_all() && z.team != team && g.fog && !g.vision.visible(team, z.x, z.z) {
+                continue;
+            }
+            if let Some((v, pan, far)) = hear(x, y, 0.5) {
+                sums[Loop::Fire as usize].add(v * 0.8, pan, far, 1.0);
+            }
+        }
         for r in &g.raids {
             let ours = m.sees_all() || g.players[r.owner].team == team;
             for (kind, x, z, v) in still_out(r, g.tick) {

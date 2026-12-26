@@ -3,6 +3,7 @@
 //! tanker's boom and hoses. Nearly all of it is read off the match itself, so
 //! it is right after a jump in a replay too.
 use crate::assets3d::{models, Model, Models};
+use crate::audio::{play_at, Sfx};
 use crate::cat;
 use crate::digs::{Dig, What};
 use crate::fx::{Fx, Kind};
@@ -12,7 +13,7 @@ use crate::weather::Cover;
 use faultline_core::sim::edges::fires::Pit;
 use faultline_core::{Entity, EntityId, EntityKind, GameEvent};
 use glam::{Mat4, Vec2, Vec3};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::TAU;
 
 const TPS: f32 = faultline_core::TICKS_PER_SECOND as f32;
@@ -49,6 +50,8 @@ struct Hole {
     foot: [f32; 3],
     dug: f32,
     net: f32,
+    /// In and under its net.
+    set: bool,
 }
 
 impl Hole {
@@ -140,6 +143,8 @@ pub struct Edges {
     bombed: Vec<(i32, i32)>,
     /// Kang's holes on their way up: where, and how far.
     shafts: Vec<(Dig, u64)>,
+    /// Attack drones that have left their helicopter already.
+    away: HashSet<EntityId>,
     pub bangs: Vec<Bang>,
 }
 
@@ -193,6 +198,7 @@ impl Edges {
         self.tankers(v, dt);
         self.climbs(v);
         self.burrows(fx, v, dt);
+        self.drops(fx, v);
         self.dummies = v.g.entities.values().filter(|e| faultline_core::sim::edges::fires::is_dummy(e)).filter_map(|e| Some((e.id, (v.drawn)(e.id)?))).collect();
     }
 
@@ -285,12 +291,19 @@ impl Edges {
             }
             let (Some(m), Some(yaw), Some(edge), Some(unit)) = (model_of(e), (v.facing)(e.id), v.g.edge_is(e.owner, "dugin"), &e.catalog_id) else { continue };
             let left = s.until.saturating_sub(v.g.tick) as f32 / TPS;
-            let h = self.pits.entry(e.id).or_insert_with(|| Hole { unit: unit.clone(), at: at(e), yaw, foot: m.foot, dug: 0.0, net: 0.0 });
+            let h = self.pits.entry(e.id).or_insert_with(|| Hole { unit: unit.clone(), at: at(e), yaw, foot: m.foot, dug: 0.0, net: 0.0, set: false });
             let (dug, net) = match s.pit {
                 Pit::Digging => (1.0 - left / (cat::n(edge, "secs") as f32).max(0.1), 0.0),
                 Pit::Dug => (1.0, 1.0),
                 _ => (1.0, 0.0),
             };
+            // A track dropped and the breech closed: it is in, or on its way out.
+            if (net > 0.5) != h.set {
+                h.set = net > 0.5;
+                if h.dug > 0.3 {
+                    play_at(Sfx::Reload, h.at.0, h.at.1);
+                }
+            }
             h.dug = dug.clamp(0.05, 1.0);
             h.net += (net - h.net).clamp(-dt * 1.6, dt * 1.1);
             if s.pit != Pit::Dug {
@@ -483,6 +496,7 @@ impl Edges {
             let at = d.at[0];
             let near = |id: &EntityId| v.g.entities.get(id).map(self::at).is_some_and(|q| (q.0 - at.0).hypot(q.1 - at.1) < 8.0);
             if v.g.tick >= due && v.g.tick < due + 60 && !self.shafts.iter().any(|s| s.0.id == d.id) && state.holes.iter().any(near) {
+                play_at(Sfx::Collapse, at.0, at.1);
                 self.bangs.push(Bang { kind: Boom::Hole, at: Vec3::new(at.0, (v.ground)(at.0, at.1), at.1), r: 3.2, own: false });
             }
         }
@@ -564,6 +578,29 @@ impl Edges {
         })
     }
 
+    /// Drones let go from the stub wings of a Z-10.
+    fn drops(&mut self, fx: &mut Fx, v: &View) {
+        let swarm = &v.g.edges.air.swarm;
+        self.away.retain(|id| swarm.contains_key(id));
+        let mut heard = None;
+        for (&id, &mother) in swarm {
+            if !self.away.insert(id) {
+                continue;
+            }
+            let Some(p) = v.g.entities.get(&mother).filter(|e| shown(v, e)).and_then(|_| (v.drawn)(mother)) else { continue };
+            let side = (v.facing)(mother).map_or(Vec3::X, |r| Vec3::new(r.cos(), 0.0, -r.sin())) * if id % 2 == 0 { 1.6 } else { -1.6 };
+            for _ in 0..5 {
+                let (l, s) = (fx.rnd(0.5, 0.9), fx.rnd(0.7, 1.2));
+                let up = side.normalize() * fx.rnd(0.8, 2.4) + Vec3::Y * fx.rnd(-1.0, 0.2);
+                fx.smoke(p + side, up, l, 0.35, s, [0.8, 0.8, 0.8], 0.45, 0.1, 1.5);
+            }
+            if heard != Some(mother) {
+                heard = Some(mother);
+                play_at(Sfx::RocketPod, p.x, p.z);
+            }
+        }
+    }
+
     /// Drones coming up out of a house: a breath of dust off its roof.
     fn hatch(&mut self, fx: &mut Fx, v: &View, house: EntityId, p: (i32, i32)) {
         let (x, z) = (p.0 as f32 / 1000.0, p.1 as f32 / 1000.0);
@@ -577,6 +614,7 @@ impl Edges {
             let up = o * fx.rnd(1.2, 2.8) + Vec3::Y * fx.rnd(0.2, 1.0);
             fx.smoke(roof + o * wide * fx.rnd(0.1, 0.8), up, l, 0.6, s, [0.62, 0.58, 0.52], 0.4, 0.1, 1.6);
         }
+        play_at(Sfx::Mortar, x, z);
     }
 }
 
