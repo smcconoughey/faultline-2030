@@ -479,8 +479,8 @@ const CALLS = {
 };
 for (const g in CALLS) GENERALS[g].calls = CALLS[g];
 /* Where the nation's opening hands out something a general goes without. */
-GENERALS.a_demo.opening = { units: [{ id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_rpg' }], plan: OPENING.ashfall.plan.replace('an FPV drone start', 'an RPG team start').replace('cost half, drones 25% less, and infantry', 'cost half and infantry') };
-GENERALS.a_ghost.opening = GENERALS.a_demo.opening;
+GENERALS.a_ghost.opening = { units: [{ id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_rpg' }], plan: OPENING.ashfall.plan.replace('an FPV drone start', 'an RPG team start').replace('cost half, drones 25% less, and infantry', 'cost half and infantry') };
+GENERALS.a_demo.opening = { ...GENERALS.a_ghost.opening, plan: 'Three militia cells and an RPG team start in the field, and there is no power grid to hit. For the first five minutes infantry trains 25% faster. Get cars out early and drive them into whatever holds.' };
 GENERALS.c_ops.opening = { units: [{ id: 'c_humvee', kit: 'scout' }, { id: 'c_delta' }], plan: 'A Humvee with a recon drone and a Delta team start with you. For the first five minutes Humvees and drones cost 30% less, and the Airfield goes up 30% faster for 25% less. Get it early: helicopters carry your soldiers everywhere.' };
 GENERALS.c_armor.opening = { units: [{ id: 'c_bradley' }, { id: 'c_ranger' }], mods: { cost: { c_bradley: .8 }, time: { factory: .7 } }, armyW: { c_ranger: 1.2, c_bradley: 1.6, c_abrams: 1.4 }, plan: 'A Bradley and a Raider team start with you. For the first five minutes Bradleys cost 20% less and the Motor Pool goes up 30% faster. Research Thunder Run there, keep your armor together and send it in at full speed.' };
 GENERALS.b_armour.opening = { units: [{ id: 'b_rifle' }, { id: 'b_nlaw' }, { id: 'b_sapper' }], plan: OPENING.uk.plan.replace('A Jackal and a Rifle Section start with you, both Elite.', 'A Rifle Section, an NLAW team and a Royal Engineer start with you, all Elite.') };

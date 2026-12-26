@@ -44,7 +44,7 @@ PLANE.kc46 = b => {
   b.sym(k => { coat(b, 2.55, 3.95, s => sided(k, at(s, sill(s) - .06), at(s, 1.66)), G3, .012, 5, 6); coat(b, 2.72, 3.85, s => sided(k, at(s, sill(s)), at(s, Math.min(1.58, 1.62 - (s - 3.2) * .5))), 'g', .03, 5, 6); for (const s of [2.67, 3.24]) coat(b, s - .045, s + .045, () => sided(k, at(s, .6), at(s, 1.64)), G, .05, 1, 5); });
   coat(b, 1.68, 2.66, () => [HP - .035, HP + .035], G, .05, 4, 1);
   /* radome seam, frames, doors: the crew's, the big cargo door on the left, the ones at the back */
-  coat(b, .02, .98, () => [-PI, PI - .001], G2, .008, 4, 28); for (const s of [7.6, 13.4, 28.6, 36.2, 42.6]) ring(b, s); door(b, 1, 5.5, 6.55, -.75, 1.12); door(b, -1, 5.5, 6.55, -.75, 1.12); door(b, 1, 9.0, 12.5, -.7, 2.05); b.sym(k => { door(b, k, 33.9, 34.9, -.7, 1.1); door(b, k, 36.7, 37.9, -.1, .75, SEAM, .03); });
+  coat(b, .02, .98, () => [-PI, PI - .001], G2, .008, 4, 28); for (const s of [7.6, 13.4, 28.6, 36.2, 42.6]) ring(b, s); door(b, 1, 5.5, 6.55, -.75, 1.12); door(b, -1, 5.5, 6.55, -.75, 1.12); door(b, 1, 9.0, 12.5, -.7, 2.05); b.sym(k => { door(b, k, 33.9, 34.9, -.7, 1.1); });
   coat(b, 3.95, 6.4, () => [HP - .1, HP + .1], G3, .014, 3, 2); coat(b, 6.6, 7.35, () => [HP - .2, HP + .2], D, .018, 2, 3); for (const e of [1, -1]) coat(b, 6.5, 8.4, () => [HP + e * .3 - .012, HP + e * .3 + .012], YL, .02, 2, 1);
   /* aerials and the satellite humps along the back */
   for (const [s, w, l, h] of [[10.4, .9, 1.9, .34], [30.6, .8, 2.0, .3]]) b.loft(spl([[l, .1, 0, .1], [l * .7, w * .8, -.05, h * .8], [0, w, -.05, h], [-l * .8, w * .7, -.05, h * .6], [-l * 1.2, .1, 0, .08]]).map(([z, u, p, q]) => fus(Z0 - s + z, u, C + 2.62 + p, C + 2.66 + q, 2, 0, 12)), 0, 0, 0, G2, { crease: 1.1 });

@@ -879,6 +879,7 @@ impl Game {
         self.bots.insert(owner, memory);
         self.bot_covert(owner);
         self.bot_commandos(owner);
+        self.bot_irregular(owner, level);
         result
     }
 
@@ -1021,7 +1022,7 @@ impl Game {
         let mut earners: Vec<&Seen> = Vec::new();
         let mut subverters = 0;
         for u in units.iter().copied() {
-            if matches!(u.role, "builder" | "hauler" | "agent") || u.flag("naval") {
+            if matches!(u.role, "builder" | "hauler" | "agent") || u.flag("naval") || self.on_errand(u.id) {
                 continue;
             }
             if u.def["auton"].is_array() {
