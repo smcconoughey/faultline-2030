@@ -130,7 +130,8 @@ impl Game {
     }
 
     /// The sites a bot stands guard at: the prize, and those of its own between
-    /// the bases that an enemy has been near a moment ago.
+    /// the bases that an enemy has been near a moment ago, or all of them with
+    /// army to spare.
     fn site_posts(&self, owner: usize, level: u8, a: &BotMemory, base: P, t: f64) -> Vec<(u32, P)> {
         let most = [0, 0, 5, 6][usize::from(level.min(3))];
         if most == 0 || t < 100.0 {
@@ -143,7 +144,7 @@ impl Game {
             .objectives
             .iter()
             .filter(|o| o.owner == Some(owner))
-            .filter(|o| Some(o.id) == prize || a.claims.get(&o.id).is_some_and(|c| c.near_at > 0.0 && t - c.near_at < CALM))
+            .filter(|o| Some(o.id) == prize || a.spare > 0.0 || a.claims.get(&o.id).is_some_and(|c| c.near_at > 0.0 && t - c.near_at < CALM))
             .map(|o| (o, spot(o), gap(spot(o), base)))
             .filter(|(_, p, far)| *far > 40.0 && foes.iter().any(|f| gap(*f, *p) < far * 2.0))
             .map(|(o, p, _)| (worth(o.kind) + super::economy::site_points(o.kind) as f64 * 0.3 + if Some(o.id) == prize { 9.0 } else { 0.0 }, o.id, p))
@@ -253,7 +254,7 @@ impl Game {
 
         // New ones.
         let k = usize::from(level.min(3));
-        let most = [1, 2, 3, 4][k];
+        let most = [1, 2, 3, 4][k] + usize::from(a.spare > 6000.0);
         let open = self.objectives.iter().any(|o| o.owner != Some(owner) && a.on_foot.get(&o.id).is_none_or(|w| *w));
         let men = army.iter().filter(|e| e.flag("capt")).count();
         a.men_short = open && men < ([2, 4, 6, 8][k]).min(2 + (t / 60.0) as usize);
@@ -266,9 +267,9 @@ impl Game {
         let out = worth_of(&mut busy.iter()) - worth_of(&mut a.sentries.keys());
         // Guards come out of what is left over: with less than two waves in the
         // army they are the first to shrink.
-        let guards = (all - a.next_size * 2.0).clamp(all * 0.1, all * 0.25);
+        let guards = (all - a.next_size * 2.0).clamp(all * 0.1, all * 0.25).max(a.spare * 0.5);
         // Somebody's turn is about to come: nobody new goes out for sites until then.
-        let room = if hot { all * 0.15 } else if a.calling || a.muster > 0.0 { 0.0 } else if a.prey.is_some() && a.prey == a.foe { all * 0.1 } else { (all * 0.5 - still).min(all * 0.3) } - out;
+        let room = if hot { all * 0.15 } else if a.calling || a.muster > 0.0 { 0.0 } else if a.prey.is_some() && a.prey == a.foe { all * 0.1 } else { (all * 0.5 - still).min(all * 0.3) }.max(if hot { 0.0 } else { a.spare * 0.5 }) - out;
         let prize = top;
         let calm = |a: &BotMemory, site: u32| a.claims.get(&site).is_some_and(|c| t - c.near_at > CALM);
         // Nobody of ours at the prize: the nearest three go, whatever they are at.
@@ -339,7 +340,7 @@ impl Game {
                 // As many as it takes for whoever was about.
                 let saw = a.claims.get(&site).map_or(0.0, |c| c.saw.iter().sum::<f64>());
                 let most = (if level >= 3 { 5usize } else { 4 }).saturating_sub(rank).max(2);
-                let want = if calm(a, site) { 2 } else { (1 + (saw / 700.0) as usize).clamp(2, most) } + usize::from(Some(site) == prize);
+                let want = if calm(a, site) { 2 + (a.spare / 6000.0).min(2.0) as usize } else { (1 + (saw / 700.0) as usize).clamp(2, most) } + usize::from(Some(site) == prize);
                 if have.len() * 2 > want {
                     continue;
                 }

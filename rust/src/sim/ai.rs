@@ -301,6 +301,10 @@ pub struct BotMemory {
     /// Due to set out for a person's base any moment.
     #[serde(default)]
     pub calling: bool,
+    /// Army nobody needs for the next attack: there are only people to go for,
+    /// and they get no more than so much at once.
+    #[serde(default)]
+    pub spare: f64,
     /// The enemy the wave was after is out.
     #[serde(default)]
     pub won: bool,
@@ -2078,6 +2082,7 @@ impl Game {
         let ending = a.prey == Some(foe);
         a.calling = call.is_some();
         a.next_size = call.map_or_else(|| self.bot_match(a, foe) * 0.4, |c| c.1);
+        a.spare = if enemies.iter().any(|&q| self.players[q].bot.is_some()) { 0.0 } else { self.visit_most(foe, level, t).map_or(0.0, |most| (army.iter().map(|e| e.cost()).sum::<f64>() * 0.75 - most * 1.3).max(0.0)) };
         // Early attacks break something at the edge of a base and go home.
         let phase = super::threat::phase(level, t);
         let limited = drilled && (phase < Phase::Finish || a.call.is_some_and(|q| self.players[q].bot.is_none()));
