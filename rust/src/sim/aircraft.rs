@@ -344,6 +344,49 @@ pub(crate) enum Flight {
     Orders,
 }
 
+/// What guns still do to an aircraft that throws out flares, percent; `None`
+/// for one without any.
+pub(super) fn dodges(e: &Entity) -> Option<i64> {
+    if !airborne(e) {
+        return None;
+    }
+    if is_jet(e) {
+        return Some(55);
+    }
+    let d = def(e).filter(|d| tactics::has(&d["flares"]))?;
+    Some(d["nimble"].as_f64().map_or(100, |k| (k * 100.0).round() as i64))
+}
+
+/// Ticks between two bursts of flares, and how long a burst draws off every
+/// missile. A jet is too fast for more than one at a time.
+pub(super) fn flare_ticks(e: &Entity) -> (u64, u64) {
+    match def(e).and_then(|d| d["flares"].as_f64()) {
+        Some(s) if !is_jet(e) => ((s * TPS as f64) as u64, TPS * 7 / 5),
+        _ => (96, 0),
+    }
+}
+
+/// Helicopters that circle what they shoot at (`strafe`, metres), nose on it
+/// all the time, at half their speed. Too far out or too close they hurry.
+fn strafe(e: &mut Entity, t: &Entity) {
+    let Some(r) = def(e).and_then(|d| d["strafe"].as_f64()) else { return };
+    let big = if t.kind == EntityKind::Building && !e.tac.laden { 3000.0 } else { 0.0 };
+    let r = r * 1000.0 + big;
+    let (dx, dz) = (f64::from(e.x - t.x), f64::from(e.z - t.z));
+    let l = (dx * dx + dz * dz).sqrt();
+    if l > r * 2.0 || l < 1.0 {
+        return;
+    }
+    let (ux, uz) = (dx / l, dz / l);
+    let round = if e.id % 2 == 0 { 1.0 } else { -1.0 };
+    let out = ((r - l) / 1500.0).clamp(-3.0, 3.0);
+    let (vx, vz) = (ux * out - uz * round, uz * out + ux * round);
+    let pace = if out.abs() > 2.0 { 1.0 } else { 0.5 };
+    let step = f64::from(e.spec.speed_milli) * pace / TPS as f64 / (vx * vx + vz * vz).sqrt();
+    e.pending_move = Some((e.x + (vx * step).round() as i32, e.z + (vz * step).round() as i32));
+    e.tac.face = ((-ux * 1000.0) as i16, (-uz * 1000.0) as i16);
+}
+
 /// Per-tick jet and fixed-wing behaviour before the order handling.
 /// `teams` maps owners to teams.
 #[allow(clippy::too_many_arguments)]
@@ -391,6 +434,10 @@ pub(crate) fn fly(
                 }
             }
             _ => e.orbit = None,
+        }
+    } else if let Order::Attack { target } = e.order {
+        if let Some(t) = snapshot.get(&target) {
+            strafe(e, t);
         }
     }
     Flight::Orders

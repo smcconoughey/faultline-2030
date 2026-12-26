@@ -63,6 +63,7 @@ mod soil;
 mod skin;
 mod observe;
 mod ops;
+mod repairs;
 mod raids;
 mod replays;
 mod riders;
@@ -205,6 +206,8 @@ pub enum Mode {
     Sabotage,
     /// Builders: pick trees, fallen trees or rock to clear.
     Clear,
+    /// Builders and engineers: pick a bridge or a building to repair.
+    Repair,
 }
 
 pub struct Msg {
@@ -214,6 +217,8 @@ pub struct Msg {
     /// What it counts, and since when (see [`Match::tally`]).
     pub tally: Vec<(String, u32)>,
     pub since: Instant,
+    /// A click on it goes there.
+    pub go: Option<(i32, i32)>,
 }
 /// An attack on us that goes on: where the last hit was and its tick, and
 /// whether it has reached the base.
@@ -552,10 +557,17 @@ impl Match {
     pub fn msg(&mut self, text: &str, kind: MsgKind, key: Option<&str>) {
         if key.is_none_or(|k| self.due(k, 4)) {
             let now = Instant::now();
-            self.msgs.push(Msg { text: text.to_owned(), kind, at: now, tally: Vec::new(), since: now });
+            self.msgs.push(Msg { text: text.to_owned(), kind, at: now, tally: Vec::new(), since: now, go: None });
             while self.msgs.len() > 6 {
                 self.msgs.remove(0);
             }
+        }
+    }
+    /// News from a place: a click on it goes there.
+    pub fn msg_from(&mut self, at: (i32, i32), text: &str, kind: MsgKind) {
+        self.msg(text, kind, None);
+        if let Some(x) = self.msgs.last_mut() {
+            x.go = Some(at);
         }
     }
     /// The same for news that comes again and again: at most every `secs`

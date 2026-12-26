@@ -113,6 +113,11 @@ pub struct WorldCache {
     last_click: Option<(Instant, String)>,
     /// Ground point under the mouse.
     pub ground: Option<(f32, f32)>,
+    /// The bridge under it, and where the bars over damaged ones are.
+    pub bridge: Option<usize>,
+    pub bridge_tags: Vec<(usize, Rect)>,
+    /// Bridges whose crew is known to be out of money.
+    pub unpaid: Vec<u32>,
     /// Camera of the last frame, for the minimap view box.
     pub camera: Option<view3d::Camera>,
     pub rect: Option<Rect>,
@@ -563,6 +568,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let over_hud = !demo && pointer.is_some_and(|p| m.hud.panels.iter().any(|r| r.contains(p)));
     let gh = |x: f32, z: f32| ground(g, x, z);
     m.world.ground = pointer.filter(|_| !over_hud).and_then(|p| steady.pick(p, gh));
+    m.world.bridge = pointer.filter(|_| !over_hud && !demo).and_then(|p| crate::repairs::under(m, &steady, p, m.world.ground));
+    m.world.bridge_tags.clear();
     if !matches!(m.mode, Some(Mode::Place { .. })) {
         m.world.place_pin = None;
     } else if let (Some(PlacePin { released: Some(r), .. }), Some(p)) = (m.world.place_pin, pointer) {
@@ -748,7 +755,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.microwave(Vec3::new(x, ground(g, x, z) + 2.0, z), Vec3::new(dir.0 as f32, 0.0, dir.1 as f32), 24.0);
             }
-            faultline_core::GameEvent::Intercepted { id, at } if in_sight(at.0, at.1) => {
+            faultline_core::GameEvent::Intercepted { id, at } if in_sight(at.0, at.1) && !g.entities.get(&id).is_some_and(crate::raids::throws) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 let (h, _, _) = height_of(id, &m.world.views);
                 m.world.fx.intercept(Vec3::new(x, ground(g, x, z) + h + 2.2, z));
@@ -904,6 +911,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     m.world.shots.push((f.x, f.z, time));
                     m.world.shots.push((t.x, t.z, time));
                 }
+                // Drawn off by a helicopter's flares, it goes past and bursts beside it.
+                let lured = matches!(kind, faultline_core::DamageKind::Missile | faultline_core::DamageKind::Sam)
+                    && g.entities.get(&target).is_some_and(|u| crate::raids::throws(u) && u.tac.flare_for == by && g.tick <= u.tac.flare_until);
                 let crew = m.world.crews.fired(g, by, kind, f, t, time);
                 if let Some(v) = m.world.views.get_mut(&by).filter(|_| crew.is_none()) {
                     v.aim = Some((target, time));
@@ -920,7 +930,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 // The target flinches when the shot gets there: a white
                 // flash on the hull, a jolt away from the shot. Buildings stand still.
-                if flight == 0 {
+                if flight == 0 && !lured {
                     use faultline_core::DamageKind as D;
                     let gone = (t - f).length();
                     let delay = gone / if matches!(kind, D::Missile | D::Rocket | D::Sam) { 90.0 } else { 600.0 };
@@ -960,6 +970,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // On the near face of it, not in the middle.
                 let deep = g.entities.get(&target).and_then(cat::def_of).map_or(0.0, |d| if t_inf || air { 0.0 } else { cat::n(d, "size").max(cat::n(d, "r") * 0.8) }) as f32;
                 let to = t + Vec3::Y * if hit == crate::fx::Hit::Ground { 0.1 } else { th.max(0.4) } - (t - f).normalize_or(Vec3::ZERO) * if hit == crate::fx::Hit::Ground { 0.0 } else { deep.min((t - f).length() * 0.7) };
+                let to = if lured {
+                    let way = (t - f).normalize_or(Vec3::X);
+                    to + (Vec3::new(way.z, 0.0, -way.x) * if by % 2 == 0 { 9.0 } else { -9.0 }) - Vec3::Y * 2.5
+                } else {
+                    to
+                };
                 // A ship is hit somewhere along her side, wherever she has got to.
                 let (to, ship) = match m.world.fx.strike(target, from).filter(|_| hit == crate::fx::Hit::Armour) {
                     Some((spot, at)) => (at, Some((target, spot))),
@@ -1447,7 +1463,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let rate = def.map_or(2.0, |d| cat::n(d, "turn")).clamp(0.3, 4.0) as f32 * if mk == "blimp" { 0.5 } else if mk == "heli" { 1.1 - 0.5 * heft } else { 0.8 };
             let (vx, vz) = v.fl.vel;
             let speed = (vx * vx + vz * vz).sqrt();
-            let want = if speed > 1.5 && moved > 0.0005 || speed > 3.0 {
+            // One that circles its target keeps its nose on it.
+            let circling = matches!(e.order, faultline_core::Order::Attack { .. }) && def.is_some_and(|d| cat::n(d, "strafe") > 0.0);
+            let want = if circling && aim.is_some() {
+                aim
+            } else if speed > 1.5 && moved > 0.0005 || speed > 3.0 {
                 Some(vx.atan2(vz))
             } else if mk != "blimp" {
                 aim.or_else(|| (e.tac.hold_face != (0, 0)).then(|| (e.tac.hold_face.0 as f32).atan2(e.tac.hold_face.1 as f32)))
@@ -3222,9 +3242,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Bridges: a health bar on any that is hurt, a rebuild bar on a fallen
     // one, and a name tag under the pointer.
     {
-        let at_ptr = pointer.and_then(|p| camera.pick(p, |x, z| ground(g, x, z))).and_then(|(x, z)| g.bridge_at(milli(x), milli(z)));
         for (i, b) in g.bridges.iter().enumerate() {
-            let hovered = at_ptr == Some(i);
+            let hovered = m.world.bridge == Some(i);
             if !(hovered || b.needs_work()) || (fogged && !g.explored(team, b.at.0, b.at.1)) {
                 continue;
             }
@@ -3238,6 +3257,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.rect_filled(Rect::from_min_size(pos2(bx - 1.0, by - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
             let col = if b.down { theme::hex(0x6fc3ff) } else { theme::hp_col(k) };
             painter.rect_filled(Rect::from_min_size(pos2(bx, by), Vec2::new(w * k, 4.0)), 0.0, col);
+            m.world.bridge_tags.push((i, crate::repairs::tag(Rect::from_min_size(pos2(bx, by), Vec2::new(w, 4.0)))));
             if hovered || b.down {
                 let label = if b.down {
                     if b.hp > 0 { format!("BRIDGE DOWN · REBUILDING {}%", (k * 100.0) as i32) } else { "BRIDGE DOWN".to_owned() }
@@ -3829,6 +3849,13 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.ping(milli(x), milli(z), theme::hex(0xc8a060));
             m.mode = None;
         }
+        Mode::Repair => {
+            m.queue_next = shift;
+            if crate::repairs::click(m, target) && !shift {
+                m.mode = None;
+            }
+            m.queue_next = false;
+        }
         Mode::RopeDown => {
             crate::ops::rope_down(m, units, milli(x), milli(z));
             m.mode = None;
@@ -4036,13 +4063,10 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             return;
         }
     }
-    // Builders on a fallen or damaged bridge: rebuild or patch it up.
-    if target.is_none() && units.iter().all(|u| cat::role_of(u) == "builder") {
-        if let Some(b) = g.bridge_at(milli(x), milli(z)).filter(|&b| g.bridges[b].needs_work()) {
-            m.submit(Command::Bridge { ids, bridge: b as u32, repair: true });
-            m.ping(milli(x), milli(z), theme::hex(0x6fc3ff));
-            return;
-        }
+    // A fallen or damaged bridge: whoever can rebuilds or patches it up.
+    if let Some(b) = m.world.bridge.or_else(|| g.bridge_at(milli(x), milli(z))).filter(|&b| crate::repairs::wanted(m, b, target)) {
+        crate::repairs::right_click(m, b, milli(x), milli(z));
+        return;
     }
     // Builders on trees, fallen trees or rock: clear the ground there.
     if target.is_none() && units.iter().all(|u| cat::def_of(u).is_some_and(|d| cat::s(d, "role") == "builder")) && clearable_near(g, x, z) {
@@ -4122,6 +4146,11 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         }
     }
     if let Some(t) = t {
+        // Before getting in: a damaged bunker has seats, but none for a Dozer.
+        if crate::repairs::mendable(m, t) {
+            crate::repairs::mend(m, t.id);
+            return;
+        }
         if t.owner == me {
             let carrier = t.id;
             let fits: Vec<EntityId> = units.iter().filter(|u| u.id != carrier && g.can_enter(u, t)).map(|u| u.id).collect();
@@ -4138,13 +4167,6 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 return;
             }
             if t.kind == EntityKind::Building {
-                let builders: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "builder").map(|u| u.id).collect();
-                if !builders.is_empty() && (t.construction.is_some() || t.hp < t.spec.hp) {
-                    let (tx, tz, tid) = (t.x, t.z, t.id);
-                    m.submit(Command::Work { builders, building: tid });
-                    m.ping(tx, tz, theme::hex(0x6fc3ff));
-                    return;
-                }
                 let haulers: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "hauler").map(|u| u.id).collect();
                 let role = cat::role_of(t);
                 if !haulers.is_empty() && (role == "depot" || role == "hq") {

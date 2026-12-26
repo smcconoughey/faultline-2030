@@ -2,7 +2,8 @@
 //! `cargo run --release --example struggleprobe -- <map> <seats> <seed> [minutes]`
 //! Seats by start: `faction[.general]:who[@team]`, who is a bot level 0-3, `b` for a
 //! stand-in that builds and defends and attacks late, or `m` for one that also
-//! attacks from minute 7, `s` for that one with squads out for sites. e.g. `crossroads2 uk:b,russia:3,korea:3,coalition:3 1 30`.
+//! attacks from minute 7, `s` for that one with squads out for sites, `k` for
+//! one that stays at home behind a proper army, on extra money. e.g. `crossroads2 uk:b,russia:3,korea:3,coalition:3 1 30`.
 //! The stand-ins know nothing the bots know: they are scripted here, on purpose,
 //! so that two builds of the bots can be compared against the same opponent.
 use faultline_core::*;
@@ -202,7 +203,7 @@ impl Human {
                     best = Some((s, id));
                 }
             }
-            if let Some((_, id)) = best.filter(|_| army.len() < 34) {
+            if let Some((_, id)) = best.filter(|_| army.len() < if self.next == f64::MAX { 60 } else { 34 }) {
                 g.command(me, Command::Train { building: b.id, unit_id: id.into() }).ok();
             }
         }
@@ -400,6 +401,8 @@ struct Trip {
     near: (f64, u64),
     here: i64,
     cost: i64,
+    /// What its own people destroyed there: value, buildings, trucks.
+    did: (i64, u32, u32),
     back: Option<(u64, i64)>,
 }
 
@@ -447,6 +450,8 @@ fn main() {
     let watch: Option<usize> = std::env::var("WATCH").ok().and_then(|v| v.parse().ok());
     let (map, seed) = (&a[0], a[2].parse::<u32>().unwrap());
     let mins: u64 = a.get(3).and_then(|m| m.parse().ok()).unwrap_or(30);
+    // RAIDS=1 names what each raider died of.
+    let by_raids = std::env::var("RAIDS").is_ok();
     let trace: Option<usize> = std::env::var("TRACE").ok().and_then(|v| v.parse().ok());
     let verbose = std::env::var("ROWS").is_ok();
     let mut seats: Vec<(Faction, String, String, u8)> = Vec::new();
@@ -471,7 +476,12 @@ fn main() {
         g = serde_json::from_slice(&std::fs::read(f).unwrap()).unwrap();
     }
     let save = std::env::var("SAVE").ok().and_then(|v| v.split_once(':').map(|(m, f)| (m.split(',').filter_map(|m| m.parse::<u64>().ok()).collect::<Vec<_>>(), f.to_owned())));
-    let mut humans: BTreeMap<usize, Human> = seats.iter().enumerate().filter(|(_, s)| matches!(s.2.as_str(), "b" | "m" | "s")).map(|(i, s)| (i, Human::new(s.2 == "b", s.2 == "s", seed + i as u32))).collect();
+    let mut humans: BTreeMap<usize, Human> = seats.iter().enumerate().filter(|(_, s)| matches!(s.2.as_str(), "b" | "m" | "s" | "k")).map(|(i, s)| (i, Human::new(s.2 == "b", s.2 == "s", seed + i as u32))).collect();
+    // These stay at home, and money keeps their army up.
+    for (i, h) in humans.iter_mut().filter(|h| seats[*h.0].2 == "k") {
+        println!("  seat {i} keeps an army");
+        h.next = f64::MAX;
+    }
     let teams: Vec<u8> = seats.iter().map(|s| s.3).collect();
 
     let mut lost = vec![0i64; n];
@@ -507,6 +517,22 @@ fn main() {
     let mut whole: BTreeMap<EntityId, i32> = BTreeMap::new();
     let mut slow: Vec<(f64, u64, f64, usize, f64)> = Vec::new();
     let sent = std::env::var("SENT").is_ok();
+    // What people hold away from home at 8:00: when it was lost, when it was
+    // first fought for, both by 15:00. And how near to their headquarters bots'
+    // parties for sites came.
+    let mut outer: BTreeMap<(usize, u32), (P, Option<f64>, Option<f64>)> = BTreeMap::new();
+    let mut strayed: BTreeMap<EntityId, (f64, f64, usize, usize)> = BTreeMap::new();
+    let mut dispatched: BTreeMap<EntityId, (usize, u32, u64)> = BTreeMap::new();
+    let mut given: (usize, Vec<(f64, f64)>) = Default::default();
+    // Whose turn it is with whom, every ten seconds from minute five.
+    let turns = std::env::var("TURNS").is_ok();
+    if turns {
+        for o in &g.objectives {
+            let p = (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0);
+            let far: Vec<String> = g.starts.iter().map(|s| format!("{:.0}", gap(p, (f64::from(s.0) / 1000.0, f64::from(s.1) / 1000.0)))).collect();
+            println!("  site {} {:?} from the bases: {} m", o.id, o.kind, far.join(" "));
+        }
+    }
     let mut errands: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
     let mut visits: Vec<Vec<Visit>> = vec![Vec::new(); n];
     let mut trips: Vec<Trip> = Vec::new();
@@ -539,10 +565,69 @@ fn main() {
         if !humans.is_empty() {
             for (i, h) in &mut humans {
                 h.play(&mut g, *i);
+                if h.next == f64::MAX && g.tick > 7200 && g.tick % 30 == 0 {
+                    g.players[*i].credits += 120;
+                }
             }
+        }
+        // Whoever has just been put on an errand, and whether he stood at a person's headquarters.
+        let afield: BTreeMap<EntityId, (usize, u32, u64)> = g.bots.iter().flat_map(|(&b, m)| m.parties.iter().flat_map(move |p| p.men.iter().chain(&p.escort).map(move |&id| (id, (b, p.site, (p.since * 30.0) as u64))))).collect();
+        if afield != dispatched {
+            for (id, e) in afield.iter().filter(|(id, e)| dispatched.get(id) != Some(e)) {
+                given.0 += 1;
+                let Some(u) = g.entities.get(id) else { continue };
+                let hq = |q: &usize| g.entities.values().find(|h| h.owner == *q && role(h) == "hq").map(at);
+                if let Some(d) = humans.keys().filter(|&&q| !g.players[q].defeated && g.players[q].team != g.players[e.0].team).filter_map(hq).map(|h| gap(at(u), h)).min_by(f64::total_cmp).filter(|d| *d < 80.0) {
+                    given.1.push((d, g.tick as f64 / 1800.0));
+                }
+            }
+            dispatched = afield;
+        }
+        if turns && g.tick > 9000 && g.tick % 300 == 45 {
+            let ago = |tick: u64| (g.tick - tick.min(g.tick)) / 30;
+            let people: Vec<String> = humans.keys().map(|&q| format!("{q}: door {} called {} pressed {}", ago(g.players[q].door_at), ago(g.players[q].called_at), ago(g.players[q].pressed_at))).collect();
+            let bots: Vec<String> = g.bots.iter().filter(|b| !g.players[*b.0].defeated).map(|(q, b)| format!("{q} {} foe {:?} call {:?} out {} danger {:.0}s wait {:.0}s plenty {:.1}", if b.calling { "calling" } else { "" }, b.foe, b.call, b.stance.values().filter(|s| **s == Stance::Attack).count(), g.tick as f64 / 30.0 - b.danger_at, g.tick as f64 / 30.0 - b.sent_at, b.plenty)).collect();
+            println!("  turn {:.1} {} | {}", g.tick as f64 / 1800.0, people.join(", "), bots.join(" | "));
         }
         let t3 = cpu();
         g.step();
+        if g.tick % 30 == 0 && !humans.is_empty() {
+            let now = g.tick as f64 / 1800.0;
+            let home: BTreeMap<usize, P> = humans.keys().filter(|&&q| !g.players[q].defeated).filter_map(|&q| Some((q, g.entities.values().find(|e| e.owner == q && role(e) == "hq").map(at)?))).collect();
+            if g.tick == 14400 {
+                for o in &g.objectives {
+                    let p = (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0);
+                    if let Some(q) = o.owner.filter(|q| home.get(q).is_some_and(|h| gap(*h, p) > 80.0)) {
+                        outer.insert((q, o.id), (p, None, None));
+                    }
+                }
+            }
+            if now <= 15.0 {
+                for ((q, id), h) in outer.iter_mut().filter(|h| h.1 .1.is_none()) {
+                    let there: i64 = g.entities.values().filter(|e| fights(e) && e.owner < g.players.len() && g.players[e.owner].team != g.players[*q].team && gap(at(e), h.0) < 35.0).map(cost).sum();
+                    if h.2.is_none() && there >= 500 {
+                        h.2 = Some(now);
+                    }
+                    if g.objectives.iter().find(|o| o.id == *id).is_some_and(|o| o.owner != Some(*q)) {
+                        h.1 = Some(now);
+                    }
+                }
+            }
+            if (5.0..20.0).contains(&now) {
+                for (&b, m) in &g.bots {
+                    for (id, _) in m.stance.iter().filter(|s| *s.1 == Stance::Ground) {
+                        let Some(e) = g.entities.get(id) else { continue };
+                        for (&q, &h) in home.iter().filter(|h| g.players[*h.0].team != g.players[b].team) {
+                            let d = gap(at(e), h);
+                            let s = strayed.entry(*id).or_insert((f64::MAX, now, b, q));
+                            if d < s.0 {
+                                *s = (d, now, b, q);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if let Some((_, f)) = save.as_ref().filter(|s| g.tick % 1800 == 0 && s.0.contains(&(g.tick / 1800))) {
             std::fs::write(format!("{f}.{}", g.tick / 1800), serde_json::to_vec(&g).unwrap()).unwrap();
         }
@@ -574,9 +659,11 @@ fn main() {
                 let was = errands.get(&q).copied().unwrap_or_default();
                 for (new, what, stance, foe) in [(was.0 != b.sent_at, "wave", Stance::Attack, b.foe), (was.1 != b.raid_until, "raid", Stance::Raid, b.raid_foe)] {
                     let ids: Vec<EntityId> = b.stance.iter().filter(|s| *s.1 == stance).map(|s| *s.0).collect();
+                    // A raid that goes on to its next target is still the same one.
+                    let new = new && !(what == "raid" && trips.iter().any(|r| r.by == q && r.what == what && r.back.is_none()));
                     if let (true, Some(foe), false) = (new, foe, ids.is_empty()) {
                         let value = ids.iter().filter_map(|id| g.entities.get(id)).map(cost).sum();
-                        trips.push(Trip { at: g.tick, by: q, foe, what, ids, value, near: (f64::MAX, 0), here: 0, cost: -lost[foe], back: None });
+                        trips.push(Trip { at: g.tick, by: q, foe, what, ids, value, near: (f64::MAX, 0), here: 0, cost: -lost[foe], did: (0, 0, 0), back: None });
                     }
                 }
                 let (wave, raid) = errands.insert(q, (b.sent_at, b.raid_until)).unwrap_or_default();
@@ -638,16 +725,25 @@ fn main() {
                 let d = catalog_id.as_deref().and_then(|id| if building { c.building(id) } else { c.unit(id) });
                 let v = d.and_then(|d| d["cost"].as_i64()).unwrap_or(0);
                 lost[owner] += v;
+                let place = (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0);
+                let there = |r: &Trip| r.ids.iter().filter_map(|id| g.entities.get(id)).any(|e| gap(at(e), place) < 70.0);
+                if let Some(r) = trips.iter_mut().rev().find(|r| r.back.is_none() && r.foe == owner && by.is_some_and(|b| b.0 == r.by) && there(r)) {
+                    let truck = !building && d.is_some_and(|d| d["role"] == "hauler" || d["role"] == "builder");
+                    r.did = (r.did.0 + v, r.did.1 + u32::from(building && v >= 300), r.did.2 + u32::from(truck));
+                }
                 if let Some((q, _)) = by.filter(|b| b.0 < n) { hurt[owner][q] += v; }
                 if g.tick > 21600 && g.bots.get(&owner).is_some_and(|b| b.stance.get(&id) == Some(&Stance::Attack)) {
                     let what = by.map_or("nobody".into(), |b| g.entities.get(&b.1).and_then(|e| e.catalog_id.clone()).unwrap_or("somebody dead".into()));
                     *felled[owner].entry(what).or_default() += v;
                 }
-                if trace == Some(owner) {
+                let raider = by_raids && g.bots.get(&owner).is_some_and(|b| matches!(b.stance.get(&id), Some(Stance::Raid | Stance::Fall)));
+                if trace == Some(owner) || raider {
                     let home = (f64::from(g.starts[owner].0) / 1000.0, f64::from(g.starts[owner].1) / 1000.0);
                     // On what errand the bot had sent the killer out.
                     let errand = by.and_then(|(q, id)| g.bots.get(&q)?.stance.get(&id).map(|s| format!("{s:?}")));
-                    println!("  {:.2} {} by {:?} {} at {:.0} m", g.tick as f64 / 1800.0, catalog_id.as_deref().unwrap_or("?"), by, errand.as_deref().unwrap_or("home"), gap(home, (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0)));
+                    let own = g.bots.get(&owner).and_then(|b| b.stance.get(&id)).map(|s| format!("{s:?}"));
+                    let what = by.and_then(|(_, id)| g.entities.get(&id)?.catalog_id.clone());
+                    println!("  {:.2} {} ({}) by {} {:?} {} at {:.0} m", g.tick as f64 / 1800.0, catalog_id.as_deref().unwrap_or("?"), own.as_deref().unwrap_or("home"), what.as_deref().unwrap_or("?"), by, errand.as_deref().unwrap_or("home"), gap(home, (f64::from(spot.0) / 1000.0, f64::from(spot.1) / 1000.0)));
                 }
                 let real = building && d.is_some_and(|d| d["mine"].is_null() && d["obst"].is_null() && v >= 300);
                 if real && first_bld[owner] == 0 { first_bld[owner] = g.tick; }
@@ -890,6 +986,14 @@ fn main() {
     let how = if !g.over { "time" } else if alive > 1 { "points" } else { "knockout" };
     println!("{map} seed {seed} {} | {:.1} min {how}, winner {} | {:.2} ms a tick, worst {worst:.0} at tick {worst_at}", a[1], m(g.tick), g.win_team.map_or("-".into(), |t| teams.iter().position(|x| *x == t).map_or("-".into(), |i| i.to_string())), t0.elapsed().as_secs_f64() * 1000.0 / g.tick as f64);
     println!("  sites between the bases changed hands {swaps} times from 4 to 12 min");
+    for ((q, id), (_, gone, fought)) in &outer {
+        let when = |t: &Option<f64>| t.map_or("-".into(), |t| format!("{t:.1}"));
+        println!("  outlying site {id} of {q} at 8:00: lost {}, enemies there {}", when(gone), when(fought));
+    }
+    let mut near: Vec<_> = strayed.values().filter(|s| s.0 < 80.0).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("  errands given within 80 m of a person's headquarters: {} of {}{}", given.1.len(), given.0, given.1.iter().take(6).map(|s| format!(", {:.0} m at {:.1}", s.0, s.1)).collect::<String>());
+    println!("  parties for sites near people's headquarters: {} under 45 m, {} under 80 m of {}{}", near.iter().filter(|s| s.0 < 45.0).count(), near.len(), strayed.len(), near.iter().take(6).map(|s| format!(", {:.0} m from {}'s at {:.1}", s.0, s.3, s.1)).collect::<String>());
     for (i, f) in felled.iter().enumerate().filter(|f| !f.1.is_empty()) {
         let mut l: Vec<_> = f.iter().collect();
         l.sort_by_key(|k| -k.1);
@@ -951,9 +1055,9 @@ fn main() {
         let say = |of: &BTreeMap<&'static str, (u64, BTreeSet<EntityId>)>| if of.is_empty() { "nothing".into() } else { of.iter().map(|(k, v)| format!("{} {k} after {:.0} s", v.1.len(), (v.0 - s.from) as f64 / 30.0)).collect::<Vec<_>>().join(", ") };
         println!("  shelled {:.1} {} by {} ({} guns, {} shots in {:.0} s): sent {} | shot at it {} | {}", m(s.from), seats[s.who].0.key(), seats[s.by].0.key(), s.guns.len(), s.shots, (s.last - s.from) as f64 / 30.0, say(&s.sent), say(&s.shot), s.fell.map_or("guns lived".into(), |t| format!("guns dead after {:.0} s", (t - s.from) as f64 / 30.0)));
     }
-    for r in trips.iter().filter(|r| humans.contains_key(&r.foe)) {
+    for r in &trips {
         let end = r.back.map_or("still out".into(), |(t, v)| format!("back {:.1} with {:.1}k", m(t), v as f64 / 1e3));
-        println!("  trip {:.1} {} {} of {:.1}k ({}) at {}: {:.0} m from a building at {:.1}, {:.1}k within 60 m at once, cost them {:.1}k, {end}", m(r.at), seats[r.by].0.key(), r.what, r.value as f64 / 1e3, r.ids.len(), r.foe, r.near.0, m(r.near.1), r.here as f64 / 1e3, if r.back.is_some() { r.cost } else { r.cost + lost[r.foe] } as f64 / 1e3);
+        println!("  trip {:.1} {} {} of {:.1}k ({}) at {}: {:.0} m from a building at {:.1}, {:.1}k within 60 m at once, cost them {:.1}k, did {:.1}k {}b {}t, {end}", m(r.at), seats[r.by].0.key(), r.what, r.value as f64 / 1e3, r.ids.len(), r.foe, r.near.0, m(r.near.1), r.here as f64 / 1e3, if r.back.is_some() { r.cost } else { r.cost + lost[r.foe] } as f64 / 1e3, r.did.0 as f64 / 1e3, r.did.1, r.did.2);
     }
     if verbose {
         println!("{}", rows.join("\n"));

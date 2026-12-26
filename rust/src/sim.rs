@@ -25,6 +25,7 @@ mod autonomy;
 pub mod fleet;
 mod cargo;
 pub mod landpad;
+pub mod limp;
 mod losses;
 mod civ;
 mod commandos;
@@ -49,6 +50,7 @@ mod tow;
 mod weapons;
 mod leash;
 mod shift;
+pub mod autoload;
 mod wingmen;
 pub mod covert;
 mod airships;
@@ -253,6 +255,10 @@ pub struct UnitSpec {
     /// The second mount is the one for tanks and buildings.
     #[serde(default)]
     pub secondary_hard: bool,
+    /// What the second mount is for although the main one could do it too: a
+    /// helicopter's gun for soldiers.
+    #[serde(default)]
+    pub secondary_soft: Option<UnitClass>,
     pub splash_milli: i32,
     pub min_range_milli: i32,
     /// Dug in to fire downhill (see `hillguns.rs`): how far the dead ground
@@ -295,6 +301,7 @@ impl UnitSpec {
             secondary_aa: false,
             secondary_ag: false,
             secondary_hard: false,
+            secondary_soft: None,
             splash_milli: 0,
             min_range_milli: 0,
             hill_milli: 0,
@@ -331,6 +338,7 @@ impl UnitSpec {
             secondary_aa: false,
             secondary_ag: false,
             secondary_hard: false,
+            secondary_soft: None,
             splash_milli: 0,
             min_range_milli: 0,
             hill_milli: 0,
@@ -391,7 +399,10 @@ impl UnitSpec {
             && self.secondary_range_milli > self.range_milli
             || self.guards_close() && dist_sq < i64::from(self.min_range_milli).pow(2);
         let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
-        if !self.second_hits(t) || (main && !beyond && !hard) {
+        // Also against soldiers with missiles of their own: closing in and being
+        // done with them costs less than a long exchange.
+        let soft = self.secondary_soft == Some(t.spec.class);
+        if !self.second_hits(t) || (main && !beyond && !hard && !soft) {
             return *self;
         }
         Self {
@@ -526,12 +537,17 @@ impl UnitSpec {
             secondary_aa: alt["aa"].as_bool().unwrap_or(false),
             secondary_ag: alt["ag"].as_bool().unwrap_or(true),
             secondary_hard: tactics::has(&alt["hard"]),
+            secondary_soft: match alt["soft"].as_str() {
+                Some("inf") => Some(UnitClass::Infantry),
+                Some("light") => Some(UnitClass::LightVehicle),
+                _ => None,
+            },
         };
         spec.valid().then_some(spec)
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     Idle,
     Move {
@@ -996,6 +1012,9 @@ pub struct Player {
     /// moved: its production and income handicaps come from it.
     #[serde(default)]
     pub bot: Option<u8>,
+    /// `AutoTroops` as last set for each type of carrier; new ones go by it.
+    #[serde(default)]
+    pub auto_troops: BTreeMap<String, bool>,
     /// Units produced so far by type (economies of scale, see `fleet.rs`).
     #[serde(default)]
     pub built: BTreeMap<String, u32>,
@@ -1156,6 +1175,8 @@ pub enum Command {
     },
     /// Fly there and let everyone down by rope.
     UnloadAt { ids: Vec<EntityId>, x: i32, z: i32 },
+    /// Carriers that load idle soldiers and set them down under fire by themselves.
+    AutoTroops { ids: Vec<EntityId>, on: bool },
     /// Where a building's new units gather.
     Rally {
         building: EntityId,
@@ -1864,6 +1885,7 @@ impl Game {
                     logi: false,
                     alert: None,
                     bot: None,
+                    auto_troops: BTreeMap::new(),
                     built: BTreeMap::new(),
                     inputs: 0,
                     orders: [0; 2],
@@ -2259,7 +2281,11 @@ impl Game {
         if wish.as_ref().is_some_and(|w| self.left_alone(owner, w)) {
             return Err(GameError::InvalidCommand);
         }
+        let meant = if counts && self.players[owner].bot.is_none() { self.meant_by(&cmd) } else { Vec::new() };
         let done = self.take_order(owner, cmd);
+        if done.is_ok() {
+            self.note_orders(owner, meant);
+        }
         if let Some(w) = wish {
             self.bot_answer(owner, w, done);
         }
@@ -2369,6 +2395,7 @@ impl Game {
             Command::Unload { carrier, .. } if self.raids.iter().any(|r| r.chinook == Some(carrier)) => Err(GameError::InvalidCommand),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::UnloadAt { ids, x, z } => self.unload_at(owner, &ids, x, z),
+            Command::AutoTroops { ids, on } => self.auto_troops(owner, &ids, on),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
@@ -2434,6 +2461,7 @@ impl Game {
                     Command::Enter { .. }
                     | Command::Unload { .. }
                     | Command::UnloadAt { .. }
+                    | Command::AutoTroops { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
@@ -3186,7 +3214,7 @@ impl Game {
                 || e.parked
                 || e.sweep.is_some()
                 || e.tac.covert.disguised
-                || (matches!(e.order, Order::Idle) && (aircraft::is_jet(e) || self.lies_low(e)))
+                || (matches!(e.order, Order::Idle) && (aircraft::is_jet(e) || self.lies_low(e) || limp::away(e)))
                 // The strike plan picks these drones' targets.
                 || (aircraft::is_fixed_wing(e) && e.mission.as_ref().is_some_and(|m| m.doc == "fleet"))
             {
@@ -3198,6 +3226,12 @@ impl Game {
                 0
             }));
             if let Some(c) = e.inside {
+                if let Some(target) = self.called(e, snapshot) {
+                    if !matches!(e.order, Order::Attack { target: t } if t == target) {
+                        found.push((e.id, target, Order::Idle, None));
+                    }
+                    continue;
+                }
                 let firing = e.fire_from > 0
                     && matches!(e.order, Order::Idle)
                     && snapshot.get(&c).is_some_and(|c| c.inside.is_none());
@@ -3366,6 +3400,7 @@ impl Game {
                 || t.owner == src.owner
                 || self.players[src.owner].team == team
                 || aircraft::is_fixed_wing(t)
+                || limp::away(t)
                 || abilities::unit_def(t).is_some_and(|d| {
                     d["role"].as_str().is_some_and(|r| !r.is_empty()) || json_truthy(&d["auton"])
                 })
@@ -3682,6 +3717,8 @@ impl Game {
             self.update_wingmen();
             self.update_leash();
             self.update_shift();
+            self.update_autoload();
+            self.update_limp();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -3725,7 +3762,7 @@ impl Game {
         let mut era_events: Vec<EntityId> = Vec::new();
         let mut aps_events: Vec<EntityId> = Vec::new();
         let guards = self.aps_guards();
-        let mut flares: Vec<EntityId> = Vec::new();
+        let mut flares: Vec<(EntityId, EntityId)> = Vec::new();
         let mut new_zones: Vec<FireZone> = Vec::new();
         let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
         // Logistics strain II and III slow every production line.
@@ -3746,6 +3783,8 @@ impl Game {
             hqs[b.owner].push((b.x, b.z));
         }
         let haul: Vec<(i64, i64)> = (0..self.players.len()).map(|p| self.haul_mults(p)).collect();
+        // Where everybody stands, in a short list for the guns to go through.
+        let spots: Vec<(EntityId, i32, i32)> = snapshot.values().filter(|e| e.inside.is_none()).map(|e| (e.id, e.x, e.z)).collect();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             entity.tac.scooting = entity.tac.scoot_until > tick;
@@ -4214,6 +4253,10 @@ impl Game {
                                         / 1000;
                                     if target_class == UnitClass::Building {
                                         amount = amount * i64::from(weapon.bld_bonus_milli) / 1000;
+                                        if weapon.damage_kind != entity.spec.damage_kind {
+                                            let more = abilities::unit_def(entity).and_then(|d| d["w2"]["bldBonus"].as_f64()).unwrap_or(1.0);
+                                            amount = amount * (more * 1000.0) as i64 / 1000;
+                                        }
                                     }
                                     amount = amount * naval::ship_bonus(entity, &snapshot[&target]) / 1000;
                                     let (ability, era) = abilities::damage_multiplier(
@@ -4249,17 +4292,21 @@ impl Game {
                                         spot.hit(entity, &snapshot[&target], weapon.damage_kind);
                                     amount = amount * tm / 1000;
                                     let tj = &snapshot[&target];
-                                    if aircraft::is_jet(tj) && airborne(tj) {
+                                    if let Some(guns) = aircraft::dodges(tj) {
                                         if matches!(weapon.damage_kind, DamageKind::Bullet | DamageKind::Autocannon) {
-                                            amount = amount * 55 / 100;
+                                            amount = amount * guns / 100;
                                         }
                                         if matches!(weapon.damage_kind, DamageKind::Missile | DamageKind::Sam)
                                             && !abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["w"]["noflare"]))
-                                            && tick >= tj.tac.flare_ready
-                                            && !flares.contains(&target)
                                         {
-                                            flares.push(target);
-                                            amount = 0;
+                                            // They draw off what one launcher fires; a second one gets through.
+                                            // One that breaks off has none left.
+                                            if tick >= tj.tac.flare_ready && !limp::away(tj) && !flares.iter().any(|f| f.0 == target) {
+                                                flares.push((target, entity.id));
+                                                amount = 0;
+                                            } else if tick < tj.tac.flare_until && tj.tac.flare_for == entity.id {
+                                                amount = 0;
+                                            }
                                         }
                                     }
                                     if mods.stun == 0 && tstun > 0 {
@@ -4593,8 +4640,12 @@ impl Game {
                         if !powered_off && entity.emp_ticks == 0 {
                             let range = i64::from(entity.spec.range_milli);
                             let arm = f64::from(entity.spec.range_milli);
-                            if let Some(target) = snapshot
-                                .values()
+                            // Not even a cliff stretches it further than this.
+                            let most = range * 3 / 2;
+                            if let Some(target) = spots
+                                .iter()
+                                .filter(|s| distance_sq(entity.x, entity.z, s.1, s.2) <= most * most)
+                                .filter_map(|s| snapshot.get(&s.0))
                                 .filter(|e| {
                                     let team = self.players[entity.owner].team;
                                     e.owner != entity.owner
@@ -5018,14 +5069,22 @@ impl Game {
             }
         }
         self.react_to_fire(&fired_on);
+        self.note_shooters(&fired_on);
         self.zones.extend(new_zones);
-        for id in flares {
+        for (id, from) in flares {
+            let jet = self.entities.get(&from).is_some_and(aircraft::is_jet);
             let owner = self.entities.get(&id).map_or(0, |e| e.owner);
             let quick = self.players[owner].upgrades.iter().any(|u| {
                 json_truthy(&crate::data::GameCatalog::embedded().raw()["upgradesById"][u.as_str()]["flare"])
             });
             if let Some(e) = self.entities.get_mut(&id) {
-                e.tac.flare_ready = tick + if quick { 48 } else { 96 };
+                let (mut ready, burn) = aircraft::flare_ticks(e);
+                if jet && burn > 0 {
+                    // A fighter is back before a helicopter has the next ones ready.
+                    ready = ready.max(6 * u64::from(TICKS_PER_SECOND));
+                }
+                e.tac.flare_ready = tick + if quick { ready / 2 } else { ready };
+                (e.tac.flare_until, e.tac.flare_for) = (tick + burn, from);
                 self.events.push(GameEvent::Intercepted { id, at: (e.x, e.z) });
             }
         }
@@ -5255,7 +5314,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 14;
+        const EDITION: u64 = 15;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5391,6 +5450,9 @@ impl Game {
                 &mut h,
                 &format!("{:?}{}{:?}{}{}{:?}{:?}", p.choice, p.choice_until, p.strain, p.upkeep, p.logi, p.alert, p.bot),
             );
+            if !p.auto_troops.is_empty() {
+                mix_text(&mut h, &format!("{:?}", p.auto_troops));
+            }
             for (id, n) in &p.built {
                 mix_text(&mut h, id);
                 mix(&mut h, u64::from(*n));

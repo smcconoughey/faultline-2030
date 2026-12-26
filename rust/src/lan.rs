@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 17;
+pub const LAN_PROTOCOL: u32 = 18;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3843,6 +3843,7 @@ fn command_value(c: &Command) -> Value {
         } => json!({"k":"upgrade","building":building,"upgrade_id":upgrade_id}),
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
         Command::UnloadAt { ids, x, z } => json!({"k":"unload-at","ids":ids,"x":x,"z":z}),
+        Command::AutoTroops { ids, on } => json!({"k":"auto-troops","ids":ids,"on":on}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
         Command::RallyPad { pad, x, z } => json!({"k":"rallypad","pad":pad,"x":x,"z":z}),
@@ -4051,6 +4052,10 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             ids: ids()??,
             person: u32_value(&v["person"])?,
         },
+        "auto-troops" => Command::AutoTroops {
+            ids: ids()??,
+            on: v["on"].as_bool()?,
+        },
         "disguise" => Command::Disguise {
             ids: ids()??,
             on: v["on"].as_bool()?,
@@ -4146,6 +4151,7 @@ fn parse_any_command(v: &Value) -> Option<Command> {
                     secondary_aa: false,
                     secondary_ag: false,
                     secondary_hard: false,
+                    secondary_soft: None,
                 },
             }
         }
@@ -4252,6 +4258,7 @@ mod tests {
                 target: 12,
             },
             Command::UnloadAt { ids: vec![12, 13], x: 5, z: -6 },
+            Command::AutoTroops { ids: vec![12, 13], on: true },
             Command::Unload {
                 carrier: 12,
                 one: None,
