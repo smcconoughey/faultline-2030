@@ -1147,6 +1147,7 @@ impl Game {
             // Nor what was refused time and again.
             shut.extend(self.refused.get(&owner).into_iter().flatten().filter(|(id, _)| self.left_alone(owner, id)).filter_map(|(id, _)| catalog.building(id)?["role"].as_str()).map(str::to_owned));
             let fits = |r: &str| !shut.iter().any(|s| s == r);
+            let on_foot = playbook::of(&self.players[owner].general).is_some_and(|b| b.on_foot());
             // Whoever fights from the air keeps ground for his airfields before
             // anything else stands on it.
             let fields = playbook::of(&self.players[owner].general).filter(|_| sharp).map_or(0, |b| if b.flies() { 2 } else { usize::from(b.wings() >= 20) });
@@ -1272,9 +1273,10 @@ impl Game {
             {
                 want = Some("super".into());
             }
-            // With a full purse, a gun at each site it holds away from home.
+            // With a full purse, a gun at each site it holds away from home. Who
+            // has no tanks needs them there sooner.
             let mut post: Option<(f64, f64)> = None;
-            if want.is_none() && sharp && credits > FLUSH && t > 300.0 && has("turret") < 16 && fits("turret") {
+            if want.is_none() && sharp && credits > if on_foot { 1_100 } else { FLUSH } && t > 300.0 && has("turret") < 16 && fits("turret") {
                 let held = self.objectives.iter().filter(|o| o.owner == Some(owner)).map(|o| (f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0));
                 let safe = |p: (f64, f64)| !self.entities.values().any(|e| self.players[e.owner].team != team && e.spec.damage > 0 && dist(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, p.0, p.1) < 50.0 && self.sees(team, e));
                 post = held
@@ -2656,7 +2658,8 @@ impl Game {
 
         // Firebases older than 20 s become TOW, radar or C-RAM firebases,
         // those with something to shell below them howitzers.
-        if self.players[owner].credits > 700 + a.saving {
+        let on_foot = level >= 2 && playbook::of(&self.players[owner].general).is_some_and(|b| b.on_foot());
+        if self.players[owner].credits > 700 + if on_foot { 0 } else { a.saving } {
             let role_of = |e: &Entity| abilities::unit_def(e).and_then(|d| d["role"].as_str());
             let mine: Vec<&Entity> = self
                 .entities
@@ -2677,7 +2680,7 @@ impl Game {
                 let n = |k: &str| mine.iter().filter(|b| role_of(b) == Some(k)).count();
                 let to = if gun {
                     "hillgun"
-                } else if n("fb_tow") <= n("fb_cram") {
+                } else if n("fb_tow") <= n("fb_cram") * if on_foot { 3 } else { 1 } {
                     "fb_tow"
                 } else if n("fb_radar") < 1 {
                     "fb_radar"
