@@ -25,11 +25,12 @@
 //! - the music bus plays a [`Mix`] of tracks. All but the ambient bed are cut
 //!   to loop exactly, in whole bars ([`grid`]), so changes wait for a bar line
 //!   and the three states of a faction's score run in step. It ducks under
-//!   big explosions, and goes quiet for the stinger at the end of a match;
+//!   big explosions, gets more bass and drums the harder the fighting
+//!   ([`Fight`]), and goes quiet for the stinger at the end of a match;
 //! - a stereo-linked compressor with the browser's settings, then a soft
 //!   ceiling, so the mix gets denser, not distorted;
-//! - speech (`voice.rs`) joins between the two, the commander in the middle
-//!   and units from where they stand ([`voice_at`]).
+//! - music and speech (`voice.rs`) join between the two, the commander in the
+//!   middle and units from where they stand ([`voice_at`]).
 //!
 //! Gameplay code calls [`play`] / [`play_at`] (or [`on_event`] for sim
 //! events); [`apply`] takes the volume settings and [`set_music`] the mix
@@ -280,7 +281,7 @@ fn spec(s: Sfx) -> Spec {
         Sfx::StepSnow => ("step-snow", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::Suppressed => ("suppressed", None, 0.05, 0.07, 6, 0.45, false),
         Sfx::MinigunDown => ("minigun-down", None, 0.7, 0.05, 3, 0.8, false),
-        Sfx::RocketPod => ("rocket-pod", ROCKET, 0.07, 0.06, 5, 1.0, false),
+        Sfx::RocketPod => ("rocket-pod", ROCKET, 0.07, 0.14, 5, 1.0, false),
         Sfx::ChargeBeep => ("charge-beep", None, 0.04, 0.0, 4, 0.4, false),
         Sfx::ChargeBlast => ("charge-blast", HEAVY, 0.1, 0.04, 3, 1.4, true),
         Sfx::Rope => ("rope", None, 0.08, 0.08, 6, 0.45, false),
@@ -454,6 +455,16 @@ const MAX_VOICES: usize = 72;
 /// Share of the effects' sub-bass taken out. A dozen blasts at once are
 /// mostly that, and it would push everything else down.
 const SUB: f32 = 0.6;
+
+/// Effects as loud as this (dB) leave the music alone, and as loud as that
+/// bring out all of its bass, drums and grit ([`Fight`]).
+const CALM: f32 = -26.0;
+const FIERCE: f32 = -13.0;
+const BASS: f32 = 0.9;
+const DRUMS: f32 = 1.4;
+const GRIT: f32 = 0.4;
+/// Share of the effects that make way in the fiercest fight.
+const ROOM: f32 = 0.2;
 
 /// The music there is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -874,7 +885,7 @@ impl Pass {
 struct Voice {
     take: Arc<Take>,
     /// Read position in source frames, and how far it moves per output
-    /// frame (source rate / device rate × pitch).
+    /// frame (source rate / device rate × pitch). Below 0 it is yet to start.
     pos: f64,
     step: f64,
     gain: f32,
@@ -981,6 +992,55 @@ impl Drone {
     }
 }
 
+/// How hard the fighting sounds, and what it does to the music: the harder,
+/// the more bass and drums it gets, so it is still there under forty guns.
+/// The tune in the middle, where voices and shots are, stays as it is.
+#[derive(Default)]
+struct Fight {
+    /// Loudness of the effects of late (mean square), and 0 calm to 1 fierce.
+    power: f32,
+    fury: f32,
+    /// Two low-pass stages for the bass, two for what its grit is freed of.
+    low: [[f32; 2]; 2],
+    soft: [[f32; 2]; 2],
+    /// The band above the bass, followed quickly and slowly.
+    fast: f32,
+    slow: f32,
+}
+
+impl Fight {
+    fn hear(&mut self, fx: [f32; 2], rate: f32) {
+        self.power += ((fx[0] * fx[0] + fx[1] * fx[1]) / 2.0 - self.power) / (0.3 * rate);
+        let want = ((10.0 * (self.power + 1e-9).log10() - CALM) / (FIERCE - CALM)).clamp(0.0, 1.0);
+        self.fury += (want - self.fury) / (if want > self.fury { 1.2 } else { 4.0 } * rate);
+    }
+
+    /// The music for this frame; `duck` is how far loud blasts push it down,
+    /// and `k` the low-passes' coefficients.
+    fn score(&mut self, m: [f32; 2], duck: f32, [kl, ks]: [f32; 2], rate: f32) -> [f32; 2] {
+        for c in 0..2 {
+            self.low[0][c] += kl * (m[c] - self.low[0][c]);
+            self.low[1][c] += kl * (self.low[0][c] - self.low[1][c]);
+        }
+        let low = self.low[1];
+        let top = [m[0] - low[0], m[1] - low[1]];
+        let e = top[0].abs() + top[1].abs();
+        self.fast += (e - self.fast) / (if e > self.fast { 0.0015 } else { 0.05 } * rate);
+        self.slow += (e - self.slow) / (0.12 * rate);
+        let hit = (self.fast / (self.slow + 1e-4) - 1.2).clamp(0.0, 1.0);
+        let f = self.fury;
+        let duck = 1.0 - 0.5 * duck.min(1.0) * (1.0 - 0.8 * f);
+        [0, 1].map(|c| {
+            // Overtones, for speakers too small for the bass itself.
+            let d = (4.0 * low[c] + 0.3).tanh() - 0.291_3;
+            self.soft[0][c] += ks * (d - self.soft[0][c]);
+            self.soft[1][c] += ks * (self.soft[0][c] - self.soft[1][c]);
+            let grit = d - self.soft[1][c];
+            top[c] * duck * (1.0 + DRUMS * f * hit) + low[c] * (1.0 + BASS * f) + grit * GRIT * f
+        })
+    }
+}
+
 struct Mixer {
     rate: f32,
     voices: Vec<Voice>,
@@ -997,6 +1057,7 @@ struct Mixer {
     duck: f32,
     /// The effects bus' sub-bass, which is held back (see [`SUB`]).
     sub: [f32; 2],
+    fight: Fight,
     /// Compressor gain reduction, dB.
     env: f32,
     /// The files the scene needs, and their music once it has decoded.
@@ -1038,6 +1099,7 @@ impl Mixer {
             cur: [0.0; 3],
             duck: 0.0,
             sub: [0.0; 2],
+            fight: Fight::default(),
             env: 0.0,
             names: [""; Track::N],
             tunes: Default::default(),
@@ -1409,7 +1471,8 @@ impl Mixer {
         const KNEE: f32 = 12.0;
         const SLOPE: f32 = 1.0 - 1.0 / 3.0;
         const MAKEUP: f32 = 6.0;
-        let k_sub = 1.0 - (-std::f32::consts::TAU * 90.0 / self.rate).exp();
+        let low = |hz: f32| 1.0 - (-std::f32::consts::TAU * hz / self.rate).exp();
+        let (k_sub, k_music) = (low(90.0), [low(150.0), low(230.0)]);
         for (o, f) in out.iter_mut().zip(buf.iter_mut()) {
             for c in 0..2 {
                 self.sub[c] += k_sub * (f[0][c] - self.sub[c]);
@@ -1419,10 +1482,12 @@ impl Mixer {
                 self.cur[b] += k_vol * (self.target[b] - self.cur[b]);
             }
             self.duck *= k_duck;
-            let ([say_l, say_r], under, music) = self.booth.next(self.rate);
-            let music = self.cur[2] * music * (1.0 - 0.5 * self.duck.min(1.0));
-            let l = (f[0][0] * self.cur[0] + f[1][0] * self.cur[1]) * under + f[2][0] * music;
-            let r = (f[0][1] * self.cur[0] + f[1][1] * self.cur[1]) * under + f[2][1] * music;
+            self.fight.hear(if self.cur[0] > 0.001 { f[0] } else { [0.0; 2] }, self.rate);
+            let ([say_l, say_r], under, music) = self.booth.next(self.rate, self.fight.fury);
+            let score = self.fight.score(f[2], self.duck, k_music, self.rate).map(|v| v * self.cur[2] * music);
+            let room = self.cur[0] * (1.0 - ROOM * self.fight.fury);
+            let l = (f[0][0] * room + f[1][0] * self.cur[1]) * under;
+            let r = (f[0][1] * room + f[1][1] * self.cur[1]) * under;
             let peak = l.abs().max(r.abs());
             let over = 20.0 * (peak + 1e-9).log10() - THR;
             let want = if over <= -KNEE / 2.0 {
@@ -1434,8 +1499,10 @@ impl Mixer {
             };
             let k = if want > self.env { k_att } else { k_rel };
             self.env = want + k * (self.env - want);
-            let g = 10f32.powf((MAKEUP - self.env) / 20.0);
-            *o = [ceiling(l * g + say_l), ceiling(r * g + say_r)];
+            // The music gets only a share of what the shots push down.
+            let gain = |cut: f32| 10f32.powf((MAKEUP - cut) / 20.0);
+            let (g, m) = (gain(self.env), gain(self.env * 0.35));
+            *o = [ceiling(l * g + score[0] * m + say_l), ceiling(r * g + score[1] * m + say_r)];
         }
     }
 }
@@ -1486,6 +1553,8 @@ struct State {
     levels: Levels,
     focused: bool,
     rng: u32,
+    /// How used the ear is to rocket pods.
+    salvos: f32,
 }
 
 /// Volume settings, 0..1 each, as on the sliders.
@@ -1524,6 +1593,7 @@ impl State {
             levels,
             focused: true,
             rng: 0x2545_f491,
+            salvos: 0.0,
         }
     }
     fn rand(&mut self) -> f32 {
@@ -1753,12 +1823,12 @@ struct Spot {
 fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: Instant) -> [Option<Voice>; 2] {
     let sp = spec(s);
     let i = s.index();
-    let voice = |take: &Arc<Take>, gain: f32, far: f32, pan: f32, pitch: f32, id: usize| {
+    let voice = |take: &Arc<Take>, gain: f32, far: f32, pan: f32, pitch: f32, late: f32, id: usize| {
         let (gl, gr) = sides(pan);
         Voice {
             step: f64::from(take.rate / rate * pitch),
             take: take.clone(),
-            pos: 0.0,
+            pos: -f64::from(late * take.rate),
             gain,
             gl,
             gr,
@@ -1790,12 +1860,21 @@ fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: I
         Sfx::Key => 0.7,
         _ => 1.0,
     };
-    let jitter = if sp.pitch > 0.0 { 1.0 - st.rand() * 0.18 } else { 1.0 };
+    let mut jitter = if sp.pitch > 0.0 { 1.0 - st.rand() * 0.18 } else { 1.0 };
+    let mut late = 0.0;
+    if s == Sfx::RocketPod {
+        // Pods fire like clockwork: some start later, and the longer it goes
+        // on the further back it goes.
+        let rest = st.last[i].0.map_or(60.0, |t| now.duration_since(t).as_secs_f32());
+        st.salvos = (st.salvos * (-rest / 14.0).exp() + 0.22).min(1.2);
+        jitter = (0.55 + 0.45 * st.rand()) * (1.1 - 0.4 * st.salvos);
+        late = st.rand().powi(2) * 0.45 * (0.3 + st.salvos).min(1.0);
+    }
     let mut out = [None, None];
     if near >= 0.025 && !soon(st.last[i], sp.gap, near) {
         st.last[i] = (Some(now), near);
         let r = st.rand();
-        out[0] = bank.pick(&bank.near[i], &mut st.took[i], r).map(|t| voice(t, near * jitter, dull, pan, pitch, i));
+        out[0] = bank.pick(&bank.near[i], &mut st.took[i], r).map(|t| voice(t, near * jitter, dull, pan, pitch, late, i));
     }
     let k = sp.far.and_then(|f| FAR.iter().position(|n| *n == f));
     if let Some(k) = k.filter(|k| far >= 0.025 && !soon(st.last_far[*k], FAR_GAP, far)) {
@@ -1803,7 +1882,7 @@ fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: I
         let r = st.rand();
         out[1] = bank
             .pick(&bank.far[k], &mut st.took_far[k], r)
-            .map(|t| voice(t, far * jitter, 0.0, pan * 0.8, pitch, Sfx::N + k));
+            .map(|t| voice(t, far * jitter, 0.0, pan * 0.8, pitch, late, Sfx::N + k));
     }
     out
 }
