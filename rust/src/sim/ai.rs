@@ -3252,6 +3252,9 @@ impl Game {
         // building at a time around the base and the rally point, up to 40%
         // of the infantry.
         {
+            // Whose houses launch drones wants many of them, a couple of men in each,
+            // and as far out as halfway to the enemy.
+            let hive = self.edge_is(owner, "hive").is_some();
             let cap_free = army.iter().filter(|e| e.flag("capt")).count();
             let inf: Vec<&Seen> = army
                 .iter()
@@ -3279,7 +3282,7 @@ impl Game {
                 |g: &mut Game, sent: &mut Vec<EntityId>, at: (f64, f64), id: EntityId, n: usize| {
                     let mut us: Vec<&&Seen> = inf
                         .iter()
-                        .filter(|e| !sent.contains(&e.id) && dist(e.x, e.z, at.0, at.1) < 75.0)
+                        .filter(|e| !sent.contains(&e.id) && dist(e.x, e.z, at.0, at.1) < if hive { 180.0 } else { 75.0 })
                         .collect();
                     us.sort_by(|p, q| {
                         dist(p.x, p.z, at.0, at.1).total_cmp(&dist(q.x, q.z, at.0, at.1))
@@ -3309,9 +3312,6 @@ impl Game {
             for (id, x, z, free) in own {
                 send(self, &mut sent, (x, z), id, free);
             }
-            // Whose houses launch drones wants many of them, a couple of men in each,
-            // and further out.
-            let hive = self.edge_is(owner, "hive").is_some();
             let quota = if hive { [6, 10, 16, 20][usize::from(level.min(3))].min((inf.len() + held) * 3 / 5) } else { (if d.powers { 10 } else { 4 }).min((inf.len() + held) * 2 / 5) } as i64 - held as i64;
             if quota > 0 && t > 90.0 {
                 let mut best: Option<(f64, EntityId, f64, f64, usize)> = None;
@@ -3332,7 +3332,7 @@ impl Game {
                     let (cx, cz) = (f64::from(c.x) / 1000.0, f64::from(c.z) / 1000.0);
                     let db = dist(cx, cz, base.0, base.1);
                     let dg = dist(cx, cz, gather.0, gather.1);
-                    if db.min(dg) > if hive { 110.0 } else { 75.0 } {
+                    if if hive { db > dist(cx, cz, foe_home.0, foe_home.1) } else { db.min(dg) > 75.0 } {
                         continue;
                     }
                     let def = abilities::unit_def(c);
@@ -3354,7 +3354,7 @@ impl Game {
                         .terrain
                         .as_ref()
                         .map_or(0.0, |tm| elevation::ground(tm, c.x, c.z));
-                    let s = kind + ahead - dg * 0.6 + held_bonus + ground * 3.0;
+                    let s = kind + ahead - dg * if hive { 0.3 } else { 0.6 } + held_bonus + ground * 3.0;
                     if best.is_none_or(|b| s > b.0) {
                         best = Some((s, c.id, cx, cz, free as usize));
                     }
