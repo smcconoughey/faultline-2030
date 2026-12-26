@@ -260,9 +260,12 @@ impl Game {
                 let there = distance_sq(e.x, e.z, to.0, to.1) < 3000 * 3000 || e.order != (Order::Move { x: to.0, z: to.1 });
                 // Shot to pieces: out here, if there is ground below.
                 let last = tick >= a.since + FLIGHT as u64 || a.left(e, tick) < 45;
-                if there || (last && self.footing(e.x, e.z, 2).is_some()) {
+                if (there || last) && self.footing(e.x, e.z, 2).is_some() {
                     halt(self.entities.get_mut(&id).expect("live"), order, resume);
                     self.open_doors(id, a)
+                } else if e.order == Order::Idle {
+                    halt(self.entities.get_mut(&id).expect("live"), order, resume);
+                    self.stay_aboard(a)
                 } else {
                     Stage::Carry { to, order, resume }
                 }
@@ -507,10 +510,14 @@ impl Game {
             return Stage::Out;
         }
         if !airborne(e) {
+            // Swimming: nobody gets out before there is a bank.
+            if self.footing(e.x, e.z, 4).is_none() {
+                return self.stay_aboard(a);
+            }
             a.side = self.lee_side(e, a);
             return self.open_doors(id, a);
         }
-        let to = self.drop_place(e, a);
+        let Some(to) = self.drop_place(e, a) else { return self.stay_aboard(a) };
         if distance_sq(e.x, e.z, to.0, to.1) < 3000 * 3000 {
             return self.open_doors(id, a);
         }
@@ -518,6 +525,13 @@ impl Game {
         let (order, resume) = (e.order.clone(), e.resume.take());
         halt(e, Order::Move { x: to.0, z: to.1 }, None);
         Stage::Carry { to, order, resume }
+    }
+
+    /// Nothing but water about: they are better off where they are.
+    fn stay_aboard(&self, a: &mut Auto) -> Stage {
+        a.men.clear();
+        a.wait = self.tick + TPS / 2;
+        Stage::Rest
     }
 
     /// One after the other, while it holds still.
@@ -593,7 +607,7 @@ impl Game {
 
     /// The nearest ground from which the men reach whoever fired, not beside
     /// him or anybody else. Here, if it wouldn't get there in one piece.
-    fn drop_place(&self, e: &Entity, a: &Auto) -> (i32, i32) {
+    fn drop_place(&self, e: &Entity, a: &Auto) -> Option<(i32, i32)> {
         let far = self.range_left(e, a);
         let here = (e.x, e.z);
         let shooter = a.by.and_then(|by| self.entities.get(&by.0)).filter(|s| s.hp > 0 && !airborne(s));
@@ -617,7 +631,7 @@ impl Game {
         };
         let best = |fight: bool| spots.iter().filter_map(|&p| good(p, fight)).min_by_key(|s| s.0).map(|s| s.1);
         let ground = || self.footing(here.0, here.1, 40);
-        best(true).or_else(|| best(false)).or_else(|| self.footing(here.0, here.1, 2)).or_else(ground).unwrap_or(here)
+        best(true).or_else(|| best(false)).or_else(|| self.footing(here.0, here.1, 2)).or_else(ground)
     }
 
     /// Send a man who has just got out after whoever fired.
