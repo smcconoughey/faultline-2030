@@ -1544,7 +1544,9 @@ impl Game {
         let per_minute = i64::from(super::catalog_unit_capacity(Some(hauler_id))).max(40) * 6;
         let paced = (self.supply_share() / (per_minute * HAUL_MINUTES)).max(3) as usize;
         let want_haulers = (d.haul * depots.clamp(1, planned)).min(14).min(paced);
-        let extra = buildings.iter().filter(|b| b.done && b.role == "depot").count() > planned;
+        // Those who go on to other supplies have work for every truck.
+        let moves_on = sharp && playbook::of(&self.players[owner].general).is_some_and(|b| b.moves_on());
+        let extra = !moves_on && buildings.iter().filter(|b| b.done && b.role == "depot").count() > planned;
         self.bot_spare_trucks(owner, a, &haulers, extra, want_haulers, base);
         if let Some(hq) = hq.filter(|h| h.done && h.queue.len() < 2) {
             let queued = |id: &str| hq.queue.iter().filter(|q| *q == id).count();
@@ -1615,7 +1617,7 @@ impl Game {
                 let _ = self.command(owner, Command::Move { ids, x: milli(safe.0), z: milli(safe.1) });
             }
         }
-        if sharp && self.tick % 60 < 15 && playbook::of(&self.players[owner].general).is_some_and(|b| b.moves_on()) {
+        if moves_on && self.tick % 60 < 15 {
             self.bot_short_ways(owner, &haulers);
         }
         let idle_haulers: Vec<EntityId> =
