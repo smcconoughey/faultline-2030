@@ -469,6 +469,7 @@ impl Game {
                 jobs.push((e.id, b.id));
             }
         }
+        self.mend_at_airfields();
         for id in mend {
             if let Some(t) = self.entities.get_mut(&id) {
                 // 2%/s, applied every third of a second.

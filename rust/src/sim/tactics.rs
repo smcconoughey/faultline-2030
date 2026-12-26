@@ -69,6 +69,12 @@ pub struct Tactics {
     /// Jets: when the next flare is ready.
     #[serde(default)]
     pub flare_ready: u64,
+    /// Helicopters: the flares in the air draw off this launcher's missiles
+    /// until then.
+    #[serde(default)]
+    pub flare_until: u64,
+    #[serde(default)]
+    pub flare_for: EntityId,
     /// Shots of the current burst already fired.
     #[serde(default)]
     pub salvo: u16,
@@ -190,6 +196,9 @@ pub struct Tactics {
     pub c4_ready: u64,
     #[serde(default)]
     pub swimming: bool,
+    /// Badly hit and on its way to be repaired: see `limp.rs`.
+    #[serde(default)]
+    pub limp: Option<super::limp::Limp>,
     /// Flies for a night raid and takes no other orders.
     #[serde(default)]
     pub raid: bool,

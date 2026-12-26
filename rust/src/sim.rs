@@ -25,6 +25,7 @@ mod autonomy;
 pub mod fleet;
 mod cargo;
 pub mod landpad;
+pub mod limp;
 mod losses;
 mod civ;
 mod commandos;
@@ -531,7 +532,7 @@ impl UnitSpec {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     Idle,
     Move {
@@ -3186,7 +3187,7 @@ impl Game {
                 || e.parked
                 || e.sweep.is_some()
                 || e.tac.covert.disguised
-                || (matches!(e.order, Order::Idle) && (aircraft::is_jet(e) || self.lies_low(e)))
+                || (matches!(e.order, Order::Idle) && (aircraft::is_jet(e) || self.lies_low(e) || limp::away(e)))
                 // The strike plan picks these drones' targets.
                 || (aircraft::is_fixed_wing(e) && e.mission.as_ref().is_some_and(|m| m.doc == "fleet"))
             {
@@ -3198,6 +3199,12 @@ impl Game {
                 0
             }));
             if let Some(c) = e.inside {
+                if let Some(target) = self.called(e, snapshot) {
+                    if !matches!(e.order, Order::Attack { target: t } if t == target) {
+                        found.push((e.id, target, Order::Idle, None));
+                    }
+                    continue;
+                }
                 let firing = e.fire_from > 0
                     && matches!(e.order, Order::Idle)
                     && snapshot.get(&c).is_some_and(|c| c.inside.is_none());
@@ -3366,6 +3373,7 @@ impl Game {
                 || t.owner == src.owner
                 || self.players[src.owner].team == team
                 || aircraft::is_fixed_wing(t)
+                || limp::away(t)
                 || abilities::unit_def(t).is_some_and(|d| {
                     d["role"].as_str().is_some_and(|r| !r.is_empty()) || json_truthy(&d["auton"])
                 })
@@ -3682,6 +3690,7 @@ impl Game {
             self.update_wingmen();
             self.update_leash();
             self.update_shift();
+            self.update_limp();
             self.update_fleets();
             self.watch_pressure();
         }
@@ -3725,7 +3734,7 @@ impl Game {
         let mut era_events: Vec<EntityId> = Vec::new();
         let mut aps_events: Vec<EntityId> = Vec::new();
         let guards = self.aps_guards();
-        let mut flares: Vec<EntityId> = Vec::new();
+        let mut flares: Vec<(EntityId, EntityId)> = Vec::new();
         let mut new_zones: Vec<FireZone> = Vec::new();
         let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
         // Logistics strain II and III slow every production line.
@@ -4216,6 +4225,10 @@ impl Game {
                                         / 1000;
                                     if target_class == UnitClass::Building {
                                         amount = amount * i64::from(weapon.bld_bonus_milli) / 1000;
+                                        if weapon.damage_kind != entity.spec.damage_kind {
+                                            let more = abilities::unit_def(entity).and_then(|d| d["w2"]["bldBonus"].as_f64()).unwrap_or(1.0);
+                                            amount = amount * (more * 1000.0) as i64 / 1000;
+                                        }
                                     }
                                     amount = amount * naval::ship_bonus(entity, &snapshot[&target]) / 1000;
                                     let (ability, era) = abilities::damage_multiplier(
@@ -4251,17 +4264,20 @@ impl Game {
                                         spot.hit(entity, &snapshot[&target], weapon.damage_kind);
                                     amount = amount * tm / 1000;
                                     let tj = &snapshot[&target];
-                                    if aircraft::is_jet(tj) && airborne(tj) {
+                                    if let Some(guns) = aircraft::dodges(tj) {
                                         if matches!(weapon.damage_kind, DamageKind::Bullet | DamageKind::Autocannon) {
-                                            amount = amount * 55 / 100;
+                                            amount = amount * guns / 100;
                                         }
                                         if matches!(weapon.damage_kind, DamageKind::Missile | DamageKind::Sam)
                                             && !abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["w"]["noflare"]))
-                                            && tick >= tj.tac.flare_ready
-                                            && !flares.contains(&target)
                                         {
-                                            flares.push(target);
-                                            amount = 0;
+                                            // They draw off what one launcher fires; a second one gets through.
+                                            if tick >= tj.tac.flare_ready && !flares.iter().any(|f| f.0 == target) {
+                                                flares.push((target, entity.id));
+                                                amount = 0;
+                                            } else if tick < tj.tac.flare_until && tj.tac.flare_for == entity.id {
+                                                amount = 0;
+                                            }
                                         }
                                     }
                                     if mods.stun == 0 && tstun > 0 {
@@ -5025,13 +5041,15 @@ impl Game {
         }
         self.react_to_fire(&fired_on);
         self.zones.extend(new_zones);
-        for id in flares {
+        for (id, from) in flares {
             let owner = self.entities.get(&id).map_or(0, |e| e.owner);
             let quick = self.players[owner].upgrades.iter().any(|u| {
                 json_truthy(&crate::data::GameCatalog::embedded().raw()["upgradesById"][u.as_str()]["flare"])
             });
             if let Some(e) = self.entities.get_mut(&id) {
-                e.tac.flare_ready = tick + if quick { 48 } else { 96 };
+                let (ready, burn) = aircraft::flare_ticks(e);
+                e.tac.flare_ready = tick + if quick { ready / 2 } else { ready };
+                (e.tac.flare_until, e.tac.flare_for) = (tick + burn, from);
                 self.events.push(GameEvent::Intercepted { id, at: (e.x, e.z) });
             }
         }

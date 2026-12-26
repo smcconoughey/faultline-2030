@@ -594,6 +594,21 @@ impl Game {
         }
     }
 
+    /// Whom the helicopter `e` sits in is shooting at, if he has a shot at them
+    /// from his door that is worth taking.
+    pub(super) fn called(&self, e: &Entity, snapshot: &BTreeMap<EntityId, Entity>) -> Option<EntityId> {
+        let c = snapshot.get(&e.inside?).filter(|c| e.tac.door > 0 && num(def(c), "strafe") > 0)?;
+        let Order::Attack { target } = c.order else { return None };
+        let t = snapshot.get(&target).filter(|t| t.hp > 0 && t.inside.is_none())?;
+        let dd = (distance_sq(e.x, e.z, t.x, t.z) as f64).sqrt();
+        (e.spec.main_hits(t)
+            && damage_multiplier_milli(e.spec.damage_kind, t.spec.class) >= 300
+            && door_bears(e, c, t)
+            && dd <= elevation::range_vs(self.terrain.as_ref(), e, t, f64::from(e.spec.range_milli))
+            && elevation::clear_shot(self.terrain.as_ref(), e, t))
+        .then_some(target)
+    }
+
     /// What happens to the people inside a carrier that was just destroyed:
     /// the ids to put out and the ids that die with it.
     pub(crate) fn fallout(&self, dead: &Entity) -> (Vec<EntityId>, Vec<EntityId>) {
