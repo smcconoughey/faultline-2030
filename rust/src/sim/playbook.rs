@@ -37,7 +37,7 @@ const fn row(general: &'static str, open: [u8; CLASSES], later: [u8; CLASSES], s
 const BOOKS: [Playbook; 18] = [
     row("c_air", [0, 20, 0, 0, 30, 0, 5, 33, 12], [48, 16, 0, 0, 13, 0, 6, 14, 3], &["c_apache"]),
     row("c_armor", [0, 0, 0, 38, 27, 0, 5, 30, 0], [0, 6, 0, 48, 20, 8, 6, 12, 0], &["c_abrams"]),
-    row("c_ops", [0, 14, 0, 0, 0, 0, 2, 61, 23], [6, 20, 4, 0, 0, 22, 2, 42, 4], &["c_javelin"]),
+    row("c_ops", [0, 4, 0, 0, 0, 0, 2, 68, 26], [2, 14, 0, 0, 0, 22, 4, 50, 8], &["c_javelin"]),
     row("m_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 0, 0, 60, 12, 6, 6, 16, 0], &["m_t90"]),
     row("m_arty", [0, 0, 10, 20, 20, 15, 5, 30, 0], [0, 0, 8, 10, 10, 48, 6, 18, 0], &["m_msta"]),
     row("m_air", [0, 35, 0, 0, 20, 0, 5, 35, 5], [8, 52, 0, 0, 12, 0, 6, 18, 4], &["m_hind"]),
@@ -75,6 +75,11 @@ impl Playbook {
     /// Guns and rockets first of all.
     pub(super) fn shells(&self) -> bool {
         self.later[ARTY] >= 40
+    }
+    /// Few guns or dear ones, and little to put in front of them: when enemies
+    /// come near home these fire from well behind the others.
+    pub(super) fn guns_back(&self) -> bool {
+        self.general == "c_ops"
     }
     pub(super) fn signature(&self, def: &Value) -> bool {
         def["gen"] == self.general || def["id"].as_str().is_some_and(|id| self.sig.contains(&id))

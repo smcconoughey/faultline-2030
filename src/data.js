@@ -448,7 +448,7 @@ const WITHOUT = {
 const EDGE = {
   c_air: { id: 'tanker', power: 'tanker', name: 'Tanker', desc: 'A KC-46 circles where you want it. Aircraft near it rearm and mend in the air and never have to go home.', army: { c_raptor: 2 }, lacks: 'tanks and artillery' },
   c_armor: { id: 'thunder', power: 'thunder', name: 'Thunder Run', desc: 'Every tank and IFV around the spot charges: much faster, quicker on the trigger and harder to stop.', army: { c_abrams: 1.8, c_bradley: 1.5, c_m1e3: 1.5 }, lacks: 'artillery, jets and drones' },
-  c_ops: { id: 'raid', power: 'nightraid', name: 'Night Raid', desc: 'Delta drops into the enemy base at night, takes the commander and is flown out again.', lacks: 'tanks, IFVs, howitzers and fighters' },
+  c_ops: { id: 'raid', power: 'nightraid', name: 'Night Raid', desc: 'Delta drops into the enemy base at night, takes the commander and is flown out again.', army: { c_javelin: 3, c_delta: .4, c_humvee: 1.3, c_littlebird: 1.3, c_reaper: .4, c_gunship: .5 }, lacks: 'tanks, IFVs, howitzers and fighters' },
   m_tank: { id: 'twin', name: 'Twin Line', desc: 'Every tank you order rolls out as two.', n: 2, tag: 'tank', army: { m_99a: 1.4, m_t90: 1.4 }, lacks: 'anything that flies' },
   m_arty: { id: 'tot', power: 'tot', name: 'Time on Target', desc: 'Every gun and launcher in reach fires at one spot, and all of it lands in the same second.', lacks: 'tanks, jets and helicopters' },
   m_air: { id: 'wing', name: 'Wing Swarm', desc: 'Z-10s in a fight drop pairs of attack drones that go for whatever they are fighting.', from: 'm_hind', unit: 'm_micro', n: 2, every: 6, army: { m_hind: 1.5, m_kornet: 2 }, lacks: 'tanks and artillery' },

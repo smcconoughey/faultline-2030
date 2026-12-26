@@ -141,6 +141,11 @@ const EARLY_CALLS: f64 = 95.0;
 /// Seconds without an enemy at the door after which somebody should go.
 pub(super) const QUIET: f64 = 100.0;
 
+/// On its way there already.
+fn bound(e: &Seen, p: P) -> bool {
+    matches!(e.order, Order::AttackMove { x, z } if gap((f64::from(x) / 1000.0, f64::from(z) / 1000.0), p) < 14.0)
+}
+
 impl Game {
     /// Keep count of who is under attack and who is somebody's target: bots
     /// see to it that nobody, person or bot, is left alone for long, or has
@@ -623,6 +628,7 @@ impl Game {
         let all: f64 = us.iter().map(|e| strength(e)).sum();
         // Too many of them: fight where the turrets are.
         let spot = if d.force > all * 1.7 && gap(d.at, base) > 45.0 { ((d.from.0 + base.0) / 2.0, (d.from.1 + base.1) / 2.0) } else { d.at };
+        let back = super::playbook::of(&self.players[owner].general).is_some_and(|b| b.guns_back());
         let mut sent = 0.0;
         let mut ids = Vec::new();
         for (k, e) in us.iter().enumerate() {
@@ -630,6 +636,19 @@ impl Game {
                 break;
             }
             sent += strength(e);
+            let reach = e.def["w"]["range"].as_f64().unwrap_or(0.0) * 0.8;
+            if back && e.def["w"]["minRange"].as_f64().unwrap_or(0.0) > 0.0 {
+                // On the line between them and home, no nearer than it takes.
+                let far = gap(d.at, base).max(1.0);
+                let k = reach.min(far) / far;
+                let p = (d.at.0 + (base.0 - d.at.0) * k, d.at.1 + (base.1 - d.at.1) * k);
+                let now = gap((e.x, e.z), d.at);
+                if !e.targeting() && (now > reach + 6.0 || now < reach * 0.5) && !bound(e, p) {
+                    let (x, z) = milli(p);
+                    let _ = self.command(owner, Command::AttackMove { ids: vec![e.id], x, z });
+                }
+                continue;
+            }
             let there = gap((e.x, e.z), spot) < 10.0;
             let going = matches!(e.order, Order::AttackMove { x, z } if gap((f64::from(x) / 1000.0, f64::from(z) / 1000.0), spot) < 14.0);
             if !e.targeting() && !there && !going && !matches!(e.order, Order::Enter { .. }) {
