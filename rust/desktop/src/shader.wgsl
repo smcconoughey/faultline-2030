@@ -1338,6 +1338,13 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let wr = dirt.a;
   let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
   var base = diff * tn * skc * i.tint.rgb * (0.92 + 0.15 * wr);
+  // Flags keep their true colours: no walls' dust, fading or grime on them.
+  let flag = i.kind == 1u && i.uv.x >= 0.5 && i.uv.y <= select(0.08, 0.25, i.uv.x >= 0.75);
+  let cloth = flag && i.mat.z < 0.05;
+  let clean = cloth || flag && mode > 2.5 && mode < 3.5;
+  if (clean) {
+    base = skc * 0.8;
+  }
   // The asphalt on a bridge is as light as the roads of the map.
   if (i.kind == 10u && mode > 1.5 && mode < 2.5) {
     base *= i.pa.rgb;
@@ -1345,7 +1352,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
   // Photo concrete projected along the object axes (buildings).
-  if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
+  if (mode > 2.5 && mode < 3.5 && i.kind < 3u && !clean) {
     let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
     if (tm > 0.0) {
       var bw = pow(an, vec3(4.0));
@@ -1453,21 +1460,22 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var clings = array<f32, 8>(0.3, 0.4, 0.15, 0.06, 0.32, 0.3, 0.4, 0.3);
   let cling = select(1.0, clings[clamp(i.kind, 15u, 22u) - 15u], fine);
   var du = cling * swept * fract(i.pb.w) * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
+  du *= f32(!clean);
   if (du > 0.0) {
     du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
   }
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
-  if (!fol && !fine) {
+  if (!fol && !fine && !clean) {
     let lm = dot(base, vec3(0.3, 0.59, 0.11));
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   let building = mode > 2.5 && mode < 3.5;
-  if (building && i.mat.w < 0.01 && i.kind < STONE) {
+  if (building && i.mat.w < 0.01 && i.kind < STONE && !clean) {
     // Less of it where the soil share is below a wall's 0.5.
     base = aged(base, i.dust.rgb, max(i.mat.x, 1.0 - i.dust.w * 2.0), dirt, panel, onp, px, own, odd, an.y > 0.75);
-  } else if (unit && i.mat.w < 0.01) {
+  } else if (unit && i.mat.w < 0.01 && !clean) {
     base *= 1.0 - 0.16 * own * (1.0 - i.mat.x);
     if (i.kind != 1u && fract(odd * 3.7 + own * 2.3) < 0.055) {
       // One plate from another vehicle, or painted over in the field.
@@ -1556,7 +1564,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (pit) {
     sh_in = pit_sun(i.w.xyz, i.p.xy);
   }
-  if (!fol && !card && !pit && i.mat.w < 0.01) {
+  if (cloth) {
+    sh_in = shadow(i.w.xyz, wn * select(-1.0, 1.0, dot(wn, g.sun.xyz) > 0.0), i.p.xy);
+  } else if (!fol && !card && !pit && !clean && i.mat.w < 0.01) {
     // Turned from the sun a wall gets none, whatever stands between. Glints on
     // glass and the outline of a unit still ask.
     if (mode > 0.5 && i.dust.w > -0.5 && !fine && i.mat.z < 0.65 && dot(wn, g.sun.xyz) <= 0.0) {
@@ -1581,7 +1591,6 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   // Fire has blackened a building in patches, the higher up the more.
   let hurt = select(0.0, wounds(i.pb.w), building);
-  let flag = i.kind == 1u && i.uv.x >= 0.75 && i.uv.y <= 0.25;
   if (hurt > 0.0 && i.mat.w < 0.01 && !flag) {
     let at = fb3(i.obj * vec3(0.55, 0.38, 0.55) + own * 31.0) + 0.02 * min(i.obj.y, 6.0);
     let soot = smoothstep(0.70 - 0.32 * hurt, 0.84 - 0.30 * hurt, at) * (1.0 - 0.45 * i.mat.x) * (1.0 - 0.7 * slab);
@@ -1750,6 +1759,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     c = shade_fine(albedo, n, v, rough, metal, fin.coat * (1.0 - du), sh);
   } else {
     c = shade(albedo, n, v, rough, metal, mix(0.66, 0.85, metal), sh);
+  }
+  if (cloth) {
+    // The sun shines through from behind.
+    c += albedo * g.sun_col.rgb * (SUN / PI * 0.6 * max(-dot(n, g.sun.xyz), 0.0) * sh);
   }
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the moon doesn't reach.
