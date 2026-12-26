@@ -823,6 +823,7 @@ pub fn ask(c: &Command) -> Option<(&'static str, Vec<EntityId>)> {
         Command::Move { ids, .. }
         | Command::AttackMove { ids, .. }
         | Command::Guard { ids, .. }
+        | Command::Patrol { ids, on: true }
         | Command::Haul { ids, .. }
         | Command::Enter { ids, .. }
         | Command::Mission { ids, .. }

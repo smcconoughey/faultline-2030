@@ -136,6 +136,7 @@ impl Command {
             | Command::Sabotage { ids, .. }
             | Command::Mission { ids, .. }
             | Command::FireAt { ids, .. }
+            | Command::Patrol { ids, .. }
             | Command::Aim { ids, .. } => ids,
             Command::Construct { builders, .. } | Command::Work { builders, .. } => builders,
             _ => &[],

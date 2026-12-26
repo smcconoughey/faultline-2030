@@ -1707,8 +1707,12 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                     press(m, &b, false);
                 }
             }
-            Action::Edge | Action::Lock => {
-                let icon = if act == Action::Lock { "lock" } else { "edge" };
+            Action::Edge | Action::Lock | Action::Patrol => {
+                let icon = match act {
+                    Action::Lock => "lock",
+                    Action::Patrol => "patrol",
+                    _ => "edge",
+                };
                 if let Some(b) = buttons.iter().find(|b| b.icon == Some(icon)).cloned() {
                     crate::audio::play(crate::audio::Sfx::Click);
                     press(m, &b, false);
@@ -2406,6 +2410,29 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     );
     b.key = keys::cap(Action::Stop);
     out.push(b);
+    if units.iter().any(|e| e.spec.damage > 0 && cat::role_of(e).is_empty()) {
+        let out_there = units.iter().filter(|e| e.tac.patrol != 0).count();
+        let on = out_there * 2 > units.len();
+        let mut b = Btn::txt(
+            "patrol",
+            "Patrol",
+            Tip {
+                title: if on { "End the patrol" } else { "Patrol the map" }.into(),
+                cls: keys::hint(Action::Patrol),
+                desc: if on {
+                    "They stop where they are. Any other order ends it too.".into()
+                } else {
+                    "They roam the map by themselves, attack what they can beat and turn away from fights they would lose. They can only avoid what your side sees.".into()
+                },
+                ..Default::default()
+            },
+            Act::Cmd(Command::Patrol { ids: units.iter().filter(|e| !on || e.tac.patrol != 0).map(|e| e.id).collect(), on: !on }),
+        );
+        b.key = keys::cap(Action::Patrol);
+        b.sub = (out_there > 0 && out_there < units.len()).then(|| format!("{out_there} of {}", units.len()));
+        b.on = on;
+        out.push(b);
+    }
     let held = units.iter().filter(|e| e.tac.lock).count();
     let all = held == units.len();
     let mut b = Btn::txt(
@@ -2597,6 +2624,14 @@ fn places(buttons: &[Btn], room: Option<usize>) -> (usize, Vec<(usize, usize)>) 
             Some(match (has("unload"), has("gather") || has("autotroops")) {
                 (false, _) => (0, 4),
                 (true, false) => (0, 5),
+                _ => (1, 4),
+            })
+        }
+        "patrol" => {
+            let has = |i: &str| buttons.iter().any(|b| b.icon == Some(i));
+            Some(match (has("unload"), has("gather") || has("autotroops")) {
+                (false, false) => (0, 5),
+                (true, true) => (1, 5),
                 _ => (1, 4),
             })
         }

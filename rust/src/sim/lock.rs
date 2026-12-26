@@ -44,6 +44,7 @@ impl Game {
             let e = self.entities.get_mut(id).expect("checked");
             e.tac.lock = on;
             if on {
+                e.tac.patrol = 0;
                 e.tac.limp = None;
             }
         }

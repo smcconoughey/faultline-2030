@@ -50,6 +50,7 @@ mod tow;
 mod weapons;
 mod leash;
 mod lock;
+pub mod patrol;
 mod shift;
 pub mod autoload;
 pub mod edges;
@@ -1181,6 +1182,8 @@ pub enum Command {
     AutoTroops { ids: Vec<EntityId>, on: bool },
     /// Hold these units where they are, or let them go again (`lock.rs`).
     Lock { ids: Vec<EntityId>, on: bool },
+    /// Roam the map, keeping out of fights they would lose (`patrol.rs`).
+    Patrol { ids: Vec<EntityId>, on: bool },
     /// What only these units' general can do (`edges.rs`): at a place, against
     /// a target, or switched on and off, whichever the ability wants.
     Edge {
@@ -1499,6 +1502,9 @@ pub struct Game {
     /// Night raids under way (see `raid.rs`).
     #[serde(default)]
     pub raids: Vec<raid::Raid>,
+    /// Units roaming by themselves (see `patrol.rs`).
+    #[serde(default)]
+    pub patrols: Vec<patrol::Patrol>,
     /// What the generals' own abilities keep track of (see `edges.rs`).
     #[serde(default)]
     pub edges: edges::Edges,
@@ -1975,6 +1981,7 @@ impl Game {
             pads: BTreeMap::new(),
             lifts: Vec::new(),
             raids: Vec::new(),
+            patrols: Vec::new(),
             edges: edges::Edges::default(),
             next_id: 1,
         })
@@ -2337,8 +2344,10 @@ impl Game {
 
     fn take_order(&mut self, owner: usize, cmd: Command) -> Result<(), GameError> {
         if let Command::Queue { cmd } = cmd {
+            self.end_patrol(owner, cmd.replaces_queue_of());
             return self.queue_order(owner, *cmd);
         }
+        self.end_patrol(owner, cmd.replaces_queue_of());
         // A plain order replaces the units' queued waypoints.
         let tick = self.tick;
         for id in cmd.replaces_queue_of() {
@@ -2438,6 +2447,7 @@ impl Game {
             Command::UnloadAt { ids, x, z } => self.unload_at(owner, &ids, x, z),
             Command::AutoTroops { ids, on } => self.auto_troops(owner, &ids, on),
             Command::Lock { ids, on } => self.order_lock(owner, &ids, on),
+            Command::Patrol { ids, on } => self.order_patrol(owner, &ids, on),
             Command::Edge { ids, at, target, on } => self.order_edge(owner, &ids, at, target, on),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
@@ -2506,6 +2516,7 @@ impl Game {
                     | Command::UnloadAt { .. }
                     | Command::AutoTroops { .. }
                     | Command::Lock { .. }
+                    | Command::Patrol { .. }
                     | Command::Edge { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
@@ -3767,6 +3778,7 @@ impl Game {
             self.update_shift();
             self.update_autoload();
             self.update_limp();
+            self.update_patrols();
             self.update_edges();
             self.steamroller(&mut damage, &mut hit_by);
             self.update_fleets();
@@ -5548,6 +5560,9 @@ impl Game {
         for r in &self.raids {
             mix_text(&mut h, &format!("{r:?}"));
         }
+        for p in &self.patrols {
+            mix_text(&mut h, &format!("{p:?}"));
+        }
         if self.edges != edges::Edges::default() {
             mix_text(&mut h, &format!("{:?}", self.edges));
         }
@@ -5599,7 +5614,7 @@ impl Game {
                 mix_text(&mut h, &format!("{:?}", e.tac.covert));
             }
             mix(&mut h, e.tac.spy_ready);
-            mix(&mut h, u64::from(e.tac.lock));
+            mix(&mut h, u64::from(e.tac.lock) | u64::from(e.tac.patrol) << 1 ^ (e.tac.march as u64) << 33);
             for v in [
                 u64::from(e.kills),
                 e.slow_until,
@@ -5931,6 +5946,9 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     let dz = i64::from(z) - i64::from(e.z);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
     let mut speed = if e.wired { e.spec.speed_milli * 2 / 5 } else { e.spec.speed_milli };
+    if e.tac.patrol != 0 && e.tac.march > 0 && matches!(e.order, Order::AttackMove { .. }) {
+        speed = speed.min(e.tac.march);
+    }
     if e.tac.scooting {
         speed = speed * 7 / 5;
     }
