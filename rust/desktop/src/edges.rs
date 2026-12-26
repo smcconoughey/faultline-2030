@@ -162,7 +162,7 @@ fn shown(v: &View, e: &Entity) -> bool {
     ours(v, e.owner) || (v.sees)(x, z) && !v.g.hidden(v.team, e)
 }
 
-fn model_of(e: &Entity) -> Option<&'static Model> {
+pub fn model_of(e: &Entity) -> Option<&'static Model> {
     let m = models();
     let id = e.catalog_id.as_ref()?;
     m.get(&format!("{}:{id}", if e.kind == EntityKind::Building { "b" } else { "u" })).map(|i| &m.list[i])

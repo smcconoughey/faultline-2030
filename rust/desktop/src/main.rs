@@ -1002,6 +1002,10 @@ impl Match {
                     | faultline_core::GameEvent::PowerActivated { .. }
                     | faultline_core::GameEvent::Airlanding { .. }
                     | faultline_core::GameEvent::Dropping { .. }
+                    | faultline_core::GameEvent::Bombed { .. }
+                    | faultline_core::GameEvent::Crushed { .. }
+                    | faultline_core::GameEvent::HiveLaunch { .. }
+                    | faultline_core::GameEvent::Departed { .. }
                     | faultline_core::GameEvent::Smoke { .. }
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }
