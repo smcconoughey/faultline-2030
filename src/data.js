@@ -684,6 +684,7 @@ hold('bunker', 'Command Bunker', 'The powers of its holder\'s general recharge h
 hold('bank', 'Gold Reserve', 'Pays $150 every 2 seconds, more than any other site.', 5, 4.5, 5000, 150, 10, 24);
 hold('mine', 'Star-Metal Mine', 'Brings everyone on its side 10 star metal a minute. It buys Railguns, EMBT 140s and better rounds and armor for your tanks. Or sell it for $30 each, here or at your headquarters.', 6, 6.2, 5000, 0, 10, 26);
 hold('fab', 'Chip Plant', 'Brings everyone on its side 10 chips a minute. They buy Type-X robots, Ottokars and smarter guns. Or sell them for $30 each, here or at your headquarters.', 6, 6.2, 5000, 0, 10, 26);
+B.mine.mdl = 'metalmine'; B.fab.mdl = 'chipfab';
 hold('lockhouse', 'Lock House', 'Collects the toll of one side of the locks. A team that holds the houses on both banks shuts the locks to enemy ships.', 5, 4.5, 5000, 75, 8, 46);
 
 /* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.
