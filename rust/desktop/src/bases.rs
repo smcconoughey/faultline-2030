@@ -373,6 +373,12 @@ impl Plan {
         self.bases.iter().flat_map(|b| &b.kit).filter(move |(_, k)| (k[0] - x).abs() < r && (k[1] - z).abs() < r).map(|&(id, [x, z, yaw])| (id, Mat4::from_translation(glam::Vec3::new(x, 0.0, z)) * Mat4::from_rotation_y(yaw)))
     }
 
+    /// Every player's base that has people in it: owner, buildings, and the ways
+    /// from their doors outward.
+    pub fn staffed(&self) -> impl Iterator<Item = (usize, &[Site], impl Iterator<Item = &Vec<[f32; 2]>>)> {
+        self.bases.iter().filter(|b| b.owner < OIL).map(|b| (b.owner, &b.sites[..], b.roads.iter().chain(std::iter::once(&b.trunk))))
+    }
+
     /// A site in the middle of town or on a quay stands on the paving there.
     pub fn in_town(&self, owner: usize, w: &World) -> bool {
         let Some(b) = self.bases.iter().find(|b| b.owner == owner && owner >= OIL) else { return false };

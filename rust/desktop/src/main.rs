@@ -37,7 +37,10 @@ mod land;
 mod landing;
 mod lawn;
 mod life;
+mod hands;
+mod herds;
 mod roadside;
+mod scenes;
 mod firewall;
 mod flights;
 mod fx;
@@ -1640,7 +1643,7 @@ impl App {
                                         if let Some((i, j)) = found {
                                             let body = t.water_body(i, j);
                                             let (wx, wz) = t.cell_center(i, j);
-                                            let (p, q) = t.world_cell(wx + (k as i32 % 5 - 2) * 9000, wz + (k as i32 / 5) * 9000);
+                                            let (p, q) = t.world_cell(wx + (k as i32 % row - row / 2) * gap.max(9000), wz + (k as i32 / row) * gap.max(9000));
                                             if let Some((p, q)) = t.nearest_water(p, q, body, 30, 2) {
                                                 (x, z) = t.cell_center(p, q);
                                             }

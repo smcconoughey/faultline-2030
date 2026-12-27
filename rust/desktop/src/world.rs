@@ -50,6 +50,8 @@ pub struct WorldCache {
     life: crate::life::Life,
     /// A city that goes on living by night.
     city: crate::city::City,
+    herds: crate::herds::Herds,
+    hands: crate::hands::Hands,
     /// Where loose ground cover piles up.
     drifts: crate::weather::Drifts,
     pub time: f32,
@@ -1304,7 +1306,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 push_model(&mut draws, &models.list[mi], base, inst, |_| None);
             }
         }
-        if m.world.city.awake() && !crate::prefs::get().low() {
+        m.world.herds.begin(&m.map_id, w);
+        m.world.hands.begin(&m.map_id);
+        if !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
             // Only what this viewer sees or knows of moves or stops anybody.
             let at = |e: &faultline_core::Entity| glam::Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0);
@@ -1326,13 +1330,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let dug: Vec<glam::Vec2> = m.world.digs.list.iter().filter(|d| d.what == crate::digs::What::Trench).flat_map(|d| d.at.iter().map(|p| glam::Vec2::from(*p))).collect();
             let mut shots = m.world.shots.clone();
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
-            let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
+            let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
-            for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
+            m.world.herds.graze(&view);
+            m.world.hands.work(&view, &m.world.plan);
+            let mut alive = m.world.city.pieces(&view, &mut m.world.fx, &mut scene);
+            alive.extend(m.world.herds.pieces(&view, &mut m.world.fx));
+            m.world.hands.pieces(&view, &mut m.world.fx, &mut alive);
+            for p in alive {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };
                 inst.m[0][3] = p.moving;
                 push_model(&mut draws, &models.list[mi], p.base, inst, |_| None);
+            }
+            if m.cam.dist < 130.0 {
+                let mut inst = mats.neutral();
+                inst.tint = [1.0, 1.0, 1.0, 0.0];
+                for (mi, base, pose, go) in m.world.hands.figures(&view, models, (glam::Vec2::new(m.cam.x, m.cam.z), m.cam.dist * 1.1 + 20.0), crate::prefs::unit_scale()) {
+                    inst.m[0][3] = 0.35 + 0.65 * go;
+                    push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
+                }
             }
         }
     }
@@ -2052,7 +2069,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if building && e.construction.is_none() && e.emp_ticks == 0 && hpk >= 0.5 && (x - m.cam.x).hypot(z - m.cam.z) < m.cam.dist * 1.5 && (!fogged || g.sees(team, e)) {
             for (k, q) in model.meta["smoke"].as_array().into_iter().flatten().enumerate() {
                 let seed = (e.id as f32 * 0.37 + k as f32 * 0.29).fract();
-                m.world.fx.chimney(base.transform_point3(point(q)), 1.0 + 0.3 * seed, 4.0 + 1.6 * seed, 0.48, 0.3, seed);
+                let p = base.transform_point3(point(q));
+                if !cid.starts_with("civ_") {
+                    m.world.fx.chimney(p, 1.0 + 0.3 * seed, 4.0 + 1.6 * seed, 0.48, 0.3, seed);
+                } else if seed < 0.45 {
+                    // Somebody at home.
+                    m.world.fx.chimney(p, 0.55 + 0.5 * seed, 3.0 + 2.0 * seed, 0.72, 0.24, seed);
+                }
             }
         }
         let ring = if building { def.map_or(2.0, |d| { let (w, l) = cat::halves(d); w.max(l) }) * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };

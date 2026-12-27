@@ -101,7 +101,7 @@ pub fn tuft(look: &Look, ground: [f32; 3], x: f32, z: f32) -> [f32; 4] {
         let sunk = ground[i] / (own[i] * SHEET[i]) * v * 0.8 + own_grass[i] * 0.2;
         sunk + (blade[i] / own[i] * k - sunk) * pale * 0.8
     });
-    [c[0], c[1], c[2], 2.0]
+    [c[0], c[1], c[2], 3.0]
 }
 
 /// Tint of the grass and ferns at a point, as `leaf`.
