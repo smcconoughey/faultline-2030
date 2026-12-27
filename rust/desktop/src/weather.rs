@@ -160,11 +160,9 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         }
         Weather::Dust => {
             let b = w.bio_rgb("base");
-            // Paler the more of it flies.
-            let pale = if look.front[0] == 1.0 { 0.55 } else { 0.0 };
-            let sand = [(b[0] * 0.6 + 0.6, 0.92), (b[1] * 0.6 + 0.48, 0.80), (b[2] * 0.6 + 0.32, 0.62)].map(|(own, to)| own + (to - own) * pale);
+            let sand = [b[0] * 0.6 + 0.4, b[1] * 0.6 + 0.3, b[2] * 0.6 + 0.18];
             // Any thicker and it lies over a base like smeared paint.
-            streamers(&v, &mut out, sand, 0.2 + 0.3 * k, 0.04, 1300.0 * budget, 8.0 + 5.0 * look.storm[3]);
+            streamers(&v, &mut out, sand, 0.2 + 0.15 * k, 0.04, 1300.0 * budget, 6.0);
             if look.front[0] == 1.0 {
                 billows(&v, &mut out, low);
             }

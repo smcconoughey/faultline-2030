@@ -180,10 +180,10 @@ pub fn over(m: &Match, look: &Look) -> Look {
         let (head, tail) = (pace * (s.since + AHEAD) - reach, pace * (s.past + EDGE) - reach);
         // Its number in the shader, the colour of the air, how thick it is, how fast it drives, how soft its edge.
         let (code, air, thick, speed, soft) = match s.sky {
-            Sky::Sandstorm => (1.0, 0xcebaa0, 0.76, 1.0, 22.0),
-            Sky::Blizzard => (2.0, 0xe4eaf2, 0.55, 1.5, 70.0),
+            Sky::Sandstorm => (1.0, 0xa08058, 0.62, 0.35, 22.0),
+            Sky::Blizzard => (2.0, 0xbcc8d6, 0.46, 0.5, 70.0),
             Sky::Fog => (3.0, 0xd3d9de, 0.18, 0.1, 130.0),
-            Sky::Rain => (4.0, 0xa4b0bc, 0.13, 0.8, 110.0),
+            Sky::Rain => (4.0, 0x909ca8, 0.13, 0.35, 110.0),
         };
         if head > -reach && tail < reach {
             let c = lin(air);
@@ -194,9 +194,11 @@ pub fn over(m: &Match, look: &Look) -> Look {
         l.lamps = l.lamps.max(lamps(s.sky, k));
         match s.sky {
             Sky::Sandstorm => {
-                l.sun = blend(l.sun, 0xf6dfc0, 0.6 * k);
-                l.hemi_sky = blend(l.hemi_sky, 0xdcd2c4, 0.55 * k);
-                l.sun_i *= 1.0 - 0.30 * k;
+                l.sun = blend(l.sun, 0xf0c890, 0.6 * k);
+                l.hemi_sky = blend(l.hemi_sky, 0xd0b48c, 0.6 * k);
+                l.sun_i *= 1.0 - 0.42 * k;
+                // It takes the day away: everything goes dim and brown.
+                keep *= 1.0 - 0.36 * k * (1.0 - l.night);
                 // The sun breaks through in patches.
                 l.clouds = mix(l.clouds, 0.55, o);
                 l.cloud_dark = mix(l.cloud_dark, 0.45, o);
