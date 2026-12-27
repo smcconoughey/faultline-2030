@@ -825,7 +825,7 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     // in amber. For the night; by day there is next to nothing of it.
     let y = lumi(o);
     let seen = mix(vec3(0.10, 1.10, 1.24), vec3(1.72, 1.02, 0.16), p_edge) * (y * mix(1.05, 1.75, g.sensed.z) + 0.008 * g.sensed.z);
-    o = mix(o, seen, k * mix(0.05, 0.54, g.sensed.z) * p_false);
+    o = mix(o, seen, k * mix(0.08, 0.76, g.sensed.z) * p_false);
     o += vec3(0.30, 0.92, 1.0) * rim * mix(0.012, 0.035, g.sensed.z);
   }
   o += vec3(0.62, 0.92, 1.0) * marks * 0.06;
