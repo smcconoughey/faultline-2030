@@ -87,7 +87,7 @@ pub(super) fn worth(kind: ObjectiveKind) -> f64 {
         ObjectiveKind::Pad | ObjectiveKind::Armsworks | ObjectiveKind::Airhead => 2.4,
         ObjectiveKind::Refinery => 2.2,
         ObjectiveKind::HeavyGun => 2.0,
-        ObjectiveKind::Port | ObjectiveKind::Battery => 1.6,
+        ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Lockhouse => 1.6,
         ObjectiveKind::Derrick | ObjectiveKind::Depot | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 1.0,
         ObjectiveKind::Landmark => 0.6,
     }

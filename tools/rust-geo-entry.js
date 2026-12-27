@@ -18,6 +18,7 @@ import BONUS from '../rust/data/bonus.json';
 import AIRSHIPS from '../rust/data/airships.json';
 import { bridgeModel } from '../src/bridge.js';
 import { CITY_PROPS } from '../src/models_city.js';
+import { CANAL_PROPS } from '../src/models_canal.js';
 import AUTO from '../rust/data/autonomous.json';
 import { airshipModel } from '../src/units/airships.js';
 import { autoUnit, autoBuilding } from '../src/units/autonomous.js';
@@ -174,7 +175,7 @@ export function exportModels(cache) {
   for (let k = 0; k < NPEOPLE; k++) model('civ:person' + k, personModel(k));
   for (const k of BIRDKINDS) model('life:' + k, birdModel(k));
   model('prop:bridge', bridgeModel());
-  for (const [k, make] of Object.entries(CITY_PROPS)) model('prop:' + k, make());
+  for (const [k, make] of Object.entries({ ...CITY_PROPS, ...CANAL_PROPS })) model('prop:' + k, make());
   model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
   /* civilian buildings used by the maps (exportMaps runs first and lists them), each with its grey foundation slab */
   for (const [id, [style, type, v, snow, cw, cd]] of CIV) {

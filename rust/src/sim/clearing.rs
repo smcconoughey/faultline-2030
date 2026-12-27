@@ -105,7 +105,159 @@ fn corners(cells: &[(i32, i32)]) -> Vec<(i32, i32)> {
     v
 }
 
+/// Steeper sites than this (metres from lowest to highest corner) are not
+/// levelled for a building.
+const MAX_FALL: f32 = 7.0;
+
+/// Whether `ok` holds for every cell a building needs open: those under its
+/// footprint and a margin round it.
+pub(crate) fn site_cells(t: &TerrainMap, foot: &footprint::Footprint, mut ok: impl FnMut(i32, i32) -> bool) -> bool {
+    let (cx, cz) = t.world_cell(foot.x, foot.z);
+    if foot.square() {
+        let r = ((foot.half + 1999) / 2000).max(1);
+        return (-r..=r).all(|dz| (-r..=r).all(|dx| ok(cx + dx, cz + dz)));
+    }
+    // Turned: every cell the footprint (and a metre round it) touches.
+    let r = ((foot.extent().min(i64::from(i32::MAX)) as i32 + 1000) / 2000 + 1).max(1);
+    (-r..=r).all(|dz| {
+        (-r..=r).all(|dx| {
+            let (wx, wz) = t.cell_center(cx + dx, cz + dz);
+            !foot.contains(wx, wz, 1000) || ok(cx + dx, cz + dz)
+        })
+    })
+}
+
 impl Game {
+    /// Ticks one dozer takes to clear a building's site, or `None` where it
+    /// is too steep to be levelled.
+    pub(crate) fn rough_ticks(&self, foot: &footprint::Footprint) -> Option<u32> {
+        let t = self.terrain.as_ref()?;
+        let (mut ticks, mut low, mut high) = (0, f32::MAX, f32::MIN);
+        site_cells(t, foot, |cx, cz| {
+            let (lo, hi) = t.cell_relief(cx, cz);
+            (low, high) = (low.min(lo), high.max(hi));
+            if let Some(what) = t.clearable(cx, cz) {
+                ticks += work_ticks(what, hi - lo, false);
+            }
+            true
+        });
+        (high - low <= MAX_FALL).then_some(ticks)
+    }
+
+    /// A builder beside its site takes away what stands on it, cell by cell;
+    /// the ground is levelled when the last one is gone.
+    pub(crate) fn clear_site(&mut self, by: EntityId, site: EntityId) {
+        let (Some(e), Some(s)) = (self.entities.get(&by), self.entities.get(&site)) else {
+            return;
+        };
+        let def = s.catalog_id.as_deref().and_then(|id| crate::data::GameCatalog::embedded().building(id));
+        let (Some(t), Some(def)) = (self.terrain.as_ref(), def) else {
+            return;
+        };
+        let foot = footprint::Footprint::at(def, s.x, s.z, s.facing);
+        // Two dozers on one site each take a tree of their own.
+        let taken: Vec<(i32, i32)> = self
+            .entities
+            .values()
+            .filter(|o| o.id != by && matches!(o.order, Order::Build { target } if target == site))
+            .filter_map(|o| o.tac.clear_at)
+            .collect();
+        let mut best: Option<((bool, bool, i64), i32, i32)> = None;
+        site_cells(t, &foot, |cx, cz| {
+            if t.clearable(cx, cz).is_some() {
+                let at = t.cell_center(cx, cz);
+                let d = i64::from(at.0 - e.x).pow(2) + i64::from(at.1 - e.z).pow(2);
+                let rank = (e.tac.clear_at != Some(at), taken.contains(&at), d);
+                if best.is_none_or(|b| rank < b.0) {
+                    best = Some((rank, cx, cz));
+                }
+            }
+            true
+        });
+        match best {
+            Some((_, cx, cz)) => self.work_cell(by, cx, cz),
+            None => {
+                if let Some(c) = self.entities.get_mut(&site).and_then(|s| s.construction.as_mut()) {
+                    c.rough = false;
+                }
+                self.grade_pad(site);
+                if let Some(e) = self.entities.get_mut(&by) {
+                    e.tac.clear_at = None;
+                    e.tac.clear_ticks = 0;
+                }
+            }
+        }
+    }
+
+    /// One tick's work of a builder on a cell.
+    fn work_cell(&mut self, by: EntityId, cx: i32, cz: i32) {
+        let (Some(t), Some(e)) = (self.terrain.as_ref(), self.entities.get_mut(&by)) else {
+            return;
+        };
+        let Some(what) = t.clearable(cx, cz) else {
+            return;
+        };
+        let (lo, hi) = t.cell_relief(cx, cz);
+        let at = t.cell_center(cx, cz);
+        if e.tac.clear_at != Some(at) {
+            e.tac.clear_at = Some(at);
+            e.tac.clear_ticks = 0;
+        }
+        e.tac.clear_go = None;
+        e.tac.clear_ticks += 1;
+        let from = (e.x, e.z);
+        if e.tac.clear_ticks >= work_ticks(what, hi - lo, e.spec.class == UnitClass::Infantry) {
+            e.tac.clear_ticks = 0;
+            self.clear_cell(cx, cz, from, by);
+        }
+    }
+
+    /// Builders that get no nearer to a site in the woods cut their way to it.
+    pub(crate) fn cut_ways(&mut self) {
+        let jobs: Vec<(EntityId, EntityId)> = self
+            .entities
+            .values()
+            .filter_map(|e| match e.order {
+                Order::Build { target } => Some((e.id, target)),
+                _ => None,
+            })
+            .collect();
+        for (id, target) in jobs {
+            let Some(s) = self.entities.get(&target).filter(|s| s.construction.as_ref().is_some_and(|c| c.rough)) else {
+                continue;
+            };
+            let (gx, gz) = (i64::from(s.x), i64::from(s.z));
+            let e = &self.entities[&id];
+            if footprint::beside(s, e.x, e.z, 4500) {
+                continue;
+            }
+            let (dx, dz) = (gx - i64::from(e.x), gz - i64::from(e.z));
+            let long = super::isqrt((dx * dx + dz * dz) as u64).max(1) as i64;
+            // Something to push over between here and there, close by.
+            let mut next: Option<(i64, i32, i32)> = None;
+            if let Some(t) = &self.terrain {
+                let (cx, cz) = t.world_cell(e.x, e.z);
+                for (a, b) in (-3..=3).flat_map(|b| (-3..=3).map(move |a| (cx + a, cz + b))) {
+                    if t.clearable(a, b).is_none() {
+                        continue;
+                    }
+                    let (wx, wz) = t.cell_center(a, b);
+                    let (ux, uz) = (i64::from(wx - e.x), i64::from(wz - e.z));
+                    let (ahead, off) = ((ux * dx + uz * dz) / long, (ux * dz - uz * dx).abs() / long);
+                    if ahead > 0 && ahead <= 6_000 && off <= 2_600 && next.is_none_or(|n| ahead < n.0) {
+                        next = Some((ahead, a, b));
+                    }
+                }
+            }
+            let still = self.tick.saturating_sub(e.still_since) >= u64::from(TICKS_PER_SECOND) / 2;
+            if let Some((_, a, b)) = next.filter(|_| still) {
+                self.work_cell(id, a, b);
+            } else if e.tac.clear_at.is_some() {
+                self.entities.get_mut(&id).expect("listed above").tac.clear_at = None;
+            }
+        }
+    }
+
     /// Send builders to clear the ground round (x, z). Fails unless at
     /// least one of them is a builder of `owner`'s and there is something
     /// to clear there.
@@ -271,7 +423,8 @@ impl Game {
                 .sum::<f64>()
                 / inner.len() as f64) as f32
         };
-        let pad = if yard { pad.clamp(0.15, 0.5) } else { pad };
+        let sea = t.water_level(e.x, e.z) as f32;
+        let pad = if yard { pad.clamp(sea + 0.15, sea + 0.5) } else { pad };
         for (ix, iz) in verts {
             if !pinned(t, ix, iz) {
                 t.set_vertex(ix as usize, iz as usize, pad);

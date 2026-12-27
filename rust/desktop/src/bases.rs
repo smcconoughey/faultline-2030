@@ -379,7 +379,7 @@ impl Plan {
         let r = b.sites[0].hx * 1.7 + 12.0;
         let round = (0..8).map(|k| (b.at.0 + (k as f32 * 0.785).cos() * r, b.at.1 + (k as f32 * 0.785).sin() * r));
         let (mut dry, mut paved) = (0, 0);
-        for (x, z) in round.filter(|p| w.height(p.0, p.1) > 0.6) {
+        for (x, z) in round.filter(|p| w.above(p.0, p.1) > 0.6) {
             dry += 1;
             paved += usize::from(crate::dressing::splat(w, x, z)[3] > 0.6);
         }
@@ -667,7 +667,7 @@ impl Base {
                     }
                     let (lx, lz) = (ux * (out + 1.7) + uz.abs() * t, uz * (out + 1.7) + ux.abs() * t);
                     let (x, z) = (s.x + lx * c + lz * sn, s.z - lx * sn + lz * c);
-                    if walls(x, z) > -1.2 || road(x, z) < HALF + 1.6 || self.edge(x, z) < 1.0 || w.height(x, z) < 0.5 {
+                    if walls(x, z) > -1.2 || road(x, z) < HALF + 1.6 || self.edge(x, z) < 1.0 || w.above(x, z) < 0.5 {
                         continue;
                     }
                     let yaw = s.yaw + if ux != 0.0 { std::f32::consts::FRAC_PI_2 } else { 0.0 };
@@ -786,7 +786,7 @@ impl Base {
         for j in 0..nz {
             for i in 0..nx {
                 let (x, z) = world(i, j);
-                if w.height(x, z) < 0.45 {
+                if w.above(x, z) < 0.45 {
                     m[j * nx + i] = false;
                 }
             }
@@ -812,7 +812,7 @@ impl Base {
             }
             let wet = || patch.iter().any(|&c| {
                 let (x, z) = world(c % nx, c / nx);
-                w.height(x, z) < 0.45
+                w.above(x, z) < 0.45
             });
             if !open && patch.len() < PATCH && !wet() {
                 patch.iter().for_each(|&c| m[c] = true);

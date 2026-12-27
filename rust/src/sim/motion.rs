@@ -25,7 +25,7 @@
 //!
 //! Everything is integer maths on milli-units so lockstep peers agree.
 
-use std::collections::HashMap;
+use crate::data::Quick;
 
 use super::*;
 
@@ -494,7 +494,7 @@ impl Game {
             .collect();
         // 4 m buckets.
         const B: i64 = 4000;
-        let mut buckets: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        let mut buckets: Quick<(i64, i64), Vec<usize>> = Quick::default();
         for (i, u) in us.iter().enumerate() {
             buckets
                 .entry((u.x.div_euclid(B), u.z.div_euclid(B)))
@@ -695,7 +695,7 @@ impl Game {
                 pushes.push((u.id, px.clamp(-350, 350), pz.clamp(-350, 350)));
             }
         }
-        let terrain = self.terrain.clone();
+        let terrain = self.terrain.as_ref();
         let h = i64::from(self.half_extent_milli) - 4000;
         for (id, px, pz) in pushes {
             let Some(e) = self.entities.get_mut(&id).filter(|e| !edges::fires::planted(e)) else {
@@ -705,7 +705,7 @@ impl Game {
                 (i64::from(e.x) + px).clamp(-h, h) as i32,
                 (i64::from(e.z) + pz).clamp(-h, h) as i32,
             );
-            let ok = match terrain.as_ref() {
+            let ok = match terrain {
                 None => true,
                 Some(_) if e.spec.class == UnitClass::Aircraft => true,
                 Some(t) => {

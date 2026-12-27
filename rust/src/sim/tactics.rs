@@ -273,6 +273,9 @@ fn bit(team: u8) -> u32 {
     1u32 << (team.min(31))
 }
 
+/// The most [`Spot::link_range`] can come to, and a little over.
+pub(super) const MOST_LINK: f64 = 1.2 * 1.1 * 1.25 + 0.01;
+
 impl Spot {
     pub fn painted(&self, id: EntityId, team: u8) -> bool {
         self.painted.get(&id).is_some_and(|m| m & bit(team) != 0)
@@ -394,7 +397,11 @@ impl Game {
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
         let mut painted = BTreeMap::new();
         let mut marked = BTreeMap::new();
+        let mut cyber = vec![false; self.players.len()];
         for e in self.entities.values() {
+            if e.kind == EntityKind::Building && e.construction.is_none() {
+                cyber[e.owner] |= abilities::unit_def(e).is_some_and(|d| abilities::fact(d, "cyber", |d| d["role"] == "cyber"));
+            }
             let mut own = 0u32;
             if e.tac.gps_until > tick {
                 continue;
@@ -424,9 +431,7 @@ impl Game {
             low: self.low_flight(),
             painted,
             marked,
-            cyber: (0..self.players.len())
-                .map(|i| self.has_completed_role(i, "cyber"))
-                .collect(),
+            cyber,
             prec: self
                 .players
                 .iter()

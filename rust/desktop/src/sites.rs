@@ -7,8 +7,9 @@ use faultline_core::{Objective, ObjectiveKind};
 use std::f32::consts::{PI, TAU};
 
 /// Best paid first.
-pub const KINDS: [ObjectiveKind; 14] = [
+pub const KINDS: [ObjectiveKind; 15] = [
     ObjectiveKind::Bank,
+    ObjectiveKind::Lockhouse,
     ObjectiveKind::Refinery,
     ObjectiveKind::Port,
     ObjectiveKind::Derrick,
@@ -43,6 +44,7 @@ pub fn names(k: ObjectiveKind) -> &'static str {
         ObjectiveKind::Armsworks => "tank works",
         ObjectiveKind::Bunker => "command bunkers",
         ObjectiveKind::Bank => "gold reserves",
+        ObjectiveKind::Lockhouse => "lock houses",
     }
 }
 /// What it does besides paying, in a few words; empty for the plain ones.
@@ -57,6 +59,7 @@ pub fn does(k: ObjectiveKind) -> &'static str {
         ObjectiveKind::Hospital => "Heals its holder's troops around it",
         ObjectiveKind::Armsworks => "A free battle tank every 2:30",
         ObjectiveKind::Bunker => "General's powers recharge faster",
+        ObjectiveKind::Lockhouse => "Both of a pair shut the locks to enemy ships",
         _ => "",
     }
 }
@@ -69,7 +72,7 @@ pub fn pay(k: ObjectiveKind) -> i64 {
 pub fn points(k: ObjectiveKind) -> i64 {
     match k {
         ObjectiveKind::Derrick | ObjectiveKind::Depot | ObjectiveKind::Battery => 1,
-        ObjectiveKind::Port | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 2,
+        ObjectiveKind::Port | ObjectiveKind::Lockhouse | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 2,
         ObjectiveKind::Refinery | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 3,
         ObjectiveKind::Landmark => 4,
     }
@@ -82,9 +85,10 @@ pub fn worth(k: ObjectiveKind) -> String {
 pub fn worth_now(m: &Match, o: &Objective) -> String {
     let p = o.owner.filter(|p| *p == m.me).map(|p| &m.game().players[p]);
     let up = p.is_some_and(|p| p.upgrades.contains(&format!("u_{}_extract", &p.faction.key()[..1])));
-    terms(o.kind, if up { pay(o.kind) * 7 / 5 } else { pay(o.kind) })
+    let pay = i64::from(o.income) * 30;
+    terms(o.kind, if up { pay * 7 / 5 } else { pay })
 }
-fn terms(k: ObjectiveKind, pay: i64) -> String {
+pub fn terms(k: ObjectiveKind, pay: i64) -> String {
     let pts = points(k);
     let pts = format!("{pts} point{}", if pts == 1 { "" } else { "s" });
     match pay {
@@ -113,7 +117,7 @@ pub fn holder(m: &Match, o: &Objective) -> (String, Color32) {
 pub fn mark_size(k: ObjectiveKind) -> f32 {
     match k {
         ObjectiveKind::Refinery => 6.5,
-        ObjectiveKind::Port | ObjectiveKind::Landmark | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 6.0,
+        ObjectiveKind::Port | ObjectiveKind::Landmark | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank | ObjectiveKind::Lockhouse => 6.0,
         ObjectiveKind::Battery | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 5.4,
         ObjectiveKind::Derrick => 4.6,
         ObjectiveKind::Depot => 4.0,
@@ -253,6 +257,15 @@ pub fn mark(p: &Painter, k: ObjectiveKind, c: Pos2, r: f32, col: Color32) {
             p.add(Shape::convex_polygon(shield(r + 1.9), dark, Stroke::NONE));
             p.add(Shape::convex_polygon(shield(r), col, Stroke::NONE));
             p.rect_filled(Rect::from_center_size(c - Vec2::new(0.0, r * 0.25), Vec2::new(r * 1.1, r * 0.3)), 0.0, dark);
+        }
+        // The two leaves of a lock gate, their point upstream, between the walls.
+        ObjectiveKind::Lockhouse => {
+            for (g, col) in [(1.6, dark), (0.0, col)] {
+                for s in [-1.0f32, 1.0] {
+                    p.rect_filled(Rect::from_center_size(c + Vec2::new(s * r * 0.84, 0.0), Vec2::new(r * 0.36, r * 1.9)).expand(g), 1.0, col);
+                    p.line_segment([c + Vec2::new(s * r * 0.7, r * 0.45), c + Vec2::new(0.0, -r * 0.35)], Stroke::new(r * 0.36 + g * 2.0, col));
+                }
+            }
         }
         // Stacked bars.
         ObjectiveKind::Bank => {

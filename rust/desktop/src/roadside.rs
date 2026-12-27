@@ -55,7 +55,7 @@ fn splat(w: &World, x: f32, z: f32) -> [f32; 4] {
 fn open_ground(w: &World, x: f32, z: f32) -> bool {
     let s = splat(w, x, z);
     let (hx, hz) = (w.height(x + 1.5, z) - w.height(x - 1.5, z), w.height(x, z + 1.5) - w.height(x, z - 1.5));
-    s[1] < 0.12 && s[2] < 0.03 && s[3] < 0.12 && w.height(x, z) > 0.75 && hx.hypot(hz) < 0.75
+    s[1] < 0.12 && s[2] < 0.03 && s[3] < 0.12 && w.above(x, z) > 0.75 && hx.hypot(hz) < 0.75
 }
 
 /// The plots a map lays out itself: `farms` in src/maps.js.

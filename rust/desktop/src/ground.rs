@@ -302,6 +302,33 @@ pub fn dev_hook(g: &mut faultline_core::Game, me: usize, what: &str) -> Option<(
                 .ok();
                 cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
             }
+            // Two warships on their way through the Panama locks, one each way.
+            "ships" => {
+                let at = |a: f64, c: f64| (((a + c) / std::f64::consts::SQRT_2 * 1000.0) as i32, ((a - c) / std::f64::consts::SQRT_2 * 1000.0) as i32);
+                for (id, from, to) in [("c_burke", (415.0, 0.0), (200.0, 20.0)), ("c_mkvi", (210.0, 0.0), (430.0, 10.0))] {
+                    let ((x, z), (gx, gz)) = (at(from.0, from.1), at(to.0, to.1));
+                    g.command(me, Command::SpawnCatalogUnit { unit_id: id.into(), x, z }).ok();
+                    let ship = *g.entities.keys().max()?;
+                    let r = g.command(me, Command::Move { ids: vec![ship], x: gx, z: gz });
+                    eprintln!("FL_GROUND ships: {id} at {x},{z}: {r:?}");
+                }
+                let (x, z) = at(383.0, 0.0);
+                cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
+            }
+            // A barracks ordered right in the wood, or only the look of the place.
+            "wild" | "ghost" => {
+                let id = format!("{fk}_barracks");
+                let def = cat.building(&id)?;
+                let (x, z) = woods.iter().map(|w| (w.1 / 2000 * 2000, w.2 / 2000 * 2000)).find(|&(x, z)| g.placement_facing(def, x, z, 0).is_none() && g.placement_rough(def, x, z, 0).is_some())?;
+                if w == "wild" {
+                    let dozer = cat.faction(&fk).and_then(|f| f["builder"].as_str()).unwrap_or("c_dozer").to_owned();
+                    g.command(me, Command::SpawnCatalogUnit { unit_id: dozer, x: x - 12000, z }).ok();
+                    let builder = *g.entities.keys().max()?;
+                    let r = g.command(me, Command::Construct { builders: vec![builder], building_id: id, x, z, rot: 0 });
+                    eprintln!("FL_GROUND wild: barracks in the wood at {x},{z}: {r:?}");
+                }
+                cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
+            }
             "bomb" => {
                 let (_, x, z) = *woods.iter().find(|w| {
                     woods.first().is_none_or(|f| {

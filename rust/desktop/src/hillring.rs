@@ -28,7 +28,7 @@ fn turn(i: usize) -> (f32, f32) {
 }
 
 fn lay(g: &Game, spec: &UnitSpec, (x, z): (f32, f32)) -> Lay {
-    let height = |x: f32, z: f32| g.terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32).unwrap_or(0.0).max(0.0);
+    let height = |x: f32, z: f32| crate::world::surface(g, (x * 1000.0) as i32, (z * 1000.0) as i32);
     let (h0, base) = (height(x, z), spec.range_milli as f32 / 1000.0);
     let far = |from: f32, to: f32, ok: &dyn Fn(f32, f64) -> bool, (s, c): (f32, f32)| {
         let n = ((from - to) / 0.5).ceil() as i32;

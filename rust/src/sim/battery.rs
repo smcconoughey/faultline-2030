@@ -172,7 +172,8 @@ impl Game {
             (2..=16)
                 .filter(|k| {
                     let r = f64::from(k * 6000);
-                    self.terrain_height_at(x + (d.0 * r) as i32, z + (d.1 * r) as i32).is_some_and(|h| h < -0.5)
+                    let (x, z) = (x + (d.0 * r) as i32, z + (d.1 * r) as i32);
+                    self.terrain.as_ref().is_some_and(|t| t.height_at(x, z) < t.water_level(x, z) - 0.5)
                 })
                 .count()
         };
@@ -189,7 +190,7 @@ impl Game {
     /// Reach of a battery at (x, z) towards a point: further down from a
     /// mountain, like every gun that lobs its shells.
     pub fn battery_reach(&self, x: i32, z: i32, tx: i32, tz: i32) -> i64 {
-        let h = |x, z| self.terrain_height_at(x, z).unwrap_or(0.0).max(0.0);
+        let h = |x, z| self.terrain.as_ref().map_or(0.0, |t| t.surface_at(x, z));
         let k = elevation::reach_mult(&spec(), f64::from(REACH), h(x, z) - h(tx, tz));
         (f64::from(REACH) * k) as i64
     }

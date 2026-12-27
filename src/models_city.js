@@ -5,6 +5,8 @@ import { crew, held, mast as flagmast } from './units/flags.js';
 import { battery } from './buildings/battery.js';
 import { landpad } from './buildings/landpad.js';
 import { ALPINE, alpineFoot, STRONGHOLDS } from './models_alpine.js';
+import { lockhouse } from './models_canal.js';
+import { PANAMA, panamaFoot } from './models_panama.js';
 
 /* ---------- San Francisco ----------
    Front on +z, y up. Windows are single panes, a third of them lit: at night they are the light. The desktop draws a room
@@ -516,10 +518,10 @@ const CITY = { terrace: [18, 10, terrace], flats: [12, 11, flats], high1: [14, 1
 /* foundations: the wall below the ground floor that shows where a street drops away */
 const FOOT = { terrace: ring(17.6, 6.4, 0, -.67), flats: ring(11.2, 8.25, 0, -.2), high1: ring(12.5, 10.2), high2: cut(10, 10, 2.9), high3: ring(14.6, 10.4), pyramid: cut(13.3, 13.3, 1.4), ferry: ring(25.7, 8.7), cityhall: ring(19.7, 13.5), coit: cut(6.7, 6.7, 1.2), cellhouse: ring(25.7, 10.7), palace: ngon(6.8, 16), sutro: ngon(4.8, 9) };
 const made = new Map();
-export const isCity = type => type in CITY || type in ALPINE;
+export const isCity = type => type in CITY || type in ALPINE || type in PANAMA;
 export function cityModel(type, seed) {
   const v = seed % 4, k = type + v; let m = made.get(k); if (m) return m;
-  const b = new MB(0x3a3a3a, 2.2), [, , fn] = CITY[type] || ALPINE[type], K = kit(b, v, type.length * 31 + type.charCodeAt(0)); fn(K, v); K.G.prism(FOOT[type] || alpineFoot(type), -2.4, .02, 0x7a756b, { top: null });
+  const b = new MB(0x3a3a3a, 2.2), [, , fn] = CITY[type] || ALPINE[type] || PANAMA[type], K = kit(b, v, type.length * 31 + type.charCodeAt(0)); fn(K, v); K.G.prism(FOOT[type] || panamaFoot(type) || alpineFoot(type), -2.4, .02, 0x7a756b, { top: null });
   m = b.build(); m.meta.h = 5; made.set(k, m); return m;
 }
 
@@ -601,6 +603,6 @@ function datacenter(b) {
   const R = 3.38, posts = []; for (const [ax, az, cx, cz] of [[-R, R, -.9, R], [.9, R, R, R], [R, R, R, -R], [R, -R, -R, -R], [-R, -R, -R, R]]) { const L = Math.hypot(cx - ax, cz - az), m = Math.max(1, Math.round(L / 1.7)); for (let i = 0; i <= m; i++) posts.push([ax + (cx - ax) * i / m, az + (cz - az) * i / m]); for (const y of [.75, 1.55]) G.rod([ax, T + y, az], [cx, T + y, cz], .03, 0x80878a, { seg: 3 }); } for (const [x, z] of posts) G.block(.08, 1.7, .08, x, T, z, 0x80878a); for (const e of [-1, 1]) G.block(.26, 1.8, .26, e * .9, T, R, STONE2);
   mast(G, -3.0, T, 2.9, 4.6, 2); flagmast(b, 2.6, T, 2.6, 6.8, 3.0); crew(b, T, [1.0, 1.75, .3], [-1.5, 2.4, 2.2]); b.meta.h = 5;
 }
-const SF_SITES = { port, landmark, depot: datacenter, heavygun: battery, landpad };
+const SF_SITES = { port, landmark, depot: datacenter, heavygun: battery, landpad, lockhouse };
 export const siteOf = role => SF_SITES[role] || STRONGHOLDS[role];
-export { kit, ring, cut, shade, sides, row, beam, spin, disc, archPane, pole, mast };
+export { kit, ring, cut, shade, sides, row, beam, spin, disc, archPane, pole, mast, grow, lobby, plant, box20 };

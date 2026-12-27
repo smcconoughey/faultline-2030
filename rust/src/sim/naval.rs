@@ -221,13 +221,22 @@ pub(super) fn move_ship(e: &mut Entity, x: i32, z: i32, t: &TerrainMap) {
         }
     }
     let (gx, gz) = e.sea.goal;
+    let was = (e.x, e.z);
     if let Some(&(wx, wz)) = e.path.get(e.path_index) {
         if advance_step(e, wx, wz) {
             e.path_index += 1;
         }
+        // Locks an enemy keeps shut: wait at the gate.
+        if t.gate_shut(e.owner, was, (e.x, e.z)) {
+            (e.x, e.z) = was;
+            e.path_index = e.path_index.saturating_sub(1);
+        }
         return;
     }
     move_toward(e, gx, gz);
+    if t.gate_shut(e.owner, was, (e.x, e.z)) {
+        (e.x, e.z) = was;
+    }
 }
 
 /// A* over the cells of one body of water from `from` to `to`, keeping off
@@ -745,7 +754,7 @@ impl Game {
                 let t = &self.entities[&target];
                 (t.x, t.z, i64::from(radius_of(t)))
             };
-            let terrain = self.terrain.clone();
+            let terrain = self.terrain.as_ref();
             let s = self.entities.get_mut(&id).expect("skiff listed above");
             if s.sea.board != target {
                 s.sea.board = target;
@@ -759,7 +768,7 @@ impl Game {
             if d > reach + tr {
                 s.sea.board_ticks = 0;
                 // Close in past gun range: the main attack loop stops at 15.
-                if let Some(t) = terrain.as_ref() {
+                if let Some(t) = terrain {
                     for _ in 0..3 {
                         move_ship(s, tx, tz, t);
                     }

@@ -582,7 +582,7 @@ impl Game {
     }
 
     fn flak_on_wheels(&self, team: u8, at: P) -> usize {
-        self.known_flak(team).iter().filter(|f| self.entities.get(&f.2).is_some_and(|e| e.kind == EntityKind::Unit) && raid::span(f.0, at) < 40.0).count()
+        self.entities.values().filter(|e| e.kind == EntityKind::Unit && raid::span((e.x, e.z), at) < 40.0 && self.is_flak(team, e)).count()
     }
 
     /// Where a bot sends its night raid (map units): beside an enemy

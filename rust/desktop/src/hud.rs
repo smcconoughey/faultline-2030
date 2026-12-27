@@ -3608,7 +3608,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             chips.push(("Researching".into(), format!("{}% {n}", ((1.0 - r.ticks_left as f32 / r.ticks_total.max(1) as f32) * 100.0) as i32)));
         }
         if let Some(c) = &o.construction {
-            chips.push(("Construction".into(), format!("{}%", (c.ticks_done as f32 / c.ticks_required.max(1) as f32 * 100.0) as i32)));
+            chips.push(("Construction".into(), if c.rough { "Clearing ground".into() } else { format!("{}%", (c.ticks_done as f32 / c.ticks_required.max(1) as f32 * 100.0) as i32) }));
         }
         if o.burn_ticks > 0 {
             chips.push(("Burning".into(), format!("{}s", o.burn_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));

@@ -303,7 +303,8 @@ struct MapRes {
     world: Arc<World>,
     terrain: (wgpu::Buffer, wgpu::Buffer),
     skirt: Skirt,
-    water: (wgpu::Buffer, u32),
+    /// Its corners, how many, and how many of them the open sea has.
+    water: (wgpu::Buffer, u32, u32),
     group: wgpu::BindGroup,
     refl_group: wgpu::BindGroup,
     fx_group: wgpu::BindGroup,
@@ -1252,7 +1253,7 @@ pub fn bridge_towers(w: &World) -> Vec<(f32, f32)> {
 fn suspension(b: &assets3d::Deck, kind: &str, top: f32, towers: [f32; 2], out: &mut Vec<Draw>, meta: &mut Vec<crate::ground::Meta>, cell_of: &dyn Fn(f32, f32) -> u32) {
     use crate::ground::Meta;
     let models = assets3d::models();
-    let deck = faultline_core::terrain::DECK_HEIGHT as f32;
+    let deck = b.top;
     // The deck runs through a tower along its x.
     let yaw = glam::Quat::from_rotation_y(-b.dir.1.atan2(b.dir.0));
     let at = |s: f32, y: f32, side: f32| Vec3::new(b.a.0 + b.dir.0 * s - b.dir.1 * side, y, b.a.1 + b.dir.1 * s + b.dir.0 * side);
@@ -1390,7 +1391,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             let (dx, dz) = ((w.height(at.x + 1.0, at.z) - w.height(at.x - 1.0, at.z)) * 0.5, (w.height(at.x, at.z + 1.0) - w.height(at.x, at.z - 1.0)) * 0.5);
             let l = dx.hypot(dz);
             let (x, z) = (at.x - dx / l.max(0.01) * 0.8, at.z - dz / l.max(0.01) * 0.8);
-            if l < 0.55 || w.height(x, z) < 0.7 {
+            if l < 0.55 || w.above(x, z) < 0.7 {
                 break;
             }
             at = Vec3::new(x, w.height(x, z), z);
@@ -1444,8 +1445,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     // Bridges: 6 m deck bays end to end with a pier under every second one,
     // and a ramp from each end down into the ground.
     if let (Some(span), Some(ramp)) = (models.get("prop:bridge"), models.get("mark:ramp")) {
-        let deck = faultline_core::terrain::DECK_HEIGHT as f32;
         for b in &w.decks {
+            let deck = b.top;
             let bays = (b.len / 6.0).ceil().max(1.0) as usize;
             let (sx, sz) = (b.len / (bays as f32 * 6.0), b.half / 4.5);
             let yaw = glam::Quat::from_rotation_y(-b.dir.1.atan2(b.dir.0));
@@ -1456,6 +1457,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             let foot = at(-assets3d::RAMP - 9.0, 0.0);
             let tar = crate::land::asphalt(w, look, land.ground(w, foot.x, foot.z));
             let tar = [tar[0] / 0.054, tar[1] / 0.05, tar[2] / 0.047];
+            // Nothing stands in the channel under an arch or a pylon's cables.
+            let hung = crate::canal::great_bridge(w, b).is_some();
             let mut bay = |model: usize, m: Mat4, pier: bool, lamp: bool, cell: Option<u32>| {
                 let model = &models.list[model];
                 for (k, part) in model.parts.iter().enumerate() {
@@ -1464,6 +1467,12 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                     }
                     let mut inst = civ_inst();
                     inst.m = m.to_cols_array_2d();
+                    if part.name == "pier" {
+                        // Long enough for a high deck.
+                        let at = m.w_axis;
+                        let k = ((at.y - w.height(at.x, at.z).max(w.still(at.x, at.z) - 3.0) + 0.6) / 6.7).max(1.0);
+                        inst.m = (m * Mat4::from_scale(Vec3::new(1.0, k, 1.0))).to_cols_array_2d();
+                    }
                     // As even and as warm as the road that leads onto it.
                     (inst.dust[3], inst.pb[3]) = (0.15, 0.06);
                     // Not 3.0: that wears snow and sand in patches.
@@ -1485,7 +1494,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                 }
                 // Turned about in pairs, so the lamps stand on alternate sides.
                 let turn = glam::Quat::from_rotation_y(if i / 2 % 2 == 1 { std::f32::consts::PI } else { 0.0 });
-                bay(span, Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0, i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
+                bay(span, Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0 && !(hung && i > 0 && i + 1 < bays), i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
             }
             for (foot, s, round) in [(b.feet[0], 0.0, std::f32::consts::PI), (b.feet[1], b.len, 0.0)] {
                 let drop = deck - foot;
@@ -1502,6 +1511,31 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     if w.info["id"].as_str() == Some("sanfrancisco") {
         for (b, (kind, top, towers)) in w.decks.iter().zip(SPANS) {
             suspension(b, kind, top, towers, &mut out, &mut meta, &cell_of);
+        }
+    }
+    for b in &w.decks {
+        for (name, m, s) in crate::canal::great_bridge(w, b).unwrap_or_default() {
+            let Some(mi) = models.get(name) else { continue };
+            let model = &models.list[mi];
+            for (k, p) in model.parts.iter().enumerate() {
+                let mut inst = civ_inst();
+                inst.m = (m * Mat4::from_translation(p.pivot)).to_cols_array_2d();
+                (inst.dust[3], inst.pb[3]) = (0.12, 0.05);
+                inst.tint = [1.0, 1.0, 1.0, 2.0];
+                out.push(Draw { part: model.first + k as u32, inst });
+                meta.push(Meta::Bay(cell_of(b.a.0 + b.dir.0 * s, b.a.1 + b.dir.1 * s)));
+            }
+        }
+    }
+    for (name, m) in crate::canal::dressing(w) {
+        let Some(mi) = models.get(name) else { continue };
+        let model = &models.list[mi];
+        for (k, p) in model.parts.iter().enumerate() {
+            let mut inst = civ_inst();
+            inst.m = (m * Mat4::from_translation(p.pivot)).to_cols_array_2d();
+            (inst.dust[3], inst.pb[3]) = (0.2, 0.08);
+            inst.tint = [1.0, 1.0, 1.0, 2.0];
+            out.push(Draw { part: model.first + k as u32, inst });
         }
     }
     meta.resize(out.len(), Meta::Fixed);
@@ -1580,6 +1614,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
         }
     }
     if sub == 1 {
+        crate::canal::dredge(w, &mut base, sv, scs);
         return base;
     }
     // Where people can walk up to a cliff the drawn ground is the real one:
@@ -1662,6 +1697,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
         let row = |k: usize| g[k * sv + a] + (g[k * sv + a + 1] - g[k * sv + a]) * (fx - a as f32);
         row(b) + (row(b + 1) - row(b)) * (fz - b as f32)
     };
+    let water = |x: f32, z: f32| w.still(x, z);
     let mut cut = base.clone();
     for iz in 0..sv {
         for ix in 0..sv {
@@ -1669,11 +1705,12 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
             let g = |ax: usize, az: usize, bx: usize, bz: usize| (between(&soft, bx, bz) - between(&soft, ax, az)) / 4.0;
             let (dx, dz) = (g(ix.saturating_sub(step), iz, (ix + step).min(sn), iz), g(ix, iz.saturating_sub(step), ix, (iz + step).min(sn)));
             let (fall, h0) = (dx.hypot(dz), base[iz * sv + ix]);
-            let k = sstep(0.14, 0.5, fall) * sstep(1.3, 2.4, h0) * sstep(0.0, 4.0 * sub as f32, ix.min(iz).min(sn - ix).min(sn - iz) as f32);
+            let (x, z) = (ix as f32 * scs - half, iz as f32 * scs - half);
+            let wl = water(x, z);
+            let k = sstep(0.14, 0.5, fall) * sstep(1.3, 2.4, h0 - wl) * sstep(0.0, 4.0 * sub as f32, ix.min(iz).min(sn - ix).min(sn - iz) as f32);
             if k < 0.01 || bite(iz * sv + ix) < 0.01 {
                 continue;
             }
-            let (x, z) = (ix as f32 * scs - half, iz as f32 * scs - half);
             let sp = sp_at(x, z);
             if sp[2] > 0.04 || sp[3] > 0.22 || w.decks.iter().any(|d| d.at(x, z).is_some()) {
                 continue;
@@ -1682,7 +1719,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
             let gully = sstep(0.5, 0.74, n(9.5, 707) * 0.72 + n(4.3, 708) * 0.28);
             let back = ((gully * 7.5 + n(3.9, 709) * 1.6) * k).min(reach_back) * bite(iz * sv + ix);
             // Never below the bank in front of it: that would open a pool.
-            cut[iz * sv + ix] = h0.min(at(&base, x - dx / fall * back, z - dz / fall * back).max(1.25));
+            cut[iz * sv + ix] = h0.min(at(&base, x - dx / fall * back, z - dz / fall * back).max(wl + 1.25));
         }
     }
     let base = cut;
@@ -1701,6 +1738,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
                 continue;
             }
             let h0 = base[iz * sv + ix];
+            let wl = water(wx, wz);
             let hx0 = base[iz * sv + ix.saturating_sub(1)];
             let hx1 = base[iz * sv + (ix + 1).min(sv - 1)];
             let hz0 = base[iz.saturating_sub(1) * sv + ix];
@@ -1714,7 +1752,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
             }
             // Sculpt jagged rock strata ledges, buttresses & rim crags into steep cliffs/mesas.
             // Low banks by the water stay smooth.
-            let cliff_m = sstep(0.36, 0.85, sl) * road_clear * edge_fade * sstep(1.2, 2.6, h0);
+            let cliff_m = sstep(0.36, 0.85, sl) * road_clear * edge_fade * sstep(1.2, 2.6, h0 - wl);
             // The brink is broken and leans back: worn down in notches, and
             // nothing on the face stands up above it.
             let (top, foot) = (between(&high, ix, iz), between(&low, ix, iz));
@@ -1736,13 +1774,13 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
                 let spur = ((spur * 2.0 - 1.0).abs() - 0.38) * 2.5 * sstep(0.62, 1.0, sl);
                 let out_by = (buttress * 0.82 + terrace + rim_crag * 0.62 + spur) * cliff_m;
                 let mut h = h0 + if out_by > 0.0 { out_by * sstep(0.2, 2.2, top - h0) } else { out_by } - worn(wx, wz) * brink;
-                if h0 > 0.35 {
-                    h = h.max(h0.min(1.1)).max(0.25);
+                if h0 > wl + 0.35 {
+                    h = h.max(h0.min(wl + 1.1)).max(wl + 0.25);
                 }
                 out[iz * sv + ix] = h;
             } else if brink > 0.01 && !w.decks.iter().any(|d| d.at(wx, wz).is_some()) {
-                out[iz * sv + ix] = (h0 - worn(wx, wz) * brink).max(h0.min(1.1));
-            } else if sl < 0.28 && sp[2] < 0.02 && sp[3] < 0.05 && h0 > 0.75 {
+                out[iz * sv + ix] = (h0 - worn(wx, wz) * brink).max(h0.min(wl + 1.1));
+            } else if sl < 0.28 && sp[2] < 0.02 && sp[3] < 0.05 && h0 > wl + 0.75 {
                 // Ultra-subtle natural wind-drift / meadow micro-undulation (±0.08 m)
                 // on untouched open plains so raking sun sculpts gentle ground contours.
                 let near_start = w.starts.iter().any(|&(sx, sz)| (wx - sx).hypot(wz - sz) < 52.0);
@@ -1767,12 +1805,14 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f3
                 if past < 0.5 || past > r + 6.0 || off > d.half + 3.0 || foot < 0.3 {
                     continue;
                 }
+                let wl = water(ix as f32 * scs - half, iz as f32 * scs - half);
                 let h = &mut out[iz * sv + ix];
-                let k = sstep(d.half + 3.0, d.half + 0.6, off) * sstep(r + 6.0, r + 1.5, past) * sstep(0.2, 0.6, *h);
+                let k = sstep(d.half + 3.0, d.half + 0.6, off) * sstep(r + 6.0, r + 1.5, past) * sstep(0.2, 0.6, *h - wl);
                 *h += ((d.level(s) - 0.15).min(foot + 0.05) - *h) * k;
             }
         }
     }
+    crate::canal::dredge(w, &mut out, sv, scs);
     out
 }
 
@@ -1912,8 +1952,9 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u16> {
     let mut px = Vec::with_capacity(sv * sv * 4);
     for i in 0..(sv * sv) {
         let h = hts[i];
+        let over = h - w.still((i % sv) as f32 * scs - half, (i / sv) as f32 * scs - half);
         // In bytes a gentle beach came out as steps, and the foam with it.
-        px.extend([(h + 6.0) / 12.0, (h + 6.0) / 40.0, ao[i], wear[i]].map(|v| crate::land::half_float(v.clamp(0.0, 1.0))));
+        px.extend([(over + 6.0) / 12.0, (h + 6.0) / 40.0, ao[i], wear[i]].map(|v| crate::land::half_float(v.clamp(0.0, 1.0))));
     }
     px
 }
@@ -1953,7 +1994,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let sculpted = sculpt_heights(&w, &hts, sub, rocks.as_ref().map_or(&[], |t| t.blockers()));
     let verts = terrain_verts_grid(&sculpted, 0..sv, sv, half, scs);
     let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1]);
-    let shore = crate::shore::Shore::new(&sculpted, n, sub, half, w.sea);
+    let shore = crate::shore::Shore::new(&sculpted, &w, sub);
     let terrain = (
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain idx"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX }),
@@ -1980,8 +2021,11 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     sk.extend(flat.iter().map(|&(pos, nrm)| TerrVertex { pos, nrm }));
     let skirt = Skirt { buf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("skirt"), contents: bytemuck::cast_slice(&sk), usage: wgpu::BufferUsages::VERTEX }), sides, flat: end..sk.len() as u32 };
     let ws = half * if w.sea { 8.0 } else { 2.0 } / 2.0;
-    let wv: Vec<[f32; 4]> = [(-ws, -ws), (-ws, ws), (ws, -ws), (ws, -ws), (-ws, ws), (ws, ws)].iter().map(|(x, z)| [*x, 0.04, *z, 0.0]).collect();
-    let water = (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water"), contents: bytemuck::cast_slice(&wv), usage: wgpu::BufferUsages::VERTEX }), 6);
+    // The sea first, then what stands above it.
+    let sheet = w.sea_sheet(ws);
+    let sea_end = sheet.len() as u32;
+    let wv = [sheet, w.raised()].concat();
+    let water = (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water"), contents: bytemuck::cast_slice(&wv), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), wv.len() as u32, sea_end);
 
     let lin = wgpu::TextureFormat::Rgba8Unorm;
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -2085,7 +2129,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         light_col: [[0.0; 4]; 32],
         light_n: [0.0; 4],
         grass_cfg: [0.0, 0.0, 0.85, 0.0],
-        fine: [1.0, look.night, 0.0, 0.0],
+        fine: [1.0, look.night, 0.0, if w.pools.is_empty() { 0.0 } else { 1.0 }],
         bank: look.bank,
         light_at: [0.0; 4],
         light_in: [[0; 4]; cull::CELLS * cull::CELLS / 4],
@@ -2138,7 +2182,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     meta.resize(growth.end, crate::ground::Meta::Shift);
     sc.extend(cover.draws);
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
-    let has_water = !w.ice && (w.sea || w.ht.iter().any(|&h| h < 0.0));
+    let has_water = !w.ice && (w.sea || !w.pools.is_empty() || w.ht.iter().any(|&h| h < 0.0));
     let has_grass = !matches!(biome, "winter" | "desert");
     if std::env::var_os("FL_COUNT").is_some() {
         eprintln!("FL_COUNT {id}: {} scenery draws", sc.len());
@@ -2567,11 +2611,12 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
                 let (x, z) = ((i % sv) as f32 * scs - half, (i / sv) as f32 * scs - half);
                 area = [area[0].min(x - 14.0), area[1].min(z - 14.0), area[2].max(x + 14.0), area[3].max(z + 14.0)];
                 moved.push((x, z));
-                flooded |= *new < crate::shore::DAMP && *old >= crate::shore::DAMP;
+                let damp = map.world.still(x, z) + crate::shore::DAMP;
+                flooded |= *new < damp && *old >= damp;
             }
             map.lawn.redo(area, &texels, sv, &live.paint);
             if flooded {
-                map.shore = crate::shore::Shore::new(&sculpted, map.world.n, live.sub, half, map.world.sea);
+                map.shore = crate::shore::Shore::new(&sculpted, &map.world, live.sub);
             }
             live.hts = hts;
             live.fine = sculpted;
@@ -2781,6 +2826,7 @@ impl Frame {
                 map.live.sites = self.plan.log.len();
                 upload_splat(queue, &map.live, map.world.splat_size);
             }
+            map.shore.plane = map.world.mirror(self.camera.target.x, self.camera.target.z);
             if map.live.dug.behind(&self.digs) {
                 dig_up(map, queue, &self.digs);
             }
@@ -2855,7 +2901,11 @@ impl Frame {
         res.far_drawn = !low && (res.far_drawn || far_due);
         res.far_kept = !far_due;
         let svp_far = res.far_vp;
-        let m_refl = Mat4::from_translation(Vec3::new(0.0, 2.0 * WATER_Y, 0.0)) * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0));
+        let plane = map.shore.plane;
+        if !map.world.pools.is_empty() {
+            queue.write_buffer(&map.water.0, u64::from(map.water.2) * 16, bytemuck::cast_slice(&map.world.raised()));
+        }
+        let m_refl = Mat4::from_translation(Vec3::new(0.0, 2.0 * plane, 0.0)) * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0));
         // Sort out what each pass draws, and upload the instances any does.
         let t1 = std::time::Instant::now();
         let mut views = cull::Views::new(
@@ -2920,7 +2970,7 @@ impl Frame {
         gl.svp_far = svp_far.to_cols_array_2d();
         gl.sun[3] *= 1.0 + self.flash;
         gl.sun_col[3] = if self.shadows { 1.0 } else { 0.0 };
-        gl.heat_n = [0.0, res.post.frame(), if refl_on { 1.0 } else { 0.0 }, -1e5];
+        gl.heat_n = [0.0, res.post.frame(), if refl_on { 1.0 + plane } else { 0.0 }, -1e5];
         // Pack up to 32 real-time PBR dynamic point lights: live combat lights first,
         // then the nearest warm town streetlamp luminaires around the camera target.
         let mut ln = 0usize;
@@ -2978,9 +3028,9 @@ impl Frame {
         if refl_on {
             let mut gl_refl = gl;
             gl_refl.vp = (vp_unjit * m_refl).to_cols_array_2d();
-            gl_refl.eye = [eye.x, 2.0 * WATER_Y - eye.y, eye.z, self.time];
+            gl_refl.eye = [eye.x, 2.0 * plane - eye.y, eye.z, self.time];
             gl_refl.heat_n[2] = 0.0;
-            gl_refl.heat_n[3] = WATER_Y - 0.02;
+            gl_refl.heat_n[3] = plane - 0.02;
             gl_refl.grass_cfg[3] = 0.0;
             queue.write_buffer(&res.refl_uniform, 0, bytemuck::bytes_of(&gl_refl));
         }

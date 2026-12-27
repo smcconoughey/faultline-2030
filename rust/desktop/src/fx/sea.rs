@@ -124,24 +124,24 @@ impl Wreck {
 impl Fx {
     /// Foam on the water: a patch that thins out to its rim.
     pub(crate) fn foam(&mut self, p: Vec3, r0: f32, r1: f32, life: f32, a: f32) {
-        self.put(Kind::Skirt, Vec3::new(p.x, 0.12, p.z), Vec3::ZERO, life, r0 * 2.0, r1 * 2.0, self.spray(), a, 0.0, 0.0, -0.5);
+        self.put(Kind::Skirt, Vec3::new(p.x, self.level(p) + 0.12, p.z), Vec3::ZERO, life, r0 * 2.0, r1 * 2.0, self.spray(), a, 0.0, 0.0, -0.5);
     }
 
     /// A ring of foam running out from `r0` to `r1`.
     pub(super) fn ring(&mut self, p: Vec3, r0: f32, r1: f32, life: f32, a: f32) {
-        self.put(Kind::Skirt, Vec3::new(p.x, 0.12, p.z), Vec3::ZERO, life, r0 * 2.0, r1 * 2.0, self.spray(), a, 0.0, 0.0, -1.0);
+        self.put(Kind::Skirt, Vec3::new(p.x, self.level(p) + 0.12, p.z), Vec3::ZERO, life, r0 * 2.0, r1 * 2.0, self.spray(), a, 0.0, 0.0, -1.0);
     }
 
     /// Oil coming up: a dark patch that spreads and thins.
     fn slick(&mut self, p: Vec3, r0: f32, r1: f32, life: f32) {
-        self.put(Kind::Skirt, Vec3::new(p.x, 0.11, p.z), Vec3::ZERO, life, r0 * 2.0, r1 * 2.0, [0.055, 0.05, 0.05], 0.7, 0.0, 0.0, -0.5);
+        self.put(Kind::Skirt, Vec3::new(p.x, self.level(p) + 0.11, p.z), Vec3::ZERO, life, r0 * 2.0, r1 * 2.0, [0.055, 0.05, 0.05], 0.7, 0.0, 0.0, -0.5);
     }
 
     /// Water standing up out of the sea, `h` high at its highest.
     pub(crate) fn column(&mut self, p: Vec3, wide: f32, h: f32, life: f32, a: f32) {
         let lean = WIND * 0.07 + self.out() * 0.05;
         let c = if self.night { self.spray() } else { [0.83, 0.88, 0.92] };
-        self.emit(Kind::Plume, Vec3::new(p.x, 0.05, p.z), Vec3::new(lean.x, h, lean.z), life, wide, wide, c, a, 0.0, 0.0);
+        self.emit(Kind::Plume, Vec3::new(p.x, self.level(p) + 0.05, p.z), Vec3::new(lean.x, h, lean.z), life, wide, wide, c, a, 0.0, 0.0);
     }
 
     /// A round, a bomb or a lump of wreckage going into the water: a column
@@ -169,7 +169,7 @@ impl Fx {
 
     /// High explosive at the surface: a flash swallowed by the water it throws up.
     pub(crate) fn sea_burst(&mut self, p: Vec3, s: f32, metal: usize) {
-        let p = Vec3::new(p.x, 0.1, p.z);
+        let p = Vec3::new(p.x, self.level(p) + 0.1, p.z);
         self.singe(p, s * 0.6);
         self.star(p + Vec3::Y * s * 0.3, s * 1.9, 0.1, [1.0, 0.82, 0.52]);
         self.ground_glow(p, s * 1.6, 0.9);
@@ -186,7 +186,7 @@ impl Fx {
 
     /// Whether `p` is open water, with nothing over it.
     pub(crate) fn at_sea(&self, p: Vec3) -> bool {
-        p.y < 0.5 && self.world.as_ref().is_some_and(|w| w.height(p.x, p.z) <= 0.0) && !self.iced()
+        self.world.as_ref().is_some_and(|w| { let l = w.level(p.x, p.z); p.y < l + 0.5 && w.height(p.x, p.z) <= l }) && !self.iced()
     }
 
     /// A ship where it is drawn this frame. Its fires go with it, and their
@@ -307,7 +307,7 @@ impl Fx {
         let back = -d;
         let up = (back * 0.5 + Vec3::Y).normalize();
         // The water beside her on the side it came from.
-        let sea = Vec3::new(p.x, 0.05, p.z) + flat(back) * 1.4;
+        let sea = Vec3::new(p.x, self.level(p) + 0.05, p.z) + flat(back) * 1.4;
         if v.kind == D::Cannon && v.splash <= 1.8 {
             self.star(p, 4.0, 0.08, [1.0, 0.9, 0.7]);
             self.fire(p + back * 0.3, back * 1.6 + Vec3::Y, 0.45, 1.4, 3.2, 1.25, 0.5, 1.0);
@@ -341,7 +341,7 @@ impl Fx {
         }
         for w in &self.wrecks {
             if let (Some(s), Some(m)) = (&w.sea, w.afloat()) {
-                out.extend(s.fires.iter().map(|f| (m.transform_point3(f.at), f)).map(|(p, f)| (p, f.level() * f.r * (p.y * 1.4 + 0.3).clamp(0.0, 1.0))));
+                out.extend(s.fires.iter().map(|f| (m.transform_point3(f.at), f)).map(|(p, f)| (p, f.level() * f.r * ((p.y - self.level(p)) * 1.4 + 0.3).clamp(0.0, 1.0))));
             }
         }
         out.retain(|l| l.1 > 0.05);
@@ -370,7 +370,7 @@ impl Fx {
         self.later.push((0.42, Cue::Soot(at + Vec3::Y * s * 0.4, s)));
         self.shower(at, Vec3::Y, s * 3.0, 13.0, 1.1);
         self.chunks(at, 3.0 + s * 1.6, 10.0, 0.7, 0.24, [0.16, 0.15, 0.145], 0.9);
-        let foot = Vec3::new(at.x, 0.05, at.z);
+        let foot = Vec3::new(at.x, self.level(at) + 0.05, at.z);
         self.ground_glow(foot, s * 1.9, 0.45);
         self.ring(foot, len * 0.2, len * 0.6, 2.4, 0.7);
         for k in 0..self.often(len * 0.17) {
@@ -412,9 +412,10 @@ impl Fx {
         let Some(mut s) = w.sea.take() else { return true };
         let (k, len) = (w.age / s.span, s.form.len());
         let mid = pose.w_axis.truncate();
+        let sea = self.level(mid);
         for f in &mut s.fires {
             f.age += dt;
-            let y = pose.transform_point3(f.at).y;
+            let y = pose.transform_point3(f.at).y - sea;
             self.deck_fire(&pose, s.way * (1.0 - k).max(0.0), f, (y * 1.4 + 0.3).clamp(0.0, 1.0), dt);
             if y < 0.0 && f.life > f.age + 0.1 {
                 // The water gets to it: steam.
@@ -423,7 +424,7 @@ impl Fx {
                 for _ in 0..2 {
                     let v = Vec3::Y * self.rnd(1.6, 2.8) + self.out() * 0.7;
                     let l = self.rnd(1.6, 2.6);
-                    self.smoke(Vec3::new(q.x, 0.3, q.z), v, l, 0.9 * f.r, 3.4 * f.r, self.spray(), 0.4, 0.4, 0.8);
+                    self.smoke(Vec3::new(q.x, sea + 0.3, q.z), v, l, 0.9 * f.r, 3.4 * f.r, self.spray(), 0.4, 0.4, 0.8);
                 }
             }
         }
@@ -439,7 +440,7 @@ impl Fx {
             self.foam(q, r, r * 2.6, life, a + 0.15);
             if self.rnd(0.0, 1.0) < 0.35 + 0.3 * k {
                 let v = Vec3::Y * self.rnd(1.0, 2.2) + self.out() * 0.5;
-                self.smoke(Vec3::new(q.x, 0.2, q.z), v, 1.7, r * 0.9, r * 3.0, self.spray(), 0.32, 0.0, 1.2);
+                self.smoke(Vec3::new(q.x, sea + 0.2, q.z), v, 1.7, r * 0.9, r * 3.0, self.spray(), 0.32, 0.0, 1.2);
             }
         }
         if s.oil == 0 && k > 0.25 || s.oil == 1 && k > 0.7 {
@@ -451,7 +452,7 @@ impl Fx {
             // Some of it is alight, for a while.
             s.oil += 1;
             let (r, life) = (0.4 + len * 0.045, self.rnd(8.0, 12.0));
-            let p = Vec3::new(mid.x, 0.1, mid.z) + WIND * len * 0.12 + self.out() * len * 0.1;
+            let p = Vec3::new(mid.x, sea + 0.1, mid.z) + WIND * len * 0.12 + self.out() * len * 0.1;
             self.burns.push(Burn { p, r, age: 0.0, life, fire: 0.5, smoke: 0.55, seed: w.seed, kept: None });
         }
         if k < 1.0 {
@@ -459,7 +460,7 @@ impl Fx {
             return true;
         }
         // Under: the last air comes up.
-        let q = Vec3::new(mid.x, 0.0, mid.z);
+        let q = Vec3::new(mid.x, sea, mid.z);
         self.splash(q, 0.9 + len * 0.09);
         self.foam(q, len * 0.22, len * 0.5, 7.0, 0.7);
         false

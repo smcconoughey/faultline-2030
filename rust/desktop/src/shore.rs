@@ -1,6 +1,7 @@
 //! Where water can show a thing's reflection. A mirrored point is seen on
 //! the water between its foot and the eye, further out the higher it is, so
 //! what stands well back from the shore need not be drawn a second time.
+use crate::assets3d::World;
 use crate::cull::Bounds;
 use crate::view3d::WATER_Y;
 use glam::{Vec2, Vec3};
@@ -20,6 +21,8 @@ pub struct Shore {
     /// Metres from anywhere in a cell to the nearest water, or less.
     gap: Vec<f32>,
     blocks: Vec<Bounds>,
+    /// The water that is a mirror just now.
+    pub plane: f32,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -28,10 +31,15 @@ fn flat(v: Vec3) -> Vec2 {
 
 impl Shore {
     /// From the drawn heights, `sub` steps to a cell.
-    pub fn new(hts: &[f32], n: usize, sub: usize, half: f32, sea: bool) -> Self {
+    pub fn new(hts: &[f32], w: &World, sub: usize) -> Self {
+        let (n, half, sea) = (w.n, w.half, w.sea);
+        let water = |c: usize| w.still((c % n) as f32 * CELL + CELL * 0.5 - half, (c / n) as f32 * CELL + CELL * 0.5 - half);
         let sv = n * sub + 1;
         let wet: Vec<bool> = (0..n * n)
-            .map(|c| (0..=sub).any(|j| (0..=sub).any(|i| hts[((c / n) * sub + j) * sv + (c % n) * sub + i] < DAMP)))
+            .map(|c| {
+                let top = water(c) + DAMP;
+                (0..=sub).any(|j| (0..=sub).any(|i| hts[((c / n) * sub + j) * sv + (c % n) * sub + i] < top))
+            })
             .collect();
         // Nearest wet cell up or down the column, then the nearest of those along the row.
         let mut col = vec![FAR; n * n];
@@ -58,11 +66,11 @@ impl Shore {
             for x in (0..n).step_by(BLOCK) {
                 if (z..(z + BLOCK).min(n)).any(|j| (x..(x + BLOCK).min(n)).any(|i| wet[j * n + i])) {
                     let (at, r) = (|k: usize| (k as f32 + BLOCK as f32 * 0.5) * CELL - half, BLOCK as f32 * 0.5 * CELL + 1.0);
-                    blocks.push(Bounds { c: Vec3::new(at(x), WATER_Y, at(z)), h: Vec3::new(r, 0.2, r), r: 0.0 });
+                    blocks.push(Bounds { c: Vec3::new(at(x), w.still(at(x), at(z)) + WATER_Y, at(z)), h: Vec3::new(r, 0.2, r), r: 0.0 });
                 }
             }
         }
-        Self { n, half, sea, gap, blocks }
+        Self { n, half, sea, gap, blocks, plane: WATER_Y }
     }
 
     /// Whether any water shows, given a test for what is in view.
@@ -103,7 +111,7 @@ impl Shore {
     /// Whether `b`, or the shadow it throws from `sun`, may be mirrored in
     /// water as seen from `eye`.
     pub fn mirrors(&self, b: &Bounds, eye: Vec3, sun: Option<Vec3>) -> bool {
-        let (up, top) = (eye.y - WATER_Y, b.c.y + b.h.y + b.r - WATER_Y);
+        let (up, top) = (eye.y - self.plane, b.c.y + b.h.y + b.r - self.plane);
         if up < 1.0 {
             return true;
         }
