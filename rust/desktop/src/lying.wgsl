@@ -422,7 +422,7 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @locatio
   let cl = sunlit(wp, vec3(0.0, 1.0, 0.0), i.p.xy);
   // Muddy, and dark where it is too deep to cross.
   let soil = earthy(tone(1)) * lumi(tone(1));
-  var silt = mix(soil * vec3(0.36, 0.34, 0.3), soil * vec3(0.14, 0.145, 0.14), smoothstep(0.1, 0.85, depth)) * (0.86 + 0.28 * s2.a);
+  var silt = mix(soil * vec3(0.32, 0.335, 0.27), soil * vec3(0.108, 0.125, 0.1), smoothstep(0.1, 0.85, depth)) * (0.86 + 0.28 * s2.a);
   // A broken thread of froth and chaff along the shore and round what stands in it.
   var line = smoothstep(0.0, 0.03, off) * smoothstep(0.2 + px, 0.08 + px * 0.5, off) * smoothstep(0.42, 0.55, s2.a * 0.6 + s1.b * 0.4);
   if (g.sky.x > 0.0) {
@@ -441,7 +441,7 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @locatio
   let fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   let back = reflect(-v, n);
   var r = sky_at(back, 0.08);
-  r = (mix(vec3(lumi(r)), r, 0.75) + g.hemi_sky.rgb * 0.05 * g.fine.y) * (0.7 + 0.3 * cl);
+  r = (mix(vec3(lumi(r)), r, mix(0.35, 0.75, max(g.fine.y, g.air.y))) + g.hemi_sky.rgb * 0.05 * g.fine.y) * (0.7 + 0.3 * cl);
   // Waves lean to and from the light.
   let lean = clamp(dot(slope, normalize(g.sun.xz + 1e-4)) * 2.0, -0.22, 0.3);
   r *= 1.0 + lean;
@@ -450,8 +450,8 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @locatio
   // down into the dark, more so where it is deep.
   let sheen = textureSampleLevel(t_noise, s_rep, vec2(dot(p, WIND) * 0.012 - t * 0.0006, dot(p, vec2(-WIND.y, WIND.x)) * 0.027), 0.0).g * 0.72
     + textureSampleLevel(t_noise, s_rep, vec2(dot(p, WIND) * 0.05 - t * 0.001, dot(p, vec2(-WIND.y, WIND.x)) * 0.1), 0.0).r * 0.28;
-  let lane = smoothstep(0.0, 0.035, sheen - mix(0.4, 0.53, smoothstep(0.3, 1.0, depth)));
-  let mirror = clamp(mix(0.1, 0.27, lane) + 1.2 * fr, 0.0, 0.85) * smoothstep(0.0, 0.02, depth) * (1.0 - froth);
+  let lane = smoothstep(-0.03, 0.06, sheen - mix(0.4, 0.53, smoothstep(0.3, 1.0, depth)));
+  let mirror = clamp(mix(0.1, 0.24, lane) + 1.2 * fr, 0.0, 0.85) * smoothstep(0.0, 0.02, depth) * (1.0 - froth);
   let thick = max(0.22 + 0.78 * (1.0 - exp(-depth * 4.5)), froth * 0.7);
   c = mix(c, r, mirror / max(1.0 - (1.0 - mirror) * (1.0 - thick), 0.05));
   // Rings where drops fall, a bright side and a dark one.

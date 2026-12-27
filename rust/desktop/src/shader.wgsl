@@ -935,7 +935,8 @@ fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   let bed = max(relief_h(wp.xz), 0.0) - wp.y;
   let show = (1.0 - 0.72 * clear) * mix(1.0, 0.16, p_stand);
   let lit = g.sun_col.rgb * max(g.sun.y, 0.0) * 0.34 + g.hemi_sky.rgb * 0.42;
-  let col = g.storm.rgb * lit;
+  // Sand and snow in the air are pale, but the night stays night.
+  let col = g.storm.rgb * lit * select(1.0, mix(1.0, 0.4, g.fine.y), kind < 3);
 
   // The clouds in the middle.
   let up = bed + 9.0;
