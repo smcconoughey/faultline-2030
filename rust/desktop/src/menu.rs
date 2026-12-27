@@ -1033,27 +1033,19 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     p.galley(gd.min + Vec2::new(12.0, 10.0), gal, theme::DIM);
     // Options.
     let oy = gd.bottom() + 10.0;
-    let mut ox = tl;
-    let opt_label = |p: &egui::Painter, x: f32, t: &str| {
-        txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper().paint(p, pos2(x, oy), Align2::LEFT_TOP);
-    };
-    opt_label(p, ox, "Starting cash");
+    // Five of them share the width; a narrow window gets narrower boxes.
+    let step = ((inner.right() - tl) / 5.0).min(156.0);
+    let opt = |k: usize| Rect::from_min_size(pos2(tl + step * k as f32, oy + 17.0), Vec2::new(step - 16.0, 30.0));
+    for (k, t) in ["Starting cash", "Fog of war", "Supply drops", "Strategic victory", "Final offensive"].iter().enumerate() {
+        theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper(), step - 8.0, &ctx).paint(p, pos2(opt(k).left(), oy), Align2::LEFT_TOP);
+    }
     let cash: Vec<(i32, String)> = CASH.iter().map(|c| (*c, format!("${}", theme::thousands(*c as i64)))).collect();
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ocash", &mut s.credits, &cash);
-    ox += 156.0;
+    combo(ui, opt(0), "ocash", &mut s.credits, &cash);
     let onoff = vec![(true, "On".to_string()), (false, "Off".to_string())];
-    opt_label(p, ox, "Fog of war");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ofog", &mut s.fog, &onoff);
-    ox += 156.0;
-    opt_label(p, ox, "Supply drops");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "odrop", &mut s.drops, &onoff);
-    ox += 156.0;
-    opt_label(p, ox, "Strategic victory");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ovp", &mut s.vp, &onoff);
-    ox += 156.0;
-    opt_label(p, ox, "Final offensive");
-    let ofin = Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0));
-    combo(ui, ofin, "ofin", &mut s.finale, &onoff);
+    combo(ui, opt(1), "ofog", &mut s.fog, &onoff);
+    combo(ui, opt(2), "odrop", &mut s.drops, &onoff);
+    combo(ui, opt(3), "ovp", &mut s.vp, &onoff);
+    combo(ui, opt(4), "ofin", &mut s.finale, &onoff);
     // Buttons.
     let by = oy + 17.0 + 30.0 + 16.0;
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
