@@ -126,10 +126,12 @@ pub enum Sfx {
     NightJet,
     /// A commander taken: a door falls shut.
     Locked,
+    /// Far off, a while after the light of it.
+    Thunder,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 64] = [
+    pub const ALL: [Sfx; 65] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -194,6 +196,7 @@ impl Sfx {
         Sfx::NightBomb,
         Sfx::NightJet,
         Sfx::Locked,
+        Sfx::Thunder,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
@@ -290,6 +293,7 @@ fn spec(s: Sfx) -> Spec {
         Sfx::PowerUp => ("power-up", None, 1.0, 0.03, 2, 1.0, false),
         Sfx::NightBomb => ("night-bomb", HEAVY, 0.1, 0.05, 3, 1.6, true),
         Sfx::NightJet => ("night-jet", None, 2.0, 0.05, 2, 1.8, false),
+        Sfx::Thunder => ("thunder", None, 1.5, 0.08, 3, 1.8, false),
         Sfx::Locked => ("locked", None, 2.0, 0.0, 1, 0.0, true),
         Sfx::Click => ("ui-click", None, 0.025, 0.02, 2, 0.0, false),
         Sfx::Key => ("ui-click", None, 0.3, 0.04, 1, 0.0, false),
@@ -358,10 +362,14 @@ pub enum Loop {
     Tropic,
     Surf,
     Town,
+    // What a front brings: a storm wind, rain, and rain on steel.
+    Gale,
+    Rain,
+    Hull,
 }
 
 impl Loop {
-    pub const ALL: [Loop; 22] = [
+    pub const ALL: [Loop; 25] = [
         Loop::Tank,
         Loop::Tracks,
         Loop::Wheeled,
@@ -384,6 +392,9 @@ impl Loop {
         Loop::Tropic,
         Loop::Surf,
         Loop::Town,
+        Loop::Gale,
+        Loop::Rain,
+        Loop::Hull,
     ];
     pub const N: usize = Self::ALL.len();
     fn file(self) -> &'static str {
@@ -409,6 +420,9 @@ impl Loop {
             Loop::Tropic => "bed-tropic",
             Loop::Surf => "bed-surf",
             Loop::Town => "bed-town",
+            Loop::Gale => "bed-gale",
+            Loop::Rain => "bed-rain",
+            Loop::Hull => "loop-hull",
         }
     }
 }

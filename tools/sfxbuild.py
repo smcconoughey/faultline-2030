@@ -487,6 +487,26 @@ def foghorn(i):
     return land(y, s, 0.9, 1.1, 700, 0.3)
 
 
+def thunder(i):
+    # Strokes a few miles off, made by hand: a torn front as the near end of the channel arrives,
+    # then the rest of it, longer and duller the farther along the cloud it lies.
+    s = 11.0
+    near = [0.85, 0.5, 0.2, 0.05][i]
+    y = np.zeros(n(s))
+    at = 0.05
+    for k in range([13, 15, 12, 11][i]):
+        f = (1500 * near + 260) * np.exp(-k * 0.2) + 48
+        r = bp(white(2.6), 24, f) * swell(2.6, 0.02 + 0.04 * k * (1.2 - near), 0.15 + 0.045 * k)
+        put(y, norm(r) * np.exp(-k * 0.09) * (0.15 + 0.85 * rng.random() ** 1.6), min(at, s - 1.0))
+        at += 0.08 + 0.8 * rng.random() ** 2 * (0.6 + 0.08 * k)
+    roll = lp(white(s), 95) * swell(s, 0.35, 3.0) * (0.65 + 0.35 * norm(lp(white(s), 2.2)))
+    y = norm(y) + norm(roll) * 0.42
+    if near > 0.4:
+        tear = hp(white(0.5), 900) * dec(0.5, 0.07) * (rng.random(n(0.5)) < 0.12)
+        y += fit(lp(tear, 5200), s) * near * 0.5 / (np.max(np.abs(tear)) + 1e-9)
+    return land(y, s, 0.55, 2.2, 520, 0.4)
+
+
 def building_collapse(i):
     s = 5.0
     y = burst(BLAST[[3, 1, 4, 0][i]], s, 0.5, 0.06, 0.2, 27, 0.4) * 0.55
@@ -1292,6 +1312,77 @@ def finish_loop(x, lufs):
     return np.where(a > 0.6, np.sign(x) * (0.6 + 0.24 * np.tanh((a - 0.6) / 0.24)), x)
 
 
+def scatter(s, count, one, g=0.7):
+    """`count` small sounds strewn over `s` seconds that close on themselves."""
+    y = np.zeros(n(s))
+    for _ in range(count):
+        x = one()
+        a = rng.integers(0, len(y))
+        k = min(len(x), len(y) - a)
+        q = g ** (6 * rng.random())
+        y[a:a + k] += x[:k] * q
+        y[:len(x) - k] += x[k:] * q
+    return y
+
+
+def bed_rain(i):
+    # Rain on open ground: a hiss that comes and goes in curtains, drops close by, a gutter running.
+    s = 14.0
+    t = tt(s)
+    out = []
+    for side in range(2):
+        hiss = wrapnoise(s, 900, 9000) * 0.5 + wrapnoise(s, 250, 1400) * 0.35
+        hiss *= 1 + 0.22 * np.sin(2 * np.pi * t * 2 / s + side * 1.1) + 0.12 * np.sin(2 * np.pi * t * 5 / s + 2 * side)
+
+        def drop():
+            f = 1400 * 2 ** (1.6 * rng.random())
+            d = tt(0.03)
+            return np.sin(2 * np.pi * (f * d + 9000 * d * d)) * np.exp(-d / 0.005) * 0.5 + white(0.03) * np.exp(-d / 0.0018) * 0.4
+
+        def plop():
+            f = 420 + 500 * rng.random()
+            d = tt(0.09)
+            return np.sin(2 * np.pi * (f * d + 2600 * d * d)) * np.exp(-d / 0.022) * np.clip(d / 0.004, 0, 1)
+
+        out.append(norm(hiss) * 0.5 + scatter(s, 5200, drop) * 0.12 + scatter(s, 260, plop) * 0.10)
+    return np.stack(out)
+
+
+def loop_hull(i):
+    # The same rain on steel plate and sheet roofs: every drop rings the metal a little.
+    s = 9.0
+    modes = [(610, 0.030), (940, 0.024), (1480, 0.019), (2230, 0.014), (3350, 0.010), (4700, 0.007)]
+
+    def tick():
+        d = tt(0.12)
+        r = 0.9 + 0.25 * rng.random()
+        y = sum(np.sin(2 * np.pi * f * r * d + 6.3 * rng.random()) * np.exp(-d / tau) * rng.random() for f, tau in modes)
+        return y * 0.35 + white(0.12) * np.exp(-d / 0.0012) * 0.8
+
+    return np.stack([scatter(s, 1900, tick) * 0.3 + wrapnoise(s, 700, 5200) * 0.16 for _ in range(2)])
+
+
+def bed_gale(i):
+    # A storm wind: a wide roar that heaves, and a whistle round edges that follows it.
+    s = 16.0
+    t = tt(s)
+    turns = [(1, 0.5), (3, 0.32), (4, 0.2), (7, 0.14)]
+    ph = 6.3 * rng.random(len(turns))
+    heave = sum(g * np.sin(2 * np.pi * k * t / s + p) for (k, g), p in zip(turns, ph))
+    k = 0.62 + 0.38 * np.tanh(heave * 1.4)
+    out = []
+    for side in range(2):
+        y = wrapnoise(s, 60, 420) * (0.35 + 0.65 * k) + wrapnoise(s, 380, 1500) * 0.5 * k ** 2 + wrapnoise(s, 1500, 6000) * 0.22 * k ** 3
+        for f, g in ((430, 0.10), (690, 0.06)):
+            # Noise wound round a tone that rises with the gust.
+            w = wrapnoise(s, 4, 16) * 0.5
+            turn = np.cumsum(f * (0.82 + 0.3 * k)) / R
+            turn *= round(turn[-1]) / turn[-1]
+            y += np.sin(2 * np.pi * turn + 3.0 * w + side * 0.8) * (0.4 + 0.6 * np.abs(w)) * g * k ** 3
+        out.append(y)
+    return np.stack(out)
+
+
 # name: (maker, how many, loudness, vorbis quality, sample rate)
 FAR = 24000
 SOUNDS = {
@@ -1326,7 +1417,7 @@ SOUNDS = {
     "ui-click": (ui_click, 3, -24, 4, R), "ui-deny": (ui_deny, 1, -20, 4, R), "ui-ready": (ui_ready, 1, -19, 4, R),
     "construction": (built, 1, -18, 4, R), "credits": (credits, 3, -22, 4, R), "placement": (placement, 2, -17, 4, R),
     "rank-up": (rank_up, 1, -18, 4, R), "medal": (medal, 1, -17, 4, R), "multi": (multi_kill, 1, -16, 4, R),
-    "alert": (alert, 1, -15.5, 4, R),
+    "alert": (alert, 1, -15.5, 4, R), "thunder": (thunder, 4, -17, 3, FAR),
 }
 LOOPS = {
     "loop-tank": (loop_tank, 1, -21, 4, R), "loop-tracks": (loop_tracks, 1, -24, 4, R), "loop-wheeled": (loop_wheeled, 1, -23, 4, R),
@@ -1337,7 +1428,8 @@ LOOPS = {
     "loop-base": (loop_base, 1, -33, 4, R),
     "bed-forest": (bed_forest, 1, -31, 3, R), "bed-steppe": (bed_steppe, 1, -31, 3, R), "bed-desert": (bed_desert, 1, -31, 3, R),
     "bed-winter": (bed_winter, 1, -30, 3, R), "bed-tropic": (bed_tropic, 1, -32, 3, R), "bed-surf": (bed_surf, 1, -27, 3, R),
-    "bed-town": (bed_town, 1, -32, 3, R),
+    "bed-town": (bed_town, 1, -32, 3, R), "bed-rain": (bed_rain, 1, -27, 3, R), "bed-gale": (bed_gale, 1, -25, 3, R),
+    "loop-hull": (loop_hull, 1, -27, 3, R),
 }
 SOUNDS.update(LOOPS)
 
