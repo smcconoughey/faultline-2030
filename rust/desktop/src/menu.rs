@@ -34,6 +34,8 @@ pub struct Setup {
     pub fog: bool,
     pub drops: bool,
     pub vp: bool,
+    /// Day, night and weather.
+    pub sky: bool,
     pub seed: u32,
     pub error: Option<String>,
 }
@@ -46,6 +48,7 @@ impl Setup {
             fog: true,
             drops: true,
             vp: true,
+            sky: true,
             seed: seed_now(),
             error: None,
         };
@@ -137,6 +140,7 @@ impl Setup {
         s.fog = host.rules.fog;
         s.drops = host.rules.drops;
         s.vp = host.rules.vp;
+        s.sky = host.rules.sky;
         s
     }
     fn remember(&self) {
@@ -705,6 +709,8 @@ fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultl
             ObjectiveKind::Bunker => &l.bunkers,
             ObjectiveKind::Bank => &l.banks,
             ObjectiveKind::Lockhouse => &l.lockhouses,
+            ObjectiveKind::Mine => &l.mines,
+            ObjectiveKind::Fab => &l.fabs,
         };
         (k, pts)
     })
@@ -988,6 +994,11 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                         job.append(&format!("\nOpening: {}", cat::s(op, "win")), 0.0, fmt(theme::TX, W::Bold));
                         job.append(&format!(" {}", cat::s(op, "plan")), 0.0, fmt(theme::DIM, W::Regular));
                     }
+                    let (name, rest) = faultline_core::sim::craft::nation(f.key()).split_once(". ").unwrap_or_default();
+                    if s.sky && !name.is_empty() {
+                        job.append(&format!("\nAt night: {name}."), 0.0, fmt(theme::TX, W::Bold));
+                        job.append(&format!(" {rest}"), 0.0, fmt(theme::DIM, W::Regular));
+                    }
                     match you.general.as_ref().and_then(|g| cat::general(g)) {
                         Some(g) => {
                             job.append(&format!("\n{}, {}.", cat::s(g, "name"), cat::s(g, "title")), 0.0, fmt(theme::TX, W::Bold));
@@ -1042,6 +1053,10 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     ox += 156.0;
     opt_label(p, ox, "Strategic victory");
     combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ovp", &mut s.vp, &onoff);
+    ox += 156.0;
+    opt_label(p, ox, "Night and weather");
+    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "osky", &mut s.sky, &onoff);
+    ui.interact(Rect::from_min_size(pos2(ox, oy), Vec2::new(140.0, 16.0)), ui.scope_id().with("osky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
     // Buttons.
     let by = oy + 17.0 + 30.0 + 16.0;
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
@@ -1205,6 +1220,9 @@ fn rich(ctx: &egui::Context, text: &str, width: f32, size: f32) -> std::sync::Ar
     job.wrap.max_width = width;
     ctx.fonts_mut(|f| f.layout_job(job))
 }
+
+/// What the switch for hour and weather does.
+const SKY_TIP: &str = "Day turns to night, and storms, fog or rain come and go. Eyes see less in them; thermal sights and radar matter more, and some armies sneak.";
 
 /// One page of How to play: a `# Title` line and the paragraphs under it.
 struct HelpPage {
@@ -1790,6 +1808,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 let observer = c.observer;
                 let mut s = app.setup.clone();
                 s.map = c.map_id.clone();
+                s.seed = crate::daylight::seed(&c.game);
                 let n = c.game.players.len();
                 let ai = c.ai_seats();
                 let colors = c.colors().to_vec();
@@ -1920,10 +1939,14 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     let f = &mut app.lan;
     let mut host = LanHost::open(&setup.map, setup.seed, seats, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT)
         .map_err(|e| format!("Could not open the game: {e}"))?;
-    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp })?;
+    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp, sky: setup.sky })?;
     host.set_manual_start(true);
+    if crate::flyover::on() {
+        host.set_opening(crate::flyover::WAIT);
+    }
     host.set_host_name(&f.name);
     host.advertise_code = f.show_code;
+    host.eases = true;
     let mut note = String::new();
     // Internet guests need no setup: the invite carries everything.
     if f.open_router {
@@ -2130,6 +2153,8 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
             edits.push(LobbyEdit::Start(me, k as u8));
         }
     }
+    // The match cannot wait for the flight over the map, but the lobby can.
+    let fly = m.lobby_settled() && !launching && theme::tb_button(ui, Rect::from_min_size(pos2(pv.right() - 104.0, pv.top() + 8.0), Vec2::new(96.0, 26.0)), "Fly over");
 
     /* ---------- a row for each start ---------- */
     let tl = pv.right() + 22.0;
@@ -2297,12 +2322,13 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
 
     /* ---------- rules ---------- */
     y += 12.0;
-    let step = tw / 4.0;
+    let step = tw / 5.0;
     let opt = |k: usize| Rect::from_min_size(pos2(tl + step * k as f32, y + 17.0), Vec2::new((step - 14.0).min(150.0), 30.0));
-    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory"];
+    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory", "Night and weather"];
     for (k, t) in names.iter().enumerate() {
         theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.06).upper(), step - 8.0, &ctx).paint(p, pos2(opt(k).left(), y), Align2::LEFT_TOP);
     }
+    ui.interact(Rect::from_min_size(pos2(opt(4).left(), y), Vec2::new(step - 14.0, 16.0)), ui.scope_id().with("lsky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
     let money = |c: i32| format!("${}", theme::thousands(i64::from(c)));
     let mut new = rules;
     if host {
@@ -2315,12 +2341,13 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
         combo(ui, opt(1), "lfog", &mut new.fog, &onoff);
         combo(ui, opt(2), "ldrop", &mut new.drops, &onoff);
         combo(ui, opt(3), "lvp", &mut new.vp, &onoff);
+        combo(ui, opt(4), "lsky", &mut new.sky, &onoff);
         if new != rules {
             edits.push(LobbyEdit::Rules(new));
         }
     } else {
         let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
-        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp)].iter().enumerate() {
+        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp), on(rules.sky)].iter().enumerate() {
             txt(t, font(W::Semi, 13.0), theme::TX).paint(p, opt(k).left_center(), Align2::LEFT_CENTER);
         }
     }
@@ -2382,6 +2409,9 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
         if let Err(why) = lobby_edit(m, lan, e) {
             m.lobby_note = Some((why, Instant::now()));
         }
+    }
+    if fly {
+        crate::flyover::again(m);
     }
     leave
 }
@@ -2642,7 +2672,8 @@ pub fn match_overlays(
             p.rect_filled(screen, 0.0, hexa(0x05080bd9));
             let online = m.src.online();
             let savable = saves::can_save(m);
-            let n_btn = if online || m.replay.is_some() { 5 } else { 6 } + if savable { 2 } else { 0 };
+            let tour = !online && m.replay.is_none() && m.camp.is_none();
+            let n_btn = if online || m.replay.is_some() { 5 } else { 6 } + if savable { 2 } else { 0 } + usize::from(tour);
             let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + if online { 10.0 } else { 46.0 } + if m.camp.is_some() { 24.0 } else { 0.0 };
             let r = Rect::from_center_size(screen.center(), Vec2::new(380.0, h));
             box_frame(&p, r);
@@ -2667,6 +2698,10 @@ pub fn match_overlays(
             }
             if !online && m.replay.is_none() && item(ui, "Restart", false) {
                 act = MatchAct::Restart;
+            }
+            if tour && item(ui, "Play map intro", false) {
+                m.overlay = Overlay::None;
+                crate::flyover::again(m);
             }
             if item(ui, "Options", false) {
                 m.overlay = Overlay::Options;

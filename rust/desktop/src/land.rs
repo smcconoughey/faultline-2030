@@ -19,6 +19,9 @@ pub struct Land {
     /// kind (-1 dirt, 0-1 asphalt by how much is painted on it, 2 runway).
     /// Over water the second layer holds the depth to colour by, and weed.
     pub texels: Vec<u16>,
+    /// One more such layer: the slope along x and z of what is shaded into the
+    /// colour (dunes, ripples, lumps), to turn that light with the sun.
+    pub slopes: Vec<u16>,
     /// The map's splat with ragged borders, cut banks and scree.
     pub splat: Vec<u8>,
     /// Bare colour of the ground, half its size each way, for what grows on it.
@@ -928,6 +931,24 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     drawn.extend(country.lines.iter().filter(|l| l.1 == crate::roadside::Line::Track).map(|l| Road { pts: l.0.iter().step_by(3).chain(l.0.last()).copied().collect(), half: 1.35, kind: -0.9 }));
     let list = drawn;
     let mut field = road_field(&list, size, ld);
+    // Streets end where something ploughed them up.
+    let scars = crate::scars::of(id);
+    for (i, c) in field.iter_mut().enumerate().filter(|(_, c)| !scars.is_empty() && c.road != u16::MAX) {
+        let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
+        let d = scars.iter().map(|s| s.broken(x, z)).fold(99.0, f32::min);
+        // What was thrown out lies over the streets as well.
+        if c.kind > 0.0 {
+            c.gone = scars.iter().map(|s| s.ground(x, z)[3] * 0.7).fold(c.gone, f32::max);
+        }
+        if d < 5.0 {
+            // No line is painted along the break.
+            if c.kind > 0.0 {
+                c.kind *= sstep(1.6, 4.0, d);
+                c.gone = c.gone.max(0.55 * sstep(3.0, 0.0, d));
+            }
+            (c.e, c.other, c.hard, c.rut[0], c.line, c.other_line) = (c.e.min(d), c.other.min(d), c.hard.min(d), c.rut[0].min(d), c.line.min(d), c.other_line.min(d));
+        }
+    }
     for (i, c) in field.iter_mut().enumerate().filter(|(_, c)| c.kind >= 0.5 && c.kind < 1.5 && c.other_line > -5.0) {
         let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
         // Bars at a slant would come out ragged.
@@ -1158,7 +1179,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let lived = if look.night > 0.0 { 1.0 } else { sstep(24.0, 18.0, lived) };
                 let yard = sstep(9.0, 2.5, wall + (n0 - 0.5) * 5.0) * town * (1.0 - kept);
                 let (slag, _) = cinder(x, z);
-                let pave = (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85 * lived));
+                let whole = sstep(0.5, 3.5, scars.iter().map(|s| s.broken(x, z)).fold(99.0, f32::min));
+                let pave = whole * (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85 * lived));
                 let open = (1.0 - sstep(0.3, 0.55, road)) * (1.0 - pave);
                 let (wx, wz) = (x + (no.at(x / 4.3, z / 4.3, 26) - 0.5) * 5.0, z + (no.at(x / 4.3, z / 4.3, 27) - 0.5) * 5.0);
                 let h = w.above(x, z);
@@ -1423,6 +1445,20 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         } else {
             (c, turf)
         };
+        let hit = scars.iter().map(|s| s.ground(u, t)).fold([0.0f32; 4], |a, b| [0, 1, 2, 3].map(|i| a[i].max(b[i])));
+        let (c, turf) = if hit.iter().any(|k| *k > 0.0) {
+            // Earth thrown up from below, ash, and soil burnt black and in places to glass.
+            let l = lum(c);
+            let grey = |v: f32, by: f32| [0, 1, 2].map(|i| v * mix(1.0, lum(col(0)) / col(0)[i].max(0.01), by));
+            let c = mix3(c, mul3(c, [1.12, 0.98, 0.84]), hit[1]);
+            let c = mix3(c, grey(l * 1.02, 0.6), hit[2] * 0.75);
+            let glass = sstep(0.55, 0.72, m3) * sstep(0.6, 0.9, hit[0]);
+            let c = mix3(c, mix3(grey(l * 0.22, 0.7), grey(l * 0.12, 1.1), glass), hit[0] * 0.96);
+            let c = mix3(c, [l * 1.42, l * 1.3, l * 1.12], hit[3]);
+            (c, turf * (1.0 - hit.into_iter().fold(0.0, f32::max)))
+        } else {
+            (c, turf)
+        };
         let (slag, soot) = cinder(u, t);
         let (c, turf) = if slag > 0.0 {
             // Drifts of ash and rust in it, stained round the wells and where the works stand.
@@ -1534,7 +1570,16 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     if crate::meter::on() || crate::tour::on() {
         eprintln!("land {id}: {size}x{size}, {} roads, {} field lines, {:.0} ms", list.len(), country.lines.len(), t0.elapsed().as_secs_f32() * 1000.0);
     }
-    Land { size: size as u32, texels, splat, ground, edge, snow, rim: rim(w, &no, &list), country }
+    let slopes = rows(size, &|iz| {
+        (0..size)
+            .map(|ix| {
+                let f = |a: usize, b: usize| forms[b.min(size - 1) * size + a.min(size - 1)];
+                [(f(ix + 1, iz) - f(ix.saturating_sub(1), iz)) / (2.0 * ts), (f(ix, iz + 1) - f(ix, iz.saturating_sub(1))) / (2.0 * ts), 0.0, 0.0]
+            })
+            .collect()
+    });
+    let slopes = slopes.iter().flat_map(|t| t.map(half_float)).collect();
+    Land { size: size as u32, texels, slopes, splat, ground, edge, snow, rim: rim(w, &no, &list), country }
 }
 
 /// Paths worn from doors, pumps and supply piles to the nearest road.

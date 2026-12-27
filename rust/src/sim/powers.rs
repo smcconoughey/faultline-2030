@@ -206,14 +206,14 @@ fn has_tag(def: &serde_json::Value, tag: &str) -> bool {
 }
 
 /// General modifier `kind` for a unit or building (JS `mod`).
-pub fn general_mod(general: &str, kind: &str, def: &serde_json::Value, extra: Option<&str>) -> f64 {
-    mods_value(catalog().general(general).map(|g| &g["mods"][kind]), def, extra)
+pub fn general_mod(general: &str, kind: &'static str, def: &serde_json::Value, extra: Option<&str>) -> f64 {
+    mods_value(catalog().general(general).map(|g| g.look("mods").look(kind)), def, extra)
 }
 
 /// The faction's own standing modifier `kind` (`factions.<f>.mods`, the
 /// same shape as a general's): the national specialty.
-pub fn faction_mod(faction: Faction, kind: &str, def: &serde_json::Value, extra: Option<&str>) -> f64 {
-    mods_value(catalog().faction(faction.key()).map(|f| &f["mods"][kind]), def, extra)
+pub fn faction_mod(faction: Faction, kind: &'static str, def: &serde_json::Value, extra: Option<&str>) -> f64 {
+    mods_value(catalog().faction(faction.key()).map(|f| f.look("mods").look(kind)), def, extra)
 }
 
 fn mods_value(m: Option<&serde_json::Value>, def: &serde_json::Value, extra: Option<&str>) -> f64 {
@@ -239,7 +239,7 @@ fn seconds(s: f64) -> u64 {
 /// Entity radius in milli-units from the catalog.
 pub(super) fn radius_of(e: &Entity) -> i32 {
     let r = abilities::unit_def(e)
-        .and_then(|d| d["r"].as_f64())
+        .and_then(|d| d.look("r").as_f64())
         .unwrap_or(if e.kind == EntityKind::Building {
             3.0
         } else {
@@ -488,6 +488,7 @@ impl Game {
             .unwrap_or(0.85);
         let heavy = self.heavy_discount(owner, def, k);
         let c = def["cost"].as_f64().unwrap_or(0.0)
+            * f64::from(edges::armor::lot(def))
             * general_mod(&p.general, "cost", def, None)
             * faction_mod(p.faction, "cost", def, None)
             * self.opening_mod(owner, "cost", def)
@@ -526,13 +527,13 @@ impl Game {
     }
 
     /// Sight multiplier from the general and upgrades.
-    pub(crate) fn sight_mult(&self, owner: usize, def: &serde_json::Value) -> f64 {
+    pub(crate) fn sight_mult(&self, owner: usize, def: &'static serde_json::Value) -> f64 {
         let p = &self.players[owner];
         let mut m = general_mod(&p.general, "sight", def, None) * faction_mod(p.faction, "sight", def, None);
         for id in &p.upgrades {
-            if let Some(u) = catalog().raw()["upgradesById"].get(id) {
-                if super::upgrades::applies(u, def) {
-                    m *= u["sight"].as_f64().unwrap_or(1.0);
+            if let Some(u) = catalog().upgrade(id) {
+                if let Some(k) = u.look("sight").as_f64().filter(|_| super::upgrades::applies(u, def)) {
+                    m *= k;
                 }
             }
         }
@@ -547,7 +548,7 @@ impl Game {
         let g = self.players[owner].general.clone();
         let f = self.players[owner].faction;
         let scale = |v: i32, k: f64| (f64::from(v) * k).round() as i32;
-        let m = |kind: &str| general_mod(&g, kind, def, None) * faction_mod(f, kind, def, None);
+        let m = |kind: &'static str| general_mod(&g, kind, def, None) * faction_mod(f, kind, def, None);
         let hp = m("hp");
         let dmg = m("dmg");
         let range = m("range");
@@ -666,6 +667,9 @@ impl Game {
         let cost = cost.round() as i32;
         if self.players[owner].credits < cost {
             return Err(GameError::InsufficientCredits);
+        }
+        if upgrade {
+            self.pay_material(owner, &catalog().raw()["upgradesById"][id])?;
         }
         self.players[owner].credits -= cost;
         let ticks = seconds(secs).max(1) as u32;
@@ -980,6 +984,15 @@ impl Game {
                     let dmg = if plant { dmg * 3 / 2 } else { dmg };
                     let r = radius_of(t).max(2000);
                     self.apply_effect(Effect::Blast { x, z, r, dmg, kind: DamageKind::Charge, team, falloff: 0, burn: None, mk: 0, pd: 0 });
+                    if self.theater.live() {
+                        let (owner, sx, sz) = { let e = &self.entities[&by]; (e.owner, e.x, e.z) };
+                        let t = &self.entities[&target];
+                        let (victim, building) = (t.owner, t.kind == EntityKind::Building);
+                        let falls = if t.hp > 0 { 0 } else { i32::MAX };
+                        if !self.hush(owner, by, target, falls) {
+                            self.players[victim].alert = Some(Alert { x, z, tick: self.tick, building, sx, sz });
+                        }
+                    }
                 }
             }
             Effect::Credits { owner, amount, at } => {
@@ -1161,9 +1174,11 @@ impl Game {
         };
         let from = b.owner;
         let refund: i32 = b.production.iter().map(|p| p.cost_paid).sum();
+        let queue = b.production.clone();
         let out = self.occupants(b);
         let (x, z, r) = (b.x, b.z, radius_of(b));
         self.players[from].credits = self.players[from].credits.saturating_add(refund);
+        self.return_material(from, &queue);
         self.turn_out(out, x, z, r);
         let team = self.players[to].team;
         let _ = team;
@@ -1796,8 +1811,8 @@ impl Game {
 fn apply_upgrade(
     spec: &mut UnitSpec,
     hp: Option<&mut i32>,
-    def: &serde_json::Value,
-    u: &serde_json::Value,
+    def: &'static serde_json::Value,
+    u: &'static serde_json::Value,
 ) {
     if !super::upgrades::applies(u, def) {
         return;

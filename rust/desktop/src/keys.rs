@@ -35,6 +35,7 @@ pub enum Action {
     AutoTroops,
     /// What only this general's units can do.
     Edge,
+    Craft,
     /// Hold units where they are, out of every mass selection.
     Lock,
     /// Send units to roam the map.
@@ -82,7 +83,7 @@ const fn d(act: Action, id: &'static str, label: &'static str, def: Option<Chord
 }
 
 use Action as A;
-const N: usize = 60;
+const N: usize = 61;
 /// Every action, in the order the Controls page lists them.
 #[rustfmt::skip]
 static DEFS: [Def; N] = [
@@ -145,6 +146,7 @@ static DEFS: [Def; N] = [
     d(A::Edge, "signature", "Your general's own ability", k(Key::J)),
     d(A::Lock, "lock", "Lock units in place", k(Key::D)),
     d(A::Patrol, "patrol", "Patrol the map", k(Key::P)),
+    d(A::Craft, "night_order", "Your nation's own order for night and weather", k(Key::O)),
     d(A::Chat, "chat", "Chat", k(Key::Enter)),
     d(A::PingMap, "ping_map", "Ping the map for allies", k(Key::M)),
 ];
@@ -157,7 +159,7 @@ const SECTIONS: [(&str, usize); 8] = [
     ("Command buttons", 12),
     ("Powers", 9),
     ("Control groups", 9),
-    ("Game", 9),
+    ("Game", 10),
     ("Multiplayer", 2),
 ];
 

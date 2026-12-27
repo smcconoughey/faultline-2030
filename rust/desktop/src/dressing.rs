@@ -108,6 +108,9 @@ pub struct Cover {
     pub lamps: Vec<[f32; 4]>,
 }
 
+/// What stands about on the map laid out last: x, z, how wide; for the herds.
+pub static TAKEN: std::sync::Mutex<(String, Vec<(f32, f32, f32)>)> = std::sync::Mutex::new((String::new(), Vec::new()));
+
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
 pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
     let roads = crate::land::joined(id, w);
@@ -194,11 +197,13 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     let in_start = |x: f32, z: f32, rad: f32| -> bool {
         w.starts.iter().any(|&(sx, sz)| (x - sx).hypot(z - sz) < rad)
     };
+    let scars = crate::scars::of(id);
     let in_keepout = |x: f32, z: f32, pad: f32| -> bool {
         w.keepouts
             .iter()
             .any(|&(kx, kz, kr)| (x - kx).hypot(z - kz) < kr + pad)
             || tilled(x, z)
+            || crate::scars::clear(&scars, x, z) < pad
     };
     let on_deck = |x: f32, z: f32| -> bool {
         w.decks.iter().any(|d| d.at(x, z).is_some())
@@ -635,6 +640,18 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             put_xform(&mut out, "env:island", Vec3::new(x, up, z), Vec3::new(r, 1.0, r), Quat::IDENTITY, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
         }
         for p in crate::marks::all(id, w) {
+            put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+        }
+        let open = |x: f32, z: f32, r: f32| in_bounds(x, z, 6.0) && !in_start(x, z, 40.0) && !w.keepouts.iter().any(|k| (x - k.0).hypot(z - k.1) < k.2 * 0.7 + r && !scars.iter().any(|s| (s.plot[0] - k.0).hypot(s.plot[1] - k.1) < 2.0)) && !hits_civ(w, x, z, r) && w.above(x, z) > 0.5;
+        let street = |x: f32, z: f32| roads.iter().filter(|r| r.kind > -0.5).map(|r| r.edge(x, z)).fold(-99.0, f32::max);
+        for p in crate::scars::things(&scars, w, &open, &street) {
+            put_xform(&mut out, &p.id, p.at, p.scale, p.turn, p.tint, [0.0; 4]);
+        }
+        let scenes = crate::scenes::places(w, &roads, &|x, z| pit.at(w, x, z), &mut |x, z, r| !fields.iter().any(|f| f.at(x, z).2 > -r) && free(x, z, r));
+        // No undergrowth where they stand.
+        let cleared: Vec<(f32, f32, f32)> = scenes.iter().filter_map(|p| Some((p.x, p.z, crate::sights::room(p.id)?))).collect();
+        out.retain(|d| cleared.iter().all(|c| (d.inst.m[3][0] - c.0).hypot(d.inst.m[3][2] - c.1) > c.2));
+        for p in crate::scenes::props(w, &scenes) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
         for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
@@ -1187,5 +1204,6 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         }
     }
 
+    *TAKEN.lock().unwrap_or_else(|e| e.into_inner()) = (id.to_owned(), placed);
     Cover { draws: out, lamps }
 }

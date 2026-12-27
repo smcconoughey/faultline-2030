@@ -2,15 +2,19 @@
 //! builder. Heights are IEEE-754 f32 values and blockers use the original
 //! map codes: 0 clear, 1 water, 2 cliff/border, 3 forest, 4 civilian building.
 
+use crate::shared::Shared;
+
 mod generated {
     include!("generated_terrain.rs");
 }
 
-/// How somebody gets about: on wheels or tracks, on foot (through woods too),
+/// How somebody gets about: on wheels, on tracks or a hull that floats (the
+/// same, but deep rain water does not stop it), on foot (through woods too),
 /// or on foot and swimming.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Foot {
     Wheels,
+    Tracks,
     Boots,
     Fins,
 }
@@ -101,22 +105,27 @@ pub enum Clearable {
 pub struct TerrainMap {
     pub n: usize,
     pub half_extent_milli: i32,
-    heights: Vec<f32>,
-    blockers: Vec<u8>,
+    heights: Shared<Vec<f32>>,
+    blockers: Shared<Vec<u8>>,
     /// Civilian buildings, in the browser's buildMap order.
     #[serde(default)]
-    pub civ: Vec<CivSite>,
+    pub civ: Shared<Vec<CivSite>>,
     /// The solid parts of the map's sites (`sim/walls.rs`).
     #[serde(default)]
     pub walls: Vec<crate::sim::footprint::Footprint>,
     /// Connected bodies of water and distance to shore, built on first use
     /// (see [`TerrainMap::water`]).
     #[serde(skip)]
-    water: std::sync::OnceLock<Water>,
+    water: std::sync::OnceLock<Shared<Water>>,
+    #[serde(skip)]
+    lanes: std::sync::OnceLock<Shared<Vec<u16>>>,
     /// Bumped on every change to heights or blockers (graded pads,
     /// cleared or felled trees), so a renderer knows to look again.
     #[serde(default)]
     pub revision: u32,
+    /// Bumped when a surface ([`TerrainMap::surface_at`]) changes height.
+    #[serde(skip)]
+    pub(crate) shape: u32,
     /// Trees that came down, by cell index (`cz * n + cx`).
     #[serde(default)]
     pub fallen: std::collections::BTreeMap<u32, Fall>,
@@ -126,7 +135,30 @@ pub struct TerrainMap {
     pub spans: Vec<Span>,
     #[serde(default)]
     pub flights: Vec<Flight>,
+    /// Water standing after rain (`basins.rs`).
+    #[serde(default)]
+    pub lay: crate::basins::Lay,
 }
+
+/// The eight neighbours of a cell, in the order the path searches ask them.
+pub(crate) const DIRS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+
+/// Blocker codes one can walk or drive over.
+#[inline]
+pub(crate) fn walks(blocker: u8, foot: Foot) -> bool {
+    blocker == 0
+        || blocker == BRIDGE
+        || blocker == FELLED
+        || (matches!(foot, Foot::Boots | Foot::Fins) && blocker == FOREST)
+        || (foot == Foot::Fins && (blocker == WATER || blocker == BROKEN))
+}
+
+/// Blocker codes a ship can sail through.
+fn sails(code: u8) -> bool {
+    matches!(code, WATER | BRIDGE | BROKEN)
+}
+/// The same, for hollows and shores.
+pub(crate) const ROUND: [(i32, i32); 8] = DIRS;
 
 /// Water cells grouped into connected bodies (8-way), for ship pathing.
 #[derive(Clone, Debug, Default)]
@@ -181,6 +213,8 @@ impl TerrainMap {
         if let Some(m) = crate::data::GameCatalog::embedded().map(map_id) {
             t.read_canal(m);
         }
+        t.lay.map = map_id.into();
+        t.lay.hollows = crate::data::hollows(map_id);
         Ok(t)
     }
 
@@ -205,6 +239,12 @@ impl TerrainMap {
         }
         let (a, c) = along(x, z);
         self.pools.iter().find(|p| a >= p.from && a < p.to && c.abs() <= p.reach).map_or(0.0, |p| lerp(p.start, p.end, (a - p.from) / (p.to - p.from)))
+    }
+
+    /// Whether a point lies in a canal with locks.
+    pub fn in_pool(&self, x: i32, z: i32) -> bool {
+        let (a, c) = along(x, z);
+        self.pools.iter().any(|p| a >= p.from && a < p.to && c.abs() <= p.reach)
     }
 
     /// Height of the bridge over a point.
@@ -243,22 +283,26 @@ impl TerrainMap {
         let heights = height_bytes
             .chunks_exact(4)
             .map(|b| f32::from_le_bytes(b.try_into().expect("four-byte chunk")))
-            .collect();
-        let blockers = bytes[12 + height_count * 4..expected].to_vec();
+            .collect::<Vec<_>>()
+            .into();
+        let blockers = bytes[12 + height_count * 4..expected].to_vec().into();
         let civ = parse_civ(&bytes[expected..]).ok_or("bad civilian building list")?;
         Ok(Self {
             n,
             half_extent_milli: n as i32 * 1000,
             heights,
             blockers,
-            civ,
+            civ: civ.into(),
             walls: Vec::new(),
             water: std::sync::OnceLock::new(),
+            lanes: std::sync::OnceLock::new(),
             revision: 0,
+            shape: 0,
             fallen: std::collections::BTreeMap::new(),
             pools: Vec::new(),
             spans: Vec::new(),
             flights: Vec::new(),
+            lay: Default::default(),
         })
     }
 
@@ -274,12 +318,13 @@ impl TerrainMap {
         if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 {
             return false;
         }
-        let blocker = self.blockers[cz as usize * self.n + cx as usize];
-        blocker == 0
-            || blocker == BRIDGE
-            || blocker == FELLED
-            || (foot != Foot::Wheels && blocker == FOREST)
-            || (foot == Foot::Fins && (blocker == WATER || blocker == BROKEN))
+        let i = cz as usize * self.n + cx as usize;
+        walks(self.blockers[i], foot) && (matches!(foot, Foot::Tracks | Foot::Fins) || self.lay.at(i) != crate::basins::SHUT)
+    }
+
+    /// What stands on a cell after rain ([`crate::basins::DRY`], `SHALLOW`, `SHUT`).
+    pub fn standing(&self, cx: i32, cz: i32) -> u8 {
+        if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 { 0 } else { self.lay.at(cz as usize * self.n + cx as usize) }
     }
 
     /// Open water, nothing to stand on.
@@ -313,6 +358,11 @@ impl TerrainMap {
         &self.heights
     }
 
+    /// Both of these, to keep.
+    pub(crate) fn ground(&self) -> (Shared<Vec<f32>>, Shared<Vec<u8>>) {
+        (self.heights.clone(), self.blockers.clone())
+    }
+
     /// Height of grid vertex (ix, iz), 0..=n each way.
     pub fn vertex(&self, ix: usize, iz: usize) -> f32 {
         self.heights[iz.min(self.n) * (self.n + 1) + ix.min(self.n)]
@@ -327,6 +377,7 @@ impl TerrainMap {
         if self.heights[i] != h {
             self.heights[i] = h;
             self.revision = self.revision.wrapping_add(1);
+            self.shape = self.shape.wrapping_add(1);
         }
     }
 
@@ -338,7 +389,19 @@ impl TerrainMap {
         }
         let i = cz as usize * self.n + cx as usize;
         if self.blockers[i] != code && self.blockers[i] != 1 && code != 1 {
+            let was = self.blockers[i];
             self.blockers[i] = code;
+            // A bridge came down or stands again.
+            if was == BRIDGE || code == BRIDGE {
+                self.shape = self.shape.wrapping_add(1);
+            }
+            // The lanes of the cell and of those round it.
+            if let Some(mut lanes) = (sails(was) != sails(code)).then(|| self.lanes.take()).flatten() {
+                for (x, z) in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (cx + a, cz + b))) {
+                    lanes[(z + 1) as usize * (self.n + 2) + (x + 1) as usize] = self.lane(x, z);
+                }
+                self.lanes = lanes.into();
+            }
             self.revision = self.revision.wrapping_add(1);
         }
     }
@@ -377,7 +440,35 @@ impl TerrainMap {
             && cz >= 0
             && cx < self.n as i32
             && cz < self.n as i32
-            && matches!(self.blockers[cz as usize * self.n + cx as usize], WATER | BRIDGE | BROKEN)
+            && sails(self.blockers[cz as usize * self.n + cx as usize])
+    }
+
+    /// Per cell, with a closed rim one cell wide: which of the eight ways
+    /// ([`DIRS`]) a ship can take, a bit each, and from bit 8 how close the
+    /// shore is (0 a cell at most, 1 two, 2 more).
+    pub(crate) fn lanes(&self) -> &[u16] {
+        self.lanes.get_or_init(|| {
+            let (n, water) = (self.n, self.water());
+            let mut out = vec![0u16; (n + 2) * (n + 2)];
+            for i in (0..n * n).filter(|&i| water.body[i] != 0) {
+                out[(i / n + 1) * (n + 2) + i % n + 1] = self.lane((i % n) as i32, (i / n) as i32);
+            }
+            out.into()
+        })
+    }
+
+    fn lane(&self, x: i32, z: i32) -> u16 {
+        let water = self.water();
+        let at = |x: i32, z: i32| z as usize * self.n + x as usize;
+        let wet = |x: i32, z: i32| self.navigable_cell(x, z) && water.body[at(x, z)] != 0;
+        if !wet(x, z) {
+            return 0;
+        }
+        let ways = DIRS.iter().enumerate().fold(0, |m, (k, &(dx, dz))| {
+            let open = wet(x + dx, z + dz) && (dx == 0 || dz == 0 || self.navigable_cell(x + dx, z) && self.navigable_cell(x, z + dz));
+            m | u16::from(open) << k
+        });
+        ways | u16::from(water.shore[at(x, z)].clamp(1, 3) - 1) << 8
     }
 
     /// Connected bodies of water and distance to shore.
@@ -442,7 +533,7 @@ impl TerrainMap {
             for v in &mut shore {
                 *v = (*v).min(8);
             }
-            Water { body, size, shore }
+            Water { body, size, shore }.into()
         })
     }
 

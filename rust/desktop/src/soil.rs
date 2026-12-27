@@ -95,13 +95,16 @@ impl Soil {
         let tones = std::array::from_fn(|k| Vec3::from_array(std::array::from_fn(|i| crate::assets3d::srgb_to_linear(w.info["layerColors"][k][i].as_f64().unwrap_or(128.0) as f32 / 255.0) * look.layers[k][i])));
         let cover = crate::weather::Cover::of(look);
         let mut soil = Self { tones, snow: cover == crate::weather::Cover::Snow, sand: cover == crate::weather::Cover::Sand, wet: !w.ice, land: land[..size * size * 4].to_vec(), size, half: w.half, shade: Vec::new() };
-        soil.shaded(heights);
+        soil.shaded(Self::shade_of(heights));
         soil
     }
 
     /// Take the shade and wear from a new height texture.
-    pub fn shaded(&mut self, heights: &[u16]) {
-        self.shade = heights.chunks_exact(4).map(|t| [(unhalf(t[2]) * 255.0) as u8, (unhalf(t[3]) * 255.0) as u8]).collect();
+    pub fn shaded(&mut self, shade: Vec<[u8; 2]>) {
+        self.shade = shade;
+    }
+    pub fn shade_of(heights: &[u16]) -> Vec<[u8; 2]> {
+        heights.chunks_exact(4).map(|t| [(unhalf(t[2]) * 255.0) as u8, (unhalf(t[3]) * 255.0) as u8]).collect()
     }
 
     /// Colour and height over (x, z)..(x, z).

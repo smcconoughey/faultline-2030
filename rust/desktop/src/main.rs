@@ -12,6 +12,7 @@ use faultline_core::{
 };
 use std::time::{Duration, Instant};
 
+mod ahead;
 mod art;
 mod audio;
 mod books;
@@ -24,22 +25,35 @@ mod career;
 mod cat;
 mod chat;
 mod city;
+mod crew;
 mod crewguns;
 mod cull;
+mod daylight;
 mod debrief;
 mod bases;
+mod beasts;
+mod breeds;
 mod digs;
 mod director;
+mod depot;
 mod dressing;
 mod edges;
 mod flora;
+mod flyover;
+mod front;
 mod launch;
 mod liftoff;
 mod land;
 mod landing;
 mod lawn;
 mod life;
+mod lying;
+mod hands;
+mod herds;
 mod roadside;
+mod scenes;
+mod sights;
+mod folk;
 mod firewall;
 mod flights;
 mod fx;
@@ -53,12 +67,15 @@ mod hover;
 mod hud;
 mod hudshots;
 mod icons;
+mod facts;
+mod intros;
 mod keys;
 mod looks;
 mod marks;
 mod menu;
 mod meter;
 mod moorings;
+mod motors;
 mod near;
 mod night;
 mod navlights;
@@ -67,12 +84,14 @@ mod soil;
 mod skin;
 mod observe;
 mod ops;
+mod paces;
 mod repairs;
 mod raids;
 mod replays;
 mod riders;
 mod rotor;
 mod rubble;
+mod scars;
 mod scaffold;
 mod shore;
 mod pads;
@@ -92,10 +111,14 @@ mod trenches;
 mod update;
 mod veil;
 mod view3d;
+mod gauge;
 mod ground;
+mod sense;
+mod storms;
 mod voice;
 mod wear;
 mod weather;
+mod works;
 mod world;
 
 fn main() -> eframe::Result {
@@ -108,6 +131,14 @@ fn main() -> eframe::Result {
         setup.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = base(adapter);
             d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
+            // One picture more than the 16 of the default: the map from above (lying.rs).
+            d.required_limits.max_sampled_textures_per_shader_stage = d.required_limits.max_sampled_textures_per_shader_stage.max(17);
+            // An older card gets by with what it has.
+            let have = adapter.limits();
+            if !d.required_limits.check_limits(&have) {
+                eprintln!("graphics: this card offers less than usual, going on with what it has");
+                d.required_limits = d.required_limits.or_worse_values_from(&have);
+            }
             d
         });
         #[cfg(target_os = "windows")]
@@ -203,6 +234,8 @@ pub enum Mode {
     AttackMove,
     /// Force attack: fire on a spot of ground, a bridge or an empty building.
     FireAt,
+    /// A nation's order for the night that wants a place (`sim/craft.rs`).
+    Craft,
     Guard,
     Sweep,
     /// Helicopters with ropes: pick where the men go down.
@@ -331,6 +364,9 @@ pub struct Match {
     pub paused: bool,
     pub speed: f32,
     pub acc: f32,
+    /// Seconds a tick was not ready in time, made up for little by little.
+    behind: f32,
+    ahead: ahead::Ahead,
     pub last: Instant,
     /// In the middle of `step`: an error now leaves the match half moved.
     pub stepping: bool,
@@ -387,6 +423,13 @@ pub struct Match {
     pub save_new: bool,
     /// Save on the way out: `true` closes the game too.
     pub leaving: Option<bool>,
+    /// The flight over the map; an offline match waits for it.
+    pub intro: Option<flyover::Intro>,
+    pub landed: Option<flyover::Landed>,
+    /// When the first tick of a hosted match comes, once its host starts it,
+    /// and whether the flight until then has begun.
+    pub opening: Option<Instant>,
+    pub opened: bool,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -465,7 +508,10 @@ impl Match {
         }
         let me = self.me;
         match &mut self.src {
-            Source::Local(g) => g.players[me].inputs += 1,
+            Source::Local(g) => {
+                g.players[me].inputs += 1;
+                self.ahead.clicked();
+            }
             Source::Client(c) => c.clicked(),
             Source::Host(h) => h.clicked(),
             Source::Replay(_) => {}
@@ -515,6 +561,7 @@ impl Match {
             Source::Local(g) => {
                 let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
                 rec.order(g.tick, me, &c);
+                self.ahead.touch();
                 g.command(me, c)
             }
             Source::Host(h) => h.lock().submit_local(c).map(|_| ()),
@@ -534,7 +581,7 @@ impl Match {
                 let why = site.as_ref().and_then(|(id, x, z, rot)| {
                     let g = self.game();
                     let d = cat::cat().building(id)?;
-                    let at = |v: i32| ((f64::from(v) / 2000.0).round() * 2000.0) as i32;
+                    let at = |v: i32| if d["plot"] == 1 { v } else { ((f64::from(v) / 2000.0).round() * 2000.0) as i32 };
                     let block = g.placement_blocker(me, d, at(*x), at(*z), *rot);
                     block.map(|b| world::block_text(g, self.team(), b)).or_else(|| {
                         let up = d["needUp"].as_str()?;
@@ -546,6 +593,7 @@ impl Match {
                 let text = match e {
                     _ if why.is_some() => why.unwrap_or_default(),
                     faultline_core::GameError::InsufficientCredits => "Not enough cash.".to_owned(),
+                    faultline_core::GameError::InsufficientMaterial => format!("Not enough {}.", self.game().material().map_or("material", |m| m.word())),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
                     faultline_core::GameError::OutOfReach => "None of your guns reaches that spot.".to_owned(),
                     faultline_core::GameError::InvalidBuilding => "You can't build there.".to_owned(),
@@ -674,6 +722,7 @@ impl Match {
                 // While a tick is being run the news waits for the next frame.
                 if let Some(mut guard) = run.free() {
                     let h = &mut guard.side;
+                    self.opening = h.opening();
                     for (s, &c) in self.seats.iter_mut().zip(h.colors()) {
                         s.color = usize::from(c);
                     }
@@ -705,7 +754,7 @@ impl Match {
                         }
                     }
                     self.status = if h.is_started() {
-                        String::new()
+                        slowed(h.slowed())
                     } else if h.has_started() {
                         let waiting = h.waiting_for();
                         match waiting.first() {
@@ -740,6 +789,7 @@ impl Match {
                 }
                 if let Some(mut guard) = run.free() {
                     let c = &mut guard.side;
+                    self.opening = c.opening();
                     for (s, &col) in self.seats.iter_mut().zip(c.colors()) {
                         s.color = usize::from(col);
                     }
@@ -785,7 +835,7 @@ impl Match {
                         match c.rtt_ms() {
                             Some(ms) if ms > 250 => format!("High latency to the host: {ms} ms."),
                             _ if c.lag_ticks() > faultline_core::TICKS_PER_SECOND as u64 => "Catching up with the host…".into(),
-                            _ => String::new(),
+                            _ => slowed(c.slowed()),
                         }
                     } else if c.game.tick == 0 {
                         format!("Connected. Waiting for the host to start ({}/{} players).", c.connected_players(), c.player_capacity())
@@ -816,7 +866,7 @@ impl Match {
         if moved {
             self.after_tick();
         }
-        let frozen = (self.paused || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
+        let frozen = (self.paused || self.intro.is_some() || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
             && !self.src.online();
         if frozen {
             self.acc = 0.0;
@@ -827,8 +877,10 @@ impl Match {
             self.acc = 0.0;
             return;
         }
-        self.acc += dt * self.speed;
         let tick = 1.0 / faultline_core::TICKS_PER_SECOND as f32;
+        let more = self.behind.min(dt * 0.08);
+        self.behind -= more;
+        self.acc += dt * self.speed + more;
         let mut n = 0;
         let sim_start = Instant::now();
         // An online match runs on a clock of its own (see hosting.rs).
@@ -842,19 +894,23 @@ impl Match {
             n = at.saturating_sub(before) as u32;
             hosted = busy;
         }
+        let ai: ahead::Bots = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
         while self.acc >= tick && n < 8 {
             self.acc -= tick;
             n += 1;
             match &mut self.src {
                 Source::Local(g) => {
-                    let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
                     if !self.quiet && self.camp.is_none() {
                         self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false)).ai(g.tick, &ai);
                     }
-                    for &(i, _, level) in &ai {
-                        g.ai_step(i, level).ok();
-                    }
-                    g.step();
+                    let Some(busy) = self.ahead.step(g, &ai, self.me, n > 1 || self.acc > tick) else {
+                        // Draw on; it is shown as soon as it is there.
+                        self.behind = (self.behind + self.acc + tick * 0.001).min(tick * 2.0);
+                        self.acc = tick * 0.999;
+                        n -= 1;
+                        break;
+                    };
+                    hosted += busy;
                     if let Some(rec) = &mut self.rec {
                         rec.stepped(g);
                     }
@@ -874,16 +930,23 @@ impl Match {
         if n > 0 && self.camp.is_some() {
             campaign::sync(self);
         }
+        if let Source::Local(g) = &self.src {
+            self.ahead.start(g, &ai);
+        }
         let units = self.src.game().entities.len();
         meter::since(meter::Stage::Sim, sim_start);
         self.perf.ticks(n, (sim_start.elapsed() + hosted).as_secs_f32(), self.speed, units);
     }
     /// An online match that has not started yet.
     pub fn in_lobby(&self) -> bool {
-        self.src.online() && self.src.game().tick == 0
+        self.src.online() && self.src.game().tick == 0 && self.opening.is_none()
+    }
+    /// The host has started it, but its first tick is still to come.
+    pub fn waiting(&self) -> bool {
+        self.opening.is_some() && self.src.game().tick == 0
     }
     /// The lobby's map stopped changing, so its scene is worth loading.
-    fn lobby_settled(&self) -> bool {
+    pub fn lobby_settled(&self) -> bool {
         self.lobby_map_at.is_none_or(|t| t.elapsed() > Duration::from_millis(1200))
     }
     /// The map, the seats and which seat is ours can all change in the
@@ -943,6 +1006,7 @@ impl Match {
     }
     /// Run `ticks` simulation steps at once (developer hook).
     pub fn fast_forward(&mut self, ticks: u32) {
+        self.ahead.touch();
         for _ in 0..ticks {
             if let Source::Local(g) = &mut self.src {
                 let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
@@ -1056,6 +1120,7 @@ impl Match {
         }
         if !self.quiet {
             self.under_attack();
+            storms::tell(self, self.src.game().tick.saturating_sub(1));
             self.watch_builds();
             voice::watch(self);
         }
@@ -1107,7 +1172,7 @@ impl Match {
         let far = |e: &faultline_core::Entity, x: i32, z: i32| f64::from(e.x - x).hypot(f64::from(e.z - z));
         let mut fresh: Option<(i32, i32, &str, bool)> = None;
         // The clock has moved on since the hit, by a few ticks if several came at once.
-        for e in g.entities.values().filter(|e| e.owner == me && e.hit_at > 0 && tick <= e.hit_at + 5) {
+        for e in g.entities.values().filter(|e| e.owner == me && e.hit_at > 0 && tick <= e.hit_at + 5 && !g.hushed(e)) {
             let Some(d) = cat::def_of(e) else { continue };
             let building = own(&e);
             if (building && cat::earthwork(d)) || (!building && d["role"].is_null()) {
@@ -1202,6 +1267,7 @@ impl App {
             // The default for both is to end the game.
             rs.device.on_uncaptured_error(std::sync::Arc::new(|e: eframe::egui_wgpu::wgpu::Error| prefs::report("graphics error", &e.to_string())));
             rs.device.set_device_lost_callback(|why, text| prefs::report("graphics device lost", &format!("{why:?}: {text}")));
+            gauge::settle(rs);
             view3d::install(rs);
             true
         });
@@ -1558,6 +1624,10 @@ impl App {
                     let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
+                            // FL_DUEL_UPS=<side 0 upgrades>;<side 1 upgrades>: they have these from the start.
+                            for (side, ids) in std::env::var("FL_DUEL_UPS").unwrap_or_default().split(';').take(2).enumerate() {
+                                g.players[side].upgrades.extend(ids.split(',').filter(|s| !s.is_empty()).map(String::from));
+                            }
                             for (side, ids) in list.split(';').take(2).enumerate() {
                                 // FL_DUEL_CASH=1: enough money for a long list.
                                 if std::env::var_os("FL_DUEL_CASH").is_some() {
@@ -1659,7 +1729,7 @@ impl App {
                                         if let Some((i, j)) = found {
                                             let body = t.water_body(i, j);
                                             let (wx, wz) = t.cell_center(i, j);
-                                            let (p, q) = t.world_cell(wx + (k as i32 % 5 - 2) * 9000, wz + (k as i32 / 5) * 9000);
+                                            let (p, q) = t.world_cell(wx + (k as i32 % row - row / 2) * gap.max(9000), wz + (k as i32 / row) * gap.max(9000));
                                             if let Some((p, q)) = t.nearest_water(p, q, body, 30, 2) {
                                                 (x, z) = t.cell_center(p, q);
                                             }
@@ -1844,6 +1914,42 @@ impl App {
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0);
                         }
                     }
+                    // FL_SENSE=<x>,<z>[,<radar unit>] (with FL_PLAY): a patrol of yours looks out
+                    // from there at an enemy column, some of it too far to see.
+                    if let Ok(v) = std::env::var("FL_SENSE") {
+                        let mut it = v.split(',');
+                        let mut num = || it.next().and_then(|n| n.trim().parse::<f32>().ok()).unwrap_or(0.0) as i32 * 1000;
+                        let (x, z) = (num(), num());
+                        let radar = it.next().map(str::to_owned);
+                        let me = m.me;
+                        if let Source::Local(g) = &mut m.src {
+                            let foe = (0..g.players.len()).find(|p| g.players[*p].team != g.players[me].team).unwrap_or(me);
+                            let mut put = |g: &mut faultline_core::Game, who: usize, id: &str, dx: i32, dz: i32| {
+                                g.command(who, Command::SpawnCatalogUnit { unit_id: id.into(), x: x + dx * 1000, z: z + dz * 1000 }).ok().map(|_| *g.entities.keys().max().unwrap())
+                            };
+                            let ids: &[&str] = match g.players[me].faction.key() {
+                                "uk" => &["b_challenger", "b_ajax", "b_rifle", "b_rifle"],
+                                "russia" => &["r_t90m", "r_bmp3", "r_spetsnaz", "r_spetsnaz"],
+                                "meridian" => &["m_99a", "m_btr", "m_sniper", "m_sniper"],
+                                _ => &["c_abrams", "c_bradley", "c_ranger", "c_ranger"],
+                            };
+                            let mut sel: Vec<EntityId> = ids.iter().enumerate().filter_map(|(k, id)| put(g, me, id, k as i32 * 5 - 8, k as i32 % 2 * 3)).collect();
+                            sel.extend(radar.and_then(|r| put(g, me, &r, 0, 9)));
+                            let theirs: &[&str] = match g.players[foe].faction.key() {
+                                "ashfall" => &["a_technical", "a_t55", "a_militia", "a_militia", "a_rpg", "a_technical", "a_grad", "a_t55"],
+                                _ => &["r_btr", "r_t72", "r_motor", "r_motor", "r_kornet", "r_msta", "r_t72", "r_btr"],
+                            };
+                            for (k, id) in theirs.iter().enumerate() {
+                                let far = if k < 5 { -24 } else { -52 };
+                                if let Some(e) = put(g, foe, id, k as i32 % 5 * 6 - 12, far - k as i32 % 2 * 4) {
+                                    g.command(foe, Command::Move { ids: vec![e], x: x + 40_000, z: z + (far - 6) * 1000 }).ok();
+                                }
+                            }
+                            m.sel = sel;
+                            (m.cam.x, m.cam.z) = (x as f32 / 1000.0, z as f32 / 1000.0 - 18.0);
+                            m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(75.0);
+                        }
+                    }
                     // FL_COVERT=1 (with FL_PLAY): your recruiter wins over the civilian
                     // nearest your base, more recruiters and disguised soldiers stand by,
                     // all selected, camera on them (screenshots).
@@ -1943,6 +2049,9 @@ impl App {
                 st.kills, st.lost, st.earned, st.spent, st.hist.last(), app.career.progress()
             );
         }
+        if let Some(m) = &mut app.m {
+            flyover::force(m);
+        }
         app
     }
 
@@ -1976,6 +2085,14 @@ impl App {
         self.m = None;
         self.screen = back;
     }
+}
+
+/// What the status line says while the match runs `by` percent slower.
+fn slowed(by: u32) -> String {
+    if by < 10 {
+        return String::new();
+    }
+    "Running a little slower so that every computer keeps up.".into()
 }
 
 /// The numbered map start (0-based) player `i` begins at.
@@ -2056,6 +2173,23 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     game.set_fog(setup.fog && !demo);
     game.set_drops(setup.drops && !demo, setup.seed);
     game.set_strategic_points(setup.vp && !demo);
+    game.set_theater(setup.sky && !demo, setup.seed);
+    // FL_HOUR=<0..24> begins there, FL_SKY=sandstorm|blizzard|fog|rain[:<minutes>] brings one up at once.
+    if let Some(h) = std::env::var("FL_HOUR").ok().and_then(|v| v.split(':').next().and_then(|h| h.parse::<f32>().ok())) {
+        game.theater.begin_at((h * 1000.0) as u32);
+    }
+    if let Ok(v) = std::env::var("FL_SKY") {
+        use faultline_core::theater::{Front, Sky};
+        let (k, mins) = v.split_once(':').unwrap_or((&v, "60"));
+        let sky = match k {
+            "sandstorm" => Some(Sky::Sandstorm),
+            "blizzard" => Some(Sky::Blizzard),
+            "fog" => Some(Sky::Fog),
+            "rain" => Some(Sky::Rain),
+            _ => None,
+        };
+        game.theater.fronts = sky.map(|sky| Front { sky, from: 1, until: mins.parse::<u64>().unwrap_or(60) * 60 * u64::from(faultline_core::TICKS_PER_SECOND) }).into_iter().collect();
+    }
     let me = active.iter().position(|s| s.kind == menu::SlotKind::You);
     let seats: Vec<Seat> = active
         .iter()
@@ -2092,6 +2226,7 @@ impl Match {
             .find(|e| e.owner == me && e.kind == faultline_core::EntityKind::Building)
             .map_or((0.0, 0.0), |e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0));
         let map_id = setup.map.clone();
+        depot::expect(&g.players.iter().map(|p| p.faction.key()).collect::<Vec<_>>(), &map_id);
         let prev_credits = g.players.iter().map(|p| p.credits).collect();
         let mut m = Self {
             src,
@@ -2123,6 +2258,8 @@ impl Match {
             paused: false,
             speed: 1.0,
             acc: 0.0,
+            behind: 0.0,
+            ahead: Default::default(),
             last: Instant::now(),
             stepping: false,
             overlay: Overlay::None,
@@ -2157,6 +2294,10 @@ impl Match {
             save_name: String::new(),
             save_new: false,
             leaving: None,
+            intro: None,
+            opening: None,
+            opened: false,
+            landed: None,
         };
         m.auto_at = m.game().tick;
         if !m.spectate {
@@ -2199,6 +2340,16 @@ fn mission_box(ui: &mut egui::Ui, m: &Match) {
     });
 }
 
+/// The loading screen.
+fn deploying(ui: &egui::Ui, screen: egui::Rect) {
+    let p = ui.painter();
+    p.rect_filled(screen, 0.0, theme::hex(0x06090d));
+    theme::txt("Deploying…", theme::font(theme::W::Regular, 16.0), theme::DIM)
+        .spaced(0.3)
+        .upper()
+        .paint(p, screen.center(), egui::Align2::CENTER_CENTER);
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         hudshots::mouse(raw);
@@ -2208,7 +2359,14 @@ impl eframe::App for App {
         let _ = saves::flush();
         prefs::clean_exit();
     }
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(rs) = frame.wgpu_render_state() {
+            if self.m.is_none() {
+                gauge::relent();
+            }
+            gauge::settle(rs);
+            view3d::refit(rs);
+        }
         // A match without a picture is no use to anybody either.
         let blank = view3d::BLANK.load(std::sync::atomic::Ordering::Relaxed) > 30;
         if blank {
@@ -2280,40 +2438,59 @@ impl App {
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {
-            let p = ui.painter();
-            p.rect_filled(screen, 0.0, theme::hex(0x06090d));
-            theme::txt("Deploying…", theme::font(theme::W::Regular, 16.0), theme::DIM)
-                .spaced(0.3)
-                .upper()
-                .paint(p, screen.center(), egui::Align2::CENTER_CENTER);
+            deploying(ui, screen);
             if frames < 2 {
                 self.loading = Some((setup, frames + 1));
             } else if let Err(e) = self.launch(setup) {
                 self.setup.error = Some(e);
                 self.screen = Screen::Setup;
+            } else if let Some(m) = &mut self.m {
+                flyover::begin(m);
             }
             ctx.request_repaint();
             return;
         }
+        flyover::shots(&ctx, self);
         if self.screen == Screen::Match {
             if let Some(m) = &mut self.m {
+                flyover::input(&ctx, m);
                 strikes::dev::frame(&ctx, m);
                 tour::frame(&ctx, m);
-                m.step();
+                // A game of my own waits until there is something to see.
+                let waiting = view3d::waiting();
+                let loading = waiting || view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed);
+                if !loading || !matches!(m.src, Source::Local(_) | Source::Replay(_)) {
+                    m.step();
+                }
+                flyover::heed(m);
                 saves::tend(m, &self.career);
                 let t = Instant::now();
                 // The lobby covers the scene, which loads behind it.
                 let lobby = m.in_lobby();
-                if lobby && !m.lobby_settled() {
+                if waiting || lobby && !m.lobby_settled() {
                     ui.painter().rect_filled(screen, 0.0, theme::BG);
                 } else {
                     world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 }
                 meter::since(meter::Stage::Scene, t);
+                if loading && !lobby {
+                    deploying(ui, screen);
+                    ctx.request_repaint();
+                    return;
+                }
                 let t = Instant::now();
-                mission_box(ui, m);
-                if !tour::on() && !lobby {
-                    hud::draw(ui, m, &mut self.art);
+                let flying = m.intro.is_some() || m.waiting();
+                if m.intro.is_some() {
+                    flyover::draw(ui, m, &mut self.art, ctx.input(|i| i.stable_dt).min(0.05));
+                } else if flying {
+                    flyover::wait(ui, m, &mut self.art);
+                } else {
+                    let from = ctx.graphics_mut(|g| g.entry(ui.layer_id()).next_idx());
+                    mission_box(ui, m);
+                    if !tour::on() && !lobby {
+                        hud::draw(ui, m, &mut self.art);
+                    }
+                    flyover::rise(ui, m, &mut self.art, from);
                 }
                 meter::since(meter::Stage::Hud, t);
                 // A mission won is saved at once.
@@ -2326,7 +2503,7 @@ impl App {
                 if self.career.trk.as_ref().is_some_and(|t| lobby && t.me != m.me) {
                     self.career.trk = Some(career::Tracker::new(m.me));
                 }
-                if menu::lobby(ui, m, &mut self.lan, &mut self.art) {
+                if !flying && menu::lobby(ui, m, &mut self.lan, &mut self.art) {
                     self.quit_match();
                     ctx.request_repaint();
                     return;
@@ -2340,7 +2517,7 @@ impl App {
                     ui.painter().text(at + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, &m.perf.line, font.clone(), egui::Color32::BLACK);
                     ui.painter().text(at, egui::Align2::LEFT_BOTTOM, &m.perf.line, font, egui::Color32::from_rgb(230, 230, 200));
                 }
-                if !lobby {
+                if !lobby && !flying {
                     observe::draw(ui, m);
                 }
                 if m.ended.is_some() && m.replay_file.is_none() {
@@ -2425,9 +2602,12 @@ impl App {
                 self.demo = self.demo_job.take().and_then(|j| j.join().ok().flatten());
             }
         }
-        if let Some(d) = &mut self.demo {
+        if let Some(d) = self.demo.as_mut().filter(|_| !view3d::waiting()) {
             d.step();
             world::draw(ui, d, self.gpu_3d, &mut self.art, true);
+            if view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed) {
+                ui.painter().rect_filled(screen, 0.0, theme::BG);
+            }
         } else {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }

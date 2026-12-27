@@ -56,8 +56,8 @@ pub struct Sea {
     pub land: bool,
 }
 
-pub fn def_is_naval(d: &Value) -> bool {
-    tactics::has(&d["naval"])
+pub fn def_is_naval(d: &'static Value) -> bool {
+    tactics::has(d.look("naval"))
 }
 
 /// A ship or boat.
@@ -72,7 +72,7 @@ pub(super) fn may_hit(e: &Entity, t: &Entity) -> bool {
     if t.sea.board == e.id && t.sea.board_ticks > 0 {
         return false;
     }
-    !abilities::unit_def(e).is_some_and(|d| tactics::has(&d["w"]["sea"])) || is_naval(t)
+    !abilities::unit_def(e).is_some_and(|d| tactics::has(d.look("w").look("sea"))) || is_naval(t)
 }
 
 /// Damage multiplier (thousandths) of `e`'s main weapon against `t`.
@@ -192,7 +192,7 @@ pub(super) fn move_ship(e: &mut Entity, x: i32, z: i32, t: &TerrainMap) {
         return;
     }
     let req = t.world_cell(x, z);
-    if e.path_target != Some(req) {
+    if !still_leads(e.path_target, req, (scx, scz)) {
         // A fleet sent off at once finds its ways over a few ticks.
         if SEARCH_LEFT.get() <= 0 {
             return;
@@ -250,79 +250,80 @@ fn water_path(t: &TerrainMap, from: (i32, i32), to: (i32, i32), body: u16) -> Ve
     }) else {
         return Vec::new();
     };
-    let idx = |x: i32, z: i32| z as usize * n + x as usize;
+    let w = n + 2;
+    let idx = |x: i32, z: i32| (z as usize + 1) * w + x as usize + 1;
+    let coords = |i: usize| ((i % w) as i32 - 1, (i / w) as i32 - 1);
     let (si, gi) = (idx(scx, scz), idx(goal.0, goal.1));
-    let h = |x: i32, z: i32| path_heuristic((x, z), goal);
-    let mut cost = vec![u64::MAX; n * n];
-    let mut parent = vec![usize::MAX; n * n];
-    let mut open = BinaryHeap::new();
-    cost[si] = 0;
-    open.push(Reverse((h(scx, scz), si)));
-    let mut found = si == gi;
-    let mut expanded = 0;
-    while let Some(Reverse((_, cur))) = open.pop() {
-        if cur == gi {
-            found = true;
-            break;
-        }
-        expanded += 1;
-        if expanded > 60_000 {
-            break;
-        }
-        let (cx, cz) = ((cur % n) as i32, (cur / n) as i32);
-        for (dx, dz) in [
-            (1, 0),
-            (-1, 0),
-            (0, 1),
-            (0, -1),
-            (1, 1),
-            (-1, 1),
-            (1, -1),
-            (-1, -1),
-        ] {
-            let (nx, nz) = (cx + dx, cz + dz);
-            if t.water_body(nx, nz) != body {
+    let lanes = t.lanes();
+    let near = ways::around(w);
+    // A touch more than it is, or a long way looks at half the sea.
+    let to_go = |c: (i32, i32)| {
+        let h = path_heuristic(c, goal);
+        h + h / 8
+    };
+    let cells = PATH_SCRATCH.with(|scratch| {
+        let sc = &mut *scratch.borrow_mut();
+        let now = sc.begin(w * w);
+        let PathScratch { cells, sea: open, .. } = sc;
+        cells[si] = Visit { stamp: now, cost: 0, parent: u32::MAX };
+        // How far it could be in all, then the cell: ties go to the lower one.
+        let key = |f: u64, i: usize| Reverse(f << 32 | i as u64);
+        open.push(key(to_go((scx, scz)), si));
+        let mut found = si == gi;
+        let mut expanded = 0;
+        while let Some(Reverse(top)) = open.pop() {
+            let cur = (top & 0xffff_ffff) as usize;
+            if cur == gi {
+                found = true;
+                break;
+            }
+            expanded += 1;
+            if expanded > 60_000 {
+                break;
+            }
+            let (cx, cz) = coords(cur);
+            let cost = cells[cur].cost;
+            // Has been here before, and cheaper.
+            if u64::from(cost) + to_go((cx, cz)) < top >> 32 {
                 continue;
             }
-            if dx != 0
-                && dz != 0
-                && (!t.navigable_cell(cx + dx, cz) || !t.navigable_cell(cx, cz + dz))
-            {
-                continue;
-            }
-            let step = if dx != 0 && dz != 0 { 1414 } else { 1000 };
-            let shore = match t.shore_distance(nx, nz) {
-                0 | 1 => 1200,
-                2 => 350,
-                _ => 0,
-            };
-            let ni = idx(nx, nz);
-            let c = cost[cur] + step + shore;
-            if c < cost[ni] {
-                cost[ni] = c;
-                parent[ni] = cur;
-                open.push(Reverse((c + h(nx, nz), ni)));
+            let lane = lanes[cur];
+            for (k, &(dx, dz)) in crate::terrain::DIRS.iter().enumerate() {
+                if lane >> k & 1 == 0 {
+                    continue;
+                }
+                let ni = cur.wrapping_add_signed(near[k]);
+                let c = cost + if k < 4 { 1000 } else { 1414 } + [1200, 350, 0][usize::from(lanes[ni] >> 8).min(2)];
+                let seen = &mut cells[ni];
+                if seen.stamp != now || c < seen.cost {
+                    *seen = Visit { stamp: now, cost: c, parent: cur as u32 };
+                    open.push(key(u64::from(c) + to_go((cx + dx, cz + dz)), ni));
+                }
             }
         }
-    }
-    SEARCH_LEFT.set(SEARCH_LEFT.get() - expanded as i64 - 300);
-    if !found {
+        SEARCH_LEFT.set(SEARCH_LEFT.get() - expanded as i64 - 300);
+        let mut way = Vec::new();
+        if found {
+            let mut c = gi;
+            while c != si {
+                way.push(c);
+                c = cells[c].parent as usize;
+            }
+            way.push(si);
+            way.reverse();
+        }
+        way
+    });
+    if cells.is_empty() {
         return Vec::new();
     }
-    let mut cells = vec![gi];
-    let mut c = gi;
-    while c != si {
-        c = parent[c];
-        if c == usize::MAX {
-            return Vec::new();
-        }
-        cells.push(c);
-    }
-    cells.reverse();
     let pts: Vec<(i32, i32)> = cells
         .into_iter()
         .skip(1)
-        .map(|i| t.cell_center((i % n) as i32, (i / n) as i32))
+        .map(|i| {
+            let (x, z) = coords(i);
+            t.cell_center(x, z)
+        })
         .chain(std::iter::once(to))
         .collect();
     // String pulling: from each point jump to the farthest point in sight.
@@ -584,26 +585,27 @@ impl Game {
             let Some(d) = abilities::unit_def(e).filter(|d| def_is_naval(d)) else {
                 continue;
             };
-            let w = &d["w2"];
-            let Some(kind) = w["type"].as_str().and_then(DamageKind::from_catalog) else {
+            let w = d.look("w2");
+            let Some(kind) = w.look("type").as_str().and_then(DamageKind::from_catalog) else {
                 continue;
             };
             let range =
-                (w["range"].as_f64().unwrap_or(0.0) * 1000.0 * f64::from(e.spec.range_milli)
-                    / (d["w"]["range"].as_f64().unwrap_or(1.0) * 1000.0).max(1.0))
+                (w.look("range").as_f64().unwrap_or(0.0) * 1000.0 * f64::from(e.spec.range_milli)
+                    / (d.look("w").look("range").as_f64().unwrap_or(1.0) * 1000.0).max(1.0))
                     as i64;
-            let aa = tactics::has(&w["aa"]);
-            let ag = w["ag"].as_bool().unwrap_or(true);
+            let aa = tactics::has(w.look("aa"));
+            let ag = w.look("ag").as_bool().unwrap_or(true);
             let team = self.players[e.owner].team;
             let mut best: Option<(i64, EntityId)> = None;
             for t in self.entities.values() {
                 if t.hp <= 0
                     || t.inside.is_some()
                     || self.players[t.owner].team == team
+                    || distance_sq(e.x, e.z, t.x, t.z) > (range + i64::from(radius_of(t))).pow(2)
                     || !self.sees(team, t)
                     || (t.kind == EntityKind::Building
                         && abilities::unit_def(t)
-                            .is_some_and(|d| json_truthy(&d["obst"]) || json_truthy(&d["civ"])))
+                            .is_some_and(|d| json_truthy(d.look("obst")) || json_truthy(d.look("civ"))))
                     || damage_multiplier_milli(kind, t.spec.class) == 0
                     || !may_hit(e, t)
                 {
@@ -624,15 +626,15 @@ impl Game {
                 }
             }
             let Some((_, target)) = best else { continue };
-            let base = d["w"]["dmg"].as_f64().unwrap_or(0.0);
+            let base = d.look("w").look("dmg").as_f64().unwrap_or(0.0);
             let mods = if base > 0.0 {
                 f64::from(e.spec.damage) / base
             } else {
                 1.0
             };
             let dmg =
-                w["dmg"].as_f64().unwrap_or(0.0) * mods * field::rank_damage(e) as f64 / 1000.0;
-            let cd = (w["reload"].as_f64().unwrap_or(2.0) * tps as f64) as u64;
+                w.look("dmg").as_f64().unwrap_or(0.0) * mods * field::rank_damage(e) as f64 / 1000.0;
+            let cd = (w.look("reload").as_f64().unwrap_or(2.0) * tps as f64) as u64;
             shots.push((e.id, target, dmg.round() as i32, kind, cd));
         }
         for (by, target, dmg, kind, cd) in shots {
@@ -640,7 +642,7 @@ impl Game {
                 continue;
             };
             let ship = abilities::unit_def(e)
-                .and_then(|d| d["w2"]["ship"].as_f64())
+                .and_then(|d| d.look("w2").look("ship").as_f64())
                 .filter(|_| is_naval(t))
                 .unwrap_or(1.0);
             let (owner, from, to) = (e.owner, (e.x, e.z), (t.x, t.z));
@@ -1143,7 +1145,7 @@ impl Game {
         let isle = self
             .objectives
             .iter()
-            .filter(|o| a.on_foot.get(&o.id).is_some_and(|k| !k))
+            .filter(|o| o.kind.flagged() && a.on_foot.get(&o.id).is_some_and(|k| !k))
             .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
             .map(|o| (distance_sq(o.x, o.z, home_sea.0, home_sea.1), o.id))
             .min()
@@ -1153,7 +1155,7 @@ impl Game {
         let isles: Vec<(u32, i32, i32, bool)> = self
             .objectives
             .iter()
-            .filter(|o| a.on_foot.get(&o.id).is_some_and(|k| !k))
+            .filter(|o| o.kind.flagged() && a.on_foot.get(&o.id).is_some_and(|k| !k))
             .map(|o| (o.id, o.x, o.z, o.owner.is_none_or(|p| self.players[p].team != team)))
             .collect();
         let on_isle = |e: &Entity| isles.iter().find(|o| distance_sq(o.1, o.2, e.x, e.z) < 60_000i64.pow(2)).copied();

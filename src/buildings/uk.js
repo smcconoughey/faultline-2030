@@ -4,7 +4,7 @@ import {
   G, P, GL, LIT, WARM, lamp, CONC2, ASPH, YEL, RED, WHT, WOOD, OD, CRATE,
   rod, bar, rb, arc, shell, ac, vent, ladder, lattice, whip, dish, tank, genset, bagWall, bagRing, hesco, crewGunner, container, pallet, drum, tires, flag, light, sheet, xfmr,
 } from '../models_bld.js';
-import { WF, FLAT, rect, oct, hex, slope, mast, golf, wheelOf, camnet, wrail, park, basketOf } from './parts.js';
+import { WF, FLAT, rect, oct, hex, slope, mast, golf, wheelOf, camnet, wrail, park, basketOf, hung, shopfloor } from './parts.js';
 import { stand, sabre, lightgun, stormshadow } from './launchers.js';
 import { ukCommando } from './hillguns.js';
 import { t150 } from './airdrop.js';
@@ -142,8 +142,8 @@ function barracks(b) {
   });
   /* parade square with a dais, clipped edges */
   b.box(5.6, .05, 3.2, -.95, G + .025, 1.95, ASPH, { rough: .9 }); for (const s of [-1, 1]) { b.box(5.3, .02, .1, -.95, G + .06, 1.95 + s * 1.42, WHT, FLAT); b.box(.1, .02, 2.8, -.95 + s * 2.6, G + .06, 1.95, WHT, FLAT); } for (let i = 0; i < 3; i++) b.box(4.2, .02, .06, -.95, G + .06, 1.3 + i * .65, WHT, FLAT);
-  lawn(b, 1.5, 2.5, 2.95, 2.45); P(b, 2.75, 3.2, 0, () => flag(b, 5.2, 1.25)); P(b, 2.95, 1.75, 0, () => { b.box(1.1, .4, .8, 0, .2, 0, STN, { bevel: .03 }); b.box(1.2, .06, .9, 0, .42, 0, 't', { bevel: .02 }); wrail(b, [[-.5, .44, .35], [-.5, .44, -.35], [.5, .44, -.35], [.5, .44, .35]], .5); }); hedge(b, 3.0, -3.78, 1.95, HP, .5); bwall(b, 3.0, -2.2, 3.75, 0, .5); P(b, 1.2, 3.55, PI, () => sentry(b)); P(b, 3.75, .1, -2.2, () => light(b, 3.4)); P(b, -3.7, .1, 0, () => { b.box(.7, .1, .4, 0, .3, 0, WOOD); for (const s of [-1, 1]) b.box(.08, .3, .36, s * .3, .15, 0, 'm'); });
-  b.meta.h = 5.6;
+  lawn(b, 1.5, 2.5, 2.95, 2.45); P(b, 2.75, 3.2, 0, () => flag(b, 5.2, 1.25, 1)); P(b, 2.95, 1.75, 0, () => { b.box(1.1, .4, .8, 0, .2, 0, STN, { bevel: .03 }); b.box(1.2, .06, .9, 0, .42, 0, 't', { bevel: .02 }); wrail(b, [[-.5, .44, .35], [-.5, .44, -.35], [.5, .44, -.35], [.5, .44, .35]], .5); }); hedge(b, 3.0, -3.78, 1.95, HP, .5); bwall(b, 3.0, -2.2, 3.75, 0, .5); P(b, 1.2, 3.55, PI, () => sentry(b)); P(b, 3.75, .1, -2.2, () => light(b, 3.4)); P(b, -3.7, .1, 0, () => { b.box(.7, .1, .4, 0, .3, 0, WOOD); for (const s of [-1, 1]) b.box(.08, .3, .36, s * .3, .15, 0, 'm'); });
+  b.meta.hoist = [2.75, 3.2, 5.2]; b.meta.h = 5.6;
 }
 
 function factory(b) {
@@ -160,7 +160,7 @@ function factory(b) {
       b.box(.3, .42, .16, 0, dh + ah + .16, .06, STN, { bevel: .03 }); for (const s of [-1, 1]) b.box(w / 2 - dw / 2 - .28, .16, .1, s * (w / 4 + dw / 4 + .14), 2.5, .03, STN, FLAT);
       b.cyl(.5, .1, 0, he + .55, .02, STN, { rx: HP, seg: 18 }); b.cyl(.38, .06, 0, he + .55, .06, LIT, { rx: HP, seg: 18 }); for (const r of [0, HP]) b.box(.74, .05, .04, 0, he + .55, .09, WF, { rz: r, bevel: 0 });
       const leaf = (x, ry, col) => b.at(x, 0, .16, ry, () => { b.box(.76, dh + .1, .07, 0, dh / 2 + .05, 0, col, { bevel: 0, metal: .1 }); b.box(.56, .5, .03, 0, dh * .74, .03, LIT); for (const y of [.35, 1.25]) b.box(.7, .08, .03, 0, y, .045, WF, FLAT); b.box(.05, .5, .04, 0, dh * .74, .04, WF, FLAT); });
-      if (i) for (let k = 0; k < 4; k++) leaf((k - 1.5) * .76, k % 2 ? .12 : -.12, k === 0 || k === 3 ? DGN : DGN); else { for (const s of [-1, 1]) { leaf(s * (dw / 2 + .08), s * 1.35, DGN); leaf(s * (dw / 2 + .3), s * 1.75, DGN); } b.box(dw - .3, .1, .05, 0, dh - .1, .1, lamp(0xffe6b0)); park(b, 'b_challenger', .56, 0, .06, -.75, 0, { only: ['body'], min: .4 }); b.cyl(.52, .05, 0, .8, -.68, 'k', { seg: 20 }); }
+      shopfloor(b, dw - .16, dh, .128, i ? 1 : -1); if (i) for (const s of [-1, 1]) hung(b, s < 0 ? 'foldL' : 'foldR', s * dw / 2, 0, .16, () => { for (const k of s < 0 ? [0, 1] : [2, 3]) leaf((k - 1.5) * .76, k % 2 ? .12 : -.12, DGN); }); else { for (const s of [-1, 1]) { leaf(s * (dw / 2 + .08), s * 1.35, DGN); leaf(s * (dw / 2 + .3), s * 1.75, DGN); } b.box(dw - .3, .1, .05, 0, dh - .1, .1, lamp(0xffe6b0)); park(b, 'b_challenger', .56, 0, .06, -.75, 0, { only: ['body'], min: .4 }); b.cyl(.52, .05, 0, .8, -.68, 'k', { seg: 20 }); }
     });
   }));
   /* owner's colour across both roofs */
@@ -176,7 +176,7 @@ function factory(b) {
   });
   P(b, -1.9, 4.1, 0, () => { for (let i = 0; i < 4; i++) b.cyl(.17, .5, (i % 2) * .4, .25, (i >> 1) * .4, 'k', { seg: 8 }); }); P(b, -4.9, 4.2, 0, () => tires(b, 4, .4)); P(b, -4.0, 4.5, .3, () => pallet(b, 0x6b7a4a, .7)); P(b, -5.2, 5.4, 0, () => { drum(b, 0, 0, 0x4c5d33); drum(b, .64, 0, RED); });
   for (let i = 0; i < 3; i++) b.box(.1, .02, 3.6, -5.2 + i * 2.6, G + .06, 3.7, WHT, FLAT); P(b, -5.7, 1.9, 2.4, () => light(b, 4.6, 3)); P(b, 5.7, 5.7, -2.5, () => light(b, 4.4, 3));
-  b.meta.h = 6.4;
+  b.meta.works = { door: [1.15, .1, 1.45, 3.0, 2.5], vents: [[-3.4, 6.1, -4.2], [1.15, 6.1, -3.6]] }; b.meta.h = 6.4;
 }
 
 /* ---------- power station ---------- */
