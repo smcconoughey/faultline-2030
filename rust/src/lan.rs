@@ -562,6 +562,8 @@ pub struct MatchRules {
     pub fog: bool,
     pub drops: bool,
     pub vp: bool,
+    /// Final offensive ([`Game::set_final_offensive`]).
+    pub finale: bool,
 }
 
 impl Default for MatchRules {
@@ -570,13 +572,14 @@ impl Default for MatchRules {
             fog: true,
             drops: false,
             vp: false,
+            finale: false,
         }
     }
 }
 
 impl MatchRules {
     fn json(&self) -> Value {
-        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp})
+        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp,"finale":self.finale})
     }
     fn parse(v: &Value) -> Self {
         let d = Self::default();
@@ -584,6 +587,7 @@ impl MatchRules {
             fog: v["fog"].as_bool().unwrap_or(d.fog),
             drops: v["drops"].as_bool().unwrap_or(d.drops),
             vp: v["vp"].as_bool().unwrap_or(d.vp),
+            finale: v["finale"].as_bool().unwrap_or(d.finale),
         }
     }
     /// Apply to a freshly made game.
@@ -591,6 +595,7 @@ impl MatchRules {
         game.set_fog(self.fog);
         game.set_drops(self.drops, seed);
         game.set_strategic_points(self.vp);
+        game.set_final_offensive(self.finale);
     }
 }
 

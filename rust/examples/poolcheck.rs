@@ -80,7 +80,7 @@ fn main() {
                 )
                 .unwrap();
                 g.set_drops(true, seed);
-                g.set_strategic_points(true);
+                g.set_strategic_points(true); g.set_final_offensive(true);
                 let mut rec = Recorder::start(&g, false);
                 rec.ai(0, &[(0, 0, level), (1, 0, level)]);
                 while !g.over && g.tick < 30 * 60 * 40 {

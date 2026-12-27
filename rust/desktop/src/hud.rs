@@ -416,6 +416,17 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg_every(30, &format!("Your army is too large for its supply. {cost}. Build another {depot}."), MsgKind::Warn, &format!("strain{band}"));
             }
         }
+        GameEvent::FinalOffensive { pct } => {
+            let now = Instant::now();
+            match pct {
+                0 => m.msg("Final offensive in one minute. From then on every building takes more damage and base defenses fire more slowly, more so with each minute.", MsgKind::Warn, None),
+                p if i64::from(p) == faultline_core::FINALE_START => {
+                    m.hud.anns.push(("Final offensive".into(), "Buildings no longer hold as they did".into(), "multi", now));
+                    m.msg(&format!("The final offensive has begun. Buildings take {pct}% more damage and base defenses fire more slowly, more so with each minute. Yours too."), MsgKind::Warn, None);
+                }
+                _ => m.msg(&format!("Final offensive: buildings now take {pct}% more damage."), MsgKind::Warn, None),
+            }
+        }
         GameEvent::StrategicPoints { team, pct } => {
             let left = m.game().points_eta(team).map_or(String::new(), |s| format!(", about {} left at this rate", theme::clock(s as f64)));
             if team == m.team() && !spec {
@@ -1220,6 +1231,27 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
     rx = fr.left() - 16.0;
     let ck = txt(&theme::clock(m.seconds()), font(W::Regular, 14.0), if rig.is_some() { theme::tx() } else { dim }).paint(p, pos2(rx, cy), Align2::RIGHT_CENTER);
     let mut limit = ck.left() - 24.0;
+    // The final offensive: how much more buildings take by now.
+    let mut edge = ck.left() - 18.0;
+    let extra = m.game().final_offensive();
+    if extra > 0 {
+        let t = txt(&format!("Damage to buildings +{extra}%"), font(W::Semi, 11.0), theme::sig(0xf0a040)).paint(p, pos2(edge, cy), Align2::RIGHT_CENTER);
+        let at = Rect::from_min_max(pos2(t.left() - 4.0, r.top()), pos2(t.right() + 4.0, r.bottom() - 4.0));
+        m.hud.panels.push(at);
+        if ui.interact(at, ui.scope_id().with("finale"), Sense::click()).hovered() {
+            *tip = Some((
+                at,
+                Tip {
+                    title: "Final offensive".into(),
+                    cls: format!("Buildings take {extra}% more damage"),
+                    desc: "Late in a match every building, yours and theirs, takes more damage from the enemy and base defenses fire more slowly, more so with each minute. Finish the war before your own base gives way.".into(),
+                    ..Default::default()
+                },
+            ));
+        }
+        limit = t.left() - 24.0;
+        edge = t.left() - 18.0;
+    }
     // Strategic points meter: our bar above, the strongest enemy's below.
     let g = m.src.game();
     if g.vp.on {
@@ -1231,7 +1263,7 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
         let goal = g.vp.goal.max(1) as f32;
         let pct = |v: i64| (v as f32 / goal * 100.0).clamp(0.0, 100.0);
         let (ours, theirs) = (theme::sig(0x4ade80), theme::sig(0xf05545));
-        let tt = txt(&format!("{:.0}%", pct(foe)), font(W::Semi, 11.0), theirs).paint(p, pos2(ck.left() - 18.0, cy), Align2::RIGHT_CENTER);
+        let tt = txt(&format!("{:.0}%", pct(foe)), font(W::Semi, 11.0), theirs).paint(p, pos2(edge, cy), Align2::RIGHT_CENTER);
         let bar = Rect::from_min_size(pos2(tt.left() - 6.0 - 96.0, cy - 6.0), Vec2::new(96.0, 12.0));
         p.rect_filled(bar, 0.0, hex(0x05080b));
         theme::ring(p, bar, 0.0, 1.0, theme::line());

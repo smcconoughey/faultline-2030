@@ -922,7 +922,7 @@ impl Game {
                 }
                 let edge = 1000 - i64::from(falloff) * dd.max(0) / i64::from(r);
                 let armor = i64::from(damage_multiplier_milli(kind, t.spec.class));
-                Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000 * self.in_pit(t) / 1000) as i32))
+                Some((t.id, self.finale_damage(t, (i64::from(dmg) * armor / 1000 * edge / 1000 * self.in_pit(t) / 1000) as i32)))
             })
             .collect();
         let tick = self.tick;

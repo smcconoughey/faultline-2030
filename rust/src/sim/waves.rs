@@ -105,6 +105,7 @@ impl Game {
     /// lightly covered. An early attack goes for what stands at the edge of a
     /// base, not for its heart at `core`; one that is to `finish` somebody goes
     /// for what keeps them in the match.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn bot_objective(
         &self,
         team: u8,
@@ -113,6 +114,7 @@ impl Game {
         from: (f64, f64),
         core: Option<P>,
         finish: bool,
+        shunned: &BTreeMap<EntityId, f64>,
     ) -> Option<(f64, f64, EntityId)> {
         let guns = self.scouted_guns(team, enemies);
         let lives = |e: &Entity, role: &str| self.force(e.owner)["trains"].get(role).is_some();
@@ -122,6 +124,8 @@ impl Game {
                 e.kind == EntityKind::Building
                     && enemies.contains(&e.owner)
                     && only.is_none_or(|q| e.owner == q)
+                    && !shunned.contains_key(&e.id)
+                    && !self.hidden(team, e)
             })
             .filter_map(|e| {
                 let role = abilities::unit_def(e)?["role"].as_str()?;

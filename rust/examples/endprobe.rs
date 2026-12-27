@@ -43,7 +43,7 @@ fn main() {
         let fs = Faction::PLAYABLE;
         let players: Vec<PlayerConfig> = (0..size).map(|i| PlayerConfig { faction: fs[(seed as usize * 7 + i * 5) % fs.len()], team: (i % 2) as u8 + 1, starting_credits: 6000 }).collect();
         let Ok(mut g) = Game::new_on_map(Config { seed, half_extent_milli: 1, players: players.clone() }, &map) else { println!("{map} {seed}: setup failed"); continue };
-        g.set_fog(true); g.set_strategic_points(true);
+        g.set_fog(true); g.set_strategic_points(true); g.set_final_offensive(true);
         let mut log = Vec::new();
         while !g.over && g.tick < 30 * 60 * 45 {
             for i in 0..size { g.ai_step(i, 2).unwrap(); }

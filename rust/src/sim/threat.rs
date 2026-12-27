@@ -147,6 +147,12 @@ fn bound(e: &Seen, p: P) -> bool {
 }
 
 impl Game {
+    /// What a gun nest counts for, for each of what it cost. Less and less once
+    /// the final offensive is on.
+    fn dug_in(&self) -> f64 {
+        DUG_IN / (1.0 + self.final_offensive() as f64 / 100.0)
+    }
+
     /// Keep count of who is under attack and who is somebody's target: bots
     /// see to it that nobody, person or bot, is left alone for long, or has
     /// everybody on him.
@@ -296,11 +302,13 @@ impl Game {
     /// theirs about, not too far round, and not the headquarters. With a small
     /// group a truck will do or a pump, and only where `most` is too much for
     /// whoever stands there.
-    pub(super) fn soft_spot(&self, foe: usize, from: P, most: Option<f64>) -> Option<EntityId> {
-        let armed: Vec<(P, f64)> = self.entities.values().filter(|e| e.owner == foe && e.spec.damage > 0 && e.construction.is_none()).map(|e| (at(e), force(e) * if e.kind == EntityKind::Building { DUG_IN } else { 1.0 })).collect();
+    pub(super) fn soft_spot(&self, team: u8, foe: usize, from: P, most: Option<f64>) -> Option<EntityId> {
+        let dug = self.dug_in();
+        let armed: Vec<(P, f64)> = self.entities.values().filter(|e| e.owner == foe && e.spec.damage > 0 && e.construction.is_none()).map(|e| (at(e), force(e) * if e.kind == EntityKind::Building { dug } else { 1.0 })).collect();
         self.entities
             .values()
             .filter(|e| e.owner == foe && (e.kind == EntityKind::Building && e.spec.damage <= 0 && e.spec.cost >= 300 && !civ::is_civ(e) || most.is_some() && truck(e) && !self.trucks_safe(foe)))
+            .filter(|e| !self.hidden(team, e))
             .filter(|e| abilities::unit_def(e).is_some_and(|d| d["role"] != "hq" && (most.is_some() || d["role"] != "derrick")))
             .map(|e| (e, armed.iter().filter(|a| gap(a.0, at(e)) < 32.0).map(|a| a.1).sum::<f64>()))
             .filter(|(_, there)| most.is_none_or(|m| *there < m * 0.8))
@@ -509,7 +517,7 @@ impl Game {
             let share = (f64::from(self.players[q].hunted) / hunted.max(30.0) - 1.0).clamp(-0.6, 1.0);
             score -= share * if ahead > LED || last { 0.5 } else { 1.8 };
             // Nobody storms a fortress alone, and an open door invites.
-            let odds = strike / (r.army * 0.7 + r.guns * DUG_IN).max(1.0);
+            let odds = strike / (r.army * 0.7 + r.guns * self.dug_in()).max(1.0);
             score += keen * ((odds - 1.3).clamp(0.0, 0.8) * 0.5 - (0.9 - odds).clamp(0.0, 0.9));
             for &(ally, foe, there) in &others {
                 if foe == q {
@@ -561,7 +569,7 @@ impl Game {
         // Part of their army is somewhere else, and more so if they are at war,
         // most of all with an attack on right now.
         let busy: f64 = self.bots.values().filter(|b| b.foe == Some(foe)).map(|b| if b.target.is_some() { 0.2 } else { 0.1 }).sum();
-        army * (0.8 - busy).max(0.35) + guns * DUG_IN
+        army * (0.8 - busy).max(0.35) + guns * self.dug_in()
     }
 
     /// What fights near these units, ours (the side's) and theirs, as far as it
@@ -570,11 +578,12 @@ impl Game {
         let step = group.len().div_ceil(8).max(1);
         let spots: Vec<P> = group.iter().step_by(step).map(|e| (e.x, e.z)).collect();
         let (mut ours, mut theirs) = (0.0, 0.0);
+        let dug = self.dug_in();
         for e in self.entities.values() {
             if e.spec.damage <= 0 || e.inside.is_some() || e.construction.is_some() || civ::is_civ(e) || !spots.iter().any(|p| gap(*p, at(e)) < 34.0) {
                 continue;
             }
-            let k = if e.kind == EntityKind::Building { DUG_IN } else { 1.0 };
+            let k = if e.kind == EntityKind::Building { dug } else { 1.0 };
             if self.players[e.owner].team == team {
                 ours += force(e) * k;
             } else if self.sees(team, e) {
