@@ -126,6 +126,7 @@ fn main() {
         let mut kinds: Vec<BTreeMap<String, Kind>> = vec![BTreeMap::new(); n];
         let (mut now, mut income, mut spent) = (vec![5000i64; n], vec![0i64; n], vec![0i64; n]);
         // By minute: cash in hand, army and what came in.
+        let mut srcs: Vec<Vec<[i32; 2]>> = vec![Vec::new(); n];
         let mut rows: Vec<Vec<[i64; 3]>> = vec![Vec::new(); n];
         let mut last_in = vec![0i64; n];
         // Every half minute from 12:30: points held, points on the map, per mille of a win.
@@ -229,6 +230,7 @@ fn main() {
             }
             if g.tick % 1800 == 0 {
                 for i in 0..n {
+                    srcs[i].push([g.sources(i), g.players[i].stock]);
                     let army: f64 = g.entities.values().filter(|e| e.owner == i && e.kind == EntityKind::Unit && e.spec.damage > 0).filter_map(|e| def(e)?["cost"].as_f64()).sum();
                     rows[i].push([now[i], army as i64, income[i] - last_in[i]]);
                     last_in[i] = income[i];
@@ -252,7 +254,7 @@ fn main() {
                     "map": p[0], "seed": seed, "seat": i, "gen": seats[i].1, "f": seats[i].0.key(), "level": seats[i].2,
                     "vs": (0..n).filter(|&q| seats[q].3 != seats[i].3).map(|q| seats[q].1.clone()).collect::<Vec<_>>(),
                     "mins": g.tick as f64 / 1800.0, "over": g.over, "share": share, "income": income[i], "spent": spent[i],
-                    "rows": rows[i], "points": points[i], "works": works[i], "kinds": k, "gifts": poor[i], "downed": downed[i],
+                    "rows": rows[i], "points": points[i], "works": works[i], "kinds": k, "gifts": poor[i], "downed": downed[i], "stock": g.players[i].stock, "ups": g.players[i].upgrades.iter().cloned().collect::<Vec<_>>(), "src": srcs[i],
                 })
             );
         }

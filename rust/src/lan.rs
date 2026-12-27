@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 21;
+pub const LAN_PROTOCOL: u32 = 22;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -4022,6 +4022,7 @@ fn command_value(c: &Command) -> Value {
         Command::MarkPower { power_id } => json!({"k":"pmark","id":power_id}),
         Command::Choose { id } => json!({"k":"choose","id":id}),
         Command::BuyLogistics => json!({"k":"buy-logi"}),
+        Command::SellMaterial { n } => json!({"k":"sell-material","n":n}),
         Command::Mission { ids, doc, x, z } => json!({"k":"mission","ids":ids,"doc":doc,"x":x,"z":z}),
         Command::Aim { ids, x, z, fx, fz, width, attack } => {
             json!({"k":"aim","ids":ids,"x":x,"z":z,"fx":fx,"fz":fz,"w":width,"a":attack})
@@ -4174,6 +4175,7 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             repair: v["repair"].as_bool()?,
         },
         "buy-logi" => Command::BuyLogistics,
+        "sell-material" => Command::SellMaterial { n: i32::try_from(v["n"].as_i64()?).ok()? },
         "aim" => Command::Aim {
             ids: ids()??,
             x: x()?,

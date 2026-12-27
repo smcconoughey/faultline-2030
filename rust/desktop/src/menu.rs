@@ -705,6 +705,8 @@ fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultl
             ObjectiveKind::Bunker => &l.bunkers,
             ObjectiveKind::Bank => &l.banks,
             ObjectiveKind::Lockhouse => &l.lockhouses,
+            ObjectiveKind::Mine => &l.mines,
+            ObjectiveKind::Fab => &l.fabs,
         };
         (k, pts)
     })

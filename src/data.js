@@ -409,6 +409,16 @@ near('r_robot', 'r_tank', 'factory', 1.6, 'Robot Tank', 'Crewless breacher', 'A 
 near('m_escort', 'm_tank', 'factory', 1.2, 'Escort Track', 'Tank escort', 'Type 100 support vehicle. Shoots down a missile or drone every 8 s, whether aimed at itself or at one of your vehicles within 12. Its 30 mm gun deals with infantry and drones. When it stands still a quadcopter goes up, and it sees 46 far. Finds hidden units.', { aps: 8, guard: 12, quad: 46, det: 18, escort: 5, hp: 780, speed: 9, cost: 1200, time: 15, armor: 'heavy', r: 1.9, mk: 'ifv', mo: { type: 'zcz100' }, tags: ['veh', 'ifv', 'line'], w: W('autocannon', 26, 21, .3, { aa: true, proj: 'tracer', vsInf: 1.7 }) });
 near('k_k155', 'k_arty', 'factory', 2.2, '155 mm Howitzer', 'Shoot-and-move howitzer', 'The new tracked 155 mm gun with extended-range shells. After every shot it rolls to a new position by itself while it reloads, so the reply lands where it stood. Faster than the Koksan and quicker to reload, with less reach.', { link: 1, shift: 9, hp: 400, speed: 9.5, cost: 1350, time: 16, r: 1.9, mk: 'spg', mo: { type: 'juche155' }, tags: ['veh', 'arty'], w: W('arty', 150, 54, 5.5, { splash: 5, minRange: 13, proj: 'arc' }) });
 
+/* What the second resource of a map buys, in every nation's factory there and nowhere else (rust/src/sim/materials.rs):
+   star metal in Starfall Basin, chips on Iron Circuit. `mat` is which, `ore` how much of it on top of the money. */
+const strange = (key, aw, name, cls, desc, o) => {
+  for (const f in F) { const id = F[f].builder[0] + '_' + key; u(id, f, name, cls, desc, { ...o, mo: { type: key } }); F[f].trains.factory.push(id); F[f].armyW[id] = aw; }
+};
+strange('rail', 1.6, 'Railgun', 'Electromagnetic gun', 'A ten-metre barrel on a heavy truck, charged from a trailer full of capacitors. Its slug goes through everything in a line, however many stand there. Needs someone else\'s eyes at full range, and any tank that gets close kills it.', { mat: 'metal', ore: 15, hp: 360, speed: 8.5, cost: 1800, time: 21, r: 2.3, mk: 'spg', tags: ['veh', 'at'], w: W('cannon', 260, 46, 6.5, { proj: 'slug', pierce: 1, minRange: 8, bldBonus: 1.2 }) });
+strange('embt', 1.8, 'EMBT 140', 'Breakthrough tank', 'A 140 mm gun that outranges every other tank, behind star-metal armor. Active protection stops one missile or drone every 8 s. Lead with it.', { mat: 'metal', ore: 12, front: 1, aps: 8, hp: 1500, speed: 9, cost: 1700, time: 20, armor: 'heavy', r: 2.2, mk: 'tank', tags: ['veh', 'tank'], w: W('cannon', 200, 27, 2.8, { proj: 'shell', splash: 1.5 }) });
+strange('typex', 1.6, 'Type-X', 'Robot fighting vehicles', 'Three fast robots with autocannons for one price. Nobody inside, so they take nothing from your supply chain. Thin skin: keep them moving.', { mat: 'chips', ore: 12, lot: 3, nosup: 1, hp: 340, speed: 13, cost: 450, time: 18, r: 1.5, mk: 'ifv', tags: ['veh', 'ifv'], w: W('autocannon', 17, 21, .3, { aa: true, proj: 'tracer', heavy: 1 }) });
+strange('otto', 1.6, 'Ottokar', 'Missile tank destroyer', 'Six Brimstones in one salvo, and each finds a target of its own. They never miss. Then a long reload, so shoot and pull back.', { mat: 'chips', ore: 12, split: 1, excal: 1, hp: 420, speed: 11, cost: 1500, time: 17, r: 1.9, mk: 'spg', tags: ['veh', 'at'], w: W('missile', 105, 36, 13, { proj: 'rocket', burst: 6, burstGap: .3, splash: 1.2, minRange: 8 }) });
+
 /* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
 const OWN = {
   c_air: ['c_f47', 'c_f35', 'c_cca'], c_armor: ['c_m1e3', 'c_guardian'], c_ops: ['c_delta', 'c_seal', 'c_littlebird', 'c_gunship', 'c_valor'],
@@ -670,6 +680,8 @@ hold('hospital', 'Alpine Hospital', 'Heals its holder\'s infantry within 45 by 2
 hold('armsworks', 'Tank Works', 'Rolls out a battle tank for its holder every two and a half minutes, free of charge.', 6, 6, 6000, 0, 10, 24);
 hold('bunker', 'Command Bunker', 'The powers of its holder\'s general recharge half again as fast.', 5, 4.5, 6000, 0, 8, 24);
 hold('bank', 'Gold Reserve', 'Pays $150 every 2 seconds, more than any other site.', 5, 4.5, 5000, 150, 10, 24);
+hold('mine', 'Star-Metal Mine', 'Brings everyone on its side 10 star metal a minute. It buys Railguns, EMBT 140s and better rounds and armor for your tanks. Or sell it for $30 each, here or at your headquarters.', 6, 6.2, 5000, 0, 10, 26);
+hold('fab', 'Chip Plant', 'Brings everyone on its side 10 chips a minute. They buy Type-X robots, Ottokars and smarter guns. Or sell them for $30 each, here or at your headquarters.', 6, 6.2, 5000, 0, 10, 26);
 hold('lockhouse', 'Lock House', 'Collects the toll of one side of the locks. A team that holds the houses on both banks shuts the locks to enemy ships.', 5, 4.5, 5000, 75, 8, 46);
 
 /* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.
@@ -866,6 +878,14 @@ export const UPG = {
     up('u_k_extract', 'depot', 'Chollima Drive', 1500, 35, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
   ],
 };
+
+/* and what it improves */
+for (const f in UPG) if (F[f]) for (const [key, name, mat, desc, tags, o] of [
+  ['rods', 'Star-Metal Rods', 'metal', 'Tanks deal 15% more damage.', ['tank'], { dmg: 1.15 }],
+  ['starplate', 'Star-Metal Plates', 'metal', 'Tanks and IFVs gain 15% health.', ['tank', 'ifv'], { hp: 1.15 }],
+  ['smartfuze', 'Smart Fuzes', 'chips', 'Artillery fires 10% farther and hits 10% harder.', ['arty'], { range: 1.1, dmg: 1.1 }],
+  ['aim', 'Fire Computers', 'chips', 'Ground vehicles see 15% farther and shoot 10% farther.', ['veh'], { range: 1.1, sight: 1.15 }],
+]) UPG[f].push(up(`u_${F[f].builder[0]}_${key}`, 'factory', name, 1500, 40, desc, tags, { ...o, mat, ore: 25 }));
 export const UPGS = {}; for (const f in UPG) for (const u of UPG[f]) { u.f = f; UPGS[u.id] = u; }
 
 /* Field kits for Coalition vehicles. One per vehicle. */

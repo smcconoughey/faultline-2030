@@ -143,7 +143,7 @@ impl Game {
 
     /// Whether `owner`'s force has a use for upgrade `u` at all.
     pub fn upgrade_open(&self, owner: usize, u: &serde_json::Value) -> bool {
-        if u["id"].as_str().is_some_and(|id| self.left_alone(owner, id)) {
+        if !self.found_here(u) || u["id"].as_str().is_some_and(|id| self.left_alone(owner, id)) {
             return false;
         }
         let f = self.force(owner);

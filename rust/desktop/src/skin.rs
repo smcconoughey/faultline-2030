@@ -724,6 +724,9 @@ impl Skin {
                 strike(r);
                 under.y = r.bottom() + 1.0;
             }
+            if let Some(o) = b.ore {
+                under.y = crate::hud::ore_tag(p, under, o).bottom() + 1.0;
+            }
             // How many come for that price.
             if let (Some(n), crate::hud::Act::Train(..)) = (&b.sub, &b.act) {
                 self.tag(p, under, true, &txt(n, font(W::Heavy, 13.0), Color32::WHITE));

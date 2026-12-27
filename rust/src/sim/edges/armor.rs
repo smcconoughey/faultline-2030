@@ -250,7 +250,12 @@ impl Game {
 
 /* ---- Twin Line ---- */
 
-/// How many of `def` one order gives under this general.
+/// How many of `def` anybody gets for one order.
+pub(crate) fn lot(def: &Value) -> u32 {
+    def["lot"].as_u64().unwrap_or(1) as u32
+}
+
+/// How many times that under this general.
 pub(crate) fn batch(general: &str, def: &Value) -> u32 {
     let edge = crate::data::GameCatalog::embedded().general(general).map_or(&Value::Null, |g| &g["edge"]);
     let twin = edge["id"] == "twin" && edge["tag"].as_str().is_some_and(|t| ai::tagged(def, t));
@@ -260,7 +265,8 @@ pub(crate) fn batch(general: &str, def: &Value) -> u32 {
 impl Game {
     /// How many `owner` gets for one order of `def`.
     pub fn twins(&self, owner: usize, def: &Value) -> u32 {
-        if self.lean(owner) { batch(&self.players[owner].general, def) } else { 1 }
+        let general = if self.lean(owner) { self.players[owner].general.as_str() } else { "" };
+        batch(general, def) * lot(def)
     }
 
     /// `id` has just rolled out of `building`: the others of its order beside

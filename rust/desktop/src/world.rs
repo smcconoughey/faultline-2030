@@ -410,7 +410,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let r = match o.kind {
                     // Round, and set straight into the soil.
                     ObjectiveKind::HeavyGun => continue,
-                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks => 6.0,
+                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Mine | ObjectiveKind::Fab => 6.0,
                     ObjectiveKind::Derrick => 2.4,
                     _ => 4.0,
                 };
@@ -1038,6 +1038,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 if cabin.is_some() && kind == faultline_core::DamageKind::Bullet {
                     let on = g.entities.get(&by).and_then(|u| u.inside).map_or(Vec3::ZERO, |c| m.world.crews.speed(c));
                     m.world.fx.door(shot, on);
+                    continue;
+                }
+                if g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(&d["w"], "proj") == "slug") {
+                    m.world.fx.slug(shot);
                     continue;
                 }
                 m.world.fx.arms(shot, g.entities.get(&by).and_then(|e| e.catalog_id.as_deref()).unwrap_or(""), arms);

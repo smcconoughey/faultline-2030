@@ -125,7 +125,7 @@ export const MAPS = [
   },
   {
     id: 'circuit', name: 'Iron Circuit', players: 8, N: 256, biome: 'temperate', sym: 8, seed: 71,
-    desc: 'Eight bases on a ring road around an industrial city. Lakes and ridges fence every neighbour.',
+    desc: 'Eight bases on a ring road around a city that lives on microchips. The biggest plant stands in the middle, four more between pairs of neighbours. Chips buy robots and smart missiles found on no other map.',
     sector: {
       starts: [[0, -206]],
       mesas: [[78, -188, 9, 22, 9], [36, -104, 9, 12, 7]],
@@ -137,7 +137,7 @@ export const MAPS = [
       derricks: [[40, -164], [-18, -100]],
       marks: [[36, -104, 0, 'cooler']],
     },
-    center: { towns: [[0, 0, 46, 26]], derricks: [[0, 0]] },
+    center: { towns: [[0, 0, 46, 26]], fabs: [[0, 0], [28, -68], [68, 28], [-28, 68], [-68, -28]] },
   },
   {
     id: 'serpent', name: 'Serpent Pass', players: 2, N: 192, biome: 'desert', sym: 2, seed: 103,
@@ -329,7 +329,7 @@ MAPS.push(SF, PANAMA);
 const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]], 17], meteor: [[[7, 6, 0]], 14], ship: [[[50, 10, 0]], 5],
   dish: [[[6, 6, 0]], 10], headframe: [[[6, 6, 0], [8, 9, -16.5], [15, 11, 14]], 13], memorial: [[[9, 15, 0]], 10], wreck: [[[52, 12, 0]], 3], cooler: [[[12, 12, 0]], 9],
   radome: [[[8, 20, 0]], 12], home: [[[13, 13, 0]], 10] };
-const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads', 'lockhouses'];
+const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads', 'lockhouses', 'mines', 'fabs'];
 function expand(def) {
   const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], craters: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], yards: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
   const s = def.sector || {}, c = def.center || {};
@@ -425,7 +425,7 @@ function levels(def, X, kal) {
   };
   if (!def.joints) return (x, z) => at(x, z, 0);
   /* no bite out of a road or the ground of a site */
-  const sites = ['starts', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'pads', 'radars', 'armsworks'].flatMap(k => X[k] || []);
+  const sites = ['starts', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'pads', 'radars', 'armsworks', 'mines', 'fabs'].flatMap(k => X[k] || []);
   const lift = (x, z) => {
     const less = gone(x, z), whole = at(x, z, 0); if (!less) return whole;
     const L = at(x, z, less); if (Math.abs(L - whole) < .05) return whole;
@@ -610,7 +610,7 @@ export function buildMap(def, opts = {}) {
   /* level at the height of the hill they stand on */
   const siteRise = s => [...s, coast ? riseAt(s[0], s[1], Math.round((s[1] + HALF) / CS) * V + Math.round((s[0] + HALF) / CS)) : 0];
   const sites = [...X.ports.map(p => [p[0], p[1], 13, def.paved ? 30 : 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8]), ...X.heavyguns.map(p => [p[0], p[1], 12, -9]), ...X.pads.map(p => [p[0], p[1], 13, 12]),
-    ...X.airheads.map(p => [p[0], p[1], 17, 15]), ...X.armsworks.map(p => [p[0], p[1], 13, 11]), ...X.lockhouses.map(p => [p[0], p[1], 7, 6]), ...[...X.batteries, ...X.radars, ...X.hospitals, ...X.bunkers, ...X.banks].map(p => [p[0], p[1], 11, 9]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
+    ...X.airheads.map(p => [p[0], p[1], 17, 15]), ...X.armsworks.map(p => [p[0], p[1], 13, 11]), ...X.lockhouses.map(p => [p[0], p[1], 7, 6]), ...[...X.mines, ...X.fabs].map(p => [p[0], p[1], 12, 10]), ...[...X.batteries, ...X.radars, ...X.hospitals, ...X.bunkers, ...X.banks].map(p => [p[0], p[1], 11, 9]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
   const banks = def.banks || 4;
   const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;

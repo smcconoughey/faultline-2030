@@ -541,6 +541,7 @@ impl Match {
                 let text = match e {
                     _ if why.is_some() => why.unwrap_or_default(),
                     faultline_core::GameError::InsufficientCredits => "Not enough cash.".to_owned(),
+                    faultline_core::GameError::InsufficientMaterial => format!("Not enough {}.", self.game().material().map_or("material", |m| m.word())),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
                     faultline_core::GameError::OutOfReach => "None of your guns reaches that spot.".to_owned(),
                     faultline_core::GameError::InvalidBuilding => "You can't build there.".to_owned(),

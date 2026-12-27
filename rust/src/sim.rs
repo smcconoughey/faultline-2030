@@ -44,6 +44,7 @@ pub mod orders;
 mod rounds;
 pub mod battery;
 mod strongholds;
+pub mod materials;
 mod walls;
 mod scrap;
 mod tow;
@@ -69,6 +70,7 @@ pub mod footprint;
 pub use upgrades::Perks;
 pub use rounds::Round;
 pub use battery::{BatteryState, Gun};
+pub use materials::Material;
 pub use scrap::Wreck;
 pub use tactics::{Tactics, MARKED_TAKEN, MARK_AFTER_SECS, MARK_COST};
 pub use civ::CivSlot;
@@ -656,6 +658,9 @@ pub enum ObjectiveKind {
     Bunker,
     Bank,
     Lockhouse,
+    /// Star metal and chips (`materials.rs`).
+    Mine,
+    Fab,
 }
 
 impl ObjectiveKind {
@@ -677,12 +682,14 @@ impl ObjectiveKind {
             Self::Bunker => "bunker",
             Self::Bank => "bank",
             Self::Lockhouse => "lockhouse",
+            Self::Mine => "mine",
+            Self::Fab => "fab",
         }
     }
     /// Kept clear of buildings round the middle, in milli-units.
     pub(crate) fn clear(self) -> i64 {
         match self {
-            Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad => 7000,
+            Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad | Self::Mine | Self::Fab => 7000,
             Self::Airhead => 11_000,
             Self::Armsworks => 9000,
             Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank | Self::Lockhouse => 6000,
@@ -705,6 +712,7 @@ impl ObjectiveKind {
             Self::Radar | Self::Hospital => (4500, 6, 0),
             Self::Bank => (4500, 10, 150),
             Self::Lockhouse => (5200, 8, 75),
+            Self::Mine | Self::Fab => (6200, 10, 0),
         }
     }
     /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
@@ -1020,6 +1028,11 @@ pub struct Player {
     /// Coalition Logistics AI bought.
     #[serde(default)]
     pub logi: bool,
+    /// The map's material in store, and what is on its way (`materials.rs`).
+    #[serde(default)]
+    pub stock: i32,
+    #[serde(default)]
+    pub dug: i32,
     /// Last time something of this player's was hit by an enemy it can
     /// name (JS `pl.alert`): where, when, and where the shot came from.
     #[serde(default)]
@@ -1242,6 +1255,10 @@ pub enum Command {
     },
     /// Coalition: buy the Logistics AI.
     BuyLogistics,
+    /// Star metal or chips for money (`sim/materials.rs`).
+    SellMaterial {
+        n: i32,
+    },
     /// Engineers clear enemy mines, wire, traps and sandbags around a point.
     Sweep {
         ids: Vec<EntityId>,
@@ -1382,6 +1399,7 @@ pub enum GameError {
     InvalidCommand,
     Unauthorized,
     InsufficientCredits,
+    InsufficientMaterial,
     EntityNotFound,
     IdExhausted,
     UnknownMap,
@@ -1938,6 +1956,8 @@ impl Game {
                     strain: Strain::default(),
                     upkeep: 0,
                     logi: false,
+                    stock: 0,
+                    dug: 0,
                     alert: None,
                     bot: None,
                     auto_troops: BTreeMap::new(),
@@ -2048,6 +2068,8 @@ impl Game {
             (ObjectiveKind::Bunker, map.bunkers.iter()),
             (ObjectiveKind::Bank, map.banks.iter()),
             (ObjectiveKind::Lockhouse, map.lockhouses.iter()),
+            (ObjectiveKind::Mine, map.mines.iter()),
+            (ObjectiveKind::Fab, map.fabs.iter()),
         ] {
             for point in points {
                 let (radius, secs, income) = kind.terms();
@@ -2469,6 +2491,7 @@ impl Game {
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
             Command::Sweep { ids, x, z } => self.order_sweep(owner, &ids, x, z),
             Command::BuyLogistics => self.buy_logistics(owner),
+            Command::SellMaterial { n } => self.sell_material(owner, n),
             Command::Dark { building } => self.toggle_dark(owner, building),
             Command::Firebase { building, to } => self.upgrade_firebase(owner, building, &to),
             Command::Convert { ids, person } => self.order_convert(owner, &ids, person),
@@ -2539,6 +2562,7 @@ impl Game {
                     | Command::Choose { .. }
                     | Command::Kit { .. }
                     | Command::Sweep { .. }
+                    | Command::SellMaterial { .. }
                     | Command::BuyLogistics
                     | Command::Dark { .. }
                     | Command::Firebase { .. }
@@ -3136,6 +3160,7 @@ impl Game {
         if self.players[owner].credits < cost {
             return Err(GameError::InsufficientCredits);
         }
+        self.pay_material(owner, unit_def)?;
         self.players[owner].credits -= cost;
         self.entities
             .get_mut(&building)
@@ -3169,6 +3194,7 @@ impl Game {
         }
         let item = producer.production.remove(index);
         self.players[owner].credits = self.players[owner].credits.saturating_add(item.cost_paid);
+        self.return_material(owner, &[item]);
         Ok(())
     }
 
@@ -3609,6 +3635,9 @@ impl Game {
     /// Scripted missions and armies without a general have the whole roster,
     /// signature units aside.
     pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
+        if !self.found_here(def) {
+            return false;
+        }
         if self.lean(owner) {
             let general = crate::data::GameCatalog::embedded().general(&self.players[owner].general);
             if general.and_then(|g| g["without"].as_array()).is_some_and(|w| w.contains(&def["id"])) {
@@ -4599,6 +4628,14 @@ impl Game {
                                             ));
                                         }
                                     }
+                                    // A railgun's slug doesn't stop at the first one.
+                                    if amount > 0 && wdef.is_some_and(|w| tactics::has(&w["pierce"])) {
+                                        for id in materials::run_through(&self.players, entity, tgt, &snapshot) {
+                                            let k = damage_multiplier_milli(weapon.damage_kind, snapshot[&id].spec.class);
+                                            *damage.entry(id).or_default() += (i64::from(weapon.damage) * i64::from(k) / 1000) as i32;
+                                            hit_by.insert(id, (entity.owner, entity.id));
+                                        }
+                                    }
                                     // Proximity fuze: shells burst near other aircraft too.
                                     if let Some(prox) = wdef.and_then(|w| w["prox"].as_f64()).filter(|_| tgt_air && amount > 0) {
                                         let pr = (prox * 1000.0) as i64;
@@ -5341,6 +5378,7 @@ impl Game {
                     let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();
                     self.players[entity.owner].credits =
                         self.players[entity.owner].credits.saturating_add(refund);
+                    self.return_material(entity.owner, &entity.production);
                 }
             }
         }
@@ -5446,7 +5484,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 20;
+        const EDITION: u64 = 21;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5573,6 +5611,9 @@ impl Game {
                 mix_text(&mut h, id);
             }
             digest::add(&mut h, &(&p.choice, &p.choice_until, &p.strain, &p.upkeep, &p.logi, &p.alert, &p.bot));
+            if p.stock > 0 || p.dug > 0 {
+                digest::add(&mut h, &(p.stock, p.dug));
+            }
             if !p.auto_troops.is_empty() {
                 digest::add(&mut h, &p.auto_troops);
             }

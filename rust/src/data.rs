@@ -117,6 +117,10 @@ pub struct MapLayout {
     pub banks: Vec<MapPoint>,
     #[serde(default)]
     pub lockhouses: Vec<MapPoint>,
+    #[serde(default)]
+    pub mines: Vec<MapPoint>,
+    #[serde(default)]
+    pub fabs: Vec<MapPoint>,
     /// Credits every two seconds from a kind of site, where this map pays
     /// something else than the others.
     #[serde(default)]
@@ -157,6 +161,8 @@ impl MapLayout {
             bunkers: Vec::new(),
             banks: Vec::new(),
             lockhouses: Vec::new(),
+            mines: Vec::new(),
+            fabs: Vec::new(),
             pays: value["pays"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_i64()? as i32))).collect(),
         };
         layout.starts = expand_points(sector, center, "starts", symmetry, false);
@@ -177,6 +183,8 @@ impl MapLayout {
         layout.bunkers = expand_points(sector, center, "bunkers", symmetry, true);
         layout.banks = expand_points(sector, center, "banks", symmetry, true);
         layout.lockhouses = expand_points(sector, center, "lockhouses", symmetry, true);
+        layout.mines = expand_points(sector, center, "mines", symmetry, true);
+        layout.fabs = expand_points(sector, center, "fabs", symmetry, true);
         (layout.starts.len() == layout.players).then_some(layout)
     }
 }

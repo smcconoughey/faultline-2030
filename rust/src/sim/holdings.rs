@@ -84,7 +84,7 @@ fn milli(p: P) -> (i32, i32) {
 pub(super) fn worth(kind: ObjectiveKind) -> f64 {
     match kind {
         ObjectiveKind::Bank => 3.0,
-        ObjectiveKind::Pad | ObjectiveKind::Armsworks | ObjectiveKind::Airhead => 2.4,
+        ObjectiveKind::Pad | ObjectiveKind::Armsworks | ObjectiveKind::Airhead | ObjectiveKind::Mine | ObjectiveKind::Fab => 2.4,
         ObjectiveKind::Refinery => 2.2,
         ObjectiveKind::HeavyGun => 2.0,
         ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Lockhouse => 1.6,
@@ -516,7 +516,7 @@ impl Game {
         let far = |o: &Objective| {
             gap(spot(o), base)
                 * match o.kind {
-                    ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 0.6,
+                    ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank | ObjectiveKind::Mine | ObjectiveKind::Fab => 0.6,
                     ObjectiveKind::Battery => 0.7,
                     ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 0.85,
                     _ => 1.0,

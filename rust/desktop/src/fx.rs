@@ -14,6 +14,7 @@ use std::sync::Arc;
 pub mod battery;
 mod fall;
 mod sea;
+mod slug;
 mod walls;
 pub use sea::Form;
 pub use walls::{Faces, Scar};

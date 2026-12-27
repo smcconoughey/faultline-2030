@@ -172,7 +172,7 @@ impl Plan {
     /// the nation has. What he is known for has no limit.
     pub(super) fn crowded(&self, a: &BotMemory, book: &Playbook, def: &Value, n: usize) -> bool {
         let class = class_of(def);
-        if book.signature(def) {
+        if book.signature(def) || def["mat"].is_string() {
             return false;
         }
         let cost = def["cost"].as_f64().unwrap_or(0.0);

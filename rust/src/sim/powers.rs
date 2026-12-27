@@ -488,6 +488,7 @@ impl Game {
             .unwrap_or(0.85);
         let heavy = self.heavy_discount(owner, def, k);
         let c = def["cost"].as_f64().unwrap_or(0.0)
+            * f64::from(edges::armor::lot(def))
             * general_mod(&p.general, "cost", def, None)
             * faction_mod(p.faction, "cost", def, None)
             * self.opening_mod(owner, "cost", def)
@@ -666,6 +667,9 @@ impl Game {
         let cost = cost.round() as i32;
         if self.players[owner].credits < cost {
             return Err(GameError::InsufficientCredits);
+        }
+        if upgrade {
+            self.pay_material(owner, &catalog().raw()["upgradesById"][id])?;
         }
         self.players[owner].credits -= cost;
         let ticks = seconds(secs).max(1) as u32;
@@ -1161,9 +1165,11 @@ impl Game {
         };
         let from = b.owner;
         let refund: i32 = b.production.iter().map(|p| p.cost_paid).sum();
+        let queue = b.production.clone();
         let out = self.occupants(b);
         let (x, z, r) = (b.x, b.z, radius_of(b));
         self.players[from].credits = self.players[from].credits.saturating_add(refund);
+        self.return_material(from, &queue);
         self.turn_out(out, x, z, r);
         let team = self.players[to].team;
         let _ = team;

@@ -27,6 +27,7 @@ pub(crate) fn solids(kind: ObjectiveKind) -> &'static [[i32; 4]] {
         ObjectiveKind::Armsworks => &[[0, -2100, 5500, 3900], [500, 3000, 4400, 1300]],
         ObjectiveKind::Bunker => &[[0, -700, 4500, 3000], [0, -200, 3000, 4900]],
         ObjectiveKind::Lockhouse => &[[0, 0, 3600, 5200]],
+        ObjectiveKind::Mine | ObjectiveKind::Fab => &[[0, 0, 5400, 4600]],
         ObjectiveKind::Bank => &[[0, -1300, 4400, 3600], [-2200, 4000, 1800, 1000], [3300, 3700, 1200, 800]],
     }
 }

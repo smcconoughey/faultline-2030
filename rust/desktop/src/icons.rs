@@ -23,6 +23,7 @@ pub const ICON: &[(&str, &str)] = &[
     ("kit", r##"<rect x="3" y="8" width="18" height="12" rx="1.5"/><path d="M9 8V5h6v3M3 13h18M11 13v2h2v-2"/>"##),
     ("zone", r##"<circle cx="12" cy="12" r="8.5" stroke-dasharray="3.2 2.6"/><circle cx="12" cy="12" r="2.5"/>"##),
     ("auto", r##"<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22M4.9 4.9l2.5 2.5M16.6 16.6l2.5 2.5M4.9 19.1l2.5-2.5M16.6 7.4l2.5-2.5"/>"##),
+    ("sellmat", r##"<path d="M3 9l3-5h5l3 5-5.500 7zM3 9h11M15 14v8M18 15.500c-1-1-5-1-5 1s5 1 5 3-4 2-5 1"/>"##),
     ("logi", r##"<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.2 8.2l3.6 7.6M16.8 8.2l-3.6 7.6M8.5 6h7"/>"##),
     ("doctrine", r##"<path d="M5 21V4M5 4h12l-2.5 4.5L17 13H5"/>"##),
     ("sweep", r##"<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L21 21M7.5 10h5M10 7.5v5"/>"##),

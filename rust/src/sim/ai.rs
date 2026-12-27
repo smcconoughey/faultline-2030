@@ -1703,6 +1703,8 @@ impl Game {
                 let weight = weight * g.opening_army_w(owner, id);
                 // And each general leans on the machines nobody else has.
                 let weight = if own(def) { weight * 2.5 } else { weight };
+                // What the mine or the chip plant pays for goes first, before the store is full.
+                let weight = if def["mat"].is_string() { weight * if g.players[owner].stock * 2 >= super::materials::STORE { 9.0 } else { 4.0 } } else { weight };
                 // The more so on what his own ability lives on.
                 let weight = weight * g.edge(owner).and_then(|e| e["army"][id].as_f64()).unwrap_or(1.0);
                 // Without tanks of his own he needs men who stop them.
@@ -1713,7 +1715,7 @@ impl Game {
             };
             // Whether it wants another of these from that building at all.
             let open = |g: &Game, b: &Seen, def: &Value| {
-                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) {
+                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) || g.players[owner].stock < super::materials::ore(def) {
                     return false;
                 }
                 let n = count(def["id"].as_str().unwrap_or(""));
@@ -2618,6 +2620,7 @@ impl Command {
             Command::Construct { building_id: id, .. } | Command::Train { unit_id: id, .. } | Command::Upgrade { upgrade_id: id, .. } | Command::Research { power_id: id, .. } | Command::Firebase { to: id, .. } | Command::Choose { id } => id.clone(),
             Command::MarkPower { power_id } => format!("{power_id} mark"),
             Command::BuyLogistics => "logi".into(),
+            Command::SellMaterial { .. } => "sellmat".into(),
             Command::Capture { objective, .. } => format!("site {objective}"),
             Command::Bridge { bridge, .. } => format!("bridge {bridge}"),
             _ => return None,
@@ -3519,6 +3522,7 @@ impl Game {
                         if self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
                             || self.players[owner].credits <= cost + 1800
+                            || self.players[owner].stock < super::materials::ore(u)
                             || !self.upgrade_open(owner, u)
                             || self.upgrade_blocker(owner, u).is_some()
                         {

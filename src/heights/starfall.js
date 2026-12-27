@@ -10,7 +10,7 @@ const ring = [0, 12, 24, 36, 48, 60, 72].map(d => at(80, d));
 export const STARFALL = {
   id: 'starfall', name: 'Starfall Basin', players: 5, N: 240, biome: 'desert', sym: 5, seed: 59, table: RIM, rows: 12, joints: true,
   homes: { at: [[18, -209, 2.1]], kinds: ['ksar', 'dish', 'plane', 'watertower', 'furnace'] },
-  desc: 'Five armies on the rim of an impact crater, with a ruined oil city on its floor. Every base has a wide ramp down to the city and a narrow way into the breach on either side, where a derrick stands between it and the neighbour. Terraces half way down the wall are made for artillery.',
+  desc: 'Five armies on the rim of an impact crater, with a ruined oil city on its floor. Every base has a wide ramp down to the city and a narrow way into the breach on either side, where a derrick stands between it and the neighbour. On the floor, five mines dig up what the meteorite left: star metal, for railguns and tanks found on no other map.',
   sector: {
     starts: [[0, -178]],
     plateaus: [[...at(107, 18), 19, 13, 5.5]],
@@ -35,7 +35,7 @@ export const STARFALL = {
       { pts: [[0, -178], [18, -192], [35, -201]], w: 3.6 },
       { pts: [[0, -178], [-22, -154], at(152, -17), at(156, -32), at(150, -35)], w: 4.5 },
       { pts: [[99, -169], [103, -165], [103, -157], [100, -143]], w: 3.6 },
-      /* from the pad to the ring road, the pile, the terrace and the breach */
+      /* from the mine to the ring road, the pile, the terrace and the breach */
       { pts: [at(97, 47), at(80, 45)], w: 3.6 }, { pts: [[-41, -87], [-21, -89], [-1, -97]], w: 3.6 }, { pts: [at(97, 47), at(98, 36), at(90, 29), at(97, 22)], w: 3.6 }, { pts: [at(97, 47), at(110, 40), at(126, 37)], w: 3.6 },
       { pts: [[-21, -89], [-19, -79]], w: 3.6 }, { pts: [[-19, -53], [-1, -51]], w: 3.6 }, { pts: [[13, -69], [21, -73], [33, -69], [33, -57], [39, -47], [39, -39], [45, -33]], w: 3.6 },
     ],
@@ -43,7 +43,7 @@ export const STARFALL = {
     towns: [[...at(200, 47), 16, 5], [...at(80, 47), 17, 4]],
     piles: [at(206, -9), at(206, 10), at(196, 30), at(92, -14), at(56, 52)],
     derricks: [at(158, 37), [12, -69]],
-    pads: [at(97, 47)],
+    mines: [at(97, 47)],
   },
   center: { basins: [[0, 0, 116, 116, 0]], towns: [[0, 0, 56, 60]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.2]], craters: [[0, 33, 7.5]], marks: [[0, 33, .6, 'meteor']] },
 };
