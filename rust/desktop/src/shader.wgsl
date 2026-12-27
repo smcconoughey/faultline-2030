@@ -1667,6 +1667,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   let building = mode > 2.5 && mode < 3.5;
+  // A lump of iron (scars.rs) stays black: no sand on top of it, no lift from high up.
+  let iron = i.kind == STONE && i.col.a < 0.6;
   if (building && i.mat.w < 0.01 && i.kind < STONE && !clean) {
     // Less of it where the soil share is below a wall's 0.5.
     base = aged(base, i.dust.rgb, max(i.mat.x, 1.0 - i.dust.w * 2.0), dirt, panel, onp, px, own, odd, an.y > 0.75);
@@ -1692,7 +1694,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let coat = smoothstep(0.1, 0.6, i.mat.y);
     let away = smoothstep(35.0, 120.0, i.w.w) * (1.0 - i.mat.x) * max(coat, mix(0.3, 0.9, smoothstep(0.018, 0.045, l)));
     albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(3.4, mix(1.2, 1.7, coat), smoothstep(0.02, 0.2, l)), away);
-  } else if (mode > 2.5 && mode < 3.03 && i.mat.w < 0.01) {
+  } else if (mode > 2.5 && mode < 3.03 && i.mat.w < 0.01 && !iron) {
     let l = lumi(albedo);
     let away = 0.85 * smoothstep(50.0, 140.0, i.w.w) * (1.0 - i.mat.x) * smoothstep(0.006, 0.03, l);
     albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(2.1, 1.0, smoothstep(0.02, 0.2, l)), away);
@@ -1731,7 +1733,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
       let foot = smoothstep(mix(0.12, 0.75, rag), 0.0, over);
       wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), 0.75 * foot));
     }
-    soil = smoothstep(mix(0.25, 1.15, rag) * select(0.75, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y) * f32(i.kind != STONE));
+    soil = smoothstep(mix(0.25, 1.15, rag) * select(0.75, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y) * f32(i.kind != STONE)) * select(1.0, 0.4, iron);
     let rim = rim_of(i);
     // The slab under a building is trodden into the ground round it and runs
     // out under the soil at its edge, unless it stands clear of a slope. Floors
@@ -1817,7 +1819,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // On the ground itself what lies there is in `bed` already.
   // Above a green map's snow line (cover.z) roofs are white too.
   let high = step(0.01, g.cover.z) * step(g.cover.z, i.w.y);
-  if (building && slab < 0.5 && g.cover.x + high > 0.5 && i.mat.w < 0.01) {
+  if (building && !iron && slab < 0.5 && g.cover.x + high > 0.5 && i.mat.w < 0.01) {
     let kind = select(g.cover.x, 1.0, high > 0.5);
     let amt = select(g.cover.y, 0.55, high > 0.5);
     let flat_up = smoothstep(0.32, 0.82, wn.y);
@@ -2107,7 +2109,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   em_k *= 1.0 - smoothstep(0.5, 0.85, hurt);
   if (i.kind == STONE) {
     // Heat deep in a crack: hardly seen by day.
-    em_k *= mix(0.05, 1.0, g.fine.y);
+    em_k *= mix(0.14, 1.0, g.fine.y);
   }
   if (skylight) {
     let at = (i.w.xz - v.xz / max(v.y, 0.3) * 1.6) / 2.1;
