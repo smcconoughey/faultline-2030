@@ -28,9 +28,11 @@ struct State {
     charges: Vec<(u64, f32, f32, Option<Instant>)>,
     /// How used the ear is to miniguns: 0 not at all, 1 after a few seconds.
     worn: f32,
+    /// The last stroke of lightning heard.
+    struck: u32,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e37_79b9, flown: Vec::new(), charges: Vec::new(), worn: 0.0 });
+static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e37_79b9, flown: Vec::new(), charges: Vec::new(), worn: 0.0, struck: u32::MAX });
 
 /// Miniguns firing: the last round of each, and from where.
 static BURSTS: Mutex<Vec<(EntityId, Instant, f32, f32)>> = Mutex::new(Vec::new());
@@ -296,6 +298,13 @@ pub fn tick(m: &Match) {
     ambience(m, reach, low, &mut want);
     audio::set_loops(&want);
     footsteps(m, &mut st, &marching, zoom);
+    if let Some(b) = crate::storms::bolt(m).filter(|b| !m.paused && b.n != st.struck && b.age < 2.0) {
+        st.struck = b.n;
+        // Three seconds to a kilometre.
+        let (s, c) = m.cam.yaw.sin_cos();
+        let off = b.side * (30.0 + 50.0 * (1.0 - b.near));
+        audio::play_at_later(Sfx::Thunder, m.cam.x + c * off, m.cam.z - s * off, 1.6 + 5.0 * (1.0 - b.near) - b.age);
+    }
     if !m.paused && m.map_id == "sanfrancisco" {
         foghorn(m, &mut st, now, reach);
     }
@@ -355,7 +364,7 @@ fn beeps(charges: &mut Vec<(u64, f32, f32, Option<Instant>)>, tick: u64, speed: 
 fn ambience(m: &Match, reach: f32, low: f32, want: &mut [Steer; Loop::N]) {
     let Some((_, w)) = &m.world.map3d else { return };
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
-    let look = looks::of(&m.map_id, biome);
+    let look = m.world.light.unwrap_or_else(|| looks::of(&m.map_id, biome));
     let blow = match look.weather {
         looks::Weather::Clear => 0.0,
         looks::Weather::Leaves | looks::Weather::Seeds => 0.15,
@@ -400,10 +409,20 @@ fn ambience(m: &Match, reach: f32, low: f32, want: &mut [Steer; Loop::N]) {
             bed(Loop::Surf, (wet / 3.0).min(1.0).sqrt() * (0.4 + 0.6 * low), side / wet * 0.6);
         }
     }
+    let (gale, rain) = crate::storms::heard(m);
+    if gale > 0.0 {
+        bed(Loop::Gale, gale * (0.8 + 0.3 * (1.0 - low)), 0.0);
+    }
+    if rain > 0.0 {
+        bed(Loop::Rain, rain * (0.55 + 0.45 * low), 0.0);
+        let near = reach * 0.35;
+        let steel = m.game().entities.values().filter(|e| (e.kind != EntityKind::Unit || e.spec.class != faultline_core::UnitClass::Infantry) && (e.x as f32 / 1000.0 - cx).hypot(e.z as f32 / 1000.0 - cz) < near).count();
+        bed(Loop::Hull, rain * low * (steel as f32 / 6.0).min(1.0).sqrt() * 0.9, 0.0);
+    }
     let houses = w.civ.iter().filter(|c| (c.x - cx).hypot(c.z - cz) < reach * 0.4).count();
     if houses > 2 {
         // A city never quite goes quiet, even from high up.
-        let hum = if look.night > 0.0 { low.max(0.45) } else { low };
+        let hum = low.max(0.45 * look.night);
         bed(Loop::Town, (houses as f32 / 14.0).min(1.0).sqrt() * hum * 1.2, 0.0);
     }
 }
