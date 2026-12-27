@@ -2002,6 +2002,9 @@ impl App {
                     m.paused |= std::env::var_os("FL_PAUSE").is_some();
                     // FL_CAM=<x>,<z>[,<distance>[,<yaw>]][;...]: put the camera there; with
                     // FL_FILM, each frame saved is from the next place in the list.
+                    // <x>,<z> may be the id of a unit or building, the yaw then counted from
+                    // the way it faces. [,<tilt>[,<height>]] after the yaw takes a portrait: the
+                    // scene alone from that low, aimed that high (tools/portraits.py).
                     strikes::dev::look_from(m, 0);
                 }
             }
@@ -2466,7 +2469,7 @@ impl App {
                 } else {
                     let from = ctx.graphics_mut(|g| g.entry(ui.layer_id()).next_idx());
                     mission_box(ui, m);
-                    if !tour::on() && !lobby {
+                    if !tour::on() && !lobby && strikes::dev::portrait().is_none() {
                         hud::draw(ui, m, &mut self.art);
                     }
                     flyover::rise(ui, m, &mut self.art, from);

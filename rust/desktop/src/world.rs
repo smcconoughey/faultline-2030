@@ -484,6 +484,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
 
     /* ---------- camera ---------- */
+    let low = crate::strikes::dev::portrait();
     let flying = m.intro.is_some();
     if demo {
         crate::director::film(g, &mut m.world, &mut m.cam, dt);
@@ -599,7 +600,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         (m.cam.x, m.cam.z, m.cam.dist) = (x, z, dist);
     }
     // Keep at most about half the playfield off the map (clampView).
-    let pitch = m.intro.as_ref().map_or(if demo { m.world.shot.pitch } else { 0.98f32 }, |i| i.pitch);
+    let pitch = low.map(|l| l.0).or(m.intro.as_ref().map(|i| i.pitch)).unwrap_or(if demo { m.world.shot.pitch } else { 0.98f32 });
     if !flying {
         let c = &mut m.cam;
         let lim = half * 1.0;
@@ -607,12 +608,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         c.z = c.z.clamp(-lim, lim + c.dist * 0.25);
         let gy = level(g, c.x, c.z, c.dist, c.yaw, pitch);
         c.y += (gy - c.y) * (1.0 - (-dt * 3.5).exp());
+        if let Some((_, lift, dist)) = low {
+            c.dist = dist;
+            c.y = ground(g, c.x, c.z) + lift;
+        }
     }
     if !demo {
         crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist.min(190.0), m.cam.yaw);
         crate::soundscape::tick(m);
     }
-    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, pitch, m.intro.as_ref().map_or(34.0, |i| i.lens));
+    // A portrait is taken with a longer lens.
+    let lens = if low.is_some() { 24.0 } else { m.intro.as_ref().map_or(34.0, |i| i.lens) };
+    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, pitch, lens);
     let look_at = Vec3::new(m.cam.x, m.cam.y, m.cam.z);
     let steady = orbit(look_at);
     // Only the picture shakes; clicks go where they would without it.
@@ -1915,7 +1922,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.tint[3] = (e.id as u32 % 62) as f32 / 62.0 * 0.4;
             // One of ours that the enemy cannot see turns half see-through,
             // over half a second: below zero its number, then how far.
-            let to = if own_team && unseen(g, e) && !crate::edges::dug(e) { 1.0 } else { 0.0 };
+            let to = if low.is_none() && own_team && unseen(g, e) && !crate::edges::dug(e) { 1.0 } else { 0.0 };
             v.unseen += (to - v.unseen).clamp(-dt * 2.0, dt * 2.0);
             // Not a soldier, there is too little of him: he has the eye over him.
             if v.unseen > 0.01 && mk != "inf" {
@@ -1964,11 +1971,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hull = model.foot.map(|f| f * scale);
             let size = (hull[0].max(0.35), ((hull[2] - hull[1]) * 0.5).max(0.35), model.top * scale);
             let at = Vec3::new(x + jx, y, z + jz);
-            let hid = if camera.sees(at, 8.0) { m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), at, rot, size) } else { 0.0 };
+            let hid = if low.is_none() && camera.sees(at, 8.0) { m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), at, rot, size) } else { 0.0 };
             v.shade.ease(hid, dt);
             // A warm body gets its line in the open too.
             // Red once it is dark: by day everybody sees him anyway.
-            let hot = v.heat.min(0.95) * m.world.sense.need;
+            let hot = if low.is_none() { v.heat.min(0.95) * m.world.sense.need } else { 0.0 };
             inst.team[3] += if hot > v.shade.k.max(0.05) { 1000.0 + hot * 1000.0 } else { v.shade.k * 1000.0 };
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
@@ -2858,7 +2865,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         painter.rect_filled(rect, 0.0, Color32::from_black_alpha((m.world.shot.dark() * 255.0) as u8));
         return;
     }
-    if flying {
+    // A portrait is of the scene alone.
+    if flying || low.is_some() {
         return;
     }
 
@@ -4811,6 +4819,16 @@ pub struct View {
     cleared: f32,
     /// Where a building's radar has got to, and how fast it goes.
     sweep: (f32, f32),
+}
+
+impl WorldCache {
+    /// Where `e` was last drawn: x, z, height over the ground and heading.
+    pub fn drawn_at(&self, e: &faultline_core::Entity) -> (f32, f32, f32, f32) {
+        let v = self.views.get(&e.id);
+        let (x, z) = v.map_or((e.x as f32 / 1000.0, e.z as f32 / 1000.0), View::at);
+        let turn = if e.kind == EntityKind::Building { building_yaw(e) } else { v.map_or(0.0, View::heading) };
+        (x, z, v.map_or(0.0, |v| v.alt), turn)
+    }
 }
 
 impl View {

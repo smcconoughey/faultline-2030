@@ -2440,11 +2440,37 @@ pub mod dev {
         every.is_some_and(|e| n < start || (n - start) % e > 2)
     }
 
+    /// The tilt (radians above the horizon), height of aim and distance (metres)
+    /// of the place of FL_CAM's list looked from now, if it gives a tilt.
+    pub fn portrait() -> Option<(f32, f32, f32)> {
+        *LOW.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Which place of the list that is.
+    static AT: AtomicU64 = AtomicU64::new(0);
+    /// Whether a unit or building sits for it.
+    static STILL: AtomicU64 = AtomicU64::new(0);
+    static LOW: std::sync::Mutex<Option<(f32, f32, f32)>> = std::sync::Mutex::new(None);
+
     /// The k-th place of FL_CAM's list.
     pub fn look_from(m: &mut Match, k: usize) {
         let Ok(v) = std::env::var("FL_CAM") else { return };
         let Some(at) = v.split(';').nth(k) else { return };
-        let f: Vec<f32> = at.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        AT.store(k as u64, Relaxed);
+        let mut f: Vec<f32> = at.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        // A unit or building by its id: round from the way it faces.
+        let id = at.split(',').next().unwrap_or_default().trim();
+        if let Some(e) = m.game().entities.values().filter(|e| e.catalog_id.as_deref() == Some(id)).max_by_key(|e| e.id) {
+            let (x, z, alt, rot) = m.world.drawn_at(e);
+            STILL.store(1, Relaxed);
+            f.splice(0..0, [x, z]);
+            if let Some(y) = f.get_mut(3) {
+                *y += rot;
+            }
+            if let Some(l) = f.get_mut(5) {
+                *l += alt;
+            }
+        }
+        *LOW.lock().unwrap_or_else(|e| e.into_inner()) = f.get(4).map(|t| (*t, f.get(5).copied().unwrap_or(0.0), f[2]));
         if let &[x, z, ..] = &f[..] {
             (m.cam.x, m.cam.z) = (x, z);
         }
@@ -2572,6 +2598,11 @@ pub mod dev {
         }
         let Some((dir, every, count)) = film else { return };
         let start = LEAD + SKIP.load(Relaxed);
+        // For a portrait of something everything holds still.
+        if portrait().is_some() {
+            m.paused |= n >= start && STILL.load(Relaxed) > 0;
+            look_from(m, AT.load(Relaxed) as usize);
+        }
         // A saved frame is drawn after this one, so the next scene waits a little.
         if n >= start + 3 && (n - start - 3).is_multiple_of(*every) {
             crate::hudshots::show(m, ((n - start - 3) / every) as usize + 1);
