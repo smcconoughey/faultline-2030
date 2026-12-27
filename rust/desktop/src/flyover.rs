@@ -475,9 +475,8 @@ impl Intro {
 
 /* ---------- keys, and the way back into the match ---------- */
 
-/// Before anything else in the frame: a key or a click cuts it short, and does
-/// nothing else.
-pub fn input(ctx: &egui::Context, m: &mut Match) {
+/// Right after the news of the frame: the host's order to start, or its end.
+pub fn heed(m: &mut Match) {
     let begun = m.src.game().tick > 0;
     match m.opening.filter(|_| !begun) {
         Some(at) if !m.opened => {
@@ -492,6 +491,12 @@ pub fn input(ctx: &egui::Context, m: &mut Match) {
         }
         _ => {}
     }
+}
+
+/// Before anything else in the frame: a key or a click cuts it short, and does
+/// nothing else.
+pub fn input(ctx: &egui::Context, m: &mut Match) {
+    let begun = m.src.game().tick > 0;
     let waiting = m.waiting();
     let Some(i) = &mut m.intro else {
         if waiting {

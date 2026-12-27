@@ -1008,7 +1008,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
       }
       r += lit / (1.0 + 0.4 * max(lit.r, max(lit.g, lit.b))) * 0.22 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p);
     }
-    c = mix(c, r, pool * clamp(0.15 + 1.6 * fr, 0.0, 0.8));
+    c = mix(c, r, pool * clamp(0.2 + 1.7 * fr, 0.0, 0.8));
   }
   if (is_snow) {
     // Shade on snow is a pale grey-blue, or blue soldiers are lost in it.

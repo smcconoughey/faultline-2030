@@ -335,6 +335,12 @@ fn ground(l: &Look) -> [f32; 3] {
     [y(l.sun) * l.sun_i * 1.3 * high, 0.6 * y(l.hemi_sky) * l.amb_i, 0.6 * (0.65 * y(l.env_top) + 0.45 * lum([l.glow[0], l.glow[1], l.glow[2]]))]
 }
 
+/// The same under the clouds there are, as the eye has it.
+pub fn given(l: &Look) -> [f32; 3] {
+    let [sun, sky, rest] = ground(l);
+    [sun * (1.0 - l.clouds.min(1.0) * l.cloud_dark), sky, rest].map(|v| v * l.exposure)
+}
+
 /// Least light on the ground at any hour, of what the map has at noon: under a
 /// low sun, where long shadows take their share of the picture, and by night.
 const FLOOR: (f32, f32) = (0.84, 0.61);

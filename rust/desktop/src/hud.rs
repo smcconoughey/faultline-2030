@@ -2197,7 +2197,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.on = here;
                 btn.ore = ore_of(m, u);
                 if let Some((k, n, _)) = btn.ore {
-                    btn.sub = Some(format!("{} · {n} {}", price(cost), k.word()));
+                    btn.tip.cls = format!("{} · {n} {}", btn.tip.cls, k.word());
                 }
                 btn.off = !here && (blocker.is_some() || b.research.is_some() || g.researching(me, &id) || pl.credits < cost || btn.ore.is_some_and(|o| !o.2));
                 out.push(btn);
@@ -3296,6 +3296,9 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
         y += ls.y + 2.0;
         if let Some(t) = st {
             t.paint(p, pos2(r.center().x, y), Align2::CENTER_TOP);
+        }
+        if let Some(o) = b.ore {
+            ore_tag(p, pos2(r.right() - 3.0, r.top() + if b.off { 18.0 } else { 3.0 }), o);
         }
     }
     // Gloss and edges (::before).
