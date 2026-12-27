@@ -1934,6 +1934,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     host.set_manual_start(true);
     host.set_host_name(&f.name);
     host.advertise_code = f.show_code;
+    host.eases = true;
     let mut note = String::new();
     // Internet guests need no setup: the invite carries everything.
     if f.open_router {
