@@ -59,6 +59,7 @@ pub mod covert;
 mod airships;
 pub mod bridges;
 mod canal;
+mod digest;
 pub mod fireat;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
@@ -5056,7 +5057,7 @@ impl Game {
                         } else {
                             0
                         };
-                        let pay = n("income") + n("site") * sites + n("worker") * workers as f64;
+                        let pay = n("income") + n("site") * sites + n("worker") * workers as f64 + self.exports(e);
                         if pay <= 0.0 {
                             return None;
                         }
@@ -5355,6 +5356,27 @@ impl Game {
     /// Urgent operational requirements: while an Equipment Support Park
     /// stands, the Treasury pays back a share (`refund`, thousandths) of
     /// whatever the enemy destroys.
+    /// What `building` earns its general by selling abroad: a little by itself,
+    /// and something for every tank buyers can see at work. That part is
+    /// shared between all of these buildings.
+    fn exports(&self, building: &Entity) -> f64 {
+        let catalog = crate::data::GameCatalog::embedded();
+        let role = |b: &Entity| b.catalog_id.as_deref().and_then(|id| catalog.building(id)).and_then(|d| d["role"].as_str());
+        let Some(x) = catalog
+            .general(&self.players[building.owner].general)
+            .map(|g| &g["exports"])
+            .filter(|x| x.is_object() && x["from"].as_str() == role(building) && self.lean(building.owner))
+        else {
+            return 0.0;
+        };
+        let n = |k: &str| x[k].as_f64().unwrap_or(0.0);
+        let tag = x["tag"].as_str().unwrap_or("tank");
+        let mine = || self.entities.values().filter(|e| e.owner == building.owner && e.hp > 0);
+        let shown = mine().filter(|e| e.kind == EntityKind::Unit && abilities::unit_def(e).is_some_and(|d| ai::tagged(d, tag))).count();
+        let sellers = mine().filter(|e| e.kind == EntityKind::Building && e.construction.is_none() && role(e) == role(building)).count();
+        n("income") + n("each") * (shown as f64).min(n("most")) / sellers.max(1) as f64
+    }
+
     fn refund_loss(&mut self, dead: &Entity) {
         if landpad::free_of_supply(abilities::unit_def(dead)) {
             return;
@@ -5505,18 +5527,12 @@ impl Game {
             }
         }
         mix(&mut h, u64::from(self.rng.state()));
-        mix_text(&mut h, &format!("{:?}{:?}{:?}", self.pending, self.zones, self.reveals));
+        digest::add(&mut h, &(&self.pending, &self.zones, &self.reveals));
         // Everything else that steers later ticks, so a divergence there is
         // caught on the tick it happens instead of when it reaches positions.
-        mix_text(
-            &mut h,
-            &format!(
-                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}",
-                self.drops, self.vp, self.downed, self.rubble, self.civ, self.wrecks, self.trenches, self.rounds, self.round_seq
-            ),
-        );
+        digest::add(&mut h, &(&self.drops, &self.vp, &self.downed, &self.rubble, &self.civ, &self.wrecks, &self.trenches, &self.rounds, &self.round_seq));
         for bot in self.bots.values() {
-            mix_text(&mut h, &format!("{bot:?}"));
+            digest::add(&mut h, bot);
         }
         for p in &self.people {
             for v in [u64::from(p.id), p.x as u64, p.z as u64, u64::from(p.wait), p.run_until, p.held_until] {
@@ -5556,12 +5572,9 @@ impl Game {
             for id in &p.upgrades {
                 mix_text(&mut h, id);
             }
-            mix_text(
-                &mut h,
-                &format!("{:?}{}{:?}{}{}{:?}{:?}", p.choice, p.choice_until, p.strain, p.upkeep, p.logi, p.alert, p.bot),
-            );
+            digest::add(&mut h, &(&p.choice, &p.choice_until, &p.strain, &p.upkeep, &p.logi, &p.alert, &p.bot));
             if !p.auto_troops.is_empty() {
-                mix_text(&mut h, &format!("{:?}", p.auto_troops));
+                digest::add(&mut h, &p.auto_troops);
             }
             for (id, n) in &p.built {
                 mix_text(&mut h, id);
@@ -5577,16 +5590,16 @@ impl Game {
             mix(&mut h, t.fallen.len() as u64);
         }
         if !self.fleets.is_empty() {
-            mix_text(&mut h, &format!("{:?}", self.fleets));
+            digest::add(&mut h, &self.fleets);
         }
         for r in &self.raids {
-            mix_text(&mut h, &format!("{r:?}"));
+            digest::add(&mut h, r);
         }
         for p in &self.patrols {
-            mix_text(&mut h, &format!("{p:?}"));
+            digest::add(&mut h, p);
         }
         if self.edges != edges::Edges::default() {
-            mix_text(&mut h, &format!("{:?}", self.edges));
+            digest::add(&mut h, &self.edges);
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);
@@ -5616,7 +5629,7 @@ impl Game {
                 mix(&mut h, z as u64);
                 mix(&mut h, limit as u64);
             }
-            mix_text(&mut h, &format!("{:?}", e.resume));
+            digest::add(&mut h, &e.resume);
             mix(&mut h, e.still_since);
             mix(&mut h, e.fired_at.map_or(u64::MAX, |t| t));
             mix(&mut h, e.era_ready);
@@ -5630,10 +5643,10 @@ impl Game {
             mix(&mut h, u64::from(e.rearm));
             mix(&mut h, u64::from(e.loiter));
             mix(&mut h, u64::from(e.dig.secs) << 32 | u64::from(e.wing.0 as u16) << 16 | u64::from(e.wing.1 as u16));
-            mix_text(&mut h, &format!("{:?}{:?}", e.egress, e.orbit));
+            digest::add(&mut h, &(&e.egress, &e.orbit));
             // Covert state and spy-balloon timers steer later ticks too.
             if e.tac.covert != covert::Covert::default() {
-                mix_text(&mut h, &format!("{:?}", e.tac.covert));
+                digest::add(&mut h, &e.tac.covert);
             }
             mix(&mut h, e.tac.spy_ready);
             mix(&mut h, u64::from(e.tac.lock) | u64::from(e.tac.patrol) << 1 ^ (e.tac.march as u64) << 33);
@@ -5660,13 +5673,7 @@ impl Game {
             ] {
                 mix(&mut h, v);
             }
-            mix_text(
-                &mut h,
-                &format!(
-                    "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
-                    e.stuck_from, e.pending_move, e.rally, e.kit, e.sweep, e.mission, e.cargo_run, e.rest, e.dig, e.tac, e.sea, e.perks, e.home
-                ),
-            );
+            digest::add(&mut h, &(&e.stuck_from, &e.pending_move, &e.rally, &e.kit, &e.sweep, &e.mission, &e.cargo_run, &e.rest, &e.dig, &e.tac, &e.sea, &e.perks, &e.home));
             if let Some(r) = &e.research {
                 mix_text(&mut h, &r.id);
                 mix(&mut h, u64::from(r.ticks_left));
@@ -5793,11 +5800,11 @@ impl Game {
             mix(&mut h, u64::from(site.timer) << 32 | u64::from(site.flights));
             mix(&mut h, site.gun.map_or(u64::MAX, u64::from));
             if let Some(gun) = &site.guns {
-                mix_text(&mut h, &format!("{gun:?}"));
+                digest::add(&mut h, gun);
             }
         }
         if !self.pads.is_empty() {
-            mix_text(&mut h, &format!("{:?}{:?}", self.pads, self.lifts));
+            digest::add(&mut h, &(&self.pads, &self.lifts));
         }
         mix(&mut h, self.piles.len() as u64);
         for pile in &self.piles {
