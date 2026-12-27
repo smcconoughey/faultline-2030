@@ -2153,6 +2153,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     game.set_fog(setup.fog && !demo);
     game.set_drops(setup.drops && !demo, setup.seed);
     game.set_strategic_points(setup.vp && !demo);
+    game.set_final_offensive(setup.finale && !demo);
     game.set_theater(setup.sky && !demo, setup.seed);
     // FL_HOUR=<0..24> begins there, FL_SKY=sandstorm|blizzard|fog|rain[:<minutes>] brings one up at once.
     if let Some(h) = std::env::var("FL_HOUR").ok().and_then(|v| v.split(':').next().and_then(|h| h.parse::<f32>().ok())) {

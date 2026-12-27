@@ -58,7 +58,7 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 
 ### Menus
 
-The main menu has **Campaign**, **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops and strategic points), **Quick 1v1** (you against a medium bot on a map from the 1v1 pool), **Multiplayer**, **Replays**, **How to play**, **Service record**, **Options** and **Photo credits**.
+The main menu has **Campaign**, **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops, strategic points and the final offensive), **Quick 1v1** (you against a medium bot on a map from the 1v1 pool), **Multiplayer**, **Replays**, **How to play**, **Service record**, **Options** and **Photo credits**.
 
 ### Campaign
 

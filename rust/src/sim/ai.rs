@@ -290,6 +290,12 @@ pub struct BotMemory {
     pub danger_from: Option<(f64, f64)>,
     #[serde(default)]
     pub broke: u32,
+    /// How near the wave has come to its goal, what was left of that, and when
+    /// either last got better; and the goals it gave up on, until when.
+    #[serde(default)]
+    pub headway: (f64, i32, f64),
+    #[serde(default)]
+    pub shunned: BTreeMap<EntityId, f64>,
     /// Off to a person's base because it is its turn, or to somebody who is as
     /// good as beaten to end it (`threat.rs`); and what the next wave takes.
     #[serde(default)]
@@ -339,6 +345,15 @@ pub struct BotMemory {
     #[serde(default)]
     pub looks: Vec<super::sorties::Look>,
 }
+
+/// A wave that has come no nearer to its goal for this long, seconds, nor hurt
+/// it, looks for another, and how long before that one may be its goal again.
+const NO_HEADWAY: f64 = 45.0;
+const SHUNNED: f64 = 180.0;
+
+/// From this much extra damage to buildings on, percent, everything goes that
+/// can and stays longer in the fight (`finale.rs`).
+const ALL_IN: i64 = 75;
 
 fn never() -> f64 {
     -99.0
@@ -2097,6 +2112,12 @@ impl Game {
             .copied()
             .filter(|e| a.stance.get(&e.id) == Some(&Stance::Attack))
             .collect();
+        // A truck stuck behind a wall is no wave: the rest does not wait for it.
+        if drilled && t - a.sent_at > 60.0 && !attackers.is_empty() && attackers.iter().map(|e| e.cost()).sum::<f64>() < army.iter().map(|e| e.cost()).sum::<f64>() * 0.1 {
+            for e in attackers.drain(..) {
+                a.stance.remove(&e.id);
+            }
+        }
         let defence_value: f64 = defenders.iter().map(|e| e.cost()).sum();
         let tech_value: f64 = defenders
             .iter()
@@ -2118,7 +2139,9 @@ impl Game {
         let late = drilled && (press || t > super::threat::late(level));
         // Whoever has a full army and the money for the next one does not rest,
         // and nobody rests long once it is about finishing.
-        let gap = d.gap * if strained || drilled && full && credits > 9000 { 0.5 } else if late { 0.65 } else { 1.0 };
+        // Once buildings give way whoever holds back only gives the other side time.
+        let all_in = drilled && self.final_offensive() >= ALL_IN;
+        let gap = d.gap * if all_in { 0.35 } else if strained || drilled && full && credits > 9000 { 0.5 } else if late { 0.65 } else { 1.0 };
         // How long it has been able to go again.
         let waited = t - a.first.max(a.last_wave + gap);
         let beaten = |a: &BotMemory, q: usize| a.rivals.get(&q).is_some_and(|r| r.army < 1800.0);
@@ -2149,8 +2172,8 @@ impl Game {
         // Squads on their way to sites come in and it all goes together: against
         // whoever is as good as beaten, and from minute twenty, after a while
         // without an attack, at the weakest bot. Never at a person who still plays.
-        if a.muster == 0.0 && drilled && attackers.is_empty() && worth > 8000.0 && self.tick % 60 < 15 {
-            let who = a.prey.or_else(|| if t > 1200.0 && t - a.sent_at > 150.0 { self.bot_weakest(a, team, &homes) } else { None });
+        if a.muster == 0.0 && drilled && attackers.is_empty() && worth > if all_in { 4000.0 } else { 8000.0 } && self.tick % 60 < 15 {
+            let who = a.prey.or_else(|| if t > 1200.0 && t - a.sent_at > if all_in { 60.0 } else { 150.0 } { self.bot_weakest(a, team, &homes) } else { None });
             if who.is_some() {
                 a.muster = t;
                 a.foe = who;
@@ -2202,7 +2225,7 @@ impl Game {
         if drilled {
             // Somebody stays at home, more of them after a raid.
             let share: f64 = match (t - a.danger_at < 45.0, late) {
-                _ if ending => 0.1,
+                _ if ending || all_in => 0.1,
                 _ if a.muster > 0.0 => 0.15,
                 (true, _) => 0.4,
                 (false, true) => 0.2,
@@ -2234,15 +2257,18 @@ impl Game {
             strike.drain(..from.unwrap_or(0));
         };
         let mut aim = None;
+        // With all or nothing at stake it goes in one piece, or bit by bit it
+        // is worn down on the way (the muster above).
+        let whole = all_in && !ending && self.players[foe].bot.is_some();
         // Too weak for their base, or too busy at home for a wave: after two and
         // a half minutes whoever can go goes for something outside it.
         let idle = t - a.sent_at.max(300.0);
         let mut small = false;
-        if drilled && call.is_none() && a.muster == 0.0 && !ending && attackers.is_empty() && self.tick % 60 < 15 && idle > 150.0 && (self.players[foe].bot.is_some() || t > super::threat::turns(level)) {
+        if drilled && call.is_none() && a.muster == 0.0 && !ending && !whole && attackers.is_empty() && self.tick % 60 < 15 && idle > 150.0 && (self.players[foe].bot.is_some() || t > super::threat::turns(level)) {
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
             let safe = danger.as_ref().is_none_or(|d| d.force < (defence_value - strike.iter().map(|e| e.cost()).sum::<f64>()) * 1.2);
             if strike.len() >= 2 && force > 1200.0 && safe && (idle > 210.0 || !self.bot_queue(owner, foe, t)) {
-                aim = self.soft_spot(foe, gather, Some(force)).or_else(|| if idle > 210.0 { self.soft_spot(foe, gather, None) } else { None });
+                aim = self.soft_spot(team, foe, gather, Some(force)).or_else(|| if idle > 210.0 { self.soft_spot(team, foe, gather, None) } else { None });
                 small = aim.is_some();
             }
         }
@@ -2257,7 +2283,7 @@ impl Game {
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
             let enough = force > fair * 0.8;
             if over >= 0.0 {
-                aim = self.soft_spot(foe, gather, (!enough).then_some(force));
+                aim = self.soft_spot(team, foe, gather, (!enough).then_some(force));
             }
             over >= 0.0 && t - a.danger_at > 3.0 && strike.len() >= 2 && aim.is_some() && (enough || over > 45.0 && force > 1000.0)
         } else if a.muster > 0.0 {
@@ -2265,7 +2291,7 @@ impl Game {
             let need = self.bot_need(team, foe, self.bot_match(a, foe), homes[&foe]);
             let since = t - a.muster;
             if force < need * 0.6 {
-                aim = self.soft_spot(foe, gather, Some(force));
+                aim = self.soft_spot(team, foe, gather, Some(force));
             }
             strike.len() >= 4 && self.tick % 60 < 15 && (force > need * 1.2 && since > 10.0 || force > need * 0.6 && since > 25.0 || since > 45.0)
         } else if ending {
@@ -2274,6 +2300,12 @@ impl Game {
             let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
             let out: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
             strike.len() >= 4 && self.tick % 60 < 15 && (attackers.is_empty() || t - a.sent_at > 40.0 && force > (out * 0.5).max(0.6 * self.bot_need(team, foe, self.bot_match(a, foe), homes[&foe])))
+        } else if whole {
+            // While a wave is out only another that could do it alone follows, so
+            // that whoever is far ahead doesn't finish them with a handful.
+            let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
+            let out: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
+            !attackers.is_empty() && self.tick % 60 < 15 && t - a.sent_at > 30.0 && strike.len() >= 6 && force > (self.bot_need(team, foe, self.bot_match(a, foe), homes[&foe]) * 1.2).max(out * 0.5)
         } else if drilled && t < super::threat::turns(level) && self.players[foe].bot.is_none() {
             // A person has his turns.
             false
@@ -2312,7 +2344,7 @@ impl Game {
                 false
             } else if waited > 0.0 && defenders.len() >= wave_size && ready || due || late && waited > -gap / 2.0 && beaten(a, foe) && strike.len() >= 4 {
                 let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
-                let at = self.bot_objective(team, &enemies, Some(foe), gather, edge.then(|| homes[&foe]), late).map_or(homes[&foe], |o| (o.0, o.1));
+                let at = self.bot_objective(team, &enemies, Some(foe), gather, edge.then(|| homes[&foe]), late, &a.shunned).map_or(homes[&foe], |o| (o.0, o.1));
                 let need = self.bot_need(team, foe, a.rivals.get(&foe).map_or(0.0, |r| r.army), at);
                 // The longer it has waited, the worse the odds it takes, and with
                 // a full army there is no point in waiting for more.
@@ -2404,12 +2436,12 @@ impl Game {
                 .map(|e| e.cost() * f64::from(e.hp) / f64::from(e.max_hp.max(1)))
                 .sum();
             let home = (base.0 + fdir.0 * 10.0, base.1 + fdir.1 * 10.0);
-            let lost = if edge { 0.55 } else { 0.35 };
+            let lost = if edge { 0.55 } else if all_in { 0.2 } else { 0.35 };
             let mut beaten = value < a.launch_value * lost && (!hot || late) || std::mem::take(&mut a.won);
             if drilled && !launched && t - a.sent_at > 15.0 {
                 // Losing, or about to walk into far too much: live to come back.
                 let (ours, theirs) = self.bot_odds(team, &attackers);
-                let bad = [9.0, 1.7, 1.45, 1.4][usize::from(level.min(3))] * if late || a.call.is_some() { 1.4 } else { 1.0 };
+                let bad = [9.0, 1.7, 1.45, 1.4][usize::from(level.min(3))] * if all_in { 2.2 } else if late || a.call.is_some() { 1.4 } else { 1.0 };
                 beaten |= theirs > ours * bad && value < a.launch_value * 0.8 || theirs > ours * bad * 1.7;
                 // A handful that is left, or was dropped in, keeps nobody waiting.
                 beaten |= waiting && a.call.is_none() && value < 2500.0;
@@ -2475,18 +2507,37 @@ impl Game {
             let cz = attackers.iter().map(|e| e.z).sum::<f64>() / n;
             let current = a.goal.and_then(|id| self.entities.get(&id)).filter(|e| enemies.contains(&e.owner));
             a.broke += u32::from(a.goal.is_some() && current.is_none());
+            // Nobody waits on top of a tunnel he can't find, or before something
+            // he can't get at: the wave goes for something else.
+            let current = current.filter(|e| !self.hidden(team, e));
+            a.shunned.retain(|_, until| *until > t);
+            if let Some(e) = current {
+                let way = dist(cx, cz, f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0);
+                if launched || a.stage.is_some() || way < a.headway.0 - 3.0 || e.hp < a.headway.1 {
+                    a.headway = (way.min(a.headway.0), e.hp, t);
+                } else if smart && t - a.headway.2 > NO_HEADWAY {
+                    a.shunned.insert(e.id, t + SHUNNED);
+                }
+            }
+            let current = current.filter(|e| !a.shunned.contains_key(&e.id));
             let target = if let Some(e) = current {
                 Some((f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, e.id))
             } else if let Some(b) = self.last_hope(team, foe, (cx, cz)).filter(|_| drilled) {
                 Some(b)
             } else if !smart {
-                self.nearest_enemy_building(&enemies, Some(foe), cx, cz)
-                    .or_else(|| self.nearest_enemy_building(&enemies, None, cx, cz))
+                self.nearest_enemy_building(team, &enemies, Some(foe), cx, cz)
+                    .or_else(|| self.nearest_enemy_building(team, &enemies, None, cx, cz))
             } else {
-                self.bot_objective(team, &enemies, Some(foe), (cx, cz), edge.then(|| homes[&foe]), late)
-                    .or_else(|| self.bot_objective(team, &enemies, None, (cx, cz), None, late))
+                let none = BTreeMap::new();
+                self.bot_objective(team, &enemies, Some(foe), (cx, cz), edge.then(|| homes[&foe]), late, &a.shunned)
+                    .or_else(|| self.bot_objective(team, &enemies, None, (cx, cz), None, late, &a.shunned))
+                    .or_else(|| self.bot_objective(team, &enemies, None, (cx, cz), None, late, &none))
             };
+            let before = a.goal;
             a.goal = target.map(|t| t.2).filter(|_| smart);
+            if a.goal != before {
+                a.headway = (f64::MAX, i32::MAX, t);
+            }
             if let Some((tx, tz, _)) = target.filter(|_| launched && smart) {
                 self.bot_muster(owner, a, if next.is_empty() { &attackers } else { &next }, (tx, tz), t);
             } else if let Some((tx, tz, _)) = target.filter(|_| a.crest.is_some() && a.stage.is_none() && t > a.regroup_at) {
@@ -3015,8 +3066,26 @@ impl Game {
         // Base works below need a free builder and no open site.
         let mut builder = inv.idle.first().map(|b| b.id);
         // A fallen (or badly hurt) bridge on our half of the map: send a
-        // builder to put it back, one at a time.
-        if let Some(by) = builder.filter(|_| inv.sites == 0 && credits_now(self, owner) > super::bridges::REBUILD_COST + 150) {
+        // builder to put it back, one at a time. Once it is about finishing,
+        // also the one our army waits at, or it waits there for good.
+        let late = level >= 2 && t > super::threat::late(level);
+        let waiting = |at: (i32, i32)| {
+            late && {
+                let (mut ours, mut theirs) = (0, 0);
+                for e in self.entities.values().filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && e.inside.is_none()) {
+                    if super::distance_sq(e.x, e.z, at.0, at.1) > 40_000_i64.pow(2) {
+                        continue;
+                    }
+                    if self.players[e.owner].team == team {
+                        ours += e.spec.cost;
+                    } else if self.sees(team, e) {
+                        theirs += e.spec.cost;
+                    }
+                }
+                ours > 4_000 && ours > theirs * 2
+            }
+        };
+        if let Some(by) = builder.filter(|_| (inv.sites == 0 || late) && credits_now(self, owner) > super::bridges::REBUILD_COST + 150) {
             let busy = self.entities.values().any(|e| e.owner == owner && matches!(e.order, Order::Bridge { repair: true, .. }));
             let reach = dist(base.0, base.1, foe_home.0, foe_home.1) * 0.6;
             let pick = self
@@ -3024,10 +3093,10 @@ impl Game {
                 .iter()
                 .enumerate()
                 .filter(|(_, b)| b.down || b.hp * 5 < b.max_hp * 3)
-                .map(|(i, b)| (i, dist(base.0, base.1, f64::from(b.at.0) / 1000.0, f64::from(b.at.1) / 1000.0)))
-                .filter(|&(_, d)| d <= reach)
+                .map(|(i, b)| (i, dist(base.0, base.1, f64::from(b.at.0) / 1000.0, f64::from(b.at.1) / 1000.0), b))
+                .filter(|&(_, d, b)| d <= reach || b.down && waiting(b.at))
                 .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let (false, Some((i, _))) = (busy, pick) {
+            if let (false, Some((i, ..))) = (busy, pick) {
                 if self.command(owner, Command::Bridge { ids: vec![by], bridge: i as u32, repair: true }).is_ok() {
                     builder = None;
                 }
@@ -3925,7 +3994,7 @@ impl Game {
                 }
             } else if t > a.first * 0.6 {
                 at = target.or_else(|| {
-                    self.nearest_enemy_building(enemies, Some(foe), base.0, base.1)
+                    self.nearest_enemy_building(team, enemies, Some(foe), base.0, base.1)
                         .map(|(x, z, _)| (x, z))
                 });
             }
@@ -3963,6 +4032,7 @@ impl Game {
     /// `nearestEnemyBld`): map units and its id.
     fn nearest_enemy_building(
         &self,
+        team: u8,
         enemies: &[usize],
         only: Option<usize>,
         x: f64,
@@ -3974,6 +4044,7 @@ impl Game {
                 e.kind == EntityKind::Building
                     && enemies.contains(&e.owner)
                     && only.is_none_or(|q| e.owner == q)
+                    && !self.hidden(team, e)
                     && abilities::unit_def(e).is_some_and(|d| d["role"] != "derrick")
             })
             .map(|e| (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, e.id))

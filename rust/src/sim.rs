@@ -21,6 +21,7 @@ mod playbook;
 mod fieldworks;
 pub use fieldworks::{Dig, DigStage, Trench};
 mod economy;
+mod finale;
 mod autonomy;
 pub mod fleet;
 mod cargo;
@@ -83,6 +84,7 @@ pub use civ::CivSlot;
 pub use losses::{Downed, Rubble};
 pub use autonomy::{is_hive_truck, Mission};
 pub use economy::{Strain, StrategicPoints, STRAIN_DEPOT};
+pub use finale::FINALE_START;
 pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
@@ -1516,6 +1518,9 @@ pub struct Game {
     /// Strategic points (off unless [`Game::set_strategic_points`]).
     #[serde(default)]
     pub vp: StrategicPoints,
+    /// Buildings give way late in the match ([`Game::set_final_offensive`]).
+    #[serde(default)]
+    pub finale: bool,
     /// Player start positions, by seat.
     #[serde(default)]
     pub starts: Vec<(i32, i32)>,
@@ -1834,6 +1839,11 @@ pub enum GameEvent {
         owner: usize,
         band: u8,
     },
+    /// The final offensive: buildings take `pct` percent more damage from now
+    /// on. Zero is the notice a minute before it begins.
+    FinalOffensive {
+        pct: u16,
+    },
     /// A team's strategic points meter passed `pct` percent.
     StrategicPoints {
         team: u8,
@@ -2042,6 +2052,7 @@ impl Game {
             drops: Drops::default(),
             starts: Vec::new(),
             vp: StrategicPoints::default(),
+            finale: false,
             downed: Vec::new(),
             rubble: Vec::new(),
             civ: Default::default(),
@@ -4015,6 +4026,7 @@ impl Game {
             }
         }
         let spots = entities::Spots::new(self.half_extent_milli, snapshot.values().filter(|e| e.inside.is_none()));
+        let finale_rests = self.finale_rests();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             entity.tac.scooting = entity.tac.scoot_until > tick;
@@ -4032,7 +4044,8 @@ impl Game {
                 }
             }
             let jammed = entity.jam_until > tick;
-            if entity.cooldown > 0 && !(jammed && tick % 5 == 0) {
+            let tired = entity.kind == EntityKind::Building && finale_rests;
+            if entity.cooldown > 0 && !(jammed && tick % 5 == 0) && !tired {
                 entity.cooldown -= 1;
             }
             if entity.cooldown > 0 && entity.tac.cmd_until > tick && tick % 7 == 0 {
@@ -5299,6 +5312,10 @@ impl Game {
             // At a base with its lights out they aim by guess.
             let blind = hit_by.get(&id).zip(self.entities.get(&id)).is_some_and(|(&(by, _), t)| self.players.get(by).is_some_and(|p| self.blacked_out(p.team, t)));
             let amount = if blind { amount / 2 } else { amount };
+            let amount = match (self.entities.get(&id), hit_by.get(&id)) {
+                (Some(t), Some(&(by, _))) if self.players[by].team != self.players[t.owner].team => self.finale_damage(t, amount),
+                _ => amount,
+            };
             let src = hit_by
                 .get(&id)
                 .and_then(|&(_, by)| self.entities.get(&by))
@@ -5415,6 +5432,7 @@ impl Game {
         self.update_raids();
         self.update_doctrines();
         self.update_economy();
+        self.update_finale();
         self.update_losses();
         self.update_dark();
         self.update_civ();
@@ -5620,7 +5638,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 24;
+        const EDITION: u64 = 26;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5704,7 +5722,7 @@ impl Game {
         digest::add(&mut h, &(&self.pending, &self.zones, &self.reveals));
         // Everything else that steers later ticks, so a divergence there is
         // caught on the tick it happens instead of when it reaches positions.
-        digest::add(&mut h, &(&self.drops, &self.vp, &self.downed, &self.rubble, &self.civ, &self.wrecks, &self.trenches, &self.rounds, &self.round_seq));
+        digest::add(&mut h, &(&self.drops, &self.vp, &self.finale, &self.downed, &self.rubble, &self.civ, &self.wrecks, &self.trenches, &self.rounds, &self.round_seq));
         for bot in self.bots.values() {
             digest::add(&mut h, bot);
         }

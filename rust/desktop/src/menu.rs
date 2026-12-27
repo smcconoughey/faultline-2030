@@ -36,8 +36,14 @@ pub struct Setup {
     pub vp: bool,
     /// Day, night and weather.
     pub sky: bool,
+    /// Buildings take more and more damage late in the match.
+    #[serde(default = "yes")]
+    pub finale: bool,
     pub seed: u32,
     pub error: Option<String>,
+}
+fn yes() -> bool {
+    true
 }
 impl Setup {
     pub fn new(map: &str) -> Self {
@@ -49,6 +55,7 @@ impl Setup {
             drops: true,
             vp: true,
             sky: true,
+            finale: true,
             seed: seed_now(),
             error: None,
         };
@@ -141,6 +148,7 @@ impl Setup {
         s.drops = host.rules.drops;
         s.vp = host.rules.vp;
         s.sky = host.rules.sky;
+        s.finale = host.rules.finale;
         s
     }
     fn remember(&self) {
@@ -821,6 +829,14 @@ fn map_facts(p: &egui::Painter, map: &str, at: Pos2, width: f32) -> f32 {
     below + 6.0
 }
 
+/// How many match rules setup and the lobby show, and how far apart their rows are.
+const RULES: usize = 6;
+const RULE_ROW: f32 = 54.0;
+/// How many of them fit side by side in `width` with readable names.
+fn rule_row(width: f32) -> usize {
+    if width >= 130.0 * RULES as f32 { RULES } else { RULES.div_ceil(2) }
+}
+
 fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
     let ctx = ui.ctx().clone();
     p.rect_filled(screen, 0.0, hexa(0x070b10e6));
@@ -1036,29 +1052,23 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     p.galley(gd.min + Vec2::new(12.0, 10.0), gal, theme::DIM);
     // Options.
     let oy = gd.bottom() + 10.0;
-    let mut ox = tl;
-    let opt_label = |p: &egui::Painter, x: f32, t: &str| {
-        txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper().paint(p, pos2(x, oy), Align2::LEFT_TOP);
-    };
-    opt_label(p, ox, "Starting cash");
+    let row = rule_row(inner.right() - tl);
+    let step = ((inner.right() - tl) / row as f32).min(156.0);
+    let opt = |k: usize| Rect::from_min_size(pos2(tl + step * (k % row) as f32, oy + 17.0 + RULE_ROW * (k / row) as f32), Vec2::new(step - 16.0, 30.0));
+    for (k, t) in ["Starting cash", "Fog of war", "Supply drops", "Strategic victory", "Night and weather", "Final offensive"].iter().enumerate() {
+        theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper(), step - 8.0, &ctx).paint(p, opt(k).min - Vec2::new(0.0, 17.0), Align2::LEFT_TOP);
+    }
     let cash: Vec<(i32, String)> = CASH.iter().map(|c| (*c, format!("${}", theme::thousands(*c as i64)))).collect();
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ocash", &mut s.credits, &cash);
-    ox += 156.0;
+    combo(ui, opt(0), "ocash", &mut s.credits, &cash);
     let onoff = vec![(true, "On".to_string()), (false, "Off".to_string())];
-    opt_label(p, ox, "Fog of war");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ofog", &mut s.fog, &onoff);
-    ox += 156.0;
-    opt_label(p, ox, "Supply drops");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "odrop", &mut s.drops, &onoff);
-    ox += 156.0;
-    opt_label(p, ox, "Strategic victory");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ovp", &mut s.vp, &onoff);
-    ox += 156.0;
-    opt_label(p, ox, "Night and weather");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "osky", &mut s.sky, &onoff);
-    ui.interact(Rect::from_min_size(pos2(ox, oy), Vec2::new(140.0, 16.0)), ui.scope_id().with("osky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
+    combo(ui, opt(1), "ofog", &mut s.fog, &onoff);
+    combo(ui, opt(2), "odrop", &mut s.drops, &onoff);
+    combo(ui, opt(3), "ovp", &mut s.vp, &onoff);
+    combo(ui, opt(4), "osky", &mut s.sky, &onoff);
+    ui.interact(Rect::from_min_size(opt(4).min - Vec2::new(0.0, 17.0), Vec2::new(opt(4).width(), 16.0)), ui.scope_id().with("osky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
+    combo(ui, opt(5), "ofin", &mut s.finale, &onoff);
     // Buttons.
-    let by = oy + 17.0 + 30.0 + 16.0;
+    let by = opt(RULES - 1).bottom() + 16.0;
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
     let back = Rect::from_min_size(pos2(tl + 232.0, by), Vec2::new(220.0, 48.0));
     let below = Rect::from_min_max(pos2(tl, by + 48.0 + 18.0), pos2(inner.right(), inner.bottom()));
@@ -1939,7 +1949,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     let f = &mut app.lan;
     let mut host = LanHost::open(&setup.map, setup.seed, seats, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT)
         .map_err(|e| format!("Could not open the game: {e}"))?;
-    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp, sky: setup.sky })?;
+    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp, sky: setup.sky, finale: setup.finale })?;
     host.set_manual_start(true);
     if crate::flyover::on() {
         host.set_opening(crate::flyover::WAIT);
@@ -2310,13 +2320,15 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
 
     /* ---------- rules ---------- */
     y += 12.0;
-    let step = tw / 5.0;
-    let opt = |k: usize| Rect::from_min_size(pos2(tl + step * k as f32, y + 17.0), Vec2::new((step - 14.0).min(150.0), 30.0));
-    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory", "Night and weather"];
+    let row = rule_row(tw);
+    let step = tw / row as f32;
+    let top = y;
+    let opt = |k: usize| Rect::from_min_size(pos2(tl + step * (k % row) as f32, top + 17.0 + RULE_ROW * (k / row) as f32), Vec2::new((step - 14.0).min(150.0), 30.0));
+    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory", "Night and weather", "Final offensive"];
     for (k, t) in names.iter().enumerate() {
-        theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.06).upper(), step - 8.0, &ctx).paint(p, pos2(opt(k).left(), y), Align2::LEFT_TOP);
+        theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.06).upper(), step - 8.0, &ctx).paint(p, opt(k).min - Vec2::new(0.0, 17.0), Align2::LEFT_TOP);
     }
-    ui.interact(Rect::from_min_size(pos2(opt(4).left(), y), Vec2::new(step - 14.0, 16.0)), ui.scope_id().with("lsky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
+    ui.interact(Rect::from_min_size(opt(4).min - Vec2::new(0.0, 17.0), Vec2::new(step - 14.0, 16.0)), ui.scope_id().with("lsky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
     let money = |c: i32| format!("${}", theme::thousands(i64::from(c)));
     let mut new = rules;
     if host {
@@ -2330,16 +2342,17 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
         combo(ui, opt(2), "ldrop", &mut new.drops, &onoff);
         combo(ui, opt(3), "lvp", &mut new.vp, &onoff);
         combo(ui, opt(4), "lsky", &mut new.sky, &onoff);
+        combo(ui, opt(5), "lfin", &mut new.finale, &onoff);
         if new != rules {
             edits.push(LobbyEdit::Rules(new));
         }
     } else {
         let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
-        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp), on(rules.sky)].iter().enumerate() {
+        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp), on(rules.sky), on(rules.finale)].iter().enumerate() {
             txt(t, font(W::Semi, 13.0), theme::TX).paint(p, opt(k).left_center(), Align2::LEFT_CENTER);
         }
     }
-    y += 17.0 + 30.0 + 16.0;
+    y = opt(RULES - 1).bottom() + 16.0;
 
     /* ---------- start, ready, leave ---------- */
     let go = Rect::from_min_size(pos2(tl, y), Vec2::new(220.0, 48.0));

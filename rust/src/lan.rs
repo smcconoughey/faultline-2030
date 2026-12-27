@@ -579,6 +579,8 @@ pub struct MatchRules {
     pub vp: bool,
     /// Day, night and weather.
     pub sky: bool,
+    /// Final offensive ([`Game::set_final_offensive`]).
+    pub finale: bool,
 }
 
 impl Default for MatchRules {
@@ -588,13 +590,14 @@ impl Default for MatchRules {
             drops: false,
             vp: false,
             sky: false,
+            finale: false,
         }
     }
 }
 
 impl MatchRules {
     fn json(&self) -> Value {
-        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp,"sky":self.sky})
+        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp,"sky":self.sky,"finale":self.finale})
     }
     fn parse(v: &Value) -> Self {
         let d = Self::default();
@@ -603,6 +606,7 @@ impl MatchRules {
             drops: v["drops"].as_bool().unwrap_or(d.drops),
             vp: v["vp"].as_bool().unwrap_or(d.vp),
             sky: v["sky"].as_bool().unwrap_or(d.sky),
+            finale: v["finale"].as_bool().unwrap_or(d.finale),
         }
     }
     /// Apply to a freshly made game.
@@ -610,6 +614,7 @@ impl MatchRules {
         game.set_fog(self.fog);
         game.set_drops(self.drops, seed);
         game.set_strategic_points(self.vp);
+        game.set_final_offensive(self.finale);
         game.set_theater(self.sky, seed);
     }
 }
