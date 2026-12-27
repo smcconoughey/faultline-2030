@@ -983,7 +983,9 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let water_attrs = wgpu::vertex_attr_array![0 => Float32x4];
     let water_buf = [Some(wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &water_attrs })];
     let water_pipe = pipe("water", &main_pl, "vs_water", Some("fs_water"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
-    let flood_pipe = pipe("flood", &main_pl, "vs_flood", Some("fs_flood"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
+    let flood_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32];
+    let flood_buf = [Some(wgpu::VertexBufferLayout { array_stride: 20, step_mode: wgpu::VertexStepMode::Vertex, attributes: &flood_attrs })];
+    let flood_pipe = pipe("flood", &main_pl, "vs_flood", Some("fs_flood"), &flood_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
     let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
     // Depth first, so its many parts lie one layer deep and stay glass.
@@ -3083,12 +3085,12 @@ impl Frame {
                 let n = land.width();
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo { texture: land, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: crate::lying::LAYER }, aspect: wgpu::TextureAspect::All },
-                    bytemuck::cast_slice(&crate::lying::layer(b, n as usize, map.world.half + crate::land::MARGIN)),
+                    bytemuck::cast_slice(&crate::lying::layer(b, &map.live.hts, n as usize, map.world.half + crate::land::MARGIN)),
                     wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 8), rows_per_image: Some(n) },
                     wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
                 );
                 let sheet = crate::lying::sheet(b, &map.live.hts);
-                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("flood"), contents: bytemuck::cast_slice(if sheet.is_empty() { &[[0.0f32; 4]] } else { &sheet[..] }), usage: wgpu::BufferUsages::VERTEX });
+                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("flood"), contents: bytemuck::cast_slice(if sheet.is_empty() { &[[0.0f32; 5]] } else { &sheet[..] }), usage: wgpu::BufferUsages::VERTEX });
                 if std::env::var_os("FL_COUNT").is_some() {
                     let mut deep: Vec<_> = sheet.chunks(6).filter_map(|c| { let i = b.rim.len().min((((c[0][2] + b.n as f32) / 2.0) as usize) * (b.n + 1) + ((c[0][0] + b.n as f32) / 2.0) as usize); Some((c[0][3] - map.live.hts.get(i)?, c[0][0], c[0][2])) }).collect();
                     deep.sort_by(|a, b| b.0.total_cmp(&a.0));

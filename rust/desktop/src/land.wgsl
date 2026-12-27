@@ -923,6 +923,9 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     firm = max(firm, hard);
     // Along the kerb in town, in the ditch outside, and where wheels have run.
     p_drive = wheel * top;
+    // Water lies on it in long soft strips, most in the worn wheel lines.
+    let strip = textureSampleLevel(t_noise, s_rep, vec2(rd.y / 64.0, rd.x * 0.09), 0.0).g * 0.55 + textureSampleLevel(t_noise, s_rep, vec2(rd.y * 3.0 / 64.0 + 0.3, rd.x * 0.24), 0.0).r * 0.45;
+    p_film = top * smoothstep(0.3, 0.8, strip + 0.16 * wheel);
     p_bank = smoothstep(-2.3, -1.1, e0) * smoothstep(0.35, -0.5, e0) * open;
     p_gutter = max(max(smoothstep(0.55, 0.12, e0) * smoothstep(-0.12, 0.02, e0) * (0.4 + 0.6 * town), 0.22 * wheel * top), abs(fall) * 0.6 * f32(!is_sand));
   }
@@ -1111,12 +1114,15 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   if (depth < -0.12) {
     discard;
   }
+  var within = 1.0;
   if (g.flood.x > 0.0 && g.flood.w > 0.5 && out_m < 0.0 && i.still < 0.5) {
     // Risen, it stays with its own shores; low ground behind them has its own.
     let low = hollow_at(p);
-    if (low.x < -50.0 || low.w > 0.5) {
+    if (low.x < -50.0 || low.w > 0.0) {
       discard;
     }
+    // Its reach ends softly, not at the edge of a cell.
+    within = mix(1.0, smoothstep(0.0, 0.45, -low.w), smoothstep(0.0, 0.1, g.flood.x));
   }
   let ice = g.misc.w;
   // Surf, swell and whitecaps belong to the open sea; lakes lie still.
@@ -1283,7 +1289,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let al = max(mix(lake, mix(0.3, 0.96, smoothstep(0.0, 1.9, depth)) * smoothstep(-0.1, 0.1, depth), sea), foam);
   // Mist lies thin on the water, or it turns to milk.
   p_lift = 2.7;
-  return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al, haze));
+  return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al * within, haze));
 }
 
 /* ---------- GPU-instanced 3D curved wind-swaying grass blade carpet ---------- */
