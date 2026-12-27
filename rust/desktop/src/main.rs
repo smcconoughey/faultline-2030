@@ -1334,7 +1334,7 @@ impl App {
                 if let (Ok(how), Some(run)) = (std::env::var("FL_MISSION_END"), m.camp.as_mut()) {
                     let win = how != "lose";
                     let why = if win { "Objectives complete." } else { "The position was lost." };
-                    run.outcome = Some(faultline_core::campaign::Outcome { win, why: why.into() });
+                    run.outcome = Some(faultline_core::campaign::Outcome { win, why: why.into(), bonus: run.bonus_count() });
                 }
                 campaign::sync(m);
             }
@@ -2482,7 +2482,8 @@ impl App {
                 if let Some(run) = &m.camp {
                     if !m.camp_saved && run.outcome.as_ref().is_some_and(|o| o.win) {
                         m.camp_saved = true;
-                        self.camp_save.mark(run.info().id);
+                        let bonus = run.outcome.as_ref().map_or(0, |o| o.bonus.0);
+                        self.camp_save.mark(run.info().id, bonus);
                     }
                 }
                 if self.career.trk.as_ref().is_some_and(|t| lobby && t.me != m.me) {

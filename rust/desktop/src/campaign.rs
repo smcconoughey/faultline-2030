@@ -12,6 +12,9 @@ use std::time::Instant;
 pub struct Save {
     #[serde(default)]
     pub done: Vec<String>,
+    /// The most bonus objectives done in one win, by mission id.
+    #[serde(default)]
+    pub best: std::collections::BTreeMap<String, usize>,
 }
 
 impl Save {
@@ -26,9 +29,16 @@ impl Save {
         }
         s
     }
-    pub fn mark(&mut self, id: &str) {
-        if !self.done.iter().any(|d| d == id) {
+    pub fn mark(&mut self, id: &str, bonus: usize) {
+        let better = self.best.get(id).is_none_or(|&b| bonus > b);
+        if better {
+            self.best.insert(id.to_owned(), bonus);
+        }
+        let new = !self.done.iter().any(|d| d == id);
+        if new {
             self.done.push(id.to_owned());
+        }
+        if new || better {
             if let (Some(p), Ok(bytes)) = (Self::path(), serde_json::to_vec_pretty(self)) {
                 let _ = crate::career::write_atomic(&p, &bytes);
             }
@@ -123,7 +133,14 @@ pub fn verdict(m: &Match) -> Option<(&'static str, String)> {
     let run = m.camp.as_ref()?;
     let o = run.outcome.as_ref();
     let win = o.map_or(m.ended.as_ref().is_some_and(|e| e.win), |o| o.win);
-    let why = o.map_or_else(String::new, |o| o.why.clone());
+    let why = o.map_or_else(String::new, |o| {
+        let (b, n) = o.bonus;
+        if win && n > 0 {
+            format!("{} Bonus objectives: {b} of {n}.", o.why)
+        } else {
+            o.why.clone()
+        }
+    });
     Some((if win { "Mission complete" } else { "Mission failed" }, why))
 }
 
@@ -144,15 +161,16 @@ pub fn panel(ui: &mut egui::Ui, m: &Match) {
         .goals
         .iter()
         .map(|g| {
-            let mut text = g.text.clone();
+            let mut text = if g.bonus { format!("Bonus: {}", g.text) } else { g.text.clone() };
             if let (Some((a, b)), GoalState::Open) = (g.progress, g.state) {
-                if b >= 60 && info.id == "the_crest" {
+                if g.clock {
                     text += &format!("  ({} left)", theme::clock((b - a) as f64));
                 } else {
                     text += &format!("  ({a}/{b})");
                 }
             }
             let col = match g.state {
+                GoalState::Open if g.bonus => theme::GOLD,
                 GoalState::Open => theme::TX,
                 GoalState::Done => theme::DIM,
                 GoalState::Failed => theme::BAD,
@@ -240,6 +258,10 @@ pub fn screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect)
         let mapn = cat::map(mi.map).map_or(mi.map, |d| cat::s(d, "name"));
         txt(&format!("{}  ·  {mapn}", mi.system), font(W::Regular, 11.5), theme::DIM).paint(p, pos2(rr.left() + 56.0, rr.center().y + 3.0), Align2::LEFT_TOP);
         let state = if save.done(i) {
+            // Best bonus count under the state, on the second line.
+            let b = save.best.get(mi.id).copied().unwrap_or(0);
+            let col = if b == mi.bonus.len() { theme::GOLD } else { theme::DIM };
+            txt(&format!("Bonus {b}/{}", mi.bonus.len()), font(W::Bold, 10.5), col).spaced(0.14).upper().paint(p, pos2(rr.right() - 12.0, rr.center().y + 3.0), Align2::RIGHT_TOP);
             Some(("Complete", theme::OK))
         } else if !open {
             Some(("Locked", theme::LINE))
@@ -275,6 +297,12 @@ pub fn screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect)
         + 16.0;
     for para in mi.brief {
         y = txt(para, font(W::Regular, 14.0), theme::TX).width(bw).rows(8).paint(p, pos2(lx, y), Align2::LEFT_TOP).bottom() + 12.0;
+    }
+    if !mi.bonus.is_empty() {
+        y = txt("Bonus objectives", font(W::Bold, 11.0), theme::GOLD).spaced(0.16).upper().paint(p, pos2(lx, y + 2.0), Align2::LEFT_TOP).bottom() + 6.0;
+        for b in mi.bonus {
+            y = txt(&format!("·  {}", b.text), font(W::Regular, 13.0), theme::TX).width(bw).paint(p, pos2(lx, y), Align2::LEFT_TOP).bottom() + 4.0;
+        }
     }
     let open = save.open(app.camp_pick);
     if let Some(e) = &app.camp_error {

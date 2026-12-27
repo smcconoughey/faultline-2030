@@ -194,6 +194,10 @@ pub struct BotMemory {
     /// When each autonomous unit gets its next zone (JS `e.msT`).
     #[serde(default)]
     pub mission_at: BTreeMap<EntityId, f64>,
+    /// Units and buildings a mission script commands itself: the bot
+    /// neither counts nor orders them (see [`Game::bot_reserve`]).
+    #[serde(default)]
+    pub scripted: std::collections::BTreeSet<EntityId>,
     /// The building the current wave is after.
     #[serde(default)]
     pub goal: Option<EntityId>,
@@ -338,6 +342,17 @@ pub struct BotMemory {
     /// Places a night raid could go to, as they were when last in sight.
     #[serde(default)]
     pub looks: Vec<super::sorties::Look>,
+}
+
+/// A scripted unit's orders, kept across one bot step.
+struct HeldOrder {
+    id: EntityId,
+    order: Order,
+    resume: Option<Order>,
+    leash: Option<(i32, i32, i32)>,
+    path: Vec<(i32, i32)>,
+    path_index: usize,
+    path_target: Option<(i32, i32)>,
 }
 
 fn never() -> f64 {
@@ -897,15 +912,68 @@ impl Game {
         ways::new_tick();
         let left = SEARCH_LEFT.get();
         self.bot_init(owner, level);
+        let held = self.scripted_orders(owner);
         let mut memory = self.bots.remove(&owner).unwrap_or_default();
         let result = self.bot_think(owner, level, &mut memory);
         self.bots.insert(owner, memory);
         self.bot_covert(owner);
         self.bot_commandos(owner);
         self.bot_irregular(owner, level);
+        self.restore_orders(held);
         // Units that want a way too wait a tick.
         self.searched += left - SEARCH_LEFT.get();
         result
+    }
+
+    /// Orders of the units a mission script commands (see
+    /// [`Game::bot_reserve`]). Many bot helpers pick units straight from
+    /// the entity list, so `ai_step` puts these back once the bot is done
+    /// rather than trusting every helper to skip them.
+    fn scripted_orders(&self, owner: usize) -> Vec<HeldOrder> {
+        let Some(a) = self.bots.get(&owner) else { return Vec::new() };
+        a.scripted
+            .iter()
+            .filter_map(|id| self.entities.get(id))
+            .filter(|e| e.kind == EntityKind::Unit)
+            .map(|e| HeldOrder {
+                id: e.id,
+                order: e.order.clone(),
+                resume: e.resume.clone(),
+                leash: e.leash,
+                path: e.path.clone(),
+                path_index: e.path_index,
+                path_target: e.path_target,
+            })
+            .collect()
+    }
+
+    fn restore_orders(&mut self, held: Vec<HeldOrder>) {
+        for h in held {
+            if let Some(e) = self.entities.get_mut(&h.id) {
+                if e.order != h.order {
+                    e.path = h.path;
+                    e.path_index = h.path_index;
+                    e.path_target = h.path_target;
+                }
+                e.order = h.order;
+                e.resume = h.resume;
+                e.leash = h.leash;
+            }
+        }
+    }
+
+    /// Hand `ids` to a mission script: the computer player of seat `owner`
+    /// (started at `level` if it has not run yet) leaves them alone, so
+    /// scripted squads keep their orders while the bot runs the rest of
+    /// the side.
+    pub fn bot_reserve(&mut self, owner: usize, level: u8, ids: &[EntityId]) {
+        if owner >= self.players.len() {
+            return;
+        }
+        self.bot_init(owner, level);
+        if let Some(a) = self.bots.get_mut(&owner) {
+            a.scripted.extend(ids.iter().copied());
+        }
     }
 
     /// Where player `q` started (JS `pl.sx, pl.sz`), map units.
@@ -991,10 +1059,11 @@ impl Game {
         };
 
         // Inventory.
+        a.scripted.retain(|id| self.entities.contains_key(id));
         let mine: Vec<Seen> = self
             .entities
             .values()
-            .filter(|e| e.owner == owner && !super::edges::fires::is_dummy(e))
+            .filter(|e| e.owner == owner && !a.scripted.contains(&e.id) && !super::edges::fires::is_dummy(e))
             .filter_map(Seen::new)
             .collect();
         a.stance.retain(|id, _| self.entities.contains_key(id));
