@@ -4,6 +4,10 @@
 //! own frame rate, stepping like the desktop game does.
 //! `cargo run --release --example laglab [seconds]`
 //!
+//! `cargo run --release --example laglab slow [seconds] [ms]`: one guest's computer
+//! needs that long for every tick; how far does it fall behind, and what does it
+//! cost the others?
+//!
 //! `frames` steps the host from its own frames (a busy window); `clock`
 //! steps it from a thread at 30 Hz, as the desktop game hosts.
 use faultline_core::*;
@@ -169,7 +173,67 @@ fn run(name: &str, line: Line, host_fps: Option<f64>, guest_fps: f64, secs: u64)
     out
 }
 
+/// Host, a quick guest and a slow one, each stepped on its own clock.
+fn slow(secs: u64, burden: u64) {
+    let players = (0..3).map(|i| PlayerConfig { faction: Faction::PLAYABLE[i], team: i as u8, starting_credits: 6000 }).collect();
+    let mut host = LanHost::bind("tripoint", 7, players, 0, 0).unwrap();
+    host.eases = true;
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let code = host.join_code().to_owned();
+    let stop = Arc::new(AtomicBool::new(false));
+    let at: Vec<Arc<AtomicU64>> = (0..2).map(|_| Arc::default()).collect();
+    for i in 0..2 {
+        let (code, stop, at) = (code.clone(), stop.clone(), at[i].clone());
+        thread::spawn(move || {
+            let mut c = LanClient::connect(addr, &code, &format!("Guest {i}"), None, Duration::from_secs(5)).unwrap();
+            let mut clock = Instant::now();
+            while !stop.load(Ordering::Relaxed) {
+                c.poll();
+                let length = c.tick_length();
+                if clock.elapsed() < length {
+                    thread::sleep((length - clock.elapsed()).min(Duration::from_millis(5)));
+                    continue;
+                }
+                clock += length;
+                if clock.elapsed() > Duration::from_secs(1) {
+                    clock = Instant::now();
+                }
+                let was = c.game.tick;
+                c.step();
+                if i == 1 {
+                    thread::sleep(Duration::from_millis(burden * (c.game.tick - was)));
+                }
+                at.store(c.game.tick, Ordering::Relaxed);
+            }
+        });
+    }
+    let (mut start, mut clock, mut said) = (Instant::now(), Instant::now(), 0);
+    while start.elapsed().as_secs() < secs {
+        host.poll();
+        let length = host.tick_length();
+        if clock.elapsed() < length {
+            thread::sleep((length - clock.elapsed()).min(Duration::from_millis(5)));
+            continue;
+        }
+        clock += length;
+        host.step();
+        if host.game.tick < 2 {
+            (start, clock) = (Instant::now(), Instant::now());
+        }
+        if start.elapsed().as_secs() / 5 > said {
+            said = start.elapsed().as_secs() / 5;
+            let behind = |i: usize| host.game.tick.saturating_sub(at[i].load(Ordering::Relaxed));
+            println!("{:3} s: tick {:5}, {:2} % slower, quick guest {:3} ticks behind, slow one {:3}", said * 5, host.game.tick, host.slowed(), behind(0), behind(1));
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("slow") {
+        let n = |i, d| std::env::args().nth(i).and_then(|v| v.parse().ok()).unwrap_or(d);
+        return slow(n(2, 60), n(3, 40));
+    }
     let secs = std::env::args().nth(1).and_then(|v| v.parse().ok()).unwrap_or(40);
     let lan = Line { delay: 1, jitter: 1, loss: 0 };
     let good = Line { delay: 20, jitter: 15, loss: 3 };

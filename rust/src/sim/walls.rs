@@ -27,6 +27,9 @@ pub(crate) fn solids(kind: ObjectiveKind) -> &'static [[i32; 4]] {
         ObjectiveKind::Armsworks => &[[0, -2100, 5500, 3900], [500, 3000, 4400, 1300]],
         ObjectiveKind::Bunker => &[[0, -700, 4500, 3000], [0, -200, 3000, 4900]],
         ObjectiveKind::Lockhouse => &[[0, 0, 3600, 5200]],
+        ObjectiveKind::Fab => &[[0, 0, 5400, 4600]],
+        // A mine is a building.
+        ObjectiveKind::Mine => &[],
         ObjectiveKind::Bank => &[[0, -1300, 4400, 3600], [-2200, 4000, 1800, 1000], [3300, 3700, 1200, 800]],
     }
 }
@@ -46,7 +49,7 @@ impl Game {
         if o.kind == ObjectiveKind::Lockhouse {
             return if o.x > o.z { 21 } else { 9 };
         }
-        let Some(t) = self.terrain.as_ref().filter(|_| o.kind == ObjectiveKind::Port) else { return 0 };
+        let Some(t) = self.terrain.as_ref().filter(|_| o.kind == ObjectiveKind::Port) else { return o.facing };
         let slant = !t.pools.is_empty();
         let dirs = if slant { [(707, 707, 3), (707, -707, 9), (-707, -707, 15), (-707, 707, 21)] } else { [(0, 1000, 0), (1000, 0, 6), (0, -1000, 12), (-1000, 0, 18)] };
         (5..30)

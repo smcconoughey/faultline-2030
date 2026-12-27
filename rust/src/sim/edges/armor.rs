@@ -78,8 +78,9 @@ pub(crate) fn pace(e: &Entity, speed: i32) -> i32 {
     if charging(e) { (i64::from(speed) * run().speed / 1000) as i32 } else { speed }
 }
 
-pub(crate) fn shrug(e: &Entity, damage: i32) -> i32 {
-    if charging(e) { (i64::from(damage) * run().take / 1000) as i32 } else { damage }
+pub(crate) fn shrug(e: &mut Entity, damage: i32) -> i32 {
+    let damage = if charging(e) { (i64::from(damage) * run().take / 1000) as i32 } else { damage };
+    national::spared(e, damage)
 }
 
 /// Fewer than this are no charge worth the wait for the next one.
@@ -250,7 +251,12 @@ impl Game {
 
 /* ---- Twin Line ---- */
 
-/// How many of `def` one order gives under this general.
+/// How many of `def` anybody gets for one order.
+pub(crate) fn lot(def: &Value) -> u32 {
+    def["lot"].as_u64().unwrap_or(1) as u32
+}
+
+/// How many times that under this general.
 pub(crate) fn batch(general: &str, def: &Value) -> u32 {
     let edge = crate::data::GameCatalog::embedded().general(general).map_or(&Value::Null, |g| &g["edge"]);
     let twin = edge["id"] == "twin" && edge["tag"].as_str().is_some_and(|t| ai::tagged(def, t));
@@ -260,7 +266,8 @@ pub(crate) fn batch(general: &str, def: &Value) -> u32 {
 impl Game {
     /// How many `owner` gets for one order of `def`.
     pub fn twins(&self, owner: usize, def: &Value) -> u32 {
-        if self.lean(owner) { batch(&self.players[owner].general, def) } else { 1 }
+        let general = if self.lean(owner) { self.players[owner].general.as_str() } else { "" };
+        batch(general, def) * lot(def)
     }
 
     /// `id` has just rolled out of `building`: the others of its order beside
@@ -329,10 +336,10 @@ enum Under {
 fn under(e: &Entity) -> Option<Under> {
     let def = abilities::unit_def(e)?;
     if e.kind == EntityKind::Building {
-        if json_truthy(&def["mine"]) {
+        if json_truthy(def.look("mine")) {
             return None;
         }
-        return match def["role"].as_str()? {
+        return match def.look("role").as_str()? {
             "traps" | "sandbag" | "wire" | "mgnest" => Some(Under::Work),
             "turret" | "aa" | "bunker" | "pillbox" | "tower" | "hillgun" => Some(Under::Defense),
             r if r.starts_with("fb_") => Some(Under::Defense),
@@ -344,7 +351,7 @@ fn under(e: &Entity) -> Option<Under> {
     }
     match e.spec.class {
         UnitClass::Infantry => Some(Under::Soldier),
-        UnitClass::LightVehicle if !tagged(e, &["tank", "ifv"]) => Some(Under::Vehicle),
+        UnitClass::LightVehicle if !abilities::fact(def, "tank or ifv", |_| tagged(e, &["tank", "ifv"])) => Some(Under::Vehicle),
         _ => None,
     }
 }
@@ -359,10 +366,10 @@ impl Game {
     }
 
     /// Nothing the enemy put up against tanks is in their way.
-    pub(crate) fn rolled_ground(&self, entities: &BTreeMap<EntityId, Entity>) -> Rolled {
+    pub(crate) fn rolled_ground(&self, entities: &Entities) -> Rolled {
         let grid = |p: usize| {
             let team = self.players[p].team;
-            let keep = |e: &&Entity| self.players[e.owner].team == team || under(e).is_none();
+            let keep = |e: &&Entity| e.kind == EntityKind::Building && (self.players[e.owner].team == team || under(e).is_none());
             BuildingGrid::kept(1 + usize::from(team), self.terrain.as_ref(), entities.values().filter(keep))
         };
         self.rollers().into_iter().enumerate().map(|(p, rolls)| rolls.then(|| grid(p))).collect()

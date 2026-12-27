@@ -439,7 +439,7 @@ pub fn show(m: &mut Match, k: usize) {
                 hud::arm_power(m, &id);
             }
             "place" => {
-                let def = cat::bld_for(m.game(), m.me, arg).map(|d| cat::s(d, "id").to_owned());
+                let def = cat::bld_for(m.game(), m.me, arg).or_else(|| cat::cat().building(arg)).map(|d| cat::s(d, "id").to_owned());
                 if let Some(def) = def {
                     m.mode = Some(Mode::Place { def, builders: m.sel.clone() });
                 }

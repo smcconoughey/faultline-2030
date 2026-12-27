@@ -193,7 +193,6 @@ impl Game {
     /// Fill what crafts are ready with men who have nothing to do, and pick
     /// somewhere to go for all of them.
     fn plan_sorties(&self, owner: usize, home: P, flak: &[Fire], busy: &BTreeSet<EntityId>, room: usize) -> Vec<Sortie> {
-        let team = self.players[owner].team;
         // Who has nothing better to do: SEAL or not, where, who.
         let mut men: Vec<(bool, P, EntityId)> = self
             .entities
@@ -240,7 +239,7 @@ impl Game {
         let team = self.players[owner].team;
         let worth: f64 = men.iter().filter_map(|id| self.entities.get(id)).map(|e| f64::from(e.spec.cost)).sum();
         let mut best: Option<(f64, Goal, P)> = None;
-        for o in self.objectives.iter().filter(|o| o.owner.is_none_or(|p| self.players[p].team != team)) {
+        for o in self.objectives.iter().filter(|o| o.kind.flagged() && o.owner.is_none_or(|p| self.players[p].team != team)) {
             let Some(drop) = self.beside_spot((o.x, o.z), o.radius + 1000, from) else { continue };
             let score = 5.0 / (1.0 + raid::span(from, drop) / 120.0);
             if best.is_some_and(|b| b.0 >= score) || self.covered(owner, craft, flak, from, drop) || self.worth_around(team, (o.x, o.z), 24_000) > worth * 0.8 {
@@ -537,7 +536,7 @@ impl Game {
             let site = self
                 .objectives
                 .iter()
-                .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
+                .filter(|o| o.kind.flagged() && o.owner.is_none_or(|p| self.players[p].team != team))
                 .map(|o| (distance_sq(o.x, o.z, r.at.0, r.at.1), o.id))
                 .filter(|o| o.0 < 34_000 * 34_000)
                 .min();
@@ -606,9 +605,9 @@ impl Game {
             .values()
             .filter(|t| t.kind == EntityKind::Building && t.hp > 0 && self.players[t.owner].team != team && fair(t.owner) && abilities::unit_def(t).is_some_and(|d| d["role"] == "hq"))
             .filter_map(|t| Some((9.0, *look(true, t.id).filter(|l| l.worth < HELD)?, self.beside_it(t, home)?)));
-        let sites = self.objectives.iter().filter(|o| o.owner.is_some_and(|p| self.players[p].team != team)).filter_map(|o| {
+        let sites = self.objectives.iter().filter(|o| o.kind.flagged() && o.owner.is_some_and(|p| self.players[p].team != team)).filter_map(|o| {
             let l = look(false, o.id).copied().unwrap_or(Look { hq: false, id: o.id, tick: 0, worth: UNSEEN, flak: 0 });
-            Some((4.0 + holdings::worth(o.kind), l, self.beside_spot((o.x, o.z), o.radius / 2, home)?))
+            Some((4.0 + holdings::worth(o), l, self.beside_spot((o.x, o.z), o.radius / 2, home)?))
         });
         let mut best: Option<(f64, P)> = None;
         for (v, l, drop) in hqs.chain(sites) {

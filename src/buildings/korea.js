@@ -2,6 +2,7 @@ import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, hall, onRoof, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, crates, net, heap, lamp, GL, LIT, WARM, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
 import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, banner, missile, carrier, grid, pipe, tooth, smooth, vn, stand } from './eastkit.js';
+import { shopfloor } from './parts.js';
 import { chunk } from '../units/east_kit.js';
 import { carry, m46 } from './guns.js';
 import { pongae5, PONGAE_TOP } from './pongae5.js';
@@ -60,15 +61,15 @@ export const KOREA = {
     /* earth yard with drill marks, climbing frame, parapet by the gate */
     b.box(7.4, .04, 2.5, 0, G + .02, .15, EAR, { rough: 1 }); for (let i = 0; i < 6; i++) b.box(.1, .02, 1.7, -2.6 + i * .95, G + .05, .1, WHT, { bevel: 0 });
     P(b, 2.6, .9, .1, () => { for (const x of [-.8, .8]) for (const z of [-.3, .3]) rod(b, [x, 0, z * 1.8], [x, 1.9, z * .2], .05, WOOD, 5); rod(b, [-.9, 1.9, 0], [.9, 1.9, 0], .05, WOOD, 5); for (let i = 0; i < 4; i++) rod(b, [-.6 + i * .4, 1.85, 0], [-.6 + i * .4, .3, 0], .02, 0xc9b98a, 4); });
-    P(b, 3.0, 2.5, 0, () => { bagRing(b, .8, -2.4, 2.4, 4); }); P(b, 3.6, 3.6, 0, () => horns(b, 4.0)); P(b, 1.45, 3.7, 0, () => flag(b, 4.4)); P(b, 1.6, 2.2, .3, () => crates(b, 2)); for (const [x, z, h] of [[-3.55, -.95, 1.6], [3.6, -1.0, 1.4], [-3.55, .35, 1.3]]) pine(b, x, G, z, h);
-    b.meta.h = 4.4;
+    P(b, 3.0, 2.5, 0, () => { bagRing(b, .8, -2.4, 2.4, 4); }); P(b, 3.6, 3.6, 0, () => horns(b, 4.0)); P(b, 1.45, 3.7, 0, () => flag(b, 4.4, 1.4, 1)); P(b, 1.6, 2.2, .3, () => crates(b, 2)); for (const [x, z, h] of [[-3.55, -.95, 1.6], [3.6, -1.0, 1.4], [-3.55, .35, 1.3]]) pine(b, x, G, z, h);
+    b.meta.hoist = [1.45, 3.7, 4.4]; b.meta.h = 4.4;
   },
   factory(b) {
     /* tank works dug into a hill: concrete tunnel mouths, rails, brick stacks rising through the turf */
     const zp = .8, tun = [[-2.9, 3.0, 2.6], [1.5, 3.6, 3.1]];
     const hf = (x, z) => 5.0 * bump(x, z, -5.8, 5.8, -5.8, zp + .5, 1.6, 1.1) * (.82 + .36 * vn(x * .5 + 3, z * .5)) + 1.0 * bump(x, z, 1.5, 5.8, -5.8, -1, 1.8);
     hill(b, -5.8, -5.8, 5.8, zp + .5, hf, { cut: (x, z, y) => z > -2.9 && y < 4.4 && tun.some(q => Math.abs(x - q[0]) < q[1] / 2 + .35) });
-    tun.forEach(([x, w, h], i) => P(b, x, zp + .2, 0, () => { portal(b, w, h, 3.6, { col: OCON, cap: OCON2, open: i ? 1.75 : 1.2, door: 0x5c6348, jamb: 1.5, head: .8 }); for (const s of [-1, 1]) fin(b, .4, h + .8, .9, .35, s * (w / 2 + .55), OCON2); }));
+    tun.forEach(([x, w, h], i) => P(b, x, zp + .2, 0, () => { portal(b, w, h, 3.6, { col: OCON, cap: OCON2, open: i ? 1.75 : 1.2, door: 0x5c6348, jamb: 1.5, head: .8 }); shopfloor(b, w * .92, h * .86, -2.9, i ? 1 : -1); for (const s of [-1, 1]) fin(b, .4, h + .8, .9, .35, s * (w / 2 + .55), OCON2); }));
     b.box(8.2, .5, .1, -.4, G + 4.15, zp + .5, KRED); for (const s of [-1, 1]) b.box(.14, 1.0, .14, s * 4.1 - .4, G + 4.0, zp + .42, OCON2); P(b, 4.6, zp + .1, 0, () => { b.box(2.2, 2.2, .7, 0, 1.1, 0, OCON); b.box(2.3, .2, .9, 0, 2.3, 0, OCON2); });
     /* rails with a finished tank and a bare hull */
     b.box(11.4, .04, 4.4, 0, G + .02, 3.5, 0x6e6654, { rough: 1 }); for (const [x] of tun) P(b, x, 0, 0, () => { for (const s of [-1, 1]) b.box(.1, .07, 7.0, s * .62, .07, 2.2, 'm', { bevel: 0 }); for (let k = 0; k < 14; k++) b.box(1.7, .05, .2, 0, .045, -1.0 + k * .5, WOOD, { bevel: 0 }); });
@@ -79,7 +80,7 @@ export const KOREA = {
     for (const [x, z] of [[2.4, -2.4], [3.9, -3.4]]) P(b, x, z, 0, () => { b.cyl(.45, 6.2, 0, 3.1, 0, OCON, { seg: 10 }); b.cyl(.66, .3, 0, 6.3, 0, OCON2, { seg: 10, rt: .6 }); for (let k = 0; k < 6; k++) b.box(.14, .3, .05, Math.sin(k * TAU / 6) * .44, 5.8, Math.cos(k * TAU / 6) * .44, 'k', { ry: k * TAU / 6, bevel: 0 }); });
     for (const [x, z, h] of [[-4.7, -1.6, 1.5], [.3, -4.4, 1.8], [4.9, -1.2, 1.4], [-.4, -1.9, 1.3], [5.0, -4.6, 1.5]]) pine(b, x, G + hf(x, z) - .1, z, h); for (const [x, z, r] of [[-5.3, 1.6, .4], [-5.0, 2.2, .28], [5.4, 1.2, .34]]) boulder(b, x, G, z, r);
     P(b, -5.2, 4.9, 0, () => horns(b, 4.4)); P(b, -.8, 4.9, .1, () => { for (let r = 0; r < 2; r++) for (let i = 0; i < 4 - r; i++) b.cyl(.13, 2.0, (i - (3 - r) / 2) * .28, .14 + r * .24, 0, 'd', { rx: HP, seg: 7, metal: .6 }); });
-    b.meta.h = 7; b.meta.smoke = [[-3.6, G + 8.8, -3.3], [-1.9, G + 7.8, -4.1]];
+    b.meta.works = { door: [1.5, .1, 1.3, 3.4, 2.9], vents: [[2.4, 6.7, -2.4], [3.9, 6.7, -3.4]] }; b.meta.h = 7; b.meta.smoke = [[-3.6, G + 8.8, -3.3], [-1.9, G + 7.8, -4.1]];
   },
   airfield: koreaBase,
   power(b) { b.at(0, G, 0, 0, () => ptpp(b)); b.meta.smoke = b.meta.smoke.map(([x, y, z]) => [x, y + G, z]); },

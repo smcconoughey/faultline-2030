@@ -99,8 +99,12 @@ fn rut_at(p: vec2<f32>, px: f32) -> Rut {
   }
   let e = max(g.ruts.w, px * 0.7);
   let h = rut_h(t);
-  let hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
-  let hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
+  var hx = h;
+  var hz = h;
+  if (!LITE) {
+    hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
+    hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
+  }
   let k = smoothstep(0.0, 0.03, rim);
   o.busy = busy * k;
   o.deep = mix(t.r * (1.0 - 0.25 * t.b), 0.55, busy) * k;
@@ -109,10 +113,12 @@ fn rut_at(p: vec2<f32>, px: f32) -> Rut {
   return o;
 }
 
-// Turf torn open to the soil by a track.
-fn furrow(col: vec3<f32>, r: Rut, loose: f32) -> vec3<f32> {
+// Turf torn open to the soil by a track, more here and less there: `n` tells
+// where the grass has held.
+fn furrow(col: vec3<f32>, r: Rut, loose: f32, n: f32) -> vec3<f32> {
   let soil = earthy(tone(1)) * mix(lumi(tone(1)), lumi(col), 0.6) * mix(0.8, 0.7, r.busy);
-  return mix(col, soil, (0.62 * r.deep + 0.4 * r.lip + 0.25 * r.busy) * loose);
+  let held = smoothstep(0.38, 0.62, n);
+  return mix(col, soil, (0.5 * r.deep * mix(1.0, 0.3, held) + 0.16 * r.lip + 0.25 * r.busy) * loose);
 }
 
 // `hard` 1 on paving.
@@ -140,6 +146,10 @@ struct Ground {
   rut_bump: vec2<f32>,
 };
 
+// How deep the ground at hand is driven in.
+var<private> p_rut: f32 = 0.0;
+var<private> p_busy: f32 = 0.0;
+
 fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32) -> Ground {
   var o: Ground;
   o.col = col0;
@@ -153,17 +163,19 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   let worn = smoothstep(0.05, 0.7, trail.g) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y);
   let pressed = rut.deep;
   let lip = rut.lip;
+  p_rut = pressed;
+  p_busy = rut.busy;
   let dry = smoothstep(0.05, 0.5, wp.y) * (1.0 - sp.g * 0.8);
   let paved = max(sp.b, sp.a);
   let amt = g.cover.y;
   var bank = 0.0;
   if (kind > 0.5 && kind < 3.5) {
-    bank = textureSampleLevel(t_drift, s_clamp, clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0)), 0.0).r;
+    bank = textureSampleLevel(t_trail, s_clamp, clamp(p * g.misc.y + 0.5, vec2(0.0009765625), vec2(0.9990234375)) * 0.25 + vec2(0.5, 0.0), 1, 0.0).r;
   }
   let loose = (1.0 - paved) * dry;
   o.rut_bump = rut.lean * 0.4 * loose;
   if (kind < 0.5) {
-    o.col = furrow(o.col, rut, loose);
+    o.col = furrow(o.col, rut, loose, n_lo * 0.55 + n_hi * 0.45);
   } else if (kind < 1.5) {
     // Snow: luminous powder drifts, and shallow tracks only a little darker.
     o.rut_bump *= 0.6;
@@ -190,7 +202,7 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     o.col = o.col * (1.0 - 0.12 * pressed * (1.0 - paved));
     var acc = vec4(0.0);
     if (amount > 0.01) {
-      for (var k = 0; k < 4; k++) {
+      for (var k = 0; k < select(4, 2, LITE); k++) {
         let cells = 1.25 + f32(k) * 0.5;
         let sh = leaf_sheet(p, cells, f32(k) + 1.0, amount, px);
         acc = vec4(mix(acc.rgb, sh.rgb, sh.a), max(acc.a, sh.a));
@@ -214,11 +226,11 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     o.col = mix(o.col, vec3(0.18, 0.18, 0.19), fall);
     let veins = blown(p, dx, dy) * amt * dry * (1.0 - paved * 0.8);
     o.col = mix(o.col, vec3(0.09, 0.09, 0.1), veins * 0.4);
-    o.col = furrow(o.col, rut, loose);
+    o.col = furrow(o.col, rut, loose, n_lo * 0.55 + n_hi * 0.45);
   } else {
     let veins = blown(p, dx, dy) * amt * dry * (1.0 - paved);
     o.col = mix(o.col, o.col * 1.18 + vec3(0.04, 0.04, 0.015), veins * 0.5);
-    o.col = furrow(o.col, rut, loose);
+    o.col = furrow(o.col, rut, loose, n_lo * 0.55 + n_hi * 0.45);
   }
   if (paved > 0.01) {
     // Paving takes on the dust of the land, in patches some metres wide.
@@ -295,7 +307,7 @@ fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, near: f32) -> Lay {
   o.a = mix(fine, wide, 0.38) * g.tints[l].rgb;
   o.n = vec2(0.0);
   o.r = 0.86;
-  if (near > 0.0) {
+  if (near > 0.0 && !LITE) {
     let n = textureSampleGrad(t_ln, s_rep, uv * sc, l, dx * sc, dy * sc).rgb;
     o.n = (n.xy - 0.5) * near;
     o.r = mix(0.86, n.z, near);
@@ -466,6 +478,23 @@ fn mirrored(i: TV) -> vec4<f32> {
   return out;
 }
 
+// The light of dunes and ripples is painted into the ground, for the sun the
+// map was made under (land.rs). Now that it stands elsewhere, the paint turns.
+fn painted(s: vec2<f32>, sun: vec3<f32>) -> f32 {
+  let y = max(sun.y, 0.36);
+  let k = clamp((y - dot(s, sun.xz)) / (sqrt(1.0 + dot(s, s)) * y), 0.4, 1.75);
+  return 1.0 + (k - 1.0) * g.sun0.w;
+}
+fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
+  if (g.sun0.w <= 0.0) {
+    return land;
+  }
+  let s = textureSampleLevel(t_land, s_clamp, luv, 5, 0.0).xy;
+  // Neither a sun gone down nor a weak moon paints much.
+  let now = mix(1.0, painted(s, g.sun.xyz), smoothstep(0.0, 0.8, lumi(g.sun_col.rgb)));
+  return vec4(land.rgb * now / painted(s, g.sun0.xyz), land.a);
+}
+
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
   if (g.heat_n.w > -1000.0) {
     return mirrored(i);
@@ -484,7 +513,7 @@ fn mirrored(i: TV) -> vec4<f32> {
   let suv = select(1.0 - abs(1.0 - abs(p * g.misc.y + 0.5)), past(p) * g.misc.y + 0.5, g.deep.w > 0.5);
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
-  let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
+  let land = turned(textureSampleLevel(t_land, s_clamp, luv, 0, 0.0), luv);
   let rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
   // Bases lie in a layer of their own (bases.rs), so the two blend evenly
   // wherever they meet.
@@ -554,6 +583,9 @@ fn mirrored(i: TV) -> vec4<f32> {
   }
   col = col * land.rgb;
 
+  // Scorched black (scars.rs): the rock under it as well, and the asphalt half.
+  let soot = f32(is_sand) * smoothstep(0.5, 0.24, lumi(land.rgb));
+
   // Rock, wherever it is steep too.
   let steep0 = smoothstep(select(0.86, 0.82, is_snow), select(0.72, 0.66, is_snow), wn.y + (na.r - 0.5) * 0.12) * (1.0 - max(sp.b, sp.a));
   // Pond banks are earth, not rock.
@@ -562,7 +594,7 @@ fn mirrored(i: TV) -> vec4<f32> {
   var pert = vec3(pn.x, 0.0, pn.y);
   if (rocky > 0.01) {
     let rk = rock_at(wp, wn, gx, gy, v, na, near);
-    var rc = rk.a * (0.86 + 0.28 * na.a) * mix(vec3(1.0), land.rgb, 0.45);
+    var rc = rk.a * (0.86 + 0.28 * na.a) * mix(vec3(1.0), land.rgb, max(0.45, soot));
     // What settles on the flats and shelves: snow, sand, or a little green.
     let flat_k = wn.y + (nb.r - 0.5) * 0.3 + rk.shelf * 0.22;
     var cap = smoothstep(0.8, 0.93, flat_k) * smoothstep(0.34, 0.6, na.g * 0.6 + nb.g * 0.4) * 0.65;
@@ -666,6 +698,12 @@ fn mirrored(i: TV) -> vec4<f32> {
     pert = mix(pert, vec3(q.n.x + lean.x, 0.0, q.n.y + lean.y), body);
     rg = mix(rg, r, body);
     on_road = body;
+    p_dirt = body;
+    if (g.air.x > 0.0) {
+      // Rain stands in the wheel lines, a stretch in one and then in the other.
+      let run = textureSampleLevel(t_noise, s_rep, vec2(rd.y * 2.0 / 64.0, 0.25 + 0.31 * sign(rd.x)), 0.0).g + (nb.g - 0.5) * 0.12;
+      p_cart = smoothstep(0.1 + aa * 0.5, -0.12, from_rut) * k * smoothstep(0.4, 0.52, run);
+    }
   }
   if (built && max(yd.x, yd.z) > -4.2) {
     // A base's yard (bases.rs): poured bays, precast slabs or rolled gravel,
@@ -690,9 +728,10 @@ fn mirrored(i: TV) -> vec4<f32> {
     let calm = textureSampleLevel(t_la, s_rep, vec2(0.5), laid, 12.0).rgb * g.tints[laid].rgb;
     let grit = lumi(q.a) / max(lumi(calm), 0.01);
     let chip = (nb.g - 0.5) * 0.3 + (na.b - 0.5) * 0.25;
-    let ey = yd.z + mix(chip, (na.b - 0.5) * 1.7 + (nb.r - 0.5) * 1.5 + (clamp(grit, 0.4, 1.6) - 1.0) * 2.4, loose);
+    let ey = yd.z + mix(chip, (na.b - 0.5) * 1.8 + (nb.r - 0.5) * 0.7 + (clamp(grit, 0.6, 1.4) - 1.0) * 1.0, loose);
     let ew = yd.x + chip * mix(1.0, 0.25, smoothstep(0.2, 0.9, yd.z - yd.x));
-    let soft = 0.04 + aa * 0.6 + 0.08 * loose;
+    let soft = 0.04 + aa * 0.6;
+    let fade = soft + 0.55 * loose;
     // A street that ends on a track wears away grain by grain.
     // Read between the texels where all four are laid with the same.
     let even_w = yd.w - floor(own.w + 0.002);
@@ -700,7 +739,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     let thin = smoothstep(0.1, 0.95, gone + (na.b - 0.5) * 1.6 * gone * (1.0 - gone));
     let kept = 1.0 - clamp(thin + (nb.r - 0.5) * 6.0 * thin * (1.0 - thin), 0.0, 1.0);
     let way = smoothstep(-soft, soft, ew) * kept;
-    let all = max(smoothstep(-soft, soft, ey) * kept, way);
+    let all = max(smoothstep(-fade, fade, ey) * kept, way);
     // Around it the ground is trodden bare and strewn with grit.
     let near_by = max(ey, ew) - 3.0 * thin;
     let back = drift(near_by + 0.12, mix(select(1.5, 2.4, is_sand), 0.4, white), p, nb.b) * (1.0 - 0.5 * loose);
@@ -784,6 +823,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     firm = max(firm, all * (1.0 - loose));
     yard = all;
     drive = way;
+    // A track the base was built over is gone.
+    p_cart *= 1.0 - all;
+    p_dirt *= 1.0 - all;
   }
   var tar = rd.w >= 0.0;
   if (worn || (least < 0.0 && most >= 0.0)) {
@@ -885,7 +927,7 @@ fn mirrored(i: TV) -> vec4<f32> {
       c = mix(c, col, creep);
       r = mix(r, rg, creep);
     }
-    col = mix(col, c, top);
+    col = mix(col, c * (1.0 - 0.5 * soot), top);
     // Cambered: each side leans to its own ditch.
     let lean = ax * 0.05 * smoothstep(0.0, 1.2, lat);
     pert = mix(pert, vec3(q.n.x * 0.25 + lean.x, 0.0, q.n.y * 0.25 + lean.y), top);
@@ -893,6 +935,13 @@ fn mirrored(i: TV) -> vec4<f32> {
     let hard = max(top, town * smoothstep(-2.6, -2.4, e0));
     on_road = max(on_road, hard);
     firm = max(firm, hard);
+    // Along the kerb in town, in the ditch outside, and where wheels have run.
+    p_drive = wheel * top;
+    p_cart *= 1.0 - top;
+    // Not drawn along the road: strips of two roads would clash where they meet.
+    p_film = top * smoothstep(0.35, 0.75, na.g * 0.6 + na.b * 0.4);
+    p_bank = smoothstep(-2.3, -1.1, e0) * smoothstep(0.35, -0.5, e0) * open;
+    p_gutter = max(max(smoothstep(0.55, 0.12, e0) * smoothstep(-0.12, 0.02, e0) * (0.4 + 0.6 * town), 0.08 * wheel * top), abs(fall) * 0.6 * f32(!is_sand));
   }
 
   let gc = ground_cover(col, rg, wp, vec4(sp.r, max(sp.g, steep), on_road, sp.a), gx.xz, gy.xz, na.g, nb.a);
@@ -910,11 +959,20 @@ fn mirrored(i: TV) -> vec4<f32> {
     rg = d.rg;
     on_road = max(on_road, d.w);
   }
+  var pool = 0.0;
+  if (g.air.x + g.air.z + g.air.w + g.flood.z > 0.0) {
+    let ld = laid_down(col, pert, rg, select(tone(1) * 1.15, l0.a, is_sand) * land.rgb, wp, wn, max(on_road, pave) * f32(built), on_road, mulch.a * inside, na, nb, smoothstep(120.0, 60.0, dist));
+    col = ld.col;
+    pert = ld.pert;
+    rg = ld.rough;
+    pool = ld.pool;
+  }
   // Light kept off the ground by what stands on it.
   let ao = mix(1.0, mix(0.44, 1.0, mulch.b), inside);
   col = col * mix(vec3(0.88, 0.93, 1.04), vec3(1.0), ao) * ao * (1.0 + (nb.a - 0.5) * 0.16 * (1.0 - max(on_road, pave)));
   // Wet at the water's edge, with a line of drift where it last reached.
-  let wy = over(wp.y, mulch.r);
+  // Open water stands higher after a long rain (basins.rs).
+  let wy = over(wp.y, mulch.r) - risen(1.0 - f32(g.fine.w > 0.5));
   let tide = wy + (na.g - 0.5) * 0.22;
   let wet = smoothstep(0.5, 0.12, tide) * (1.0 - g.misc.w);
   col = col * mix(vec3(1.0), vec3(0.6, 0.6, 0.6), wet);
@@ -942,17 +1000,35 @@ fn mirrored(i: TV) -> vec4<f32> {
   // Real slopes stand out; a dip of a hand's breadth is no dark streak.
   let lift = mix(0.45, 1.45, smoothstep(0.1, 0.42, length(wn.xz)));
   let wl = normalize(vec3(wn.x * lift, wn.y, wn.z * lift));
-  let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
+  let n = normalize(mix(wl, vec3(0.0, 1.0, 0.0), pool) + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y) * (1.0 - pool));
   // Beyond the border the land goes grey and sinks into haze.
   let beyond = smoothstep(-1.0, 40.0, out_m);
   col = dusk(col);
   col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
   let lamps = point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
   let sh = by_lamp(sunlit(wp, wn, i.p.xy), lamps, col);
-  var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
+  var c = shade(col, n, v, clamp(rg, 0.24, 1.0), 0.0, 0.65, sh);
   // Sunlit ground throws its own light up onto the cliffs above it.
   c += col * tone(0) * g.sun_col.rgb * (SUN / PI * g.sun.y * 0.55 * smoothstep(0.05, 0.6, 1.0 - wn.y) * (1.0 - 0.6 * sh)) * ao;
   c += lamps;
+  if (pool > 0.01) {
+    // Puddles mirror the sky, and after dark the lamps beyond them.
+    let fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    var r = sky_at(reflect(-v, n), 0.1);
+    // Grey as the day: clear blue water would pass for somebody's colours.
+    r = mix(vec3(lumi(r)), r, 0.4) * (0.6 + 0.4 * sh);
+    if (g.fine.z > 0.0) {
+      let away = normalize(p - g.eye.xz);
+      var lit = vec3(0.0);
+      for (var k = 1; k < select(4, 2, LITE); k++) {
+        lit += max(textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * (f32(k) * 3.2) + n.xz * 5.0), 0.0).rgb, vec3(0.0));
+      }
+      r += lit / (1.0 + 0.4 * max(lit.r, max(lit.g, lit.b))) * 0.22 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p);
+    }
+    // Bright clouds and dark ones lie in them, or they would be grey paint.
+    let cloud = textureSampleLevel(t_noise, s_rep, (p + v.xz * 9.0) * 0.021 + g.eye.w * 0.0015, 1.0).g;
+    c = mix(c, r * mix(0.55, 1.5, smoothstep(0.3, 0.7, cloud)), smoothstep(0.0, 0.7, pool) * pool * clamp(0.07 + 2.2 * fr, 0.0, 0.8));
+  }
   if (is_snow) {
     // Shade on snow is a pale grey-blue, or blue soldiers are lost in it.
     c = mix(c, vec3(lumi(c)) * vec3(0.93, 0.99, 1.12), 0.6 * (1.0 - sh));
@@ -963,6 +1039,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     let spark = pow(max(dot(glint, normalize(g.sun.xyz + v)), 0.0), 140.0) * step(0.84, h31(vec3(cell, 3.7)));
     c += g.sun_col.rgb * spark * 0.55 * sh * smoothstep(0.35, 0.65, lumi(col)) * smoothstep(140.0, 35.0, dist);
   }
+  p_edge = stands_out(c);
   let lit = finish(c, dist, fow_at(p), wp);
   return vec4(mix(lit, border_haze(), smoothstep(6.0, 74.0, out_m + (na.r - 0.5) * 16.0)), 1.0);
 }
@@ -982,10 +1059,20 @@ struct WV {
 };
 @vertex fn vs_water(@location(0) pos: vec4<f32>) -> WV {
   var o: WV;
-  o.p = g.vp * vec4(pos.xyz, 1.0);
-  o.w = vec4(pos.xyz, o.p.w);
+  let at = pos.xyz + vec3(0.0, risen(1.0 - pos.w), 0.0);
+  o.p = g.vp * vec4(at, 1.0);
+  o.w = vec4(at, o.p.w);
   o.still = pos.w;
   return o;
+}
+// Where water may show (shore.rs), as far off as can be and nine times side by
+// side: what the waves shift into view is in the mirror picture too.
+@vertex fn vs_mirror(@location(0) at: vec2<f32>, @builtin(instance_index) k: u32) -> @builtin(position) vec4<f32> {
+  let p = g.vp * vec4(at.x, g.heat_n.w + 0.02, at.y, 1.0);
+  return vec4(p.xy + (vec2(f32(k % 3u), f32(k / 3u)) - 1.0) * vec2(0.06, 0.1) * p.w, p.ww);
+}
+@fragment fn fs_mirror() -> @location(0) vec4<f32> {
+  return vec4(0.0);
 }
 fn ns(uv: vec2<f32>) -> vec4<f32> {
   return textureSampleLevel(t_noise, s_rep, uv, 0.0);
@@ -1046,11 +1133,21 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let p = wp.xz;
   let uv = past(p) * g.misc.y + 0.5;
   let out_m = max(abs(p.x), abs(p.y)) - g.misc.z;
-  let bed = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0;
+  let bed = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0 + risen(1.0 - i.still);
   // The sea floor goes on falling past the border.
   let depth = bed + max(out_m, 0.0) * 0.12 * smoothstep(0.1, 2.6, bed);
   if (depth < -0.12) {
     discard;
+  }
+  var within = 1.0;
+  if (g.flood.x > 0.0 && g.flood.w > 0.5 && out_m < 0.0 && i.still < 0.5) {
+    // Risen, it stays with its own shores; low ground behind them has its own.
+    let low = hollow_at(p);
+    if (low.x < -50.0 || low.w > 0.0) {
+      discard;
+    }
+    // Its reach ends softly, not at the edge of a cell.
+    within = mix(1.0, smoothstep(0.0, 0.45, -low.w), smoothstep(0.0, 0.1, g.flood.x));
   }
   let ice = g.misc.w;
   // Surf, swell and whitecaps belong to the open sea; lakes lie still.
@@ -1101,7 +1198,10 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let d1 = vec2(c1.g - ns(q1 + vec2(e, 0.0)).g, c1.g - ns(q1 + vec2(0.0, e)).g);
   let d2 = vec2(c2.b - ns(q2 + vec2(e, 0.0)).b, c2.b - ns(q2 + vec2(0.0, e)).b);
   let gustk = 0.55 + 0.9 * smoothstep(0.4, 0.62, big.b);
-  let slope = -(s1.xy * 0.045 + s2.xy * 0.035 + s3.xy * 0.028) * (0.25 + 0.75 * deep_k) * sea + (d1 * 2.2 + d2 * 1.5) * gustk * mix(0.55, 1.0, sea);
+  var slope = -(s1.xy * 0.045 + s2.xy * 0.035 + s3.xy * 0.028) * (0.25 + 0.75 * deep_k) * sea + (d1 * 2.2 + d2 * 1.5) * gustk * mix(0.55, 1.0, sea);
+  if (g.air.y > 0.0 && i.w.w < 130.0) {
+    slope += rings(p * 0.9) * 0.42 * smoothstep(130.0, 70.0, i.w.w);
+  }
   let n = normalize(vec3(slope.x, 1.0, slope.y));
   let ndv = max(dot(n, vd), 0.0);
   let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
@@ -1168,7 +1268,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * mix(0.6, 1.0, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * mix(0.42, 0.07, g.fine.y) * spec * cl;
   col += sea_lights(wp, n, vd, c1.g * 0.3 + c2.g * 0.7);
-  if (g.fine.y > 0.0) {
+  if (max(g.fine.y, g.fine.z) > 0.0) {
     // City lights stand on the water in long soft streaks.
     let away = normalize(p - g.eye.xz);
     var city = vec3(0.0);
@@ -1180,7 +1280,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     let facing = smoothstep(-0.16, 0.2, -dot(slope, away));
     // A floodlit quay levels off instead of lying on the water like daylight.
     city = city / (1.0 + 0.4 * max(city.r, max(city.g, city.b)));
-    col += city * (0.022 + 0.026 * facing) * g.fine.y * lamps_left(p + away * 6.0);
+    col += city * (0.022 + 0.026 * facing) * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p + away * 6.0);
     // The moon is behind the viewer, so no path lies on the water: it only
     // picks the backs of the swell out of the dark.
     let back = dot(slope, normalize(g.sun.xz)) * 2.7 + crest * 0.24 * deep_k + (big.b - 0.5) * 0.8;
@@ -1213,7 +1313,8 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let lake = smoothstep(-0.03, 0.01, brim) * (0.24 + 0.78 * (1.0 - exp(-max(depth, 0.0) * 1.9)));
   let al = max(mix(lake, mix(0.3, 0.96, smoothstep(0.0, 1.9, depth)) * smoothstep(-0.1, 0.1, depth), sea), foam);
   // Mist lies thin on the water, or it turns to milk.
-  return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al, haze));
+  p_lift = 2.7;
+  return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al * within, haze));
 }
 
 /* ---------- GPU-instanced 3D curved wind-swaying grass blade carpet ---------- */
@@ -1230,10 +1331,13 @@ struct GrassV {
   @location(0) local_pos: vec3<f32>,
   @location(1) local_nrm: vec3<f32>,
   @location(2) tip_t: f32,
-  @location(3) iid: u32,
+  @location(3) tuft: u32,
 ) -> GrassV {
   var o: GrassV;
   let side_n = 116u;
+  // Its cell, and how far an animal presses it down (lawn.rs).
+  let iid = tuft & 0xffffu;
+  let flat = f32(tuft >> 16u) / 255.0;
   let ix = i32(iid % side_n) - i32(side_n / 2u);
   let iz = i32(iid / side_n) - i32(side_n / 2u);
   let gstep = g.grass_cfg.z;
@@ -1274,7 +1378,7 @@ struct GrassV {
     * (1.0 - 0.85 * rut_at(vec2(wx, wz), 0.0).deep)
     * smoothstep(0.12, 0.52, meadow + r3 * 0.34)
     * smoothstep(-0.4, -0.12, land.a);
-  let h_scale = allow * (0.68 + r3 * 0.58) * (0.80 + 0.42 * meadow);
+  let h_scale = allow * (0.68 + r3 * 0.58) * (0.80 + 0.42 * meadow) * (1.0 - 0.8 * flat);
   if (h_scale < 0.08) {
     o.p = vec4(2.0, 2.0, 2.0, 1.0);
     o.w = vec4(0.0);
@@ -1320,10 +1424,15 @@ struct GrassV {
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
-  let turf = dusk(i.col);
-  let lamps = point_lights(i.w.xyz, n, v, turf, 0.62, 0.0);
+  // Dark and shining with rain; under snow only its tips look out.
+  let w = still_wet(0.2);
+  let deep = g.air.z * 0.22;
+  let snow = smoothstep(0.02, 0.09, deep - 0.12 * i.tip);
+  let turf = dusk(mix(i.col * (1.0 - 0.38 * w), snow_white() * 0.96, snow * 0.94));
+  let gloss = mix(0.62, 0.34, w);
+  let lamps = point_lights(i.w.xyz, n, v, turf, gloss, 0.0);
   let sh = by_lamp(sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy), lamps, turf);
-  var c = shade(turf, n, v, 0.62, 0.0, 0.58, sh);
+  var c = shade(turf, n, v, gloss, 0.0, 0.58, sh);
   // Warm backlit subsurface translucency through sunlit grass tips!
   let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 2.5) * 0.45 + 0.12;
   c += turf * g.sun_col.rgb * (back * i.tip * 0.6 * sh / PI);

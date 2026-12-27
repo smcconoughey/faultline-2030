@@ -307,6 +307,7 @@ pub fn tend(m: &mut Match, career: &career::CareerFile) {
 
 fn build(head: &Head, b: Body) -> (Match, Option<career::Tracker>, Vec<career::Contract>) {
     let me = (!b.spectate).then_some(b.me);
+    b.game.chart();
     let mut m = Match::new(Source::Local(Box::new(b.game)), b.seats, me, b.setup);
     m.id = head.id;
     m.me = b.me;
@@ -336,7 +337,8 @@ fn build(head: &Head, b: Body) -> (Match, Option<career::Tracker>, Vec<career::C
 pub fn stage(setup: &menu::Setup, play: bool, secs: u32) -> Option<PathBuf> {
     let folder = std::env::var_os("FL_STAGE").filter(|_| secs > 0)?;
     let sides: Vec<String> = setup.slots.iter().map(|s| format!("{:?}{:?}{}", s.kind, s.faction, s.general.as_deref().unwrap_or(""))).collect();
-    let scene = format!("{}-{play}-{}-{secs}-{FORMAT}-{RULES}", sides.join("-"), setup.fog);
+    let sky = ["FL_SKY", "FL_HOUR"].map(|k| std::env::var(k).unwrap_or_default());
+    let scene = format!("{}-{play}-{}-{secs}-{FORMAT}-{RULES}-{}", sides.join("-"), setup.fog, sky.join("-"));
     let id = scene.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
     Some(Path::new(&folder).join(format!("{}-{secs}-{id:016x}.{EXT}", setup.map)))
 }

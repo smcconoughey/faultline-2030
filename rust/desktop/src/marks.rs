@@ -152,55 +152,6 @@ fn excavator() -> Mesh {
     m
 }
 
-/// The iron that made the crater: a black block broken along flat faces, eaten
-/// into hollows on its way down that meet in sharp ridges, rust where it is
-/// rubbed. Pieces of it lie about, half in the ground.
-fn meteor() -> Mesh {
-    use crate::dressing::{hash, vnoise};
-    let mut m = Mesh::default();
-    let around = |n: usize, seed: u32| (0..n).map(move |k| {
-        let y = 1.0 - 2.0 * (k as f32 + 0.5) / n as f32 + (hash(k as f32, 5.0, seed) - 0.5) * 0.12;
-        let (s, c) = (k as f32 * 2.4 + hash(k as f32, 3.0, seed) * 0.9).sin_cos();
-        let h = (1.0 - y * y).max(0.0).sqrt();
-        (v(c * h, y, s * h).normalize(), hash(k as f32, 9.0, seed))
-    });
-    let faces: Vec<(Vec3, f32)> = around(13, 71).map(|(d, r)| (d, 0.78 + 0.26 * r)).collect();
-    let hollows: Vec<(Vec3, f32)> = around(58, 75).map(|(d, r)| (d, 0.2 + 0.2 * r)).collect();
-    let size = v(3.7, 2.8, 3.0);
-    // How far out it reaches that way, and how deep in a hollow that is.
-    let at = |d: Vec3| {
-        let far = faces.iter().map(|(n, h)| (d.dot(*n) / h).max(0.0).powi(18)).sum::<f32>().powf(-1.0 / 18.0);
-        let dent = hollows.iter().map(|(c, r)| (1.0 - d.distance_squared(*c) / (r * r)).max(0.0) * r).fold(0.0f32, f32::max);
-        (d * size * (far - dent * 0.42), dent / 0.3)
-    };
-    let (dirs, tris) = crate::boulders::ball(16);
-    let verts: Vec<(Vec3, Vec3, u32)> = dirs.iter().map(|&d| {
-        let side = d.any_orthonormal_vector();
-        let up = d.cross(side);
-        let e = 0.02;
-        let p = |q: Vec3| at(q.normalize()).0;
-        let n = (p(d + side * e) - p(d - side * e)).cross(p(d + up * e) - p(d - up * e)).normalize();
-        let n = n * n.dot(d).signum();
-        let (q, dent) = at(d);
-        let rust = ((vnoise(d.x * 2.6 + 7.0, d.z * 2.6 + d.y * 2.0, 74) - 0.42) * 3.0 + (1.0 - dent) * 0.35 - n.y * 0.2).clamp(0.0, 1.0);
-        let k = (1.12 - 0.62 * dent.min(1.0)) * (0.62 + 0.38 * ((q.y + 1.2) / 3.0).clamp(0.0, 1.0));
-        let c = |a: f32, b: f32| ((a + (b - a) * rust) * k).clamp(0.0, 255.0) as u32;
-        (q + v(0.0, 0.55, 0.0), n, c(58.0, 128.0) << 16 | c(48.0, 70.0) << 8 | c(43.0, 42.0))
-    }).collect();
-    m.shell(&verts, &tris, 95, crate::boulders::STONE);
-    for (k, (dir, r)) in around(11, 79).enumerate() {
-        let (s, c) = (k as f32 * 2.4 + r).sin_cos();
-        let (out, big) = (4.6 + 5.4 * hash(k as f32, 1.0, 80), 0.25 + 0.6 * r * r);
-        // Up the side of its crater (`craters` in maps.js).
-        let d = out / 7.5;
-        let up = 0.9 * (-((d - 1.12) / 0.24).powi(2)).exp() + 1.5 * (1.0 - (1.0 - d * d).max(0.0).powi(2));
-        let cuts: Vec<(Vec3, f32)> = around(9, 90 + k as u32).map(|(n, h)| (n, big * (0.55 + 0.5 * h))).collect();
-        let tone = |_: Vec3, _: Vec3, edge: f32| if edge > 0.5 { 0x7a5238 } else if k % 3 == 0 { 0x6e4632 } else { 0x453c37 };
-        crate::boulders::block(&mut m, &cuts, 0.08, 110, Quat::from_rotation_arc(Vec3::Y, dir), v(c * out, up + big * 0.2, s * out), tone);
-    }
-    m
-}
-
 /// A coaster at her berth, bow to +x, afloat at y = 0.
 fn freighter() -> Mesh {
     let mut m = Mesh::default();
@@ -659,7 +610,6 @@ pub fn add_models(out: &mut Models) {
     add(out, turbine(), "mark:turbine");
     add(out, rotor(), "mark:rotor");
     add(out, excavator(), "mark:excavator");
-    add(out, meteor(), "mark:meteor");
     add(out, freighter(), "mark:ship");
     add(out, dish(), "mark:dish");
     add(out, headframe(), "mark:headframe");
@@ -740,6 +690,9 @@ pub fn all(id: &str, w: &World) -> Vec<Prop> {
             _ => (y - 0.1, yaw),
         };
         put(&format!("mark:{what}"), v(f[0], y, f[1]), yaw);
+        if what == "flats" {
+            put("scar:iron4", v(f[0], y, f[1]), yaw);
+        }
     }
     for (f, turn, _) in entries(id, "docks") {
         let (s, c) = turn.sin_cos();

@@ -8,7 +8,7 @@ const both = f => [f(-1), f(1)];
 export const TWINFRONTS = {
   id: 'twinfronts', name: 'Twin Fronts', players: 8, N: 256, biome: 'steppe', sym: 2, seed: 83, teams: [1, 1, 1, 1, 2, 2, 2, 2], table: BLUFF, dry: 1.1, banks: 12, rows: 26, joints: true,
   homes: { at: [[-231, -180, 0], [-216, -98, .9], [-216, 98, -.9], [-231, 180, 0]], kinds: ['elevator', 'furnace', 'watertower', 'dish', 'plane', 'elevator', 'cooler', 'memorial'] },
-  desc: 'Two bluffs face each other across a river, four bases on each. Four roads lead down to four crossings. The two in the middle run over an island each, and on the islands stand the only two refineries. Strongpoints on the bluffs look down on them. Built for 4 v 4.',
+  flood: 'the low road by the river floods', desc: 'Two bluffs face each other across a river, four bases on each. Four roads lead down to four crossings. The two in the middle run over an island each, and on the islands stand the only two refineries. Strongpoints on the bluffs look down on them. Built for 4 v 4.',
   sector: {
     starts: [[-196, -186], [-204, -64], [-204, 64], [-196, 186]],
     ramps: [
@@ -18,6 +18,8 @@ export const TWINFRONTS = {
       ...both(s => ({ pts: [[-70, s * 128], [-52, s * 154]], w: 8, h: [BLUFF, 0] })), ...both(s => ({ pts: [[-78, s * 12], [-58, s * 30]], w: 8, h: [BLUFF, 0] })),
     ],
     mesas: [[-122, -124, 12, 18, 8], [-128, 0, 10, 20, 9], [-122, 124, 12, 18, 8], [-182, -236, 34, 9, 8], [-246, 0, 8, 30, 8], [-182, 236, 34, 9, 8], ...both(s => [-248, s * 62, 7, 16, 7])],
+    /* the bottom land between two crossings floods */
+    hollows: [...both(s => [-31, s * 119, 25, .5]), [-32, 0, 25, .5]],
     hills: [...both(s => [-162, s * 124, 18, 15, 3]), ...both(s => [-94, s * 104, 14, 12, 2.4]), ...both(s => [-60, s * 226, 20, 14, 2.6])],
     roads: [
       /* wheel tracks between the piles, the wells and the strongpoints */

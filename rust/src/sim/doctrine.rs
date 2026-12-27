@@ -6,6 +6,7 @@
 //! Ashfall AP Rockets (`ap`), Camo Netting (`camo`), EMP Warheads (`emp`).
 //! Kits: Trophy APS (`aps`), Recon Drone (`scout`), Repair Drone (`fix`).
 
+use crate::data::Look;
 use super::abilities::unit_def;
 use super::{
     DamageKind, Entity, EntityId, EntityKind, Game, GameError, GameEvent, TICKS_PER_SECOND,
@@ -266,7 +267,7 @@ impl Game {
             .values()
             .filter(|e| e.kind == EntityKind::Unit && e.aps_ready <= self.tick && e.emp_ticks == 0 && e.inside.is_none())
             .filter_map(|e| {
-                let r = unit_def(e)?["guard"].as_f64()?;
+                let r = unit_def(e)?.look("guard").as_f64()?;
                 Some(Guard { id: e.id, owner: e.owner, at: (e.x, e.z), r: (r * 1000.0) as i64 })
             })
             .collect()
