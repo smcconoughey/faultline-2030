@@ -229,6 +229,9 @@ pub struct Tactics {
     /// Its part in its general's ability: see `edges.rs`.
     #[serde(default)]
     pub edge: Option<Box<super::edges::Edge>>,
+    /// Its part in what its nation makes of the night: see `craft.rs`.
+    #[serde(default)]
+    pub craft: Option<super::craft::Craft>,
     /// Flies for a night raid and takes no other orders.
     #[serde(default)]
     pub raid: bool,
@@ -270,6 +273,8 @@ pub(super) struct Spot {
     pub painted: BTreeMap<EntityId, u32>,
     /// Teams that marked each entity themselves (not just relay sight).
     pub marked: BTreeMap<EntityId, u32>,
+    /// Teams a thermal sight called it out to (`craft.rs`).
+    pub called: BTreeMap<EntityId, u32>,
     /// Owners with a finished Cyber Operations Hub.
     pub cyber: Vec<bool>,
     pub prec: Vec<bool>,
@@ -294,11 +299,15 @@ impl Spot {
         self.marked.get(&id).is_some_and(|m| m & bit(team) != 0)
     }
 
+    pub fn called(&self, id: EntityId, team: u8) -> bool {
+        self.called.get(&id).is_some_and(|m| m & bit(team) != 0)
+    }
+
     /// Range multiplier (thousandths) for a datalinked shooter.
     pub fn link_range(&self, src: &Entity, t: &Entity) -> i64 {
         let team = self.teams[src.owner];
         let d = abilities::unit_def(src);
-        let mut r = if d.is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) {
+        let mut r = if d.is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) || self.called(t.id, team) {
             1200
         } else {
             1000
@@ -354,6 +363,9 @@ impl Spot {
         if sd.is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) {
             m = m * if self.prec[src.owner] { 1350 } else { 1200 } / 1000;
         }
+        if self.called(t.id, team) {
+            m = m * 1150 / 1000;
+        }
         let ground =
             t.kind == EntityKind::Building || (t.spec.class != UnitClass::Infantry && !airborne(t));
         let mut stun = 0;
@@ -407,6 +419,10 @@ impl Game {
         let mut painted = BTreeMap::new();
         let mut marked = BTreeMap::new();
         let mut cyber = vec![false; self.players.len()];
+        let mut called: BTreeMap<EntityId, u32> = BTreeMap::new();
+        for &(t, id, _) in &self.craft.called {
+            *called.entry(id).or_default() |= bit(t);
+        }
         for e in self.entities.values() {
             if e.kind == EntityKind::Building && e.construction.is_none() {
                 cyber[e.owner] |= abilities::unit_def(e).is_some_and(|d| abilities::fact(d, "cyber", |d| d["role"] == "cyber"));
@@ -440,6 +456,7 @@ impl Game {
             low: self.low_flight(),
             painted,
             marked,
+            called,
             cyber,
             prec: self
                 .players

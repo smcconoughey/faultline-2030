@@ -224,6 +224,8 @@ pub enum Mode {
     AttackMove,
     /// Force attack: fire on a spot of ground, a bridge or an empty building.
     FireAt,
+    /// A nation's order for the night that wants a place (`sim/craft.rs`).
+    Craft,
     Guard,
     Sweep,
     /// Helicopters with ropes: pick where the men go down.

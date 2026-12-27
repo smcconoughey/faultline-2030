@@ -56,6 +56,7 @@ mod lock;
 pub mod patrol;
 mod shift;
 pub mod autoload;
+pub mod craft;
 pub mod edges;
 mod wingmen;
 pub mod covert;
@@ -1232,6 +1233,15 @@ pub enum Command {
         #[serde(default)]
         on: bool,
     },
+    /// What a nation makes of the night (`craft.rs`): switched on and off, or
+    /// at a place.
+    Craft {
+        ids: Vec<EntityId>,
+        #[serde(default)]
+        at: Option<(i32, i32)>,
+        #[serde(default)]
+        on: bool,
+    },
     /// Where a building's new units gather.
     Rally {
         building: EntityId,
@@ -1554,6 +1564,9 @@ pub struct Game {
     /// Day, night, weather and sensors (see `theater.rs`).
     #[serde(default)]
     pub theater: theater::Theater,
+    /// What the nations make of it (see `craft.rs`).
+    #[serde(default)]
+    pub craft: craft::State,
     next_id: EntityId,
 }
 
@@ -2032,6 +2045,7 @@ impl Game {
             patrols: Vec::new(),
             edges: edges::Edges::default(),
             theater: theater::Theater::default(),
+            craft: craft::State::default(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -2511,6 +2525,7 @@ impl Game {
             Command::Lock { ids, on } => self.order_lock(owner, &ids, on),
             Command::Patrol { ids, on } => self.order_patrol(owner, &ids, on),
             Command::Edge { ids, at, target, on } => self.order_edge(owner, &ids, at, target, on),
+            Command::Craft { ids, at, on } => self.order_craft(owner, &ids, at, on),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
@@ -2582,6 +2597,7 @@ impl Game {
                     | Command::Lock { .. }
                     | Command::Patrol { .. }
                     | Command::Edge { .. }
+                    | Command::Craft { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
@@ -3369,6 +3385,7 @@ impl Game {
                 || e.sweep.is_some()
                 || e.tac.covert.disguised
                 || (matches!(e.order, Order::Idle) && (aircraft::is_jet(e) || self.lies_low(e) || limp::away(e)))
+                || self.holds_fire(e)
                 // The strike plan picks these drones' targets.
                 || (aircraft::is_fixed_wing(e) && e.mission.as_ref().is_some_and(|m| m.doc == "fleet"))
             {
@@ -3464,6 +3481,7 @@ impl Game {
                         && self.players[t.owner].team != team
                         && !self.climbing(team, t.id)
                         && self.sees(team, t)
+                        && !self.blacked_out(team, t)
                         // Wire and sandbags are cleared by engineers, not shot at.
                         && !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
                 };
@@ -3515,6 +3533,9 @@ impl Game {
                 let mult =
                     f64::from(damage_multiplier_milli(e.spec.damage_kind, t.spec.class)) / 1000.0;
                 let mut score = (dd / 1000.0 + 6.0) / (0.2 + mult.min(1.2));
+                if spot.called(t.id, team) {
+                    score *= 0.4;
+                }
                 // Threats first: whatever can hurt us, and above all whatever
                 // is already shooting at us (`thr` in sim.js acquire).
                 let threat = t.spec.damage > 0
@@ -3582,6 +3603,7 @@ impl Game {
                 || self.players[src.owner].team == team
                 || aircraft::is_fixed_wing(t)
                 || limp::away(t)
+                || self.holds_fire(t)
                 || lock::fixed(t)
                 || abilities::unit_def(t).is_some_and(|d| {
                     d["role"].as_str().is_some_and(|r| !r.is_empty()) || json_truthy(&d["auton"])
@@ -3897,9 +3919,12 @@ impl Game {
         let mut laid_off = Vec::new();
         if self.tick % VISION_TICKS == 0 {
             self.update_theater();
+            self.update_craft();
             self.update_detection();
             self.update_vision();
+            self.lose_sight();
         }
+        let shadows = self.shadows();
         let snapshot = self.entities.clone();
         let civ_spots = self.civ_spots();
         let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
@@ -4467,6 +4492,8 @@ impl Game {
                                     // Ambush: the first shot from hiding hits twice as hard, a tank's three times.
                                     if abilities::in_ambush(entity, tick) {
                                         amount *= 3;
+                                    } else if craft::opening(entity, tick) {
+                                        amount *= 2;
                                     } else if abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["ghillie"]))
                                         && tick.saturating_sub(entity.still_since) >= 8 * u64::from(TICKS_PER_SECOND)
                                         && entity.fired_at.is_none_or(|f| tick.saturating_sub(f) >= 8 * u64::from(TICKS_PER_SECOND))
@@ -4587,6 +4614,7 @@ impl Game {
                                                     && self.players[e.owner].team != team
                                                     && distance_sq(e.x, e.z, tgt.x, tgt.z) <= 9000_i64.pow(2)
                                                     && (!self.fog || self.vision.size == 0 || self.vision.visible(team, e.x, e.z))
+                                                    && !shadows.contains(&(team, e.id))
                                             })
                                             .collect();
                                         near.sort_by_key(|e| e.id);
@@ -4855,6 +4883,7 @@ impl Game {
                                         && e.inside.is_none()
                                         && self.players[e.owner].team != team
                                         && (!self.fog || self.vision.shows(team, e))
+                                        && !shadows.contains(&(team, e.id))
                                 })
                                 .filter(|e| {
                                     let range = range * spot.low_reach(entity, e) / 1000;
@@ -4885,6 +4914,7 @@ impl Game {
                     if entity.emp_ticks == 0
                         && !(low_power && tick % 2 == 1)
                         && !(entity.slow_until > tick && tick % 2 == 0)
+                        && !(tick % 4 == 3 && self.craft.unlit.contains(&entity.owner))
                         && !strained
                     {
                         // A computer player builds at its difficulty's pace.
@@ -5242,6 +5272,9 @@ impl Game {
         let fired_on: Vec<(EntityId, EntityId)> = hit_by.iter().map(|(&id, &(_, by))| (id, by)).collect();
         for (id, amount) in damage {
             let amount = self.entities.get(&id).map_or(amount, |t| (i64::from(amount) * self.in_pit(t) / 1000) as i32);
+            // At a base with its lights out they aim by guess.
+            let blind = hit_by.get(&id).zip(self.entities.get(&id)).is_some_and(|(&(by, _), t)| self.players.get(by).is_some_and(|p| self.blacked_out(p.team, t)));
+            let amount = if blind { amount / 2 } else { amount };
             let src = hit_by
                 .get(&id)
                 .and_then(|&(_, by)| self.entities.get(&by))
@@ -5263,7 +5296,7 @@ impl Game {
                     self.players[by].xp += (part * cost * 300.0) as i64;
                 }
             }
-            let hushed = amount > 0 && src.is_some() && hit_by.get(&id).is_some_and(|&(by, _)| self.hush(by, id));
+            let hushed = amount > 0 && src.is_some() && hit_by.get(&id).is_some_and(|&(by, gun)| self.hush(by, gun, id, amount));
             if let Some(e) = self.entities.get_mut(&id) {
                 let amount = edges::armor::shrug(e, amount);
                 e.hp = e.hp.saturating_sub(amount);
@@ -5376,7 +5409,8 @@ impl Game {
                     sz,
                 };
                 let victim = t.owner;
-                if self.hush(owner, target) {
+                let falls = if t.hp > 0 { 0 } else { i32::MAX };
+                if self.hush(owner, agent, target, falls) {
                 } else if let Some(p) = self.players.get_mut(victim) {
                     p.alert = Some(alert);
                 }
@@ -6126,7 +6160,7 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     if e.tac.covert.disguised {
         speed = speed.min(covert::disguise_speed());
     }
-    let speed = edges::armor::pace(e, speed);
+    let speed = craft::pace(e, edges::armor::pace(e, speed));
     let speed = (i64::from(speed) * elevation::speed_milli(e.grade_milli) / 1000) as i32;
     if length > 0 {
         e.tac.face = ((dx * 1000 / length) as i16, (dz * 1000 / length) as i16);

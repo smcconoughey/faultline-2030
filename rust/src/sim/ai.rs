@@ -2180,8 +2180,10 @@ impl Game {
         // Well ahead late in the match: go and end it.
         let ahead = press || sharp && t > 840.0 && a.rivals.get(&foe).is_some_and(|r| worth > (r.army + r.guns) * 1.5);
         let waited = if ahead { waited + gap * 0.5 } else { waited };
-        // Those who go unseen in the dark come by night and in thick weather.
-        let lurks = smart && self.theater.on && matches!(self.players[owner].faction, Faction::Ashfall | Faction::Korea);
+        // Those who go unseen in the dark, or see through it better than the
+        // other side does, come by night and in thick weather.
+        let night = if smart && self.theater.live() { self.night_edge(owner, foe) } else { 0 };
+        let lurks = smart && self.theater.live() && matches!(self.players[owner].faction, Faction::Ashfall | Faction::Korea) || drilled && night >= 20;
         let waited = if lurks && self.theater.cover(self.tick) { waited + gap * 0.4 } else { waited };
         let edge = drilled && (phase < Phase::Real || call.is_some() || a.call.is_some());
         let mut strike: Vec<&Seen> = defenders.iter().copied().filter(|e| e.hp * 10 > e.max_hp * 6 || e.cost() < 400.0).collect();
@@ -2315,6 +2317,8 @@ impl Game {
         };
         // One wave follows another, not three at a time.
         let mut go = go && a.follow.is_empty() && (ahead || !lurks || !self.theater.cover_soon(self.tick));
+        // Whoever sees worse in it sits out the end of a front or of the night.
+        go &= ahead || !drilled || night > -20 || !self.theater.clears_soon(self.tick);
         // What has gone for a person already counts, whoever sent it.
         if let Some(most) = self.visit_most(foe, level, t).filter(|_| go && call.is_none()) {
             let mine: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
@@ -2348,6 +2352,13 @@ impl Game {
         if go && a.muster > 0.0 {
             a.goal = aim;
             self.players[foe].called_at = self.tick;
+        }
+        // Nobody walks into the dark blind: the best sight or radar there is goes along.
+        if go && smart && self.theater.live() && self.theater.cover(self.tick) {
+            let eyes = |e: &Seen| e.def["id"].as_str().map_or(0, |id| super::theater::thermal(id).max(super::theater::radar(id).0));
+            if !strike.iter().any(|e| eyes(e) > 0) {
+                strike.extend(defenders.iter().copied().filter(|e| eyes(e) > 0 && !e.flag("fly")).max_by_key(|e| (eyes(e), e.id)));
+            }
         }
         // Who is still closing up takes them in.
         let joined = go && late && !attackers.is_empty() && a.stage.is_none();
@@ -2837,19 +2848,38 @@ impl Game {
             .copied()
             .filter(|e| stance(a, e.id) == Some(Stance::Attack) && !e.flag("fly"))
             .collect();
-        let group: Vec<&Seen> = if lead.len() >= 3 {
+        let out = lead.len() >= 3;
+        let group: Vec<&Seen> = if out {
             lead
         } else {
             army.iter().copied().filter(|e| !e.flag("fly")).collect()
         };
+        // What its nation makes of the night.
+        if level > 0 {
+            let n = group.len().max(1) as f64;
+            let mid = (milli(group.iter().map(|e| e.x).sum::<f64>() / n), milli(group.iter().map(|e| e.z).sum::<f64>() / n));
+            self.bot_craft(owner, a.target.filter(|_| out).map(|(x, z)| (mid, (milli(x), milli(z)))));
+        }
         if !inv.support.is_empty() && !group.is_empty() {
             let n = group.len() as f64;
             let cx = group.iter().map(|e| e.x).sum::<f64>() / n;
             let cz = group.iter().map(|e| e.z).sum::<f64>() / n;
+            // Whoever blinds radar goes in front, under cover of the dark or the weather.
+            let front = a.target.filter(|_| out && level > 0 && self.theater.live() && self.theater.cover(self.tick)).map(|(tx, tz)| {
+                let d = dist(cx, cz, tx, tz).max(1.0);
+                (cx + (tx - cx) / d * 5.0, cz + (tz - cz) / d * 5.0)
+            });
+            let jams = |e: &Seen| e.def["id"].as_str().is_some_and(|id| super::theater::jams(id) > 0);
+            if let Some((x, z)) = front {
+                let ids: Vec<EntityId> = inv.support.iter().filter(|e| jams(e) && !e.towing && dist(e.x, e.z, x, z) > 6.0).map(|e| e.id).collect();
+                if !ids.is_empty() {
+                    let _ = self.command(owner, Command::Move { ids, x: milli(x), z: milli(z) });
+                }
+            }
             let ids: Vec<EntityId> = inv
                 .support
                 .iter()
-                .filter(|e| !e.towing && dist(e.x, e.z, cx, cz) > 9.0)
+                .filter(|e| !e.towing && dist(e.x, e.z, cx, cz) > 9.0 && !(front.is_some() && jams(e)))
                 .map(|e| e.id)
                 .collect();
             if !ids.is_empty() {

@@ -224,8 +224,9 @@ impl Game {
         out
     }
 
-    /// Light up what the observers with each hill gun see from the rim.
-    pub(super) fn watch_from_rims(&mut self) {
+    /// Light up what the observers with each hill gun see from the rim, `left`
+    /// hundredths of their reach by the hour and the weather.
+    pub(super) fn watch_from_rims(&mut self, left: i64) {
         let Some(m) = self.terrain.as_ref() else { return };
         let rims = &mut self.vision.rims;
         if rims.revision != m.revision {
@@ -240,6 +241,13 @@ impl Game {
             let cells = self.vision.rims.cells.entry(e.id).or_insert_with(|| rim_view(m, e, size, half));
             if let Some(v) = self.vision.teams.get_mut(&team) {
                 for &k in cells.iter() {
+                    if left < 100 {
+                        let mid = |c: usize| c as i32 * vision::VISION_CELL * 1000 + vision::VISION_CELL * 500 - half;
+                        let far = i64::from(e.spec.range_milli) * left / 100;
+                        if distance_sq(e.x, e.z, mid(k % size as usize), mid(k / size as usize)) > far * far {
+                            continue;
+                        }
+                    }
                     v.now[k / 64] |= 1 << (k % 64);
                     v.seen[k / 64] |= 1 << (k % 64);
                 }
