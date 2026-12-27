@@ -50,6 +50,8 @@ struct G {
   ways: array<vec4<f32>, 24>,  // which way it looks
   beams: array<vec4<f32>, 6>,  // x, z, reach, strength
   turns: array<vec4<f32>, 6>,  // angle of the sweep
+  sense_at: vec4<f32>,         // which of them reach where: corner x, z, cells to the metre
+  sense_in: array<vec4<u32>, 64>,
   storm: vec4<f32>,    // what is in the air: colour, how thick; sensed.w how fast it drives
   sun0: vec4<f32>,     // the sun the ground was painted under, how much of it is in the paint (0: it stands there)
   glow: vec4<f32>,     // light from the horizon where the sun is just out of sight, w: from the right or the left
@@ -354,6 +356,10 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
   let at = wp.xz + n.xz * 1.1;
   let q = lamp_page(at);
   let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
+  // By day there are only those of a base.
+  if (late < 0.001 && d.y <= 0.0) {
+    return vec3(0.0);
+  }
   let night = late * lamps_on(at);
   let k = mix(night, max(night, early * lamps_left(at)), d.y);
   let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * vec4(vec3(k), 1.0);
@@ -822,6 +828,16 @@ fn stands_out(c: vec3<f32>) -> f32 {
   return smoothstep(0.16, 0.75, fwidth(y) / max(y, 1e-3));
 }
 
+// Those that reach a place, a bit for each.
+fn sensed_at(p: vec2<f32>) -> u32 {
+  let c = (p - g.sense_at.xy) * g.sense_at.z;
+  if (g.sensed.x + g.sensed.y < 0.5 || min(c.x, c.y) < 0.0 || max(c.x, c.y) >= 16.0) {
+    return 0u;
+  }
+  let k = u32(c.y) * 16u + u32(c.x);
+  return g.sense_in[k / 4u][k % 4u];
+}
+
 // Thermal cones and the turning beams of radars (sense.rs).
 fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
   var o = c;
@@ -829,7 +845,9 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
   var rim = 0.0;
   var marks = 0.0;
   let px = max(fwidth_at(wp), 0.02);
-  for (var i = 0u; i < u32(g.sensed.x); i++) {
+  let near_by = sensed_at(wp.xz);
+  for (var left = near_by & 0xffffffu; left != 0u; left &= left - 1u) {
+    let i = firstTrailingBit(left);
     let a = g.cones[i];
     let d = wp.xz - a.xy;
     let l = length(d);
@@ -858,7 +876,8 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     o += vec3(0.30, 0.92, 1.0) * rim * mix(0.012, 0.035, g.sensed.z);
   }
   o += vec3(0.62, 0.92, 1.0) * marks * 0.06;
-  for (var i = 0u; i < u32(g.sensed.y); i++) {
+  for (var left = near_by >> 24u; left != 0u; left &= left - 1u) {
+    let i = firstTrailingBit(left);
     let b = g.beams[i];
     let d = wp.xz - b.xy;
     let l = length(d);
@@ -2285,7 +2304,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let tc = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
     // Faint up close, where it scribbles on open truck beds; full from afar.
     // Fainter after dark, where on a dim hull it glitters.
-    c += edge * tc * mix(0.04, 0.3, away) * (0.6 + 0.4 * sh) * (1.0 - 0.62 * g.fine.y);
+    // From high up it stands for a line round the whole unit.
+    let high = smoothstep(120.0, 175.0, i.w.w);
+    c += edge * tc * (mix(0.04, 0.3, away) + 0.34 * high) * (0.6 + 0.4 * sh) * (1.0 - 0.62 * g.fine.y);
     let flash = clamp(-i.dust.w - select(1.0, 3.0, i.dust.w < -2.5), 0.0, 1.0);
     c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge) * (1.0 - 0.6 * g.fine.y);
   }

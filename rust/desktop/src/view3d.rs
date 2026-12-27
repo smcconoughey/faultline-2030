@@ -390,6 +390,8 @@ struct MapRes {
     /// The terrain's squares in its index buffer.
     tiles: Vec<cull::Tile>,
     shore: crate::shore::Shore,
+    /// `Shore::sheet`, once it is needed.
+    mirror: std::sync::OnceLock<(wgpu::Buffer, u32)>,
     lawn: crate::lawn::Lawn,
     /// Trees, rocks and clutter: one instance buffer, drawn by patches.
     scenery: Option<(wgpu::Buffer, Vec<cull::Patch>)>,
@@ -495,6 +497,7 @@ pub struct Resources {
     fx_pipe: wgpu::RenderPipeline,
     refl_terrain_pipe: wgpu::RenderPipeline,
     refl_model_pipe: wgpu::RenderPipeline,
+    mirror_pipe: wgpu::RenderPipeline,
     refl_fx_pipe: wgpu::RenderPipeline,
     sprites: Option<(wgpu::Buffer, u64)>,
     sprite_count: u32,
@@ -999,6 +1002,19 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let no_ms = wgpu::MultisampleState::default();
     let refl_cull = wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Front), ..Default::default() };
     let refl_terrain_pipe = pipe("refl terrain", &main_pl, "vs_terrain", Some("fs_terrain"), &terr_buf, &opaque, true, wgpu::PrimitiveState::default(), no_ms, false);
+    // Where there is water, and a little round it for the waves: the mirror
+    // picture is drawn nowhere else.
+    let mirror_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("where water is"),
+        layout: Some(&main_pl),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_mirror"), compilation_options: Default::default(), buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Float32x2] })] },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: depth(true).map(|d| wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Always), ..d }),
+        multisample: no_ms,
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_mirror"), compilation_options: Default::default(), targets: &unseen }),
+        multiview_mask: None,
+        cache: None,
+    });
     let refl_model_pipe = pipe("refl models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, refl_cull, no_ms, false);
     // Hidden units: their shapes, and the line round them laid on the scene.
     let shape = [Some(wgpu::ColorTargetState { format: SHAPE, blend: None, write_mask: wgpu::ColorWrites::ALL })];
@@ -1271,6 +1287,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         fx_pipe,
         refl_terrain_pipe,
         refl_model_pipe,
+        mirror_pipe,
         refl_fx_pipe,
         sprites: None,
         sprite_count: 0,
@@ -2484,7 +2501,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     });
     let floor = cull::Floor::new(&live.fine, sn, scs);
     resoil(queue, &soil, &live, w.splat_size, [f32::MIN, f32::MIN, f32::MAX, f32::MAX]);
-    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, pools: None, pooling: None, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live, soil }
+    MapRes { id: id.to_owned(), world: w, tiles, shore, mirror: Default::default(), lawn, floor, terrain, skirt, water, pools: None, pooling: None, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live, soil }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2834,6 +2851,7 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
         }
         if flooded {
             map.shore = crate::shore::Shore::new(&fine, &map.world, live.sub);
+            map.mirror = Default::default();
         }
         (live.hts, live.fine) = (hts, fine);
         map.soil.shaded(shade);
@@ -3480,7 +3498,7 @@ impl Frame {
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &res.refl_depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: res.post.stamps(Slot::Refl),
@@ -3489,6 +3507,13 @@ impl Frame {
             });
             rpass.set_bind_group(0, &map.refl_group[res.above.on], &[]);
             rpass.set_bind_group(1, res.post.no_feed(), &[]);
+            let (b, n) = map.mirror.get_or_init(|| {
+                let sheet = map.shore.sheet();
+                (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("where water is"), contents: bytemuck::cast_slice(&sheet), usage: wgpu::BufferUsages::VERTEX }), sheet.len() as u32)
+            });
+            rpass.set_pipeline(&res.mirror_pipe);
+            rpass.set_vertex_buffer(0, b.slice(..));
+            rpass.draw(0..*n, 0..9);
             rpass.set_pipeline(&res.refl_model_pipe);
             if let Some((b, _)) = &map.scenery {
                 rpass.set_vertex_buffer(1, b.slice(..));

@@ -55,6 +55,9 @@ struct Governor {
     skip: u32,
     /// Frames a GPU timer has kept us waiting for its first reading.
     mute: u32,
+    /// Milliseconds and frames far over the budget, one after the other.
+    heavy: f32,
+    rush: u32,
     pinned: Option<f32>,
 }
 
@@ -72,7 +75,7 @@ fn top_scale(out: [u32; 2], q: &Quality) -> f32 {
 impl Governor {
     fn new() -> Self {
         let pinned = std::env::var("FL_SCALE").ok().and_then(|v| v.parse().ok());
-        Self { k: 1.0, ms: 0.0, wait: (0.0, 0), stuck: 0.0, last: Instant::now(), tried: None, skip: 8, mute: 0, pinned }
+        Self { k: 1.0, ms: 0.0, wait: (0.0, 0), stuck: 0.0, last: Instant::now(), tried: None, skip: 8, mute: 0, heavy: 0.0, rush: 0, pinned }
     }
 
     /// The scale for this frame, given what the GPU took lately. Without GPU
@@ -96,6 +99,18 @@ impl Governor {
         let ms = gpu_ms.unwrap_or(dt * 1000.0);
         self.ms = if self.ms == 0.0 { ms } else { self.ms + (ms - self.ms) * 0.1 };
         self.wait = (self.wait.0 + dt, self.wait.1 + 1);
+        // A fight breaks out: straight down to what the card can do, and slowly
+        // back up afterwards. One slow frame alone is no fight.
+        self.heavy = if timed && ms > BUDGET_MS * 1.2 { self.heavy + ms.min(80.0) } else { 0.0 };
+        self.rush = if self.heavy > 0.0 { self.rush + 1 } else { 0 };
+        if self.rush >= 5 && self.wait.1 >= 5 && self.k > floor {
+            let ms = self.heavy / self.rush as f32;
+            self.tried = Some((self.k, Instant::now()));
+            self.k = (self.k * (BUDGET_MS * 0.95 / ms).sqrt().max(0.8)).max(floor);
+            // Readings come some frames late: those of the old size don't count.
+            (self.ms, self.heavy, self.rush, self.wait, self.skip) = (0.0, 0.0, 0, (0.0, 0), 5);
+            return self.k;
+        }
         // Long enough for the last step to show in the reading.
         if self.wait.0 < 0.2 || self.wait.1 < 14 {
             return self.k;

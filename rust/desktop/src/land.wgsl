@@ -1055,6 +1055,15 @@ struct WV {
   o.still = pos.w;
   return o;
 }
+// Where water may show (shore.rs), as far off as can be and nine times side by
+// side: what the waves shift into view is in the mirror picture too.
+@vertex fn vs_mirror(@location(0) at: vec2<f32>, @builtin(instance_index) k: u32) -> @builtin(position) vec4<f32> {
+  let p = g.vp * vec4(at.x, g.heat_n.w + 0.02, at.y, 1.0);
+  return vec4(p.xy + (vec2(f32(k % 3u), f32(k / 3u)) - 1.0) * vec2(0.06, 0.1) * p.w, p.ww);
+}
+@fragment fn fs_mirror() -> @location(0) vec4<f32> {
+  return vec4(0.0);
+}
 fn ns(uv: vec2<f32>) -> vec4<f32> {
   return textureSampleLevel(t_noise, s_rep, uv, 0.0);
 }

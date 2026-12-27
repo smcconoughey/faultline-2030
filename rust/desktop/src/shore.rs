@@ -82,6 +82,14 @@ impl Shore {
         self.blocks.iter().any(&view) || self.sea && rim.iter().any(|&(x, z, hx, hz)| view(&Bounds { c: Vec3::new(x, 0.0, z), h: Vec3::new(hx, 0.5, hz), r: 0.0 }))
     }
 
+    /// Two triangles (x, z) for each place `seen` looks at.
+    pub fn sheet(&self) -> Vec<[f32; 2]> {
+        let (h, out) = (self.half, self.half * 8.0);
+        let rim = [[-out, -out, -h, out], [h, -out, out, out], [-h, -out, h, -h], [-h, h, h, out]];
+        let blocks = self.blocks.iter().map(|b| [b.c.x - b.h.x, b.c.z - b.h.z, b.c.x + b.h.x, b.c.z + b.h.z]);
+        blocks.chain(rim.into_iter().filter(|_| self.sea)).flat_map(|[x, z, x2, z2]| [[x, z], [x, z2], [x2, z], [x2, z], [x, z2], [x2, z2]]).collect()
+    }
+
     /// Metres from `p` to the nearest water, or less.
     fn gap(&self, p: Vec2) -> f32 {
         let q = p.clamp(Vec2::splat(-self.half), Vec2::splat(self.half));
