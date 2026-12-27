@@ -84,8 +84,14 @@ function relief(x, z) {
   if (inPool) L = Math.max(L, low);
   /* the sides of the cut stand in benches */
   if (a > 34 && a < 246 && c < 90 && L > LAKE + 1) { const t = clamp((d - 1.5) / 24, 0, 1) * 4, n = Math.floor(t); L = lerp(LAKE, L, clamp((n + sstep(.42, .78, t - n)) / 4, 0, 1)); }
+  /* the dams that hold the two lakes, beside the locks at their lower ends */
+  const dam = c > 17 && (a >= 325 && a < 352 ? 6 : a < -268 && a > -295 ? 9 : 0);
+  if (dam && d < 12) return Math.max(L, lerp(dam + .5, L, sstep(4, 12, d)));
   return wall ? L : lerp(low, L, sstep(.4, inPool ? 7 : 10, d));
 }
+
+/* nothing grows on the concrete along the locks */
+const bare = (x, z) => { const [a, c] = along(x, z); return Math.abs(c) < 28 && FLIGHTS.some(f => a > f[0] - 24 && a < f[1] + 24); };
 
 const shoreline = l => [...l.map(([a, c]) => [a, c]), ...l.slice().reverse().filter(p => p[1]).map(([a, c]) => [a, -c])];
 /* from the middle of the bay out to the edge of the map */
@@ -122,7 +128,7 @@ export const PANAMA = {
   pools: POOLS,
   /* each set of locks: [from, to] along the canal, and which lock houses open it */
   flights: [[-385, -268], [246, 403]],
-  relief, wet,
+  relief, wet, bare,
   coast: { polys: [ring([...north, [0, 900], ...south, [0, -900]]), ...MOLES.map(ring)], reef: [], scale: 1, origin: [0, 0], slant: true, quays: teams(PORTS).map(([x, z]) => { const [a, c] = along(x, z); return [a - 19, c - 19, a + 19, c + 19]; }) },
   trees: [['jungle', 9], ['palm', 2]], scatter: .0032,
   lots: LOTS,

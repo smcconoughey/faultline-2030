@@ -916,7 +916,7 @@ export function buildMap(def, opts = {}) {
   const treeTypes = def.trees || bio.trees, tw = treeTypes.reduce((s, t) => s + t[1], 0);
   const pickTree = nearWater => { if (nearWater && !def.trees && treeTypes.some(t => t[0] === 'palm') && rng() < .7) return 'palm'; let r = rng() * tw; for (const t of treeTypes) { r -= t[1]; if (r <= 0) return t[0]; } return treeTypes[0][0]; };
   const tryTree = (x, z, type, block) => {
-    if (!clearOf(x, z, 2) || def.works?.some(w => hyp(x - w[0], z - w[1]) < w[2])) return;
+    if (!clearOf(x, z, 2) || def.bare?.(x, z) || def.works?.some(w => hyp(x - w[0], z - w[1]) < w[2])) return;
     const i = cellOf(x, z); if (blk[i]) return;
     const h = getH(x, z); if (h < .9 || fieldAt(fRoad, x, z) < 2.5 || fieldAt(fPad, x, z) > .3 || slope[i] > 1.1) return;
     if (block) blk[i] = 3;
@@ -971,7 +971,7 @@ export function buildMap(def, opts = {}) {
   M.rocks = [];
   for (let i = 0; i < N * 3; i++) {
     const x = rng.range(-HALF + 8, HALF - 8), z = rng.range(-HALF + 8, HALF - 8), rk = fieldAt(fRock, x, z), c = cellOf(x, z);
-    if (blk[c] === 1 || blk[c] === 4 || getH(x, z) < .6 || onBridgeLine(x, z, 2)) continue;
+    if (blk[c] === 1 || blk[c] === 4 || getH(x, z) < .6 || onBridgeLine(x, z, 2) || def.bare?.(x, z)) continue;
     if ((rk > .05 && rk < .6) || rng() < .04) { if (!blk[c] && (!clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3)) continue; M.rocks.push({ x, z, y: getH(x, z), s: rng.range(.5, 1.9) * (rk > .05 ? 1.2 : .7), rot: rng() * TAU, seed: rng() }); }
   }
 

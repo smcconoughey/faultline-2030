@@ -86,7 +86,7 @@ impl World {
         for p in &self.pools {
             let mut sheet = |c0: f32, c1: f32, y: f32| {
                 let q = [(p.from, c0), (p.from, c1), (p.to, c0), (p.to, c0), (p.from, c1), (p.to, c1)];
-                out.extend(q.map(|(a, c)| { let (x, z) = place(a, c); [x, y + FILM, z, 0.0] }));
+                out.extend(q.map(|(a, c)| { let (x, z) = place(a, c); [x, y + FILM, z, 1.0] }));
             };
             if p.chamber() {
                 sheet(LANE - WIDE, LANE + WIDE, p.now(0));
@@ -170,10 +170,15 @@ pub fn deepen(w: &mut World) {
     for i in 0..w.ht.len() {
         let (x, z) = ((i % w.v) as f32 * 2.0 - w.half, (i / w.v) as f32 * 2.0 - w.half);
         let (a, c) = along(x, z);
-        if (PIER + 0.4..FACE).contains(&c.abs()) && WALLS.iter().any(|r| a > r.0 && a < r.1) {
+        if (PIER + 0.4..FACE).contains(&c.abs()) && WALLS.iter().any(|r| a > r.0 - 22.0 && a < r.1 + 22.0) && w.ht[i] < w.still(x, z) + 0.3 {
             w.ht[i] = w.ht[i].min(w.still(x, z) - 5.5);
         }
     }
+    // Nothing grows on the walls and the pier.
+    let clear = |x: f32, z: f32| { let (a, c) = along(x, z); c.abs() > 27.0 || !WALLS.iter().any(|r| a > r.0 && a < r.1) };
+    w.trees.retain(|t| clear(t.1.x, t.1.z));
+    w.rocks.retain(|t| clear(t.x, t.z));
+    w.clutter.iter_mut().for_each(|c| c.1.retain(|t| clear(t.x, t.z)));
 }
 
 /// The bed behind the walls' faces, so that no bank of earth stands in the lanes.
@@ -187,15 +192,16 @@ pub fn dredge(w: &World, hts: &mut [f32], sv: usize, step: f32) {
         let c = c.abs();
         let walled = c < FACE + 0.9 && WALLS.iter().any(|r| a > r.0 && a < r.1);
         let pier = c < PIER + 6.0 && PIERS.iter().any(|r| a > r.0 && a < r.1);
+        // Level up to the back of the wall, and out of sight under the pier.
+        let bank = |c: f32| { let (x, z) = place(a, if along(x, z).1 < 0.0 { -c } else { c }); w.height(x, z) };
         if walled && c > PIER + 3.0 || pier && c > PIER - 1.1 {
             let (lo, hi) = (w.still(x, z), w.pools.iter().find(|p| a >= p.from && a < p.to).map_or(0.0, |p| p.start.min(p.end)));
             *h = h.min(lo.min(hi) - 3.6);
         } else if pier && c < PIER {
-            *h -= 0.4;
-        } else if WALLS.iter().any(|r| a > r.0 && a < r.1) && c > FACE && c < 23.0 {
-            // Level up to the back of the wall.
-            let (bx, bz) = place(a, if along(x, z).1 < 0.0 { -23.0 } else { 23.0 });
-            *h = h.max(w.height(bx, bz));
+            *h = bank(23.0) - 1.5;
+        } else if c > FACE && c < 24.0 && WALLS.iter().any(|r| a > r.0 && a < r.1) {
+            let k = ((c - 21.5) / 2.5).clamp(0.0, 1.0);
+            *h = bank(23.0) * (1.0 - k) + *h * k;
         }
     }
 }
@@ -210,6 +216,24 @@ fn spot(a: f32, c: f32, y: f32) -> Vec3 {
 fn heading(da: f32, dc: f32) -> Quat {
     let (x, z) = place(da, dc);
     Quat::from_rotation_y(-z.atan2(x))
+}
+
+/// What carries a canal's widest bridges: model, where, and which metre of
+/// the deck it falls with.
+pub fn great_bridge(w: &World, b: &crate::assets3d::Deck) -> Option<Vec<(&'static str, Mat4, f32)>> {
+    if w.pools.is_empty() || b.half < 5.4 {
+        return None;
+    }
+    let turn = Quat::from_rotation_y(-b.dir.1.atan2(b.dir.0));
+    let at = |s: f32| Vec3::new(b.a.0 + b.dir.0 * s, b.top, b.a.1 + b.dir.1 * s);
+    let wide = b.half / 4.5;
+    let (a, _) = along(at(b.len * 0.5).x, at(b.len * 0.5).z);
+    // The Bridge of the Americas is an arch, the other two hang from pylons.
+    Some(if a > 300.0 {
+        vec![("prop:bridge_arch", Mat4::from_scale_rotation_translation(Vec3::new(b.len / 67.0, 1.15, wide), turn, at(b.len * 0.5)), b.len * 0.5)]
+    } else {
+        [0.25, 0.75].map(|k| ("prop:bridge_pylon", Mat4::from_scale_rotation_translation(Vec3::new(b.len / 146.0, 0.86, wide), turn, at(b.len * k)), b.len * k)).to_vec()
+    })
 }
 
 /// Everything about the locks that stands still.
@@ -244,11 +268,14 @@ pub fn dressing(w: &World) -> Vec<(&'static str, Mat4)> {
             lay("prop:lock_pier", a, 0.0, l, 1.0, [mid(a - l * 0.5), mid(a + l * 0.5)]);
         }
     }
+    for (a, turn) in [(PIERS[0].0 + 4.0, 1.0), (PIERS[2].1 - 4.0, -1.0)] {
+        out.push(("prop:lock_arrow", Mat4::from_rotation_translation(heading(0.0, turn), spot(a, 0.0, (bank(a, 1.0) + bank(a, -1.0)) * 0.5))));
+    }
     for p in w.pools.iter().filter(|p| p.chamber()) {
         for side in [1.0f32, -1.0] {
             for k in [0.25, 0.75] {
                 let a = p.from + (p.to - p.from) * k;
-                out.push(("prop:lock_lamp", Mat4::from_rotation_translation(heading(0.0, -side), spot(a, side * 20.6, bank(a, side)))));
+                out.push(("prop:lock_lamp", Mat4::from_rotation_translation(heading(side, 0.0), spot(a, side * 20.6, bank(a, side)))));
             }
             out.push(("prop:lock_booth", Mat4::from_rotation_translation(heading(side, 0.0), spot(p.from + 4.0, side * 23.4, bank(p.from + 4.0, side)))));
             for k in 0..5 {
@@ -324,7 +351,7 @@ impl Locks {
             let to = ship.map_or(m.1, |s| s.0 + m.3 * 5.0);
             m.0 += (to - m.0).clamp(-7.0 * dt, 7.0 * dt);
             // One on the bank, the other on the pier.
-            let out_by = if m.3 > 0.0 { FACE + 1.3 } else { PIER - 1.3 };
+            let out_by = if m.3 > 0.0 { FACE + 0.75 } else { PIER - 0.75 };
             let c = if m.2 == 0 { out_by } else { -out_by };
             let y = |a: f32| { let side = if m.2 == 0 { 23.0 } else { -23.0 }; w.height(place(a, side).0, place(a, side).1) + 0.12 };
             let rise = ((y(m.0 + 2.0) - y(m.0 - 2.0)) / 4.0).atan();

@@ -977,11 +977,14 @@ fn border_haze() -> vec3<f32> {
 struct WV {
   @builtin(position) p: vec4<f32>,
   @location(0) w: vec4<f32>,
+  // 1 in lakes and locks.
+  @location(1) @interpolate(flat) still: f32,
 };
 @vertex fn vs_water(@location(0) pos: vec4<f32>) -> WV {
   var o: WV;
   o.p = g.vp * vec4(pos.xyz, 1.0);
   o.w = vec4(pos.xyz, o.p.w);
+  o.still = pos.w;
   return o;
 }
 fn ns(uv: vec2<f32>) -> vec4<f32> {
@@ -1051,7 +1054,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   }
   let ice = g.misc.w;
   // Surf, swell and whitecaps belong to the open sea; lakes lie still.
-  let sea = g.deep.w * step(wp.y, 1.0);
+  let sea = g.deep.w * (1.0 - i.still);
   let vd = normalize(g.eye.xyz - wp);
   let cl = clouds(wp);
   let fw = fow_at(p);

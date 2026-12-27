@@ -1457,6 +1457,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             let foot = at(-assets3d::RAMP - 9.0, 0.0);
             let tar = crate::land::asphalt(w, look, land.ground(w, foot.x, foot.z));
             let tar = [tar[0] / 0.054, tar[1] / 0.05, tar[2] / 0.047];
+            // Nothing stands in the channel under an arch or a pylon's cables.
+            let hung = crate::canal::great_bridge(w, b).is_some();
             let mut bay = |model: usize, m: Mat4, pier: bool, lamp: bool, cell: Option<u32>| {
                 let model = &models.list[model];
                 for (k, part) in model.parts.iter().enumerate() {
@@ -1465,6 +1467,12 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                     }
                     let mut inst = civ_inst();
                     inst.m = m.to_cols_array_2d();
+                    if part.name == "pier" {
+                        // Long enough for a high deck.
+                        let at = m.w_axis;
+                        let k = ((at.y - w.height(at.x, at.z).max(w.still(at.x, at.z) - 3.0) + 0.6) / 6.7).max(1.0);
+                        inst.m = (m * Mat4::from_scale(Vec3::new(1.0, k, 1.0))).to_cols_array_2d();
+                    }
                     // As even and as warm as the road that leads onto it.
                     (inst.dust[3], inst.pb[3]) = (0.15, 0.06);
                     // Not 3.0: that wears snow and sand in patches.
@@ -1486,7 +1494,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                 }
                 // Turned about in pairs, so the lamps stand on alternate sides.
                 let turn = glam::Quat::from_rotation_y(if i / 2 % 2 == 1 { std::f32::consts::PI } else { 0.0 });
-                bay(span, Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0, i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
+                bay(span, Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0 && !(hung && i > 0 && i + 1 < bays), i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
             }
             for (foot, s, round) in [(b.feet[0], 0.0, std::f32::consts::PI), (b.feet[1], b.len, 0.0)] {
                 let drop = deck - foot;
@@ -1503,6 +1511,20 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     if w.info["id"].as_str() == Some("sanfrancisco") {
         for (b, (kind, top, towers)) in w.decks.iter().zip(SPANS) {
             suspension(b, kind, top, towers, &mut out, &mut meta, &cell_of);
+        }
+    }
+    for b in &w.decks {
+        for (name, m, s) in crate::canal::great_bridge(w, b).unwrap_or_default() {
+            let Some(mi) = models.get(name) else { continue };
+            let model = &models.list[mi];
+            for (k, p) in model.parts.iter().enumerate() {
+                let mut inst = civ_inst();
+                inst.m = (m * Mat4::from_translation(p.pivot)).to_cols_array_2d();
+                (inst.dust[3], inst.pb[3]) = (0.12, 0.05);
+                inst.tint = [1.0, 1.0, 1.0, 2.0];
+                out.push(Draw { part: model.first + k as u32, inst });
+                meta.push(Meta::Bay(cell_of(b.a.0 + b.dir.0 * s, b.a.1 + b.dir.1 * s)));
+            }
         }
     }
     for (name, m) in crate::canal::dressing(w) {
