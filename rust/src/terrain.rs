@@ -128,6 +128,9 @@ pub struct TerrainMap {
     pub spans: Vec<Span>,
     #[serde(default)]
     pub flights: Vec<Flight>,
+    /// Water standing after rain (`basins.rs`).
+    #[serde(default)]
+    pub lay: crate::basins::Lay,
 }
 
 /// The eight neighbours of a cell, in the order the path searches ask them.
@@ -147,6 +150,8 @@ pub(crate) fn walks(blocker: u8, foot: Foot) -> bool {
 fn sails(code: u8) -> bool {
     matches!(code, WATER | BRIDGE | BROKEN)
 }
+/// The same, for hollows and shores.
+pub(crate) const ROUND: [(i32, i32); 8] = DIRS;
 
 /// Water cells grouped into connected bodies (8-way), for ship pathing.
 #[derive(Clone, Debug, Default)]
@@ -201,6 +206,8 @@ impl TerrainMap {
         if let Some(m) = crate::data::GameCatalog::embedded().map(map_id) {
             t.read_canal(m);
         }
+        t.lay.map = map_id.into();
+        t.lay.hollows = crate::data::hollows(map_id);
         Ok(t)
     }
 
@@ -225,6 +232,12 @@ impl TerrainMap {
         }
         let (a, c) = along(x, z);
         self.pools.iter().find(|p| a >= p.from && a < p.to && c.abs() <= p.reach).map_or(0.0, |p| lerp(p.start, p.end, (a - p.from) / (p.to - p.from)))
+    }
+
+    /// Whether a point lies in a canal with locks.
+    pub fn in_pool(&self, x: i32, z: i32) -> bool {
+        let (a, c) = along(x, z);
+        self.pools.iter().any(|p| a >= p.from && a < p.to && c.abs() <= p.reach)
     }
 
     /// Height of the bridge over a point.
@@ -280,6 +293,7 @@ impl TerrainMap {
             pools: Vec::new(),
             spans: Vec::new(),
             flights: Vec::new(),
+            lay: Default::default(),
         })
     }
 
