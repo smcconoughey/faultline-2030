@@ -813,7 +813,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let queue = &render_state.queue;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("battlefield"),
-        source: wgpu::ShaderSource::Wgsl((crate::tour::text("shader.wgsl", include_str!("shader.wgsl")) + &*crate::tour::text("land.wgsl", include_str!("land.wgsl")) + &*crate::tour::text("digs.wgsl", include_str!("digs.wgsl"))).into()),
+        source: wgpu::ShaderSource::Wgsl((crate::tour::text("shader.wgsl", include_str!("shader.wgsl")) + &*crate::tour::text("land.wgsl", include_str!("land.wgsl")) + &*crate::tour::text("digs.wgsl", include_str!("digs.wgsl")) + &*crate::tour::text("beasts.wgsl", include_str!("beasts.wgsl"))).into()),
     });
     let all = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
     let tex_entry = |binding: u32, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {

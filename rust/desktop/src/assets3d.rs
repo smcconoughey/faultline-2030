@@ -405,7 +405,7 @@ pub fn models() -> &'static Models {
         crate::boulders::add_models(&mut out);
         crate::city::add_models(&mut out);
         crate::scenes::add_models(&mut out);
-        crate::herds::add_models(&mut out);
+        crate::beasts::add_models(&mut out);
         crate::hands::add_models(&mut out);
         crate::wear::stacks(&mut out);
         crate::scaffold::add_models(&mut out);
@@ -417,6 +417,7 @@ pub fn models() -> &'static Models {
         crate::rotor::split(&mut out);
         out.join_figures();
         out.balls();
+        crate::beasts::plain(&mut out);
         if crate::meter::on() {
             eprintln!("models: {} vertices, {} indices, {:.0} ms", out.vertices.len(), out.indices.len(), t0.elapsed().as_secs_f32() * 1000.0);
         }

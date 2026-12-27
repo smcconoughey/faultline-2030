@@ -1001,6 +1001,9 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
 }
 
 @vertex fn vs_model(v: VIn) -> MV {
+  if (living(v.tint.w)) {
+    return vs_living(v);
+  }
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   let part = torn(v, swayed(v, m));
   var wp = m * vec4(buckled(v, part.xyz), 1.0);
@@ -1296,6 +1299,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var i = v0;
   i.kind = v0.kind & 31u;
   let mode = i.tint.w;
+  if (living(mode)) {
+    return hide(i);
+  }
   let fol = mode > 0.5 && mode < 1.5;
   if (fol) {
     let leaf = foliage(i);
@@ -2167,6 +2173,10 @@ struct SV {
 @vertex fn vs_shadow(v: VIn) -> SV {
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
+  if (living(v.tint.w)) {
+    let at = m * vec4(posed(v).p, 1.0);
+    return SV(g.svp * at, vec2(0.0), 0u, at.xz);
+  }
   var wp = m * vec4(buckled(v, torn(v, swayed(v, m)).xyz), 1.0);
   wp.y -= unbuilt(v, wp.y);
   // The slab under a building fades into the ground: it casts nothing there.
