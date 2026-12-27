@@ -87,7 +87,7 @@ impl Game {
                 }
                 best = Some((d, t.id));
             }
-            if let Some((d, t)) = best.filter(|_| !self.lies_low(e)) {
+            if let Some((d, t)) = best.filter(|_| !self.lies_low(e) && !self.holds_fire(e)) {
                 shots.push((e.id, e.owner, team, (e.x, e.z), t, d));
             }
         }

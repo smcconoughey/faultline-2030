@@ -2726,6 +2726,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    // Flares in the sky.
+    for l in g.craft.lights.iter().filter(|l| l.from <= g.tick) {
+        let (x, z, t) = (l.x as f32 / 1000.0, l.z as f32 / 1000.0, (g.tick - l.from) as f32 / (l.until - l.from).max(1) as f32);
+        let at = Vec3::new(x, ground(g, x, z) + 26.0 - 10.0 * t, z);
+        m.world.fx.dot(at, [3.0, 2.7, 2.1], 1.6);
+        m.world.fx.dot(at, [0.3, 0.25, 0.16], 7.0);
+    }
+    // The laser on a called target, for its own side and whoever sees where it comes from.
+    for (of, to, by) in &g.craft.called {
+        let (Some(e), Some(o)) = (g.entities.get(by), g.entities.get(to)) else { continue };
+        if fogged && (*of != team && !g.sees(team, e) || !in_sight(o.x, o.z)) {
+            continue;
+        }
+        let end = |id: EntityId| m.world.views.get(&id).map(|v| Vec3::new(v.x, ground(g, v.x, v.z) + height_of(id, &m.world.views).0, v.z));
+        let (Some(a), Some(b)) = (end(*by), end(*to)) else { continue };
+        let k = 0.25 + 0.75 * m.world.sense.need;
+        m.world.fx.ray(a, b, 0.07, [0.25 * k, 0.8 * k, 0.55 * k]);
+        m.world.fx.dot(b, [0.4 * k, 1.3 * k, 0.9 * k], 0.5);
+    }
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     // Over a trench a burnt patch would span the slot like a sheet.
     let digs = m.world.digs.clone();
@@ -2784,12 +2803,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         None => (0, Arc::new(Vec::new()), crate::weather::Drifts::SIZE as u32),
     };
     let mut lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
-    for l in g.craft.lights.iter().filter(|l| l.from <= g.tick) {
-        let (x, z, t) = (l.x as f32 / 1000.0, l.z as f32 / 1000.0, (g.tick - l.from) as f32 / (l.until - l.from).max(1) as f32);
-        let at = Vec3::new(x, ground(g, x, z) + 26.0 - 10.0 * t, z);
-        m.world.fx.dot(at, [3.0, 2.7, 2.1], 1.6);
-        m.world.fx.dot(at, [0.3, 0.25, 0.16], 7.0);
-    }
     crate::storms::lit(g, night, |x, z| ground(g, x, z), &in_sight, &mut lights);
     if night > 0.0 {
         m.world.fx.fires(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), &mut scene);
