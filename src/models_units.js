@@ -13,7 +13,7 @@ import './units/real_ground.js';
 import './units/lifters.js';
 import './units/near2030.js';
 import './units/near2030_east.js';
-import './units/near2030_land.js';
+import './units/near2030_land.js'; import './units/materials.js';
 import './units/tanker.js';
 import './units/spec_ops.js';
 import './units/ops_mh47.js';
