@@ -98,6 +98,8 @@ struct Street {
     pts: Vec<Vec2>,
     half: f32,
     open: bool,
+    /// Part of a roundabout: driven one way only, against its points.
+    round: bool,
 }
 
 /// The streets traffic can use. Whatever leads nowhere is left out, so a car
@@ -286,7 +288,8 @@ pub fn walled(w: &World, p: Vec2, by: f32) -> bool {
 impl Net {
     fn new(id: &str, w: &World) -> Self {
         let town = id == "sanfrancisco";
-        let roads: Vec<(Vec<Vec2>, f32)> = crate::land::joined(id, w).into_iter().filter(|r| if town { (0.5..1.5).contains(&r.kind) } else { r.kind < 1.5 && r.half > 1.9 }).map(|r| (r.pts.iter().map(|p| Vec2::from(*p)).collect(), r.half)).collect();
+        let roads: Vec<(Vec<Vec2>, f32, bool)> = crate::land::joined(id, w).into_iter().filter(|r| if town { (0.5..1.5).contains(&r.kind) } else { r.kind < 1.5 && r.half > 1.9 }).map(|r| (r.pts.iter().map(|p| Vec2::from(*p)).collect(), r.half, r.kind == 0.45)).collect();
+        let isles = if town { Vec::new() } else { crate::land::roundabouts(id) };
         let mut net = Net { turns: !town, ..Net::default() };
         // Where streets meet: crossings, and ends that run into another one.
         let mut meets: Vec<Vec<(f32, usize)>> = vec![Vec::new(); roads.len()];
@@ -315,11 +318,18 @@ impl Net {
                 }
             }
         }
-        for ((pts, half), mut on) in roads.into_iter().zip(meets) {
+        for ((pts, half, round), mut on) in roads.into_iter().zip(meets) {
             on.sort_by(|a, b| a.0.total_cmp(&b.0));
             on.dedup_by_key(|m| m.1);
-            let line = even(&pts, 1.0);
-            if !town && line.len() > 24 {
+            let mut line = even(&pts, 1.0);
+            if round {
+                // Cut open where the first road comes in, so that it closes there.
+                let Some(&(s, k)) = on.first() else { continue };
+                let at = s.round() as usize % line.len();
+                line.rotate_left(at);
+                on.iter_mut().for_each(|m| m.0 -= s);
+                on.push((line.len() as f32, k));
+            } else if !town && line.len() > 24 {
                 let n = line.len() - 1;
                 let mut node = |p: Vec2| {
                     net.nodes.push(p);
@@ -341,7 +351,7 @@ impl Net {
             }
             for m in on.windows(2) {
                 let (a, b) = (m[0].0.round() as usize, (m[1].0.round() as usize).min(line.len()));
-                if b < a + 16 || m[0].1 == m[1].1 {
+                if b < a + if round { 6 } else { 16 } || m[0].1 == m[1].1 {
                     continue;
                 }
                 let part = line[a..b].to_vec();
@@ -355,7 +365,10 @@ impl Net {
                         && p.abs().max_element() < w.half - 8.0
                         && !w.decks.iter().any(|d| d.at(p.x, p.y).is_some())
                         && w.starts.iter().all(|s| p.distance((*s).into()) > BASE + 8.0)
-                        && w.keepouts.iter().all(|k| p.distance(Vec2::new(k.0, k.1)) > k.2 + half)
+                        && w.keepouts.iter().all(|k| {
+                            let isle = isles.iter().find(|q| (q[0] - k.0).hypot(q[1] - k.1) < 2.0);
+                            p.distance(Vec2::new(k.0, k.1)) > isle.map_or(k.2 + half, |q| q[2] + 1.5)
+                        })
                         && (w.height(p.x + 1.0, p.y) - y).abs().max((w.height(p.x, p.y + 1.0) - y).abs()) < 0.4
                 };
                 // The cable car has its street to itself.
@@ -367,7 +380,13 @@ impl Net {
                 };
                 if town {
                     if !rails && part.iter().all(fit) && (0..part.len()).step_by(2).all(clear) {
-                        net.streets.push(Street { ends: [m[0].1, m[1].1], pts: part, half, open: true });
+                        net.streets.push(Street { ends: [m[0].1, m[1].1], pts: part, half, open: true, round });
+                    }
+                    continue;
+                }
+                if round {
+                    if part.iter().all(fit) {
+                        net.streets.push(Street { ends: [m[0].1, m[1].1], pts: part, half, open: true, round });
                     }
                     continue;
                 }
@@ -379,7 +398,7 @@ impl Net {
                     if n >= 28 {
                         let mut end = |at: usize, whole: bool, k: usize| if whole { k } else { net.nodes.push(part[at]); net.nodes.len() - 1 };
                         let ends = [end(i, i == 0, m[0].1), end(i + n - 1, i + n == good.len(), m[1].1)];
-                        net.streets.push(Street { ends, pts: part[i..i + n].to_vec(), half, open: true });
+                        net.streets.push(Street { ends, pts: part[i..i + n].to_vec(), half, open: true, round });
                     }
                     i += n + 1;
                 }
@@ -424,7 +443,7 @@ impl Net {
         self.streets.iter().enumerate().filter(move |(j, o)| o.open && *j != k && o.ends.contains(&node)).filter_map(move |(j, o)| {
             let on = o.ends[0] == node;
             let straight = self.leads(j, on).dot(d);
-            (straight > -0.3).then_some((j, on, straight))
+            (straight > -0.3 && !(o.round && on)).then_some((j, on, straight))
         })
     }
 
@@ -549,8 +568,8 @@ impl City {
         }
         // Spread over the whole map, each in its lane somewhere along a street.
         let len: f32 = self.net.streets.iter().map(|s| s.pts.len() as f32).sum();
-        self.most = if self.town { CARS } else { ((len / 45.0) as usize).min(26) };
-        let gap = if self.town { 70.0 } else { 24.0 };
+        self.most = if self.town { CARS } else { ((len / 35.0) as usize).min(28) };
+        let gap = if self.town { 70.0 } else { 20.0 };
         for i in 0..400u32 {
             if self.cars.len() >= self.most {
                 break;
@@ -567,10 +586,8 @@ impl City {
         let land = if self.town { "night" } else { w.info["biome"].as_str().unwrap_or("temperate") };
         let lot = LOT.iter().find(|l| l.0 == land).unwrap_or(&LOT[1]).1;
         let street = (hash(i, salt) * self.net.streets.len() as f32) as usize % self.net.streets.len().max(1);
-        let along = hash(i, salt + 1) < 0.5;
-        if !self.net.streets.get(street)?.open {
-            return None;
-        }
+        let on = self.net.streets.get(street).filter(|s| s.open)?;
+        let along = hash(i, salt + 1) < 0.5 && !on.round;
         let way = even(&self.net.lane(street, along), STEP);
         if way.len() < 24 {
             return None;

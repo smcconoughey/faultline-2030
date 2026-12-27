@@ -20,7 +20,7 @@ export const ATOLL = {
     lakes: [...[0, 30, 60].map(d => [...at(53, d), 20, 20]), [...at(202, 45), 36, 36]],
     mesas: [[...at(166, 36), 7, 6, 7], [...at(170, 57), 6, 7, 6], [...at(84, 24), 6, 5, 5]],
     /* the ring road floods in the pass */
-    hollows: [[0, -118, 15, .55]],
+    hollows: [[0, -118, 28, .5]],
     hills: [[...at(152, 20), 14, 12, 2.4], [...at(152, -20), 14, 12, 2.4]],
     roads: [
       /* wheel tracks between the piles, the wells and the strongpoints */

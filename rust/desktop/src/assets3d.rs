@@ -362,7 +362,8 @@ impl Models {
             for t in self.indices[from as usize..][..n as usize].chunks_exact(3) {
                 if self.vertices[at(t[0])].kind[0] != 2 {
                     wood.push([t[0], t[1], t[2]]);
-                } else if let Some(c) = cards.last_mut().filter(|c| t.iter().any(|i| c.contains(i))) {
+                } else if let Some(c) = cards.iter_mut().rev().find(|c| t.iter().any(|i| c.contains(i))) {
+                    // The backs of leaves come after all fronts (`leaves`).
                     c.extend(t);
                 } else {
                     cards.push(t.to_vec());

@@ -2786,7 +2786,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
     for l in g.craft.lights.iter().filter(|l| l.from <= g.tick) {
         let (x, z, t) = (l.x as f32 / 1000.0, l.z as f32 / 1000.0, (g.tick - l.from) as f32 / (l.until - l.from).max(1) as f32);
-        m.world.fx.dot(Vec3::new(x, ground(g, x, z) + 24.0 - 14.0 * t, z), [3.0, 2.7, 2.1], 1.6 - t);
+        let at = Vec3::new(x, ground(g, x, z) + 26.0 - 10.0 * t, z);
+        m.world.fx.dot(at, [3.0, 2.7, 2.1], 1.6);
+        m.world.fx.dot(at, [0.3, 0.25, 0.16], 7.0);
     }
     crate::storms::lit(g, night, |x, z| ground(g, x, z), &in_sight, &mut lights);
     if night > 0.0 {
