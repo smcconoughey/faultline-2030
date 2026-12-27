@@ -10,6 +10,15 @@ use glam::{Mat4, Quat, Vec3};
 use std::sync::Arc;
 use std::time::Instant;
 
+/// The pieces of a trench, worked out afresh every few seconds: roads are laid
+/// and the wire goes round them.
+struct Trench {
+    stage: u8,
+    slots: usize,
+    at: f32,
+    parts: Vec<(&'static str, Mat4)>,
+}
+
 #[derive(Default)]
 pub struct WorldCache {
     /// Render data of the current map.
@@ -24,6 +33,8 @@ pub struct WorldCache {
     digs: Arc<crate::digs::Digs>,
     /// Small works seen, whose churned ground outlasts them.
     works: std::collections::BTreeMap<EntityId, Option<crate::digs::Dig>>,
+    /// How each trench in sight is laid out.
+    trenches: std::collections::HashMap<u32, Trench>,
     dig_soil: [f32; 3],
     dig_cover: Option<crate::weather::Cover>,
     pub views: std::collections::HashMap<EntityId, View>,
@@ -1152,9 +1163,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             trench_cover.push(t.id);
             let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
-            let belt: Vec<(f32, f32)> = t.wire_belt().iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
             let front = (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0);
-            for (id, at) in crate::trenches::layout(stage, &slots, front, &belt, |x, z| ground(g, x, z), &hard) {
+            let long = slots.iter().map(|s| (s.0 - cx as f32 / 1000.0).hypot(s.1 - cz as f32 / 1000.0)).fold(0.0, f32::max);
+            let mid = Vec3::new(cx as f32 / 1000.0, ground(g, cx as f32 / 1000.0, cz as f32 / 1000.0), cz as f32 / 1000.0);
+            let drawn = camera.sees(mid, long + 12.0);
+            if drawn && m.world.trenches.get(&t.id).is_none_or(|c| c.stage != stage || c.slots != slots.len() || time < c.at || time > c.at + 2.0 + (t.id % 16) as f32 * 0.1) {
+                let belt: Vec<(f32, f32)> = t.wire_belt().iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
+                let parts = crate::trenches::layout(stage, &slots, front, &belt, |x, z| ground(g, x, z), &hard);
+                m.world.trenches.insert(t.id, Trench { stage, slots: slots.len(), at: time, parts });
+            }
+            for &(id, at) in m.world.trenches.get(&t.id).filter(|_| drawn).into_iter().flat_map(|c| &c.parts) {
                 if snow && id == crate::trenches::CLODS {
                     continue;
                 }
@@ -1171,6 +1189,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // Clear of the numbers buildings go by.
                 digs.push(crate::digs::Dig { id: t.id | 1 << 31, what: crate::digs::What::Trench, stage, at: slots, front });
             }
+        }
+        if m.world.trenches.len() > g.trenches.len() {
+            m.world.trenches.retain(|id, _| g.trenches.iter().any(|t| t.id == *id));
         }
         digs.extend(m.world.strikes.edges.digs());
         if let Some(now) = m.world.digs.now(digs) {
@@ -1774,7 +1795,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if xray {
             let hull = model.foot.map(|f| f * scale);
             let size = (hull[0].max(0.35), ((hull[2] - hull[1]) * 0.5).max(0.35), model.top * scale);
-            let hid = m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), Vec3::new(x + jx, y, z + jz), rot, size);
+            let at = Vec3::new(x + jx, y, z + jz);
+            let hid = if camera.sees(at, 8.0) { m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), at, rot, size) } else { 0.0 };
             v.shade.ease(hid, dt);
             inst.team[3] += v.shade.k * 1000.0;
         }

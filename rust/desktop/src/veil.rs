@@ -12,6 +12,8 @@ struct Wall {
     turn: (f32, f32),
     half: (f32, f32),
     top: f32,
+    /// From its middle to a corner.
+    reach: f32,
 }
 
 /// A tree's crown as a ball, and the map cell the tree is on.
@@ -94,7 +96,11 @@ impl Veil {
         let see = eye - p;
         // Ground covered on the way up, per metre of height.
         let slope = over(see) / see.y.max(1.0);
-        let near: Vec<&Wall> = self.walls.iter().chain(&self.fixed).filter(|w| over(w.at - p) < w.top * slope + w.half.0.hypot(w.half.1) + long).collect();
+        let close = |w: &&Wall| {
+            let (dx, dz, far) = (w.at.x - p.x, w.at.z - p.z, w.top * slope + w.reach + long);
+            dx * dx + dz * dz < far * far
+        };
+        let near: Vec<&Wall> = self.walls.iter().chain(&self.fixed).filter(close).collect();
         let mut trees: Vec<&Crown> = Vec::new();
         if !self.crowns.is_empty() {
             let (ax, az) = (see.x / see.y.max(1.0), see.z / see.y.max(1.0));
@@ -130,7 +136,7 @@ impl Veil {
 impl Wall {
     /// A little inside its outline.
     fn new(at: Vec3, yaw: f32, half: (f32, f32), top: f32) -> Self {
-        Self { at, turn: yaw.sin_cos(), half: (half.0 * 0.95, half.1 * 0.95), top }
+        Self { at, turn: yaw.sin_cos(), half: (half.0 * 0.95, half.1 * 0.95), top, reach: half.0.hypot(half.1) * 0.95 }
     }
     /// Whether the way from `q` along `way` runs through the box.
     fn hides(&self, q: Vec3, way: Vec3) -> bool {

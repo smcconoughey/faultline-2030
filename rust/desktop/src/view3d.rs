@@ -140,6 +140,13 @@ impl Camera {
         ))
     }
 
+    /// Whether any of a ball may be on the screen.
+    pub fn sees(&self, p: Vec3, r: f32) -> bool {
+        let c = self.view_proj * p.extend(1.0);
+        let far = |k: usize| r * self.view_proj.row(k).truncate().length();
+        c.w > -far(3) && c.x.abs() < c.w + far(0) + far(3) && c.y.abs() < c.w + far(1) + far(3)
+    }
+
     /// Where the view ray through a screen point meets the ground.
     pub fn pick(&self, pos: Pos2, height: impl Fn(f32, f32) -> f32) -> Option<(f32, f32)> {
         let nx = (pos.x - self.rect.left()) / self.rect.width() * 2.0 - 1.0;
