@@ -1809,7 +1809,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                     .collect();
                 let path = c.path.label();
                 let started = c.game.tick > 0;
-                let mut m = Match::new(crate::Source::Client(Box::new(c)), seats, (!observer).then_some(me), s);
+                let mut m = Match::new(crate::Source::Client(Box::new(crate::hosting::GuestRun::new(c))), seats, (!observer).then_some(me), s);
                 m.status = if observer && started {
                     format!("Watching ({path}). Loading the match…")
                 } else {
@@ -2051,11 +2051,12 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
     let (host, seats, rules, invite, problem, open, launching) = match &m.src {
         crate::Source::Host(run) => {
             let h = run.lock();
-            let (h, ready, who) = (&h.host, h.host.lobby_ready(), h.host.names());
+            let (h, ready, who) = (&h.side, h.lobby_ready(), h.names());
             let seats = lobby_seats(m, |i| h.seat_setups().get(i).and_then(|s| s.ai), |i| ready.get(i) == Some(&true), |i| who.contains_key(&i));
             (true, seats, h.rules, Some(h.invite().encode()), h.start_problem(), h.open_seats(), h.is_launching())
         }
-        crate::Source::Client(c) => {
+        crate::Source::Client(run) => {
+            let c = run.lock();
             let seats = lobby_seats(m, |i| c.ai_level(i), |i| c.is_ready(i), |i| c.names().contains_key(&i));
             (false, seats, c.rules(), None, None, 0, false)
         }
@@ -2361,7 +2362,7 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
 
     if leave {
         if let crate::Source::Host(run) = &m.src {
-            lan.hosted = Some(Setup::of_lobby(&run.lock().host));
+            lan.hosted = Some(Setup::of_lobby(&run.lock().side));
             lan.save();
         }
     }
@@ -2407,7 +2408,7 @@ fn lobby_edit(m: &mut Match, lan: &mut LanForm, e: LobbyEdit) -> Result<(), Stri
     match &mut m.src {
         crate::Source::Host(run) => {
             let mut h = run.lock();
-            let h = &mut h.host;
+            let h = &mut h.side;
             match e {
                 LobbyEdit::Map(id) => h.set_map(&id),
                 LobbyEdit::Kind(k, kind) => h.set_start_kind(k, kind),
@@ -2446,19 +2447,22 @@ fn lobby_edit(m: &mut Match, lan: &mut LanForm, e: LobbyEdit) -> Result<(), Stri
                 LobbyEdit::Ready(_) => Ok(()),
             }
         }
-        crate::Source::Client(c) => match e {
-            LobbyEdit::Seat(_, f, g, _) => c.pick(f, if f.is_none() { Some("random") } else { g.as_deref() }),
-            LobbyEdit::Start(_, k) => c.pick_start(k),
-            LobbyEdit::Color(_, k) => {
-                c.pick_color(k as u8)?;
-                crate::prefs::set_color(k);
-                Ok(())
+        crate::Source::Client(run) => {
+            let mut c = run.lock();
+            match e {
+                LobbyEdit::Seat(_, f, g, _) => c.pick(f, if f.is_none() { Some("random") } else { g.as_deref() }),
+                LobbyEdit::Start(_, k) => c.pick_start(k),
+                LobbyEdit::Color(_, k) => {
+                    c.pick_color(k as u8)?;
+                    crate::prefs::set_color(k);
+                    Ok(())
+                }
+                LobbyEdit::Name(name) => c.set_name(&name),
+                LobbyEdit::Ready(on) => c.set_ready(on),
+                // The host's to change.
+                _ => Ok(()),
             }
-            LobbyEdit::Name(name) => c.set_name(&name),
-            LobbyEdit::Ready(on) => c.set_ready(on),
-            // The host's to change.
-            _ => Ok(()),
-        },
+        }
         crate::Source::Local(_) | crate::Source::Replay(_) => Ok(()),
     }
 }

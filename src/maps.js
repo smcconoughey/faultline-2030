@@ -752,7 +752,7 @@ export function buildMap(def, opts = {}) {
 
   /* bridge decks: troops cross on top, boats pass underneath (blocker 5) */
   for (const b of X.bridges) for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
-    const i = cz * N + cx; if ((blk[i] === 1 || blk[i] === 2) && polyDist(cwx(cx), cwx(cz), b.pts) < b.w / 2) blk[i] = 5;
+    const i = cz * N + cx; if ((blk[i] === 1 || blk[i] === 2 || b.top && getH(cwx(cx), cwx(cz)) < b.top - 1) && polyDist(cwx(cx), cwx(cz), b.pts) < b.w / 2) blk[i] = 5;
   }
 
   const M = { def, bio, N, HALF, V, FN: N >> 1, HT, blk, slope, getH, cwx, cellC, cellOf, waterAt, X, starts: X.starts.map(s => ({ x: s[0], z: s[1] })), fRoad, fRock, fPad, fieldAt, fShore: coast && coast.shore };

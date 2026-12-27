@@ -1,6 +1,7 @@
 //! The Bradley's TOW launcher, from `tow()` in sim.js: while halted, a
 //! wire-guided missile at the nearest enemy ground vehicle in range every
-//! `cd` seconds, on top of the chain gun. The missile flies as a guided
+//! `cd` seconds, on top of the chain gun. With `any` (a missile fired through
+//! a tank's barrel) also at helicopters and at buildings that shoot. The missile flies as a guided
 //! round, so point defense can still shoot it down.
 
 use super::powers::hypot;
@@ -33,13 +34,17 @@ impl Game {
             };
             let range = (tw["range"].as_f64().unwrap_or(25.0) * 1000.0) as i64;
             let team = self.players[e.owner].team;
+            let any = tactics::has(&tw["any"]);
             let mut best: Option<(i64, EntityId)> = None;
             for t in self.entities.values() {
-                if t.kind != EntityKind::Unit
+                let fits = if t.kind == EntityKind::Unit {
+                    t.spec.class != UnitClass::Infantry && (!airborne(t) || any && !aircraft::is_fixed_wing(t))
+                } else {
+                    any && t.spec.damage > 0
+                };
+                if !fits
                     || t.hp <= 0
                     || t.inside.is_some()
-                    || airborne(t)
-                    || t.spec.class == UnitClass::Infantry
                     || self.players[t.owner].team == team
                     || (self.fog && !self.vision.visible(team, t.x, t.z))
                     || self.hidden(team, t)
@@ -74,9 +79,13 @@ impl Game {
             };
             let (owner, from, to) = (e.owner, (e.x, e.z), (t.x, t.z));
             let team = self.players[owner].team;
-            let amount = (i64::from(dmg)
+            let mut amount = (i64::from(dmg)
                 * i64::from(damage_multiplier_milli(DamageKind::Missile, t.spec.class))
                 / 1000) as i32;
+            if t.kind == EntityKind::Building {
+                let more = abilities::unit_def(e).and_then(|d| d["tow"]["bld"].as_f64()).unwrap_or(1.0);
+                amount = (f64::from(amount) * more).round() as i32;
+            }
             let l = hypot(i64::from(to.0 - from.0), i64::from(to.1 - from.1));
             let flight = (l * tps as i64 / (MISSILE_SPEED * 1000)).max(1) as u64;
             self.round_seq = self.round_seq.wrapping_add(1);

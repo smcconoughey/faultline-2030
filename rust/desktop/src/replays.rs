@@ -196,9 +196,12 @@ impl Match {
             Source::Local(g) => self.rec.as_ref().map(|r| r.snapshot(info, g)),
             Source::Host(h) => {
                 let l = h.lock();
-                l.host.recording().map(|r| r.snapshot(info, &l.host.game))
+                l.recording().map(|r| r.snapshot(info, &l.game))
             }
-            Source::Client(c) => c.recording().map(|r| r.snapshot(info, &c.game)),
+            Source::Client(c) => {
+                let l = c.lock();
+                l.recording().map(|r| r.snapshot(info, &l.game))
+            }
             Source::Replay(_) => None,
         };
         let Some(replay) = replay.filter(|r| r.end_tick().saturating_sub(r.start_tick()) >= MIN_SECONDS * TICKS_PER_SECOND as u64) else {

@@ -98,7 +98,7 @@ const CATCH_UP_MAX: u64 = 15;
 /// The running match is checked against the host's this often. The checksum
 /// goes over everything there is, so late in a match it costs more than the
 /// tick it checks.
-const CHECK_EVERY: u64 = 10;
+const CHECK_EVERY: u64 = 15;
 /// Ticks a joining client replays per step call.
 const REPLAY_BATCH: u64 = 900;
 
@@ -2582,6 +2582,8 @@ pub struct LanClient {
     /// The match as played so far, for a replay.
     recorder: Option<Recorder>,
     pace: Pace,
+    /// Goes up whenever the host sends the game anew.
+    pub setup_generation: u64,
 }
 
 /// How a client keeps the match flowing over an uneven line.
@@ -2796,9 +2798,11 @@ impl LanClient {
             // The host sends the current state next; until then keep ours.
             self.resync_requested = Some(Instant::now());
             if moved {
+                self.setup_generation += 1;
                 self.game = w.game;
             }
         } else {
+            self.setup_generation += 1;
             self.game = w.game;
             self.recorder = None;
             self.host_tick = 0;
@@ -3034,6 +3038,7 @@ impl LanClient {
             events: VecDeque::new(),
             recorder: None,
             pace: Pace::default(),
+            setup_generation: 0,
         })
     }
 
@@ -3520,6 +3525,7 @@ impl LanClient {
                 });
                 match built {
                     Ok((game, rules, count)) => {
+                        self.setup_generation += 1;
                         self.game = game;
                         self.map_id = map;
                         self.player = player;
@@ -3605,6 +3611,7 @@ impl LanClient {
             return;
         };
         let same = game.tick >= self.game.tick;
+        self.setup_generation += 1;
         let old = std::mem::replace(&mut self.game, game);
         if same {
             // An older host's state comes without the counts for the report.

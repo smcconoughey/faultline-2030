@@ -553,7 +553,7 @@ const DECK_TOP: f32 = faultline_core::terrain::DECK_HEIGHT as f32;
 /// Whether a civilian model is one of the garrisonable buildings (the core
 /// sim has a `civ_<type>` entity for it).
 pub fn civ_enterable(model: &str) -> bool {
-    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station" | "flats" | "terrace" | "high1" | "high2" | "high3" | "pyramid" | "ferry" | "cityhall" | "coit" | "cellhouse" | "palace"))
+    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| crate::cat::cat().building(&format!("civ_{t}")).is_some())
 }
 
 /// The ruin that a civilian model leaves: same style, variant and snow; the
@@ -561,7 +561,7 @@ pub fn civ_enterable(model: &str) -> bool {
 pub fn ruin_of(model: &str, w: &World) -> String {
     let p: Vec<&str> = model.split(':').collect();
     if p.len() == 5 {
-        let v = if matches!(p[2], "high1" | "high2" | "high3" | "pyramid") { "2" } else { p[3] };
+        let v = if matches!(p[2], "high1" | "high2" | "high3" | "pyramid" | "twist" | "sail" | "twins" | "condo" | "pointtower" | "banktower" | "office" | "midrise") { "2" } else { p[3] };
         format!("civ:{}:ruin:{v}:{}", p[1], p[4])
     } else {
         format!("civ:{}:ruin:1:{}", w.info["bio"]["civ"].as_str().unwrap_or("town"), u8::from(w.ice))

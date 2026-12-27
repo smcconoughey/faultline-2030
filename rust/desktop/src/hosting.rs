@@ -1,16 +1,20 @@
-//! The LAN host's clock.
+//! The clock an online match runs on.
 //!
 //! Guests can only run as evenly as the host's ticks leave it. Stepped from
 //! the window's frames, a big battle that takes the host 60 ms to draw would
 //! reach every guest as ticks in twos and threes, and a minimized window
-//! (which gets no frames at all) would freeze them. So the host lives behind
-//! a mutex and a thread of its own steps it on the wall clock, whatever the
-//! window is doing. The UI reads a copy of the game ([`HostRun::view`]),
-//! refreshed once a frame.
+//! (which gets no frames at all) would freeze them. A guest's window, the
+//! other way round, stood still for every tick that took long. So either side
+//! lives behind a mutex and a thread of its own steps it on the wall clock,
+//! whatever the window is doing, and lays out a copy of the game after every
+//! tick. The window takes the copies ([`Run::view`]) and never waits.
 
-use faultline_core::{Game, LanHost, TICKS_PER_SECOND};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use faultline_core::{Game, LanClient, LanHost, TICKS_PER_SECOND};
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -20,69 +24,232 @@ const POLL: Duration = Duration::from_millis(5);
 const GIVE_UP: u32 = 30;
 /// Game events kept for the UI while it is away (only effects and sounds).
 const MAX_HELD_EVENTS: usize = 4096;
+/// Copies waiting for the window; it is away or slow if there are more.
+const MAX_COPIES: usize = 3;
 
-pub struct Hosted {
-    pub host: LanHost,
+/// One end of an online match.
+pub trait Side: Send + 'static {
+    fn poll(&mut self);
+    fn step(&mut self);
+    fn game(&self) -> &Game;
+    fn game_mut(&mut self) -> &mut Game;
+    /// Goes up when the match is set up again.
+    fn generation(&self) -> u64;
+    /// The seat of whoever sits at this computer.
+    fn seat(&self) -> Option<usize>;
+}
+
+impl Side for LanHost {
+    fn poll(&mut self) {
+        LanHost::poll(self);
+    }
+    fn step(&mut self) {
+        LanHost::step(self);
+    }
+    fn game(&self) -> &Game {
+        &self.game
+    }
+    fn game_mut(&mut self) -> &mut Game {
+        &mut self.game
+    }
+    fn generation(&self) -> u64 {
+        self.setup_generation
+    }
+    fn seat(&self) -> Option<usize> {
+        Some(0)
+    }
+}
+
+impl Side for LanClient {
+    fn poll(&mut self) {
+        LanClient::poll(self);
+    }
+    fn step(&mut self) {
+        LanClient::poll(self);
+        LanClient::step(self);
+    }
+    fn game(&self) -> &Game {
+        &self.game
+    }
+    fn game_mut(&mut self) -> &mut Game {
+        &mut self.game
+    }
+    fn generation(&self) -> u64 {
+        self.setup_generation
+    }
+    fn seat(&self) -> Option<usize> {
+        (!self.observer).then_some(self.player)
+    }
+}
+
+pub struct Clocked<S> {
+    pub side: S,
     /// The wall-clock time up to which ticks have been run.
     clock: Instant,
-    /// Time spent simulating since the UI last asked.
+    /// Time spent simulating since the last copy.
+    busy: Duration,
+    /// Tick, setup and clicks of the last copy.
+    laid_out: Option<(u64, u64, u32)>,
+}
+
+impl<S> Deref for Clocked<S> {
+    type Target = S;
+    fn deref(&self) -> &S {
+        &self.side
+    }
+}
+impl<S> DerefMut for Clocked<S> {
+    fn deref_mut(&mut self) -> &mut S {
+        &mut self.side
+    }
+}
+
+/// The game as it stood after a tick.
+struct Copy {
+    game: Game,
+    clock: Instant,
+    /// How long after the tick was due.
+    late: Duration,
     busy: Duration,
 }
 
-pub struct HostRun {
-    shared: Arc<Mutex<Hosted>>,
+struct Shared<S> {
+    side: Mutex<Clocked<S>>,
+    copies: Mutex<VecDeque<Copy>>,
+    clicks: AtomicU32,
+    stop: AtomicBool,
+}
+
+pub struct Run<S: Side> {
+    shared: Arc<Shared<S>>,
     view: Game,
-    generation: u64,
-    phase: f32,
+    clock: Instant,
+    /// What the window holds copies back, so that it shows them evenly.
+    lag: Duration,
     busy: Duration,
-    stop: Arc<AtomicBool>,
+    /// Frames in a row that found a tick being run.
+    refused: Cell<u32>,
     thread: Option<JoinHandle<()>>,
 }
+pub type HostRun = Run<LanHost>;
+pub type GuestRun = Run<LanClient>;
 
-impl Hosted {
+const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
+
+fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl<S: Side> Clocked<S> {
     /// Run the next tick if it is due. True when it was.
     fn tick(&mut self) -> bool {
-        let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
         let start = Instant::now();
         let late = start.duration_since(self.clock);
-        if late < tick {
+        if late < TICK {
             return false;
         }
-        if late > tick * GIVE_UP {
-            self.clock = start - tick;
+        if late > TICK * GIVE_UP {
+            self.clock = start - TICK;
         }
-        self.clock += tick;
-        self.host.step();
+        self.clock += TICK;
+        self.side.step();
         self.busy += start.elapsed();
-        let events = &mut self.host.game.events;
-        if events.len() > MAX_HELD_EVENTS {
-            let extra = events.len() - MAX_HELD_EVENTS;
-            events.drain(..extra);
-        }
         true
+    }
+
+    /// A copy for the window, if there is anything new.
+    fn copy(&mut self) -> Option<Copy> {
+        let g = self.side.game();
+        let clicks = if g.over { g.players.iter().map(|p| p.inputs).fold(0, u32::wrapping_add) } else { 0 };
+        let now = Some((g.tick, self.side.generation(), clicks));
+        if self.laid_out == now && g.events.is_empty() {
+            return None;
+        }
+        self.laid_out = now;
+        let events = std::mem::take(&mut self.side.game_mut().events);
+        let mut game = self.side.game().clone();
+        game.events = events;
+        Some(Copy { game, clock: self.clock, late: self.clock.elapsed(), busy: std::mem::take(&mut self.busy) })
     }
 }
 
-impl HostRun {
-    pub fn new(host: LanHost) -> Self {
-        let view = host.game.clone();
-        let generation = host.setup_generation;
-        let now = Instant::now();
-        let shared = Arc::new(Mutex::new(Hosted { host, clock: now, busy: Duration::ZERO }));
-        let stop = Arc::new(AtomicBool::new(false));
+/// Events of `old` that nobody has seen stay with the copy that replaces it.
+fn hand_on(old: &mut Game, new: &mut Game) {
+    let mut events = std::mem::take(&mut old.events);
+    events.append(&mut new.events);
+    if events.len() > MAX_HELD_EVENTS {
+        events.drain(..events.len() - MAX_HELD_EVENTS);
+    }
+    new.events = events;
+}
+
+impl<S: Side> Shared<S> {
+    /// One look at the clock and the network, and when to look again.
+    fn turn(&self) -> Instant {
+        let (copy, next) = {
+            let mut s = held(&self.side);
+            let clicks = self.clicks.swap(0, Ordering::Relaxed);
+            if let Some(p) = s.side.seat().filter(|_| clicks > 0) {
+                if let Some(p) = s.side.game_mut().players.get_mut(p) {
+                    p.inputs += clicks;
+                }
+            }
+            if !s.tick() {
+                s.side.poll();
+            }
+            (s.copy(), s.clock + TICK)
+        };
+        if let Some(copy) = copy {
+            let mut copies = held(&self.copies);
+            copies.push_back(copy);
+            while copies.len() > MAX_COPIES {
+                if let (Some(mut old), Some(new)) = (copies.pop_front(), copies.front_mut()) {
+                    hand_on(&mut old.game, &mut new.game);
+                    new.busy += old.busy;
+                }
+            }
+        }
+        next
+    }
+}
+
+impl<S: Side> Run<S> {
+    pub fn new(side: S) -> Self {
+        let clock = Instant::now();
+        let view = side.game().clone();
+        let laid_out = Some((view.tick, side.generation(), 0));
+        let shared = Arc::new(Shared {
+            side: Mutex::new(Clocked { side, clock, busy: Duration::ZERO, laid_out }),
+            copies: Mutex::default(),
+            clicks: AtomicU32::new(0),
+            stop: AtomicBool::new(false),
+        });
         let thread = {
             let shared = shared.clone();
-            let stop = stop.clone();
-            std::thread::Builder::new()
-                .name("lan-host-clock".into())
-                .spawn(move || keep_time(shared, stop))
-                .ok()
+            std::thread::Builder::new().name("match clock".into()).spawn(move || keep_time(&shared)).ok()
         };
-        Self { shared, view, generation, phase: 0.0, busy: Duration::ZERO, stop, thread }
+        Self { shared, view, clock, lag: Duration::ZERO, busy: Duration::ZERO, refused: Cell::new(0), thread }
     }
 
-    pub fn lock(&self) -> MutexGuard<'_, Hosted> {
-        self.shared.lock().unwrap_or_else(|e| e.into_inner())
+    /// The match itself. Waits for a tick that is being run.
+    pub fn lock(&self) -> MutexGuard<'_, Clocked<S>> {
+        held(&self.shared.side)
+    }
+
+    /// The match itself, unless a tick is being run. After half a second of
+    /// ticks it waits for one after all.
+    pub fn free(&self) -> Option<MutexGuard<'_, Clocked<S>>> {
+        let s = match self.shared.side.try_lock() {
+            Ok(s) => s,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) if self.refused.get() < 30 => {
+                self.refused.set(self.refused.get() + 1);
+                return None;
+            }
+            Err(TryLockError::WouldBlock) => self.lock(),
+        };
+        self.refused.set(0);
+        Some(s)
     }
 
     pub fn view(&self) -> &Game {
@@ -92,72 +259,66 @@ impl HostRun {
         &mut self.view
     }
 
+    /// A click or key of whoever sits here.
+    pub fn clicked(&self) {
+        self.shared.clicks.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Pick up what the clock ran since the last frame. True when the game
     /// moved (or was set up again in the lobby), so the UI should look at its
     /// events.
     pub fn sync(&mut self) -> bool {
-        let shared = self.shared.clone();
-        let mut h = shared.lock().unwrap_or_else(|e| e.into_inner());
         if self.thread.as_ref().is_none_or(|t| t.is_finished()) {
             // No thread to be had: the window has to do.
-            h.host.poll();
-            while h.tick() {}
+            self.shared.turn();
         }
-        self.phase = h.clock.elapsed().as_secs_f32();
-        self.busy = std::mem::take(&mut h.busy);
-        self.refresh(&mut h)
+        self.busy = Duration::ZERO;
+        let mut moved = false;
+        loop {
+            let mut copy = {
+                let mut copies = held(&self.shared.copies);
+                match copies.front() {
+                    // Early: it is shown when the one before it is played out.
+                    Some(c) if copies.len() < MAX_COPIES && c.game.tick > 0 && c.clock.elapsed() < self.lag => break,
+                    Some(_) => copies.pop_front().expect("looked"),
+                    None => break,
+                }
+            };
+            // Slow ticks push the picture back at once, quick ones let it
+            // catch up little by little.
+            self.lag = copy.late.min(TICK).max(self.lag.mul_f32(0.985));
+            hand_on(&mut self.view, &mut copy.game);
+            self.view = copy.game;
+            self.clock = copy.clock;
+            self.busy += copy.busy;
+            moved = true;
+        }
+        moved
     }
 
-    /// Seconds since the last tick was due, for drawing between ticks.
+    /// Seconds since the tick on show, for drawing between ticks.
     pub fn phase(&self) -> f32 {
-        self.phase
+        self.clock.elapsed().saturating_sub(self.lag).as_secs_f32()
     }
 
     /// Time the ticks since the last frame took.
     pub fn busy(&self) -> Duration {
         self.busy
     }
-
-    fn refresh(&mut self, h: &mut Hosted) -> bool {
-        let moved = h.host.game.tick != self.view.tick || h.host.setup_generation != self.generation;
-        // The guests' last clicks arrive after the match has stopped.
-        for (v, p) in self.view.players.iter_mut().zip(&h.host.game.players) {
-            v.inputs = p.inputs;
-        }
-        if moved || !h.host.game.events.is_empty() {
-            let events = std::mem::take(&mut h.host.game.events);
-            let mut view = h.host.game.clone();
-            view.events = events;
-            // Events the UI has not drained yet stay with it.
-            let mut old = std::mem::take(&mut self.view.events);
-            old.append(&mut view.events);
-            view.events = old;
-            self.view = view;
-            self.generation = h.host.setup_generation;
-        }
-        moved
-    }
 }
 
-impl Drop for HostRun {
+impl<S: Side> Drop for Run<S> {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.shared.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
     }
 }
 
-fn keep_time(shared: Arc<Mutex<Hosted>>, stop: Arc<AtomicBool>) {
-    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
-    while !stop.load(Ordering::Relaxed) {
-        let next = {
-            let mut h = shared.lock().unwrap_or_else(|e| e.into_inner());
-            if !h.tick() {
-                h.host.poll();
-            }
-            h.clock + tick
-        };
+fn keep_time<S: Side>(shared: &Shared<S>) {
+    while !shared.stop.load(Ordering::Relaxed) {
+        let next = shared.turn();
         // The lock is let go between ticks, also when several are due, and
         // long enough for the window to get at it.
         let wait = next.saturating_duration_since(Instant::now());

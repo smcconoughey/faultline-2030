@@ -315,6 +315,14 @@ pub fn dev_hook(g: &mut faultline_core::Game, me: usize, what: &str) -> Option<(
                 let (x, z) = at(383.0, 0.0);
                 cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
             }
+            // Every second house of downtown Panama City a ruin.
+            "raze" => {
+                let (x, z) = (330_000, 150_000);
+                for s in g.civ.iter_mut().filter(|s| s.site % 2 == 0) {
+                    s.ruined |= s.vacant.as_ref().is_some_and(|e| (e.x - x).abs().max((e.z - z).abs()) < 90_000);
+                }
+                cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
+            }
             // A barracks ordered right in the wood, or only the look of the place.
             "wild" | "ghost" => {
                 let id = format!("{fk}_barracks");

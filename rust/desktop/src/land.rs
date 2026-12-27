@@ -1094,7 +1094,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let kind = c.model.split(':').nth(2).unwrap_or("");
         // A silo in a green village stands on a farm, not on works.
         let lone = in_rows && pad.at(c.x, c.z) < 0.55 || green && kind == "silo";
-        let works = !lone && !farms.iter().any(|p| (p[0] - c.x).hypot(p[1] - c.z) < 12.0) && ["warehouse", "silo", "tank", "containers", "factory", "hangar"].contains(&kind);
+        let works = !lone && !farms.iter().any(|p| (p[0] - c.x).hypot(p[1] - c.z) < 12.0) && ["warehouse", "silo", "tank", "containers", "factory", "hangar", "quonset", "freezone", "fuelfarm"].contains(&kind);
         (c.x, c.z, (-c.rot).sin_cos(), c.w * 0.5, c.d * 0.5, if works { Foot::Slab } else if lone { Foot::Earth } else { Foot::Curb })
     }).collect();
     let by_wall = |x: f32, z: f32| {
