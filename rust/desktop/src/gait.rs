@@ -82,8 +82,9 @@ impl Rig {
         self.crew
     }
 
-    pub fn robed(&self) -> bool {
-        self.robe
+    /// Has elbows, and both hands free.
+    pub fn handy(&self) -> bool {
+        self.limb.is_some()
     }
 
     fn of(m: &Model) -> Option<Rig> {
@@ -416,6 +417,10 @@ pub enum Act {
     Wait,
     /// An arm out to show where.
     Point,
+    /// On one knee with both hands to the ground.
+    Tend,
+    /// Drawing a rake to and fro.
+    Rake,
     /// Jumping with arms and legs out and back, to a count.
     Drill,
     /// Hand over hand on a rope, `true` while it runs.
@@ -579,7 +584,7 @@ impl Gait {
         let own = 0.88 + 0.24 * (seed * 7.7).fract();
         let t = time * own + seed * 3.1;
         let on = act == Act::Carry || self.go < 0.4;
-        let low = matches!(act, Act::Weld) || act.seat().is_some();
+        let low = matches!(act, Act::Weld | Act::Tend) || act.seat().is_some();
         ease(&mut self.down, f32::from(u8::from(low && self.go < 0.4)), k(3.2));
         if self.down > 0.002 {
             let mut q = Stance::kneel(r);
@@ -673,6 +678,22 @@ impl Gait {
                     r.reach(&mut s, 1, p(-0.02 + w, 0.62, 0.52), rt);
                     r.reach(&mut s, 0, p(0.06, 1.06, 0.36), p(0.8, -0.8, 0.1));
                     look = Some(ypr(-0.05 + w, 0.5, 0.0));
+                }
+                Act::Tend => {
+                    let (w, u) = ((t * 1.7).sin(), (t * 2.3 + 1.0).sin());
+                    s.body = ypr(0.1 * (t * 0.4).sin(), 0.28, 0.0) * s.body;
+                    r.reach(&mut s, 1, p(-0.1 + 0.07 * w, 0.2 + 0.05 * u.max(0.0), 0.56 + 0.04 * u), rt);
+                    r.reach(&mut s, 0, p(0.16 + 0.05 * u, 0.22 + 0.05 * w.max(0.0), 0.5), l);
+                    look = Some(ypr(0.12 * w, 0.45, 0.0));
+                }
+                Act::Rake => {
+                    // Out quickly, back slowly.
+                    let q = (t * 0.55).fract();
+                    let z = if q < 0.35 { smooth(0.0, 0.35, q) } else { 1.0 - smooth(0.35, 1.0, q) } * 0.24;
+                    s.body = ypr(-0.16, 0.12 + 0.35 * z, 0.0) * s.body;
+                    r.reach(&mut s, 0, p(0.13, 1.18, 0.16 + z), l);
+                    r.reach(&mut s, 1, p(0.01, 0.9, 0.42 + z), rt);
+                    look = Some(ypr(-0.1, 0.42, 0.0));
                 }
                 Act::Haul(runs) => {
                     for (k, x, off) in [(0, 0.05f32, 0.0f32), (1, -0.05, 0.5)] {

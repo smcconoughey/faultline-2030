@@ -1613,8 +1613,8 @@ impl Rolling {
         let seat = Vec3::from(self.make.seat?);
         let (mi, rig) = match nation {
             Some(n) => crate::crew::model(models, n, id).and_then(|m| crate::gait::rig(m).map(|r| (m, r)))?,
-            // Nobody rides in a long robe.
-            None => (0..12).filter_map(|k| models.get(&crate::people::model_id(((id + k) % 12) as u8))).find_map(|m| crate::gait::rig(m).filter(|r| !r.robed()).map(|r| (m, r)))?,
+            // Nobody rides in a long robe or with a bag in hand.
+            None => (0..12).filter_map(|k| models.get(&crate::people::model_id(((id + k) % 12) as u8))).find_map(|m| crate::gait::rig(m).filter(|r| r.handy()).map(|r| (m, r)))?,
         };
         let (astride, grip) = match self.make.id {
             "car:moto" => (true, v(0.0, 0.24, 0.5)),

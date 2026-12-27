@@ -45,6 +45,8 @@ mod hands;
 mod herds;
 mod roadside;
 mod scenes;
+mod sights;
+mod folk;
 mod firewall;
 mod flights;
 mod fx;

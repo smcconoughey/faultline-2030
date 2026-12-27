@@ -87,6 +87,7 @@ pub enum Hold {
     Torch,
     Nozzle,
     Mug,
+    Rake,
 }
 
 /// Someone ready to draw.
@@ -115,51 +116,51 @@ pub fn model(models: &Models, n: usize, k: u32) -> Option<usize> {
     models.get(&format!("crew:{}{}", NATIONS[n.min(5)], k % 2))
 }
 
-struct Man {
-    p: Vec2,
-    way: Vec<Vec2>,
-    yaw: f32,
-    face: f32,
-    speed: f32,
-    pace: f32,
-    act: Act,
-    hold: Hold,
+pub struct Man {
+    pub p: Vec2,
+    pub way: Vec<Vec2>,
+    pub yaw: f32,
+    pub face: f32,
+    pub speed: f32,
+    pub pace: f32,
+    pub act: Act,
+    pub hold: Hold,
     /// Seconds he has stood where he stands.
-    still: f32,
-    inside: bool,
+    pub still: f32,
+    pub inside: bool,
     /// What he is at, and since when.
-    step: u8,
-    since: f32,
-    n: u32,
-    gait: Gait,
+    pub step: u8,
+    pub since: f32,
+    pub n: u32,
+    pub gait: Gait,
 }
 
 impl Man {
-    fn new(p: Vec2, yaw: f32, n: u32) -> Man {
+    pub fn new(p: Vec2, yaw: f32, n: u32) -> Man {
         Man { p, way: Vec::new(), yaw, face: yaw, speed: 0.0, pace: 1.3 + 0.2 * hash(n, 9), act: Act::Idle, hold: Hold::None, still: 0.0, inside: true, step: 0, since: 0.0, n, gait: Gait::default() }
     }
     /// On his way to `to`, to face `face` there.
-    fn send(&mut self, to: Vec2, face: f32) {
+    pub fn send(&mut self, to: Vec2, face: f32) {
         self.face = face;
         if self.way.last().map_or(self.p, |w| *w).distance(to) > 0.12 {
             self.way = vec![to];
         }
     }
-    fn there(&self) -> bool {
+    pub fn there(&self) -> bool {
         self.way.is_empty()
     }
-    fn out(&mut self, at: Vec2, yaw: f32) {
+    pub fn out(&mut self, at: Vec2, yaw: f32) {
         if self.inside {
             (self.inside, self.p, self.yaw, self.speed, self.still) = (false, at, yaw, 0.0, 0.0);
             self.way.clear();
             self.gait = Gait::default();
         }
     }
-    fn turn(&mut self, step: u8, time: f32) {
+    pub fn turn(&mut self, step: u8, time: f32) {
         (self.step, self.since) = (step, time);
     }
     /// One moment on foot.
-    fn walk(&mut self, dt: f32, pace: f32) {
+    pub fn walk(&mut self, dt: f32, pace: f32) {
         let Some(&to) = self.way.first() else {
             self.speed = 0.0;
             self.still += dt;
@@ -180,7 +181,7 @@ impl Man {
         }
     }
     /// Out of the way of whatever drives there.
-    fn dodge(&mut self, c: &Scene, dt: f32) {
+    pub fn dodge(&mut self, c: &Scene, dt: f32) {
         for (p, r) in c.army.iter().filter(|a| a.1 > 0.7) {
             let off = self.p - *p;
             if off.length() < r + 0.7 {
@@ -800,6 +801,10 @@ pub fn figure(models: &Models, c: &Scene, gait: &mut Gait, at: Vec2, doing: &Doi
             for k in 0..2 {
                 put("kit:wand", hand[k] * palm);
             }
+        }
+        Hold::Rake => {
+            let (a, b) = (hand[0].transform_point3(Vec3::Y * -0.09), hand[1].transform_point3(Vec3::Y * -0.09));
+            put("kit:rake", Mat4::from_rotation_translation(glam::Quat::from_rotation_arc(Vec3::NEG_Y, (b - a).normalize_or(Vec3::NEG_Y)), b));
         }
         Hold::Board => put("kit:board", hand[0] * palm),
         Hold::Torch => {

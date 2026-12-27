@@ -53,6 +53,7 @@ pub struct WorldCache {
     herds: crate::herds::Herds,
     hands: crate::hands::Hands,
     crew: crate::crew::Crew,
+    folk: crate::folk::Folk,
     shops: crate::works::Works,
     /// Buildings and parked aircraft drawn last frame.
     houses: (Vec<crate::crew::House>, Vec<crate::crew::Craft>),
@@ -1320,6 +1321,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.herds.begin(&m.map_id, w);
         m.world.hands.begin(&m.map_id);
         m.world.crew.begin(&m.map_id);
+        m.world.folk.begin(&m.map_id);
         let (houses, craft) = std::mem::take(&mut m.world.houses);
         if !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
@@ -1361,10 +1363,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             };
             m.world.hands.pieces(&view, &mut m.world.fx, &mut scene, &coat, &mut roll);
             let mut people = Vec::new();
+            let eye = (glam::Vec2::new(m.cam.x, m.cam.z), if near { m.cam.dist * 1.1 + 20.0 } else { 0.0 });
             if near {
+                m.world.folk.work(&view, eye);
+            }
+            m.world.folk.pieces(&view, &mut m.world.fx, &mut scene, eye, &mut alive);
+            if near {
+                people.extend(m.world.folk.figures(&view, models, eye, crate::prefs::unit_scale(), &mut alive));
                 m.world.crew.pieces(&view, &mut m.world.fx, &mut scene, &coat, &mut alive, &mut roll);
-                let eye = (glam::Vec2::new(m.cam.x, m.cam.z), m.cam.dist * 1.1 + 20.0);
-                people = m.world.hands.figures(&view, models, eye, crate::prefs::unit_scale(), &mut m.world.fx, &mut scene, &mut alive);
+                people.extend(m.world.hands.figures(&view, models, eye, crate::prefs::unit_scale(), &mut m.world.fx, &mut scene, &mut alive));
                 people.extend(m.world.crew.figures(&view, models, eye, crate::prefs::unit_scale(), &mut m.world.fx, &mut scene, &mut alive));
             }
             let mut cloth = mats.neutral();
