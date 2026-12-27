@@ -139,8 +139,11 @@ fn known(map: &str) -> bool {
 
 /// A match began from the menu.
 pub fn begin(m: &mut Match) {
+    if asked().is_some() {
+        return force(m);
+    }
     let mode = crate::prefs::get().intros;
-    if mode == 2 || asked().is_some_and(|v| v == "0") || m.src.online() || m.camp.is_some() || m.replay.is_some() || crate::tour::on() {
+    if mode == 2 || m.src.online() || m.camp.is_some() || m.replay.is_some() || crate::tour::on() {
         return;
     }
     let short = known(&m.map_id) && mode == 1;
@@ -830,13 +833,16 @@ impl Intro {
             let ring: Vec<Pos2> = (0..=(48.0 * k) as usize).filter_map(|i| {
                 let a = i as f32 / 48.0 * TAU - 1.2;
                 let (x, z) = (q.x + a.cos() * r, q.z + a.sin() * r);
-                cam.project(Vec3::new(x, world::ground(g, x, z).max(q.y - 2.0) + 0.3, z))
+                // Level round a bridge, not down to the river.
+                let y = if c.kind.is_some() { world::ground(g, x, z).max(q.y - 2.0) } else { q.y };
+                cam.project(Vec3::new(x, y + 0.3, z))
             }).collect();
             for (w, col) in [(9.0, hexa(0x0a142090)), (5.0, theme::GOLD)] {
                 p.add(Shape::line(ring.clone(), Stroke::new(w * u, theme::alpha(col, 1.0 - gone))));
             }
         }
-        let Some(site) = cam.project(foot[0] + Vec3::Y * 5.0) else { return };
+        // Of two, the one on the card's side.
+        let Some(site) = foot.iter().filter_map(|f| cam.project(*f + Vec3::Y * 5.0)).max_by(|a, b| a.x.total_cmp(&b.x)) else { return };
         // The card, right of what it is about.
         let w = 392.0 * u;
         let pad = 24.0 * u;
@@ -918,11 +924,11 @@ impl Intro {
             let mid = s.1.starts.iter().fold((0.0, 0.0), |a, b| (a.0 + b.0 / n, a.1 + b.1 / n));
             still.project(Vec3::new(mid.0, 0.0, mid.1))
         }).collect();
-        let spots = [(0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (1.0, 0.86), (0.5, 1.0), (0.5, 0.0)];
+        let spots = [(0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (1.0, 0.86), (0.0, 0.5), (1.0, 0.5), (0.0, 0.75), (1.0, 0.7), (0.5, 1.0), (0.5, 0.0)];
         let r = spots
             .iter()
             .map(|(a, b)| Rect::from_min_size(inner.min + (inner.size() - size) * Vec2::new(*a, *b), size))
-            .min_by_key(|r| busy.iter().filter(|q| r.expand(20.0 * u).contains(**q)).count() * 2 + tags.iter().filter(|q| r.expand2(Vec2::new(60.0, 20.0) * u).contains(**q)).count() * 9)
+            .min_by_key(|r| busy.iter().filter(|q| r.expand(20.0 * u).contains(**q)).count() * 2 + tags.iter().filter(|q| r.expand2(Vec2::new(100.0, 44.0) * u).contains(**q)).count() * 60)
             .unwrap_or(Rect::NOTHING);
         popped(p, r.center(), t, on, off, |p| {
             paper(p, r, u);

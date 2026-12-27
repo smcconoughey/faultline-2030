@@ -184,10 +184,10 @@ impl<'a> Views<'a> {
         }
         // Points of a 1080 line picture.
         let px = p.size * self.px / self.lines * 1080.0 / (self.eye - p.b.c).length().max(1.0);
-        if px < 2.5 * self.thin {
+        if px < if p.leaf { 5.0 } else { 2.5 } * self.thin {
             return 0;
         }
-        let part = if p.leaf { (px / 14.0).powi(2).clamp(0.35, 1.0) } else { 1.0 };
+        let part = if p.leaf { (px / 22.0).powi(2).clamp(0.22, 1.0) } else { 1.0 };
         ((p.n as f32 * (1.0 - self.thin * (1.0 - part))).ceil() as u32).min(p.n)
     }
     /// Level of detail in the main view and in the near shadow map, from how

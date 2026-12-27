@@ -2196,7 +2196,9 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     }
     // Sort by part and place, keeping each instance's meta beside it.
     let mut order: Vec<usize> = (0..sc.len()).collect();
-    order.sort_by_key(|&i| cull::patch_key(sc[i].part, &sc[i].inst.m));
+    // In no order within a patch, so that a few of them are a fair sample.
+    let mixed = |m: &[[f32; 4]; 4]| (m[3][0].to_bits() ^ m[3][2].to_bits().rotate_left(13)).wrapping_mul(0x9e37_79b1);
+    order.sort_by_key(|&i| (cull::patch_key(sc[i].part, &sc[i].inst.m), mixed(&sc[i].inst.m)));
     let tuft = assets3d::models().get("env:grass_patch").map(|m| assets3d::models().list[m].first);
     let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k]) || Some(sc[order[k]].part) == tuft).collect();
     let parts: Vec<u32> = order.iter().map(|&i| sc[i].part).collect();

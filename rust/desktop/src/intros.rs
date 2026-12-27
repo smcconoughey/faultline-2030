@@ -118,7 +118,7 @@ const TEXTS: &[Text] = &[
         map: "whiteout",
         line: "A wall of rock, two gaps, and a lot of snow.",
         stops: &[
-            stop(At::Place(&[(0.0, -51.0), (0.0, 51.0)]), "The passes", "Short, narrow, and never empty.", 95.0),
+            stop(At::Place(&[(0.0, -51.0), (0.0, 51.0)]), "The passes", "Short, narrow, and never empty.", 140.0),
             stop(At::Own(Derrick), "The mountain wells", "They stand on the way to the enemy. Of course.", 82.0),
         ],
         fault: ("The Whiteout Wall", "Hold a pass, or take the long way round it."),
