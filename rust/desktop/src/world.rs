@@ -784,7 +784,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let (bx, bz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
                     let feet = Vec3::new(bx, ground(g, bx, bz), bz);
                     let from = m.world.views.get(&by).and_then(|v| v.muzzle).unwrap_or(feet + Vec3::Y * 2.2);
-                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind: faultline_core::DamageKind::Autocannon, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0, dark: !in_sight(e.x, e.z), ship: None, scar: None });
+                    // Guns that do it with hypervelocity rounds, and lasers.
+                    let kind = match e.spec.damage_kind {
+                        k @ (faultline_core::DamageKind::Laser | faultline_core::DamageKind::Cannon) if e.kind == EntityKind::Unit => k,
+                        faultline_core::DamageKind::Arty => faultline_core::DamageKind::Cannon,
+                        _ => faultline_core::DamageKind::Autocannon,
+                    };
+                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0, dark: !in_sight(e.x, e.z), ship: None, scar: None });
                 }
                 m.world.fx.intercept(burst);
             }
@@ -1043,6 +1049,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 if g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(&d["w"], "proj") == "slug") {
                     m.world.fx.slug(shot);
+                    // Dust along the line, wherever it passes low over the ground.
+                    let (a, b) = (if dark { shot.to } else { shot.from }, shot.to + (shot.to - shot.from).normalize_or(Vec3::Z) * 9.0);
+                    let n = ((b - a).length() / 3.4) as usize;
+                    let low: Vec<Vec3> = (1..n.min(18)).map(|i| a.lerp(b, i as f32 / n as f32)).map(|p| Vec3::new(p.x, ground(g, p.x, p.z), p.z)).collect();
+                    m.world.fx.furrow(&low, b - a, [0.56, 0.5, 0.41]);
                     continue;
                 }
                 m.world.fx.arms(shot, g.entities.get(&by).and_then(|e| e.catalog_id.as_deref()).unwrap_or(""), arms);
@@ -1861,6 +1872,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let elev = v.elev;
         let slide = if (0.0..0.5).contains(&rs) { (1.0 - rs / 0.5).powi(2) } else { 0.0 } * m3("recoil");
         v.muzzle = muzzle_of(model, base, turret, elev, v.shots);
+        // A railgun filling up for its shot.
+        if let Some(until) = Some(e.tac.charge.1).filter(|t| *t >= g.tick && !building && (!fogged || g.sees(team, e))) {
+            let all = def.map_or(1.2, |d| cat::n(&d["w"], "charge")).max(0.1) as f32;
+            let k = 1.0 - (until - g.tick) as f32 / 30.0 / all;
+            if v.charge != until {
+                v.charge = until;
+                crate::audio::play_at(crate::audio::Sfx::RailCharge, x, z);
+            }
+            if let Some(q) = v.muzzle {
+                let (s, c) = (rot + turret).sin_cos();
+                let along = Vec3::new(s * elev.cos(), elev.sin(), c * elev.cos());
+                m.world.fx.charge(q, along, 5.4 * scale, k.clamp(0.0, 1.0), e.id);
+            }
+        }
         let tube = model.part("tube").is_some();
         // Of two guns side by side, only the one that fired runs back.
         let idle = model.part("tube2").map(|_| if v.shots % 2 == 0 { "tube" } else { "tube2" });
@@ -1958,6 +1983,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // The headframe wheel faces +z, and stands still without power.
             "wheel" if mine => (work.is_none() && !unlit).then(|| Mat4::from_rotation_z(time * 1.1)),
             "flag" if mine => Some(Mat4::from_rotation_y(-building_yaw(e))),
+            // Plates an upgrade bolts on.
+            "kit" | "kitT" => {
+                // Epsom modules on the turret are gone once they have taken their hit.
+                let on = if e.perks.spare { !(e.tac.spared && name == "kitT") } else { g.players.get(e.owner).is_some_and(|p| p.upgrades.contains("u_k_slabs")) };
+                (!on).then(|| Mat4::from_scale(Vec3::ZERO))
+            }
             _ => crate::rotor::turn(name, spin.turned),
         });
         let warm = !building && fogged && g.players[e.owner].team != team && g.theater.warm(team, e.id) && g.sees(team, e);
@@ -4537,6 +4568,8 @@ pub struct View {
     /// last drawn.
     shots: u32,
     elev: f32,
+    /// When the railgun under way with its charge is done.
+    charge: u64,
     muzzle: Option<Vec3>,
     /// A machine gun with a mounting of its own (the Viking's, over its cab).
     roof_gun: Option<Vec3>,
@@ -4584,7 +4617,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, heat: 0.0, stood: None, shade: Default::default(), unseen: 0.0 }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], charge: 0, spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, heat: 0.0, stood: None, shade: Default::default(), unseen: 0.0 }
     }
 }
 

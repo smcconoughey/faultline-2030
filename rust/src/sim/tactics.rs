@@ -46,6 +46,15 @@ pub const MARK_COST: [i32; 2] = [2500, 4000];
 /// Tactical state carried by every entity.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tactics {
+    /// Whom a railgun is charging for, and when it is ready.
+    #[serde(default)]
+    pub charge: (EntityId, u64),
+    /// Its armour has taken the hit that would have killed it.
+    #[serde(default)]
+    pub spared: bool,
+    /// Other robots of its pack close by.
+    #[serde(default)]
+    pub pack: u8,
     /// (team, until tick) for teams that painted or marked this entity.
     pub painted: Vec<(u8, u64)>,
     pub ecm_until: u64,

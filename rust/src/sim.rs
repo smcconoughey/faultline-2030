@@ -51,6 +51,7 @@ mod scrap;
 mod tow;
 mod weapons;
 mod leash;
+mod national;
 mod lock;
 pub mod patrol;
 mod shift;
@@ -2675,6 +2676,10 @@ impl Game {
                     _ => BTreeMap::new(),
                 };
                 let smart = self.smart(owner);
+                let own: BTreeMap<EntityId, EntityId> = match order {
+                    Order::Attack { target } => self.own_targets(owner, &ids, target).into_iter().collect(),
+                    _ => BTreeMap::new(),
+                };
                 let foe = match order {
                     Order::Attack { target } => self.entities.get(&target).map(|t| (t.x, t.z)),
                     _ => None,
@@ -2691,6 +2696,7 @@ impl Game {
                             (Order::Move { .. }, Some(&(x, z))) => Order::Move { x, z },
                             (Order::AttackMove { .. }, Some(&(x, z))) => Order::AttackMove { x, z },
                             (Order::Guard { radius, .. }, Some(&(x, z))) => Order::Guard { x, z, radius: *radius },
+                            (Order::Attack { target }, _) => Order::Attack { target: *own.get(&id).unwrap_or(target) },
                             _ => order.clone(),
                         };
                         // The same order again (bots repeat theirs) keeps the stuck count.
@@ -4411,7 +4417,7 @@ impl Game {
                         if dx * dx + dz * dz <= range * range
                             && elevation::clear_shot(terrain, entity, other)
                         {
-                            if entity.cooldown == 0 {
+                            if entity.cooldown == 0 && !national::charging(entity, target, tick) {
                                 let target_class = snapshot[&target].spec.class;
                                 let weapon = arm;
                                 let valid_class = if airborne(&snapshot[&target]) {
@@ -4455,7 +4461,7 @@ impl Game {
                                     amount = amount * ability / 1000
                                         * field::rank_damage(entity)
                                         / 1000;
-                                    amount = amount * weapons::ramp(entity, target) / 1000;
+                                    amount = amount * weapons::ramp(entity, target) / 1000 * national::pack(entity) / 1000;
                                     let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
                                     amount = amount * mods.milli / 1000;
                                     // Ambush: the first shot from hiding hits twice as hard, a tank's three times.
@@ -4644,6 +4650,7 @@ impl Game {
                                             kind: weapon.damage_kind,
                                             splash: weapon.splash_milli,
                                             nopd: wdef.is_some_and(|w| tactics::has(&w["nopd"]))
+                                                || entity.perks.steer
                                                 || (link_arty
                                                     && tgt.kind == EntityKind::Building
                                                     && spot.marked(target, my_team)),
@@ -5340,6 +5347,7 @@ impl Game {
         self.seek_patients();
         self.update_repairs();
         self.update_generals();
+        self.update_national();
         self.update_crates();
         self.update_bonus();
         self.update_strongholds();
@@ -5554,7 +5562,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 22;
+        const EDITION: u64 = 23;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);

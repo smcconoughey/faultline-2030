@@ -193,7 +193,6 @@ impl Game {
     /// Fill what crafts are ready with men who have nothing to do, and pick
     /// somewhere to go for all of them.
     fn plan_sorties(&self, owner: usize, home: P, flak: &[Fire], busy: &BTreeSet<EntityId>, room: usize) -> Vec<Sortie> {
-        let team = self.players[owner].team;
         // Who has nothing better to do: SEAL or not, where, who.
         let mut men: Vec<(bool, P, EntityId)> = self
             .entities

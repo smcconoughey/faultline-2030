@@ -115,6 +115,13 @@ pub enum Sfx {
     MinigunDown,
     RocketPod,
     ChargeBeep,
+    /// What star metal and chips buy.
+    RailCharge,
+    RailGun,
+    HeavyGun,
+    Brimstone,
+    RobotGun,
+    RobotLock,
     ChargeBlast,
     /// One man down a rope, whirr and boots.
     Rope,
@@ -129,7 +136,7 @@ pub enum Sfx {
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 64] = [
+    pub const ALL: [Sfx; 70] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -186,6 +193,12 @@ impl Sfx {
         Sfx::MinigunDown,
         Sfx::RocketPod,
         Sfx::ChargeBeep,
+        Sfx::RailCharge,
+        Sfx::RailGun,
+        Sfx::HeavyGun,
+        Sfx::Brimstone,
+        Sfx::RobotGun,
+        Sfx::RobotLock,
         Sfx::ChargeBlast,
         Sfx::Rope,
         Sfx::RotorFlare,
@@ -283,6 +296,12 @@ fn spec(s: Sfx) -> Spec {
         Sfx::MinigunDown => ("minigun-down", None, 0.7, 0.05, 3, 0.8, false),
         Sfx::RocketPod => ("rocket-pod", ROCKET, 0.07, 0.14, 5, 1.0, false),
         Sfx::ChargeBeep => ("charge-beep", None, 0.04, 0.0, 4, 0.4, false),
+        Sfx::RailCharge => ("rail-charge", None, 0.25, 0.02, 3, 1.1, false),
+        Sfx::RailGun => ("rail-gun", Some("far-rail"), 0.1, 0.03, 3, 1.9, true),
+        Sfx::HeavyGun => ("tank-heavy", GUNS, 0.1, 0.04, 3, 1.4, true),
+        Sfx::Brimstone => ("brimstone", ROCKET, 0.05, 0.05, 6, 1.1, false),
+        Sfx::RobotGun => ("robot-gun", Some("far-auto"), 0.055, 0.05, 6, 1.0, false),
+        Sfx::RobotLock => ("robot-lock", None, 1.2, 0.05, 2, 0.8, false),
         Sfx::ChargeBlast => ("charge-blast", HEAVY, 0.1, 0.04, 3, 1.4, true),
         Sfx::Rope => ("rope", None, 0.08, 0.08, 6, 0.45, false),
         Sfx::RotorFlare => ("rotor-flare", None, 2.0, 0.03, 2, 1.5, false),
@@ -316,7 +335,8 @@ fn spec(s: Sfx) -> Spec {
 }
 
 /// The far sets, for their own voice caps and repeat gaps.
-const FAR: [&str; 8] = [
+const FAR: [&str; 9] = [
+    "far-rail",
     "far-small-arms",
     "far-mg",
     "far-auto",
@@ -2413,12 +2433,18 @@ fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
         D::Autocannon => {
             if wn("prox") > 0.0 || (mk != "heli" && wn("reload") > 0.0 && wn("reload") <= 0.2) {
                 Sfx::AaGun
+            } else if shooter.is_some_and(|d| d["mat"] == "chips") {
+                Sfx::RobotGun
             } else {
                 Sfx::Auto
             }
         }
         D::Cannon => {
-            if mk == "tank" {
+            if ws("proj") == "slug" {
+                Sfx::RailGun
+            } else if mk == "tank" && wn("dmg") >= 200.0 {
+                Sfx::HeavyGun
+            } else if mk == "tank" {
                 Sfx::TankGun
             } else {
                 Sfx::Cannon
@@ -2438,7 +2464,9 @@ fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
             }
         }
         D::Missile => {
-            if ws("proj") == "rocket" {
+            if shooter.is_some_and(|d| d["mat"] == "chips") {
+                Sfx::Brimstone
+            } else if ws("proj") == "rocket" {
                 Sfx::Rocket
             } else if matches!(mk, "inf" | "heli" | "drone" | "ifv" | "car") {
                 Sfx::Atgm
@@ -2544,7 +2572,7 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             let shooter = g.entities.get(by).and_then(crate::cat::def_of);
             if let Some(s) = shot(*kind, shooter) {
                 at(s, from.0, from.1);
-                if matches!(s, Sfx::TankGun | Sfx::Arty) && seen(from.0, from.1) {
+                if matches!(s, Sfx::TankGun | Sfx::HeavyGun | Sfx::Arty) && seen(from.0, from.1) {
                     play_at_later(Sfx::Reload, from.0 as f32 / 1000.0, from.1 as f32 / 1000.0, 0.9);
                 }
             } else if *kind == DamageKind::Bullet && seen(from.0, from.1) {

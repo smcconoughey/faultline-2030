@@ -3599,7 +3599,9 @@ impl Game {
                         a.unit_upgrade_at = t + if self.players[owner].credits > FLUSH { 25.0 } else { 75.0 };
                     }
                 } else if !options.is_empty() {
-                    let i = (self.bot_random() * options.len() as f64) as usize;
+                    // What the map's own material buys goes first, the nation's own last on that list.
+                    let own = options.iter().rposition(|o| catalog.upgrade(&o.0).is_some_and(|u| super::materials::ore(u) > 0));
+                    let i = own.unwrap_or((self.bot_random() * options.len() as f64) as usize);
                     let (id, building) = options[i.min(options.len() - 1)].clone();
                     let _ = self.command(
                         owner,
