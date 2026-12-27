@@ -217,8 +217,8 @@ The host owns the authoritative simulation. TCP carries versioned newline JSON
 commands and state checksums; UDP is limited to lobby discovery. Every
 connection is pumped by its own reader and writer threads with Nagle's
 algorithm off, batched writes and a 1-second keepalive, so a host that is
-minimized, dragging its window or loading does not drop its players (the match
-just waits for it). The host waits for every remote seat to replay the lobby
+minimized, dragging its window or loading does not drop its players (and
+the match goes on). The host waits for every remote seat to replay the lobby
 and confirm its initial checksum (a client whose game data differs from the
 host's is refused at join with a clear message), then begins the shared
 fixed-tick simulation.
@@ -234,7 +234,7 @@ Fault recovery:
   played by a computer opponent from the same tick on every peer, and the match
   resumes. Defeated players who drop out are not waited for.
 - A checksum mismatch makes the client ask for an authoritative snapshot
-  (up to 24 MiB, sent in 8 KiB chunks). Snapshots restore the state exactly
+  (up to 24 MiB, compressed, sent in 8 KiB chunks). Snapshots restore the state exactly
   (`serde_json` `float_roundtrip`), so one transfer fixes a desync. Only the
   player who asked waits for it; the others see a short "syncing player"
   pause. A seat that asks more than 6 times a minute is dropped and handed to
@@ -247,7 +247,7 @@ Fault recovery:
   `lagprobe` shows what a tick costs as a match grows.
 - The state checksum covers the whole simulation (bots, drops, trenches,
   wrecks, rounds in flight, entity timers and flags), so a desync is caught
-  on the tick it happens.
+  within a third of a second.
 - The host caps connections that have not joined yet (16 in total, 4 per
   address, 5 seconds to say hello), and each connection's inbox is bounded.
 - Closing the host tells every client the match is over.
