@@ -894,6 +894,8 @@ impl Game {
         if (self.tick + owner as u64 * 4) % 15 != 0 {
             return Ok(());
         }
+        ways::new_tick();
+        let left = SEARCH_LEFT.get();
         self.bot_init(owner, level);
         let mut memory = self.bots.remove(&owner).unwrap_or_default();
         let result = self.bot_think(owner, level, &mut memory);
@@ -901,6 +903,8 @@ impl Game {
         self.bot_covert(owner);
         self.bot_commandos(owner);
         self.bot_irregular(owner, level);
+        // Units that want a way too wait a tick.
+        self.searched += left - SEARCH_LEFT.get();
         result
     }
 

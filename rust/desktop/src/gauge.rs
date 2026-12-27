@@ -130,6 +130,12 @@ fn memory() -> Option<f32> {
     None
 }
 
+/// Little memory for a game and the system: nothing is to be kept twice.
+pub fn tight() -> bool {
+    static GB: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    GB.get_or_init(memory).is_some_and(|gb| gb < 10.0)
+}
+
 fn pick(info: &wgpu::AdapterInfo, ns: Option<f32>, gb: Option<f32>) -> u8 {
     if info.device_type == wgpu::DeviceType::Cpu {
         return 0;

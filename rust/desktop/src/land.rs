@@ -936,6 +936,10 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     for (i, c) in field.iter_mut().enumerate().filter(|(_, c)| !scars.is_empty() && c.road != u16::MAX) {
         let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
         let d = scars.iter().map(|s| s.broken(x, z)).fold(99.0, f32::min);
+        // What was thrown out lies over the streets as well.
+        if c.kind > 0.0 {
+            c.gone = scars.iter().map(|s| s.ground(x, z)[3] * 0.7).fold(c.gone, f32::max);
+        }
         if d < 5.0 {
             // No line is painted along the break.
             if c.kind > 0.0 {
@@ -1441,7 +1445,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         } else {
             (c, turf)
         };
-        let hit = scars.iter().map(|s| s.ground(u, t)).fold([0.0f32; 3], |a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])]);
+        let hit = scars.iter().map(|s| s.ground(u, t)).fold([0.0f32; 4], |a, b| [0, 1, 2, 3].map(|i| a[i].max(b[i])));
         let (c, turf) = if hit.iter().any(|k| *k > 0.0) {
             // Earth thrown up from below, ash, and soil burnt black and in places to glass.
             let l = lum(c);
@@ -1450,7 +1454,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let c = mix3(c, grey(l * 1.02, 0.6), hit[2] * 0.75);
             let glass = sstep(0.55, 0.72, m3) * sstep(0.6, 0.9, hit[0]);
             let c = mix3(c, mix3(grey(l * 0.22, 0.7), grey(l * 0.12, 1.1), glass), hit[0] * 0.96);
-            (c, turf * (1.0 - hit[0].max(hit[1]).max(hit[2])))
+            let c = mix3(c, [l * 1.42, l * 1.3, l * 1.12], hit[3]);
+            (c, turf * (1.0 - hit.into_iter().fold(0.0, f32::max)))
         } else {
             (c, turf)
         };
