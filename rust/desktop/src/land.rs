@@ -1259,6 +1259,14 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let warm = sstep(0.46, 0.6, no.fbm(x / 33.0, z / 33.0, 165));
         up * (1.0 - sstep(0.2, 0.75, road.max(timber) * warm))
     };
+    // Which kind of country this is: broad regions, each running softly into the next.
+    let region = |x: f32, z: f32| -> [f32; 3] {
+        let (bx, bz) = (x + (no.fbm(x / 26.0, z / 26.0, 205) - 0.5) * 34.0, z + (no.fbm(x / 26.0, z / 26.0, 208) - 0.5) * 34.0);
+        let k = |s: usize| no.at(bx / 78.0, bz / 78.0, s) * 0.7 + no.at(bx / 34.0, bz / 34.0, s + 1) * 0.3;
+        let (a, b, d) = (sstep(0.52, 0.64, k(211)), sstep(0.5, 0.62, k(221)), sstep(0.48, 0.6, k(231)));
+        let w = [a, b * (1.0 - a), d * (1.0 - a) * (1.0 - b)];
+        [0, 1, 2].map(|i| mix(1.0, w.iter().zip(&look.lands).map(|(w, l)| w * l[i]).sum::<f32>() + 1.0 - w.iter().sum::<f32>(), look.lands_k))
+    };
     let tint = |ix: usize, iz: usize| -> [f32; 4] {
         let (x, z) = ((ix as f32 + 0.5) * ts - ld, (iz as f32 + 0.5) * ts - ld);
         let f = |a: usize, b: usize| forms[b.min(size - 1) * size + a.min(size - 1)];
@@ -1340,6 +1348,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let l = lum(c);
             c = mix3(c, [l * 0.95, l * 0.94, l * 0.88], bare * 0.75);
         }
+        let land = region(u, t);
+        c = mul3(c, mix3([1.0; 3], land, sstep(0.0, 0.6, h)));
         if !desert && !winter {
             // Parcels of mown grass, corn and clover, longer and
             // darker along their edges.
@@ -1353,7 +1363,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     Under::Clover => [0.6, 0.88, 0.62],
                 };
                 let own = if p.under == Under::Rough { c } else { let v = 0.9 + m3 * 0.2; [t[0] * v, t[1] * v, t[2] * v] };
-                c = mix3(c, own, k * 0.42);
+                c = mix3(c, own, k * mix(0.42, 0.75, look.lands_k));
                 c = mul3(c, mix3([0.82, 0.87, 0.8], [1.0; 3], sstep(0.0, 3.0, p.edge)));
                 if p.under != Under::Rough {
                     turf_k = 1.0 - k;
@@ -1424,7 +1434,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let rust = sstep(0.52, 0.74, m2) * (1.0 - soot * 0.6);
             // Grey, whatever the colour of the earth under it.
             let g = |i: usize| l * [1.07, 0.98, 0.82][i] * mix(1.0, lum(col(1)) / col(1)[i].max(0.01), 0.6);
-            (mix3(c, mix3([g(0), g(1), g(2)], [l * 1.25, l * 0.95, l * 0.74], rust * 0.7), slag), turf * (1.0 - slag))
+            (mix3(c, mul3(mix3([g(0), g(1), g(2)], [l * 1.25, l * 0.95, l * 0.74], rust * 0.7), mix3(land, [1.0; 3], soot * 0.7)), slag), turf * (1.0 - slag))
         } else {
             (c, turf)
         };

@@ -1604,8 +1604,11 @@ impl App {
                             let (sx, sz) = g.starts.first().copied().unwrap_or((0, 0));
                             let (cx, cz) = (sx - sx / 4, sz - sz / 4);
                             let mut placed = Vec::new();
+                            // FL_GAP=<metres>,<a row>: how far apart they stand.
+                            let gap = std::env::var("FL_GAP").unwrap_or_default();
+                            let (gap, row) = gap.split_once(',').and_then(|(a, b)| Some((a.parse::<i32>().ok()? * 1000, b.parse::<i32>().ok()?.max(1)))).unwrap_or((6000, 5));
                             for (k, id) in list.split(',').filter(|s| !s.is_empty()).enumerate() {
-                                let (mut x, mut z) = (cx + (k as i32 % 5 - 2) * 6000, cz + (k as i32 / 5) * 7000);
+                                let (mut x, mut z) = (cx + (k as i32 % row - row / 2) * gap, cz + (k as i32 / row) * gap * 7 / 6);
                                 let naval = cat::cat().unit(id).is_some_and(|d| d["naval"].as_bool() == Some(true));
                                 if let Some(t) = g.terrain.as_ref() {
                                     let (a, b) = t.world_cell(x, z);

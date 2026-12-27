@@ -48,6 +48,10 @@ pub struct Look {
     /// Big soft colour patches over the ground: a second tint and its strength.
     pub patch: u32,
     pub patch_k: f32,
+    /// Three kinds of country the open land falls into, each some eighty metres
+    /// across, as multipliers on its colour, and how strongly they show.
+    pub lands: [[f32; 3]; 3],
+    pub lands_k: f32,
     /// Tree foliage colours (two, mixed per tree) and grass tuft colour;
     /// white keeps the model's own colour.
     pub leaf_a: u32,
@@ -121,6 +125,8 @@ impl Look {
             layers: [ONE; 6],
             patch: 0x808080,
             patch_k: 0.0,
+            lands: [ONE; 3],
+            lands_k: 0.0,
             leaf_a: 0xffffff,
             leaf_b: 0xffffff,
             grass: 0xffffff,
