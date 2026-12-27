@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use super::{walkable_with_buildings, BuildingGrid, VEHICLE_CLEARANCE};
+use crate::basins::SHUT;
 use crate::terrain::{Foot, TerrainMap};
 
 /// Beyond this (thousandths of a cell) a path is led from the start.
@@ -128,6 +129,8 @@ struct Ground {
 struct Known {
     blockers: Vec<u8>,
     gap: Vec<u16>,
+    /// Rain water it was measured with, as in `Lay::cells`.
+    wet: Vec<u8>,
     /// The buildings it was measured with.
     serial: u64,
     grounds: Vec<Ground>,
@@ -138,7 +141,8 @@ impl Known {
     /// few cells, and only those are looked at again.
     fn refresh(&mut self, terrain: &TerrainMap, buildings: &BuildingGrid) {
         let blockers = terrain.blockers();
-        if self.serial == buildings.serial && self.blockers == blockers {
+        let wet = &terrain.lay.cells;
+        if self.serial == buildings.serial && self.blockers == blockers && self.wet == *wet {
             return;
         }
         if self.blockers.len() != blockers.len() || self.gap.len() != buildings.gap.len() || self.gap.len() != blockers.len() {
@@ -152,10 +156,13 @@ impl Known {
                     changed.extend(row.filter(|&i| self.blockers[i] != blockers[i] || self.gap[i] != buildings.gap[i]));
                 }
             }
+            let shut = |cells: &[u8], i: usize| cells.get(i) == Some(&SHUT);
+            changed.extend((0..self.wet.len().max(wet.len())).filter(|&i| shut(&self.wet, i) != shut(wet, i)));
             for g in &mut self.grounds {
                 g.patch(terrain, buildings, &changed);
             }
         }
+        self.wet.clone_from(wet);
         self.serial = buildings.serial;
         self.blockers.clear();
         self.blockers.extend_from_slice(blockers);
@@ -165,9 +172,17 @@ impl Known {
 
     fn ground(&mut self, terrain: &TerrainMap, buildings: &BuildingGrid, need: i64, foot: Foot) -> &mut Ground {
         self.refresh(terrain, buildings);
+        // Tracks go where wheels do while no way is under water.
+        let flood = self.wet.contains(&SHUT);
+        let foot = if foot == Foot::Tracks && !flood { Foot::Wheels } else { foot };
         let i = self.grounds.iter().position(|g| g.need == need && g.foot == foot).unwrap_or_else(|| {
             let open = terrain.blockers().iter().zip(&buildings.gap).map(|(b, gap)| crate::terrain::walks(*b, foot) && i64::from(*gap) >= need).collect();
-            self.grounds.push(Ground { need, foot, open, steps: None, land: None, ways: Vec::new() });
+            let mut g = Ground { need, foot, open, steps: None, land: None, ways: Vec::new() };
+            if flood {
+                let shut: Vec<usize> = (0..self.wet.len()).filter(|&i| self.wet[i] == SHUT).collect();
+                g.patch(terrain, buildings, &shut);
+            }
+            self.grounds.push(g);
             self.grounds.len() - 1
         });
         &mut self.grounds[i]
@@ -267,7 +282,7 @@ impl Lead {
 /// biggest if there is one.
 pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), foot: Foot) -> Option<Lead> {
     let needs: &[i64] = match foot {
-        Foot::Wheels => &[ROOMY, VEHICLE_CLEARANCE],
+        Foot::Wheels | Foot::Tracks => &[ROOMY, VEHICLE_CLEARANCE],
         Foot::Boots => &[500],
         Foot::Fins => &[500],
     };
@@ -304,7 +319,7 @@ pub(super) fn joined(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32,
 }
 
 fn land(terrain: &TerrainMap, buildings: &BuildingGrid, foot: Foot) -> Rc<Land> {
-    let need = if foot == Foot::Wheels { VEHICLE_CLEARANCE } else { 500 };
+    let need = if matches!(foot, Foot::Wheels | Foot::Tracks) { VEHICLE_CLEARANCE } else { 500 };
     KNOWN.with(|k| {
         let k = &mut *k.borrow_mut();
         let ground = k.entry(buildings.slot).or_default().ground(terrain, buildings, need, foot);

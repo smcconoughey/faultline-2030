@@ -44,6 +44,8 @@ pub struct Lay {
     pub plots: Vec<(f64, f64)>,
     /// What stands on each cell now ([`DRY`], [`SHALLOW`], [`SHUT`]); empty while all is dry.
     pub cells: Vec<u8>,
+    /// How much snow lies, 0 to 1000 (`Lying::snow`).
+    pub snow: i64,
     #[serde(skip)]
     basins: OnceLock<Arc<Basins>>,
 }
@@ -54,6 +56,16 @@ pub const SHALLOW: u8 = 1;
 pub const SHUT: u8 = 2;
 
 impl Lay {
+    /// What stands on cell `i`.
+    pub fn at(&self, i: usize) -> u8 {
+        self.cells.get(i).copied().unwrap_or(DRY)
+    }
+
+    /// Whether the map means this place, in metres, to flood.
+    pub fn meant(&self, x: f64, z: f64) -> bool {
+        self.hollows.iter().any(|h| !h.ford && (h.x - x) * (h.x - x) + (h.z - z) * (h.z - z) < h.r * h.r)
+    }
+
     /// Look again: a hollow became a ford.
     pub fn forget(&mut self) {
         self.basins.take();
@@ -72,6 +84,8 @@ pub struct Basins {
     pub rim: Vec<f32>,
     /// How deep snow lies at `snow` 1000.
     pub drift: Vec<f32>,
+    /// Cells of land where water can stand at all.
+    pub low: Vec<u32>,
 }
 
 /// A float as a number that sorts the same way.
@@ -220,7 +234,9 @@ impl Basins {
                 if bare < -0.4 { d * 0.4 } else { d.min(1.0) }
             })
             .collect();
-        Basins { n, bed, rim, drift }
+        let mut b = Basins { n, bed, rim, drift, low: Vec::new() };
+        b.low = (0..n * n).filter(|&i| !t.navigable_cell((i % n) as i32, (i / n) as i32) && b.over(t, i % n, i / n, 1000) >= WET / 2.0).map(|i| i as u32).collect();
+        b
     }
 
     /// Level of the water at a vertex, `full` 0 to 1000; [`NONE`] where there is none.

@@ -193,6 +193,9 @@ pub fn says(nation: &str, id: &str) -> Vec<String> {
     if sneaks(id) > 0 {
         out.push(format!("Unseen in the dark beyond {}", m(sneaks(id))));
     }
+    if faultline_core::sim::waters::afloat(id) {
+        out.push("Swims through flooded ground".into());
+    }
     if let Some(k) = Faction::from_key(nation).and_then(|f| faultline_core::sim::craft::kind_of(f, id)) {
         out.push(faultline_core::sim::craft::words(k).0.into());
     }
@@ -213,10 +216,10 @@ pub fn sky(g: &Game, me: usize) -> Option<(String, bool, String)> {
         " Some armies slip past plain eyes in it. Post a thermal sight or a tower at every edge of your base."
     };
     if let Some(f) = t.fronts.iter().find(|f| f.from <= g.tick && g.tick < f.until) {
-        return Some((format!("{} {}", f.sky.name(), at(f.until - g.tick)), true, format!("{} {sees}{hint}", crate::storms::means(f.sky))));
+        return Some((format!("{} {}", f.sky.name(), at(f.until - g.tick)), true, format!("{} {sees}{hint}", crate::storms::means(g, f.sky))));
     }
     if let Some(f) = t.fronts.iter().find(|f| f.from > g.tick && f.from - g.tick <= faultline_core::theater::NOTICE) {
-        return Some((format!("{} in {}", f.sky.name(), at(f.from - g.tick)), true, format!("{} {sees}", crate::storms::means(f.sky))));
+        return Some((format!("{} in {}", f.sky.name(), at(f.from - g.tick)), true, format!("{} {sees}", crate::storms::means(g, f.sky))));
     }
     let h = t.hour(g.tick)?;
     let name = match (t.dark(g.tick), h < 12_000) {

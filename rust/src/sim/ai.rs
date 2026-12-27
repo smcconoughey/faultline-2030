@@ -503,7 +503,7 @@ fn ramp_flank(r: &super::levels::Ramp, k: usize) -> (f64, f64) {
     (t.0 - d.0 * 7.0 - d.1 * side, t.1 - d.1 * 7.0 + d.0 * side)
 }
 
-fn milli(v: f64) -> i32 {
+pub(super) fn milli(v: f64) -> i32 {
     (v * 1000.0).round() as i32
 }
 
@@ -636,8 +636,13 @@ impl Game {
         let team = self.players[owner].team;
         lots.into_iter().map(|l| (l.1, l.2)).find(|&(x, z)| {
             let p = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
-            self.placement_facing(def, x, z, q) == Some(q) && !strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, q))) && (!known || self.explored(team, x, z)) && (!ramps || self.same_level(p, (cx, cz)) && self.off_ramps(p, w.max(d)))
+            self.placement_facing(def, x, z, q) == Some(q) && !strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, q))) && (!known || self.explored(team, x, z)) && (!ramps || self.same_level(p, (cx, cz)) && self.off_ramps(p, w.max(d))) && !self.bot_shuns(def, x, z, q)
         })
+    }
+
+    /// Nothing dear goes where the rain gathers.
+    fn bot_shuns(&self, def: &Value, x: i32, z: i32, rot: u8) -> bool {
+        def["cost"].as_f64().is_some_and(|c| c >= 500.0) && self.floods(def, x, z, rot)
     }
 
     /// The nearest place for a long building that fits nowhere along the
@@ -657,7 +662,7 @@ impl Game {
             if known && !self.explored(team, x, z) || ramps && !(self.same_level(p, base) && self.off_ramps(p, reach)) {
                 return None;
             }
-            let rot = [0, 6, 3, 9].map(|k| (q + k) % 24).into_iter().find(|&r| self.placement_facing(def, x, z, r) == Some(r) && !strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, r))))?;
+            let rot = [0, 6, 3, 9].map(|k| (q + k) % 24).into_iter().find(|&r| self.placement_facing(def, x, z, r) == Some(r) && !strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, r))) && !self.bot_shuns(def, x, z, r))?;
             Some((x, z, rot))
         })
     }
@@ -718,7 +723,7 @@ impl Game {
                 let (dx, dz) = DIRS[(start + k) % 32];
                 let x = snap_map_coord(milli(cx + dx * r));
                 let z = snap_map_coord(milli(cz + dz * r));
-                if self.placement_facing(def, x, z, turn).is_none() || strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, turn))) || !self.explored(self.players[owner].team, x, z) {
+                if self.placement_facing(def, x, z, turn).is_none() || strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, turn))) || !self.explored(self.players[owner].team, x, z) || self.bot_shuns(def, x, z, turn) {
                     continue;
                 }
                 let (wx, wz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);

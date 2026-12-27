@@ -205,6 +205,9 @@ pub struct Tactics {
     pub c4_ready: u64,
     #[serde(default)]
     pub swimming: bool,
+    /// Standing water or deep snow under it: this many percent of its speed, 0 for all of it.
+    #[serde(default)]
+    pub mire: u8,
     /// See `autoload.rs`: the setting and what the carrier is doing about it;
     /// when the player last gave this unit an order, and whether it is to stay
     /// where that leaves it.

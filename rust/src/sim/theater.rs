@@ -369,6 +369,7 @@ impl Game {
             }
         }
         self.theater = t;
+        self.lay_waters();
     }
 
     /// Turn the sights, sweep the radars, forget old echoes. Runs right
