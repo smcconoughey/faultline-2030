@@ -828,6 +828,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Sweep => ("Sweep for mines".into(), "click an area"),
             Mode::RopeDown => ("Rope down".into(), "click where, or press the button again for right here"),
             Mode::Edge => (cat::general(&m.me_player().general).and_then(cat::edge).map_or("", |e| e.0).to_owned(), "click an enemy"),
+            Mode::Craft => ("Flares".into(), "click where they should burn"),
             Mode::Mission(doc) => (format!("{} zone", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")), "click where"),
             Mode::AttackMove => ("Attack move".into(), "click the destination"),
             Mode::FireAt => ("Force attack".into(), "click ground, a bridge or a building"),
@@ -1103,7 +1104,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let tip = Tip { title: cat::s(op, "win").into(), cls: format!("Your opening · {} left", theme::clock(left as f64)), desc: cat::s(op, "plan").into(), ..Default::default() };
         all.push(Gauge { id: "opening", keep: 5, label: label("Opening"), bar: None, text: vec![txt(&theme::clock(left as f64), font(W::Semi, 11.0), acc)], tip });
     }
-    if let Some((what, bad, means)) = Some(m.src.game()).filter(|g| g.theater.on).and_then(crate::sense::sky) {
+    if let Some((what, bad, means)) = Some(m.src.game()).filter(|g| g.theater.on).and_then(|g| crate::sense::sky(g, m.me)) {
         let tip = Tip { title: "Hour and weather".into(), desc: means, ..Default::default() };
         all.push(Gauge { id: "sky", keep: 7, label: None, bar: None, text: vec![txt(&what, font(W::Semi, 11.0), if bad { theme::gold() } else { theme::tx() })], tip });
     }
@@ -1745,10 +1746,11 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                     press(m, &b, false);
                 }
             }
-            Action::Edge | Action::Lock | Action::Patrol => {
+            Action::Edge | Action::Craft | Action::Lock | Action::Patrol => {
                 let icon = match act {
                     Action::Lock => "lock",
                     Action::Patrol => "patrol",
+                    Action::Craft => "craft",
                     _ => "edge",
                 };
                 if let Some(b) = buttons.iter().find(|b| b.icon == Some(icon)).cloned() {
@@ -2299,6 +2301,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 ));
             }
             out.extend(edge_button(m, g, me, &[b]));
+            out.extend(craft_button(m, g, me, &[b]));
         }
         return out;
     }
@@ -2653,6 +2656,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         out.push(b);
     }
     out.extend(edge_button(m, g, me, &units));
+    out.extend(craft_button(m, g, me, &units));
     out
 }
 
@@ -2674,6 +2678,30 @@ fn edge_button(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity]
     b.sub = Some(e.state).filter(|s| !s.is_empty());
     b.off = !e.why.is_empty();
     b.on = e.on || m.mode == Some(Mode::Edge);
+    b.own = true;
+    Some(b)
+}
+
+/// What its nation makes of the night and the weather (`sim/craft.rs`).
+fn craft_button(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity]) -> Option<Btn> {
+    use faultline_core::sim::craft;
+    let ids: Vec<EntityId> = units.iter().map(|e| e.id).collect();
+    let c = g.craft_button(me, &ids)?;
+    let (name, desc) = craft::words(c.kind);
+    let tip = Tip {
+        title: name.into(),
+        cls: [c.state.clone(), keys::hint(Action::Craft)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
+        desc: desc.into(),
+        req: c.why.into(),
+        ..Default::default()
+    };
+    let aim = c.kind == craft::Kind::Flare;
+    let act = if aim { Act::Mode(Mode::Craft) } else { Act::Cmd(Command::Craft { ids: c.ids, at: None, on: !c.on }) };
+    let mut b = Btn::txt("craft", name, tip, act);
+    b.key = keys::cap(Action::Craft);
+    b.sub = Some(c.state).filter(|s| !s.is_empty());
+    b.off = !c.why.is_empty();
+    b.on = c.on || m.mode == Some(Mode::Craft);
     b.own = true;
     Some(b)
 }
@@ -4056,6 +4084,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             theme::paint_shadowed(p, &txt(if ping.color == theme::gold() { "+" } else { "!" }, font(W::Black, 16.0), Color32::WHITE), c, Align2::CENTER_CENTER);
         }
     }
+    crate::sense::blips(g, m.team(), &p.with_clip_rect(r), to);
     crate::sense::wedges(g, g.players.get(m.me).map_or(u8::MAX, |p| p.team), &m.sel, &p.with_clip_rect(r), to);
     // View box: the four corners of the playfield.
     if let (Some(cam), Some(wr)) = (m.world.camera, m.world.rect) {

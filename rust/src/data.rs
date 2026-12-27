@@ -258,6 +258,20 @@ fn expand_points(
     points
 }
 
+/// Low ground a map means to flood: `hollows`, [x, z, radius, metres dug].
+pub(crate) fn hollows(map_id: &str) -> Vec<crate::basins::Hollow> {
+    let Some(m) = GameCatalog::embedded().map(map_id) else { return Vec::new() };
+    let symmetry = m["sym"].as_u64().unwrap_or(1).max(1) as usize;
+    let reach = |from: &Value| from["hollows"].as_array().into_iter().flatten().map(|h| h[2].as_f64().unwrap_or(0.0)).collect::<Vec<_>>();
+    let (mine, middle) = (reach(&m["sector"]), reach(&m["center"]));
+    let radii = std::iter::repeat_n(&mine, symmetry).flatten().chain(&middle);
+    expand_points(&m["sector"], m.get("center"), "hollows", symmetry, true)
+        .into_iter()
+        .zip(radii)
+        .map(|(p, &r)| crate::basins::Hollow { x: p.x, z: p.z, r, ford: false })
+        .collect()
+}
+
 /// Round to the nearest 50.
 fn round50(v: f64) -> f64 {
     (v / 50.0).round() * 50.0
