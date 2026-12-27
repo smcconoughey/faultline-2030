@@ -289,7 +289,9 @@ pub fn lit(g: &Game, night: f32, y: impl Fn(f32, f32) -> f32, seen: &dyn Fn(i32,
         let (x, z) = (l.x as f32 / 1000.0, l.z as f32 / 1000.0);
         let t: f32 = (g.tick - l.from) as f32 / (l.until - l.from).max(1) as f32;
         let k = f32::min(t * 12.0, 1.0) * f32::min((1.0 - t) * 8.0, 1.0);
-        add([x, y(x, z) + 24.0 - 14.0 * t, z, 40.0], [1.0, 0.9, 0.7], (4.0 + 10.0 * night) * k);
+        // As bright on the ground all the way down, though it hangs high.
+        let up = 26.0 - 10.0 * t;
+        add([x, y(x, z) + up, z, 42.0], [1.0, 0.86, 0.62], (0.7 + 1.9 * night) * (up * up * 0.085 + 1.0) * k);
     }
     if night < 0.2 {
         return;

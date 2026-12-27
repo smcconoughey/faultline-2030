@@ -139,7 +139,7 @@ export const PANAMA = {
     roads: ROADS,
     mesas: both([[-10, 372, 13, 26, 8], [12, 440, 15, 24, 9], [-22, 196, 9, 12, 6], [24, 276, 9, 10, 6], [92, 118, 11, 9, 6]]),
     /* the jungle roads flood */
-    hollows: teams([[58, 117, 15, .55], [95, 339, 15, .55]]),
+    hollows: teams([[58, 117, 28, .5], [95, 339, 28, .5]]),
     forests: [...teams(JUNGLE), ...CORNER_WOODS],
     towns: [],
     piles: teams(BASES.flatMap(([a, c]) => [[a - 27, c + 6], [a + 4, c + 28], [a + 24, c - 16]])).concat(both([[-70, 148], [70, 148], [0, 440]])),

@@ -37,7 +37,7 @@ export const SLAGWORKS = {
     hills: [[...at(136, 45), 32, 32, 7.5], [...at(190, 24), 20, 15, 3.6], [...at(186, -24), 16, 14, 3]],
     mesas: [[2, -201, 23, 7, 7], [...at(214, 45), 30, 12, 8]],
     /* the foot of the haul ramps floods */
-    hollows: [[...at(58, 45), 15, .55]],
+    hollows: [[...at(58, 45), 28, .5]],
     lakes: [[...at(62, -24), 13, 8]],
     roads: [
       { pts: [[0, -158], [0, 0]], w: 7 },

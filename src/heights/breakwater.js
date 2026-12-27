@@ -18,7 +18,7 @@ export const BREAKWATER = {
     docks: [[-161, 37, 30, 41]],
     marks: [[-138.6, 38, Math.PI / 2, 'ship']],
     /* the back road to the other side's harbour floods, and one gate of the yard */
-    hollows: [[-88, 112, 17, .55], [-35, -4, 14, .55]],
+    hollows: [[-88, 112, 32, .5], [-35, -4, 27, .5]],
     hills: [[-150, -106, 14, 12, 3], [-66, -146, 18, 12, 2.6], [40, -88, 20, 14, 3]],
     roads: [
       /* wheel tracks between the piles, the wells and the strongpoints */

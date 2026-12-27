@@ -63,7 +63,6 @@ struct Cart {
 struct Yard {
     owner: usize,
     cover: Cover,
-    tan: bool,
     sites: Vec<Site>,
     ways: Vec<Vec<Vec2>>,
 }
@@ -197,7 +196,7 @@ impl Hands {
                     .map(|w| w.iter().map(|p| Vec2::from(*p)).skip_while(walls).collect::<Vec<_>>())
                     .filter(|w| w.len() > 1 && !w.iter().any(walls))
                     .collect();
-                Yard { owner, cover: sites.first().map_or(Cover::Concrete, |s| s.cover), tan: sites.first().is_some_and(|s| s.tan), sites, ways }
+                Yard { owner, cover: sites.first().map_or(Cover::Concrete, |s| s.cover), sites, ways }
             })
             .collect();
         let homes = |y: &Yard| y.sites.iter().filter(|s| s.done && s.hx >= 3.0).map(|s| (Vec2::new(s.x, s.z), *s)).collect::<Vec<_>>();

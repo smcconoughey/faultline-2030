@@ -1770,13 +1770,13 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                 }
             }
             Action::Edge | Action::Craft | Action::Lock | Action::Patrol => {
-                let icon = match act {
-                    Action::Lock => "lock",
-                    Action::Patrol => "patrol",
-                    Action::Craft => "craft",
-                    _ => "edge",
+                let icon: &[&str] = match act {
+                    Action::Lock => &["lock"],
+                    Action::Patrol => &["patrol"],
+                    Action::Craft => &["flare", "call", "quiet", "net", "power", "ambush", "blackout"],
+                    _ => &["edge"],
                 };
-                if let Some(b) = buttons.iter().find(|b| b.icon == Some(icon)).cloned() {
+                if let Some(b) = buttons.iter().find(|b| b.icon.is_some_and(|i| icon.contains(&i))).cloned() {
                     crate::audio::play(crate::audio::Sfx::Click);
                     press(m, &b, false);
                 }
@@ -2724,7 +2724,7 @@ fn craft_button(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity
     };
     let aim = c.kind == craft::Kind::Flare;
     let act = if aim { Act::Mode(Mode::Craft) } else { Act::Cmd(Command::Craft { ids: c.ids, at: None, on: !c.on }) };
-    let mut b = Btn::txt("craft", name, tip, act);
+    let mut b = Btn::txt(c.kind.key(), name, tip, act);
     b.key = keys::cap(Action::Craft);
     b.sub = Some(c.state).filter(|s| !s.is_empty());
     b.off = !c.why.is_empty();
