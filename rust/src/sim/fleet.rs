@@ -1102,7 +1102,8 @@ impl Game {
             .iter()
             .filter(|o| o.kind.flagged() && o.owner.is_none_or(|p| self.players[p].team != team) && quiet((o.x, o.z)))
             .filter(|o| !self.entities.values().any(|u| u.id != id && u.owner == owner && matches!(u.order, Order::Capture { objective } if objective == o.id)))
-            .map(|o| (gap((o.x, o.z), here), o.id))
+            // A refinery pays for a long walk.
+            .map(|o| (gap((o.x, o.z), here) * if o.kind == ObjectiveKind::Refinery { 0.45 } else { 1.0 }, o.id))
             .min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some(inside) = e.inside {
             let Some(b) = self.entities.get(&inside).filter(|b| b.kind == EntityKind::Building) else { return };

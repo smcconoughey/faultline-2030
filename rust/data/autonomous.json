@@ -5,8 +5,8 @@
       "f": "coalition",
       "name": "Gen. Hegseth",
       "title": "Autonomous Systems Command",
-      "desc": "No infantry and no crews: a Robotics Factory builds everything that fights on the ground. New units join an automatic strike plan that attacks only where it has the edge, sends no more than the job needs and pulls out when it is losing. Every unit of a type built makes the next one 3% cheaper, down to 15%. Runs on power: reactors you upgrade in place, solar farms, and data centers that turn electricity into cash and bandwidth. Units never gain rank.",
-      "mods": {},
+      "desc": "No infantry and no crews: a Robotics Factory builds everything that fights on the ground. New units join an automatic strike plan that attacks only where it has the edge, sends no more than the job needs and pulls out when it is losing. Every unit of a type built makes the next one 3% cheaper, down to 15%. Runs on power: reactors you upgrade in place, solar farms, and data centers that turn electricity into cash and bandwidth. Units never gain rank, so robots are built with 30% more health.",
+      "mods": { "hp": { "bot": 1.3 } },
       "powers": ["firmware", "barracuda", "arsenal"]
     }
   },
@@ -42,9 +42,8 @@
       "c_boltm": 1.2, "c_pulsar": 0.5, "c_caml": 1.3, "c_xbat": 1.6, "c_cca": 1.2, "c_altius": 1
     },
     "bos": [
-      ["power", "factory", "depot", "datacenter", "power", "turret", "airfield", "depot", "tech", "aa", "power", "datacenter", "relay", "turret", "factory", "aa"],
-      ["power", "depot", "factory", "solar", "datacenter", "power", "tech", "turret", "aa", "airfield", "power", "relay", "datacenter", "turret", "aa"],
-      ["power", "factory", "depot", "solar", "power", "airfield", "datacenter", "turret", "tech", "power", "aa", "relay", "datacenter", "factory", "aa"]
+      ["power", "depot", "factory", "depot", "datacenter", "power", "turret", "aa", "factory", "tech", "power", "factory", "airfield", "datacenter", "depot", "relay", "turret", "aa"],
+      ["power", "factory", "depot", "depot", "power", "datacenter", "turret", "factory", "aa", "tech", "power", "factory", "airfield", "datacenter", "relay", "depot", "turret", "aa"]
     ],
     "opening": {
       "secs": 300,
@@ -96,7 +95,7 @@
       "f": "coalition", "name": "U-Hawk", "cls": "Autonomous cargo helicopter",
       "desc": "A Black Hawk with the cockpit taken out and clamshell doors in its place. Flies supplies straight over terrain and needs no bandwidth.",
       "kind": "unit", "armor": "air", "r": 2.2, "sight": 28, "turn": 4, "tags": ["air", "heli", "hauler"],
-      "hp": 320, "speed": 15, "cost": 700, "time": 9, "role": "hauler", "cap": 110, "fly": true, "alt": 9, "mk": "heli", "mo": { "type": "uhawk" }
+      "hp": 320, "speed": 15, "cost": 600, "time": 9, "role": "hauler", "cap": 110, "fly": true, "alt": 9, "mk": "heli", "mo": { "type": "uhawk" }
     },
     "c_codiaq": {
       "f": "coalition", "name": "CODiAQ", "cls": "Armed robot dog",
@@ -113,16 +112,16 @@
     },
     "c_ripsaw": {
       "f": "coalition", "name": "Ripsaw M5", "cls": "Robotic combat vehicle",
-      "desc": "Fast tracked robot with a 30 mm cannon. It does the Abrams' job by numbers: a pack circles and swaps out its damaged members where a tank would stand and trade. Guided missile: while halted, fires at the nearest enemy vehicle every 14 s. Light armor, so tank guns kill it in four hits.",
+      "desc": "Fast tracked robot with a 30 mm cannon. It does the Abrams' job by numbers: a pack circles and swaps out its damaged members where a tank would stand and trade. Guided missile: while halted, fires at the nearest enemy vehicle every 14 s. Light armor, so tank guns kill it in six hits.",
       "kind": "unit", "armor": "light", "r": 1.5, "sight": 28, "turn": 5, "tags": ["veh", "ifv", "bot"], "tow": { "dmg": 70, "range": 24, "cd": 14 },
-      "hp": 460, "speed": 14, "cost": 620, "time": 9, "auton": ["fleet", "hold", "raid", "escort"], "bw": 1, "mk": "ifv", "mo": { "type": "ripsaw" },
+      "hp": 520, "speed": 14, "cost": 580, "time": 9, "auton": ["fleet", "hold", "raid", "escort"], "bw": 1, "mk": "ifv", "mo": { "type": "ripsaw" },
       "w": { "type": "autocannon", "dmg": 22, "range": 20, "reload": 0.32, "aa": true, "proj": "tracer", "heavy": 1 }
     },
     "c_optimus": {
       "f": "coalition", "name": "Optimus", "cls": "Humanoid marksman",
       "desc": "Goes anywhere a soldier can: buildings, bunkers, towers, trenches and transports. Captures oil sites. Precision rifle drops infantry in two shots from beyond their range, and its first shot from hiding does double damage. Hidden while standing still until it fires. Takes one kit in the field: Javelin, Sapper or Signals. Expensive and thinly built. Entrenches after 8 s in place: 20% less damage until it moves.",
       "kind": "unit", "armor": "inf", "r": 0.6, "sight": 36, "turn": 12, "tags": ["bot", "humanoid"],
-      "ghillie": 1, "dig": 1, "capt": true, "hp": 120, "speed": 6, "cost": 900, "time": 11, "auton": ["nest", "hold"], "bw": 1, "mk": "inf", "mo": { "type": "optimus" },
+      "ghillie": 1, "dig": 1, "capt": true, "hp": 120, "speed": 6, "cost": 750, "time": 11, "auton": ["nest", "hold"], "bw": 1, "mk": "inf", "mo": { "type": "optimus" },
       "w": { "type": "bullet", "dmg": 90, "range": 34, "reload": 2.7, "proj": "tracer" }
     },
     "c_optimus_at": {
