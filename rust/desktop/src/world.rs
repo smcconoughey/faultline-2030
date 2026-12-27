@@ -604,6 +604,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
         let done = e.construction.is_none();
+        if rough(e) {
+            continue;
+        }
         let known = m.world.sites_seen.get(&e.id).is_some_and(|d| *d == done);
         if known && !again || e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
             continue;
@@ -1489,7 +1492,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let want = dx.atan2(dz);
             v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
             v.moving = 1.0;
-        } else if let (faultline_core::Order::Clear { .. }, Some(at), None) = (&e.order, e.tac.clear_at, e.tac.clear_go) {
+        } else if let (faultline_core::Order::Clear { .. } | faultline_core::Order::Build { .. }, Some(at), None) = (&e.order, e.tac.clear_at, e.tac.clear_go) {
             // A dozer at work: blade to the tree or rock, dust flying.
             let (ax, az) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
             let want = (ax - x).atan2(az - z);
@@ -1712,7 +1715,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         // Going up: its frame round it, a crew at the edge, a light over it.
         let work = e.construction.as_ref().map(|c| c.ticks_done as f32 / c.ticks_required.max(1) as f32);
-        if let Some(k) = work {
+        if rough(e) {
+            // Its outline over the trees, until the ground is clear.
+            let mut plan = view3d::Inst::new(Mat4::IDENTITY);
+            let c = to_f(theme::sig(CLEAR_FIRST));
+            plan.tint = [c[0], c[1], c[2], 0.0];
+            push_model(&mut ghosts, model, base, plan, |_| None);
+            crate::scaffold::begun(&mut inst, y, -1.0, 0.0);
+        } else if let Some(k) = work {
             let plan = m.world.plans.entry(mi).or_insert_with(|| crate::scaffold::Plan::of(models, mi));
             crate::scaffold::begun(&mut inst, y, plan.reached(k), k);
             plan.draw(models, &base, view3d::Inst { team: inst.team, ..mats.neutral() }, k, &mut units);
@@ -2228,19 +2238,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     // Placement ghost: pinned while being turned, else under the pointer.
-    let mut ghost: Option<(Rect, bool, Vec<Pos2>)> = None;
+    let mut ghost: Option<(u32, Vec<Pos2>)> = None;
     let mut hint: Option<String> = None;
     if let Some(Mode::Place { def, .. }) = &m.mode {
         let at = place_at(m);
         if let (Some(d), Some((sx, sz))) = (cat::cat().building(def), at) {
             let (hw, hd) = cat::halves(d);
-            let facing = g.placement_facing(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32, m.world.place_rot);
             let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
+            let flat = g.placement_facing(d, mx, mz, m.world.place_rot);
+            let wild = if flat.is_none() { g.placement_rough(d, mx, mz, m.world.place_rot) } else { None };
+            let facing = flat.or(wild.map(|w| w.0));
             let seen = m.sees_all() || !g.fog || g.sees_point(team, mx, mz);
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
             let ok = facing.is_some() && seen && paid && !g.hq_too_near(m.me, d, mx, mz);
             hint = if ok {
-                None
+                wild.map(|w| format!("Clears the ground first: +{} s", w.1.div_ceil(faultline_core::TICKS_PER_SECOND)))
             } else if let Some(b) = g.placement_blocker(m.me, d, mx, mz, m.world.place_rot) {
                 Some(block_text(g, team, b))
             } else if !seen {
@@ -2252,9 +2264,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // asked-for turn.
             let yaw = facing_yaw(facing.unwrap_or(m.world.place_rot));
             let y = ground(g, sx, sz);
+            let tone = if !ok { 0xff5544 } else if wild.is_some() { CLEAR_FIRST } else { 0x66ff99 };
             if let Some(mi) = models.get(&format!("b:{def}")) {
                 let mut inst = view3d::Inst::new(Mat4::IDENTITY);
-                let c = to_f(theme::sig(if ok { 0x66ff99 } else { 0xff5544 }));
+                let c = to_f(theme::sig(tone));
                 inst.tint = [c[0], c[1], c[2], 0.0];
                 push_model(&mut ghosts, &models.list[mi], Mat4::from_translation(Vec3::new(sx, y + 0.05, sz)) * Mat4::from_rotation_y(yaw), inst, |_| None);
             }
@@ -2267,7 +2280,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     camera.project(Vec3::new(sx + lx * cs + lz * sn, y + 0.25, sz - lx * sn + lz * cs))
                 })
                 .collect();
-            ghost = Some((Rect::NOTHING, ok, foot));
+            ghost = Some((tone, foot));
         }
     }
     {
@@ -3109,13 +3122,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
-    if let Some((_, ok, foot)) = &ghost {
+    if let Some((tone, foot)) = &ghost {
         if foot.len() == 4 {
-            let c = if *ok { theme::sig(0x66ff99) } else { theme::sig(0xff5544) };
+            let c = theme::sig(*tone);
             painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.08), Stroke::new(1.0, theme::alpha(c, 0.6))));
             // The front, where its drive will start.
             painter.line_segment([foot[2], foot[3]], Stroke::new(4.0, c));
-            if !*ok && theme::shapes() {
+            if *tone == 0xff5544 && theme::shapes() {
                 painter.line_segment([foot[0], foot[2]], Stroke::new(2.0, c));
                 painter.line_segment([foot[1], foot[3]], Stroke::new(2.0, c));
             }
@@ -3127,7 +3140,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     egui::Align2::CENTER_BOTTOM,
                     h,
                     egui::FontId::proportional(13.0),
-                    theme::hex(0xffd2c8),
+                    theme::hex(if *tone == CLEAR_FIRST { 0xffe08a } else { 0xffd2c8 }),
                 );
             }
         }
@@ -3754,6 +3767,14 @@ fn pick(marks: &[Mark], p: Pos2, ok: impl Fn(&Mark) -> bool) -> Option<EntityId>
         .map(|(_, mk)| mk.id)
 }
 
+/// A building that fits once the trees or rock on its site are gone.
+const CLEAR_FIRST: u32 = 0xffd23c;
+
+/// A site whose trees and rock the builder is still taking away.
+fn rough(e: &faultline_core::Entity) -> bool {
+    e.construction.as_ref().is_some_and(|c| c.rough)
+}
+
 /// Where the building being placed would go: the pinned spot while it is
 /// being turned (or was just turned and the pointer has not moved off),
 /// otherwise the grid square under the pointer.
@@ -3764,7 +3785,6 @@ pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
         PlaceBlock::Site => "Too close to a capture site.".into(),
         PlaceBlock::Edge => "Too close to the map edge.".into(),
         PlaceBlock::Ground => "Nothing can be built on that ground.".into(),
-        PlaceBlock::Clearable => "Trees or rock in the way. Right-click them with a builder to clear the ground first.".into(),
         PlaceBlock::Unexplored => "Scout that ground first.".into(),
         PlaceBlock::Headquarters => "Too close to your other headquarters.".into(),
         PlaceBlock::Building(id) => match g.entities.get(&id) {
