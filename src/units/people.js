@@ -119,6 +119,7 @@ export function crewModel(f, k) {
     if (s.j.short) { on(b, J, 'arm' + n); bare(blend([cone(add(S.sh, sub(S.elbow, S.sh), .6), S.elbow, .05, .042)], .02)); on(b, J, 'fore' + n); bare(blend([cone(S.elbow, S.wrist, .042, .029)], .02)); }
     on(b, J, 'fore' + n); hand(b, n, S.wrist, h[n].f, h[n].n, h[n].curl, s.glove ?? s.skin, { scale: 1.04, glove: s.glove != null });
   }
+  on(b, J, 'body');
   collar(b, J, s.top[1] === 0xffffff ? 0x6a6448 : s.top[1], { tile: C('weave'), open: .3, r: .064 }); head(b, J, { skin: s.skin, face: s.face }); s.do(b, J); b.meta.person = 1; return b.build();
 }
 
