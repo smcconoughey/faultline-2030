@@ -375,7 +375,17 @@ struct Segment {
     sends: u32,
     /// Already fast-retransmitted for the current hole.
     fast: bool,
+    /// Times it went along again with later data, unasked.
+    copies: u32,
 }
+
+/// Small segments (a match's ticks and orders) go along again with the next
+/// two on a path that lost something in the last while. Everything after a
+/// lost one waits for it, and asking for it again takes a round trip and
+/// then some: long enough to see.
+const COPY_BYTES: usize = 600;
+const COPIES: u32 = 2;
+const LOSSY_FOR: Duration = Duration::from_secs(60);
 
 /// The I/O thread of one stream; owns the socket and all protocol state.
 struct Engine {
@@ -395,6 +405,8 @@ struct Engine {
     rttvar: Duration,
     rto: Duration,
     last_cut: Option<Instant>,
+    /// When the path last lost a segment.
+    lost_at: Option<Instant>,
     // receiving
     rcv_next: u32,
     ahead: BTreeMap<u32, (Vec<u8>, bool)>,
@@ -430,6 +442,7 @@ impl Engine {
             rttvar: Duration::from_millis(50),
             rto: Duration::from_millis(400),
             last_cut: None,
+            lost_at: None,
             rcv_next: 0,
             ahead: BTreeMap::new(),
             peer_fin: false,
@@ -569,12 +582,36 @@ impl Engine {
         if !cut.is_empty() {
             self.shared.writable.notify_all();
         }
+        if !cut.is_empty() && self.lost_at.is_some_and(|t| now.duration_since(t) < LOSSY_FOR) {
+            self.send_copies();
+        }
         for data in cut {
             self.push_segment(data, false, now);
         }
         if fin {
             self.fin_queued = true;
             self.push_segment(Vec::new(), true, now);
+        }
+    }
+
+    /// Send the last few small segments again before the new ones.
+    fn send_copies(&mut self) {
+        let again: Vec<u32> = self
+            .unacked
+            .iter()
+            .rev()
+            .take(COPIES as usize)
+            .filter(|(_, s)| s.copies < COPIES && s.sends == 1 && s.data.len() <= COPY_BYTES)
+            .map(|(seq, _)| *seq)
+            .collect();
+        for seq in again.into_iter().rev() {
+            let Some(seg) = self.unacked.get_mut(&seq) else {
+                continue;
+            };
+            seg.copies += 1;
+            let seg = &self.unacked[&seq];
+            let packet = self.data_packet(seq, &seg.data, seg.fin);
+            self.send_raw(&packet);
         }
     }
 
@@ -591,6 +628,7 @@ impl Engine {
                 sent: now,
                 sends: 1,
                 fast: false,
+                copies: 0,
             },
         );
     }
@@ -619,6 +657,7 @@ impl Engine {
             return;
         }
         // A timeout: the path is congested or the peer went away.
+        self.lost_at = Some(now);
         self.ssthresh = (self.cwnd / 2.0).max(4.0);
         self.cwnd = self.ssthresh;
         self.rto = (self.rto * 2).min(MAX_RTO);
@@ -712,6 +751,7 @@ impl Engine {
                 .map(|(s, _)| *s)
                 .collect();
             if !holes.is_empty() {
+                self.lost_at = Some(now);
                 let cut_ok = self
                     .last_cut
                     .is_none_or(|t| now.duration_since(t) >= self.srtt.unwrap_or(self.rto));
@@ -825,6 +865,31 @@ mod tests {
     #[test]
     fn a_lossy_path_still_delivers_everything_in_order() {
         transfer(15, 600 * 1024);
+    }
+
+    /// A match's small steady messages over a path that loses one packet in
+    /// ten: with copies, hardly any is held up by a loss.
+    #[test]
+    fn small_steady_messages_ride_out_losses() {
+        let (mut a, mut b) = pair(10);
+        b.lock().read_timeout = Some(Duration::from_secs(10));
+        let start = Instant::now();
+        let writer = thread::spawn(move || {
+            for i in 0..300u32 {
+                thread::sleep((start + Duration::from_millis(u64::from(i) * 15)).saturating_duration_since(Instant::now()));
+                a.write_all(&i.to_le_bytes()).unwrap();
+            }
+            a
+        });
+        let mut late = 0;
+        for i in 0..300u32 {
+            let mut n = [0u8; 4];
+            b.read_exact(&mut n).unwrap();
+            assert_eq!(u32::from_le_bytes(n), i);
+            late += u32::from(start.elapsed() > Duration::from_millis(u64::from(i) * 15 + 60));
+        }
+        drop(writer.join().unwrap());
+        assert!(late < 15, "{late} of 300 came late");
     }
 
     #[test]
