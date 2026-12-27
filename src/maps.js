@@ -13,6 +13,7 @@ import { ATOLL } from './heights/atoll.js';
 import { BREAKWATER } from './heights/breakwater.js';
 import { FALKENJOCH, inPlot } from './heights/falkenjoch.js';
 import { PANAMA } from './heights/panama.js';
+import { digHollows } from './hollows.js';
 import { crashes, crashFree, crashLand } from './heights/crash.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, hash2, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
@@ -131,7 +132,7 @@ export const MAPS = [
       starts: [[0, -206]],
       mesas: [[78, -188, 9, 22, 9], [36, -104, 9, 12, 7]],
       lakes: [[62, -150, 10, 15]],
-      hollows: [[47, -123, 12, .55]],
+      hollows: [[47, -123, 23, .5]],
       roads: [{ pts: [[0, -206], [0, -160], [0, -134], [0, -60], [0, 0]], w: 7 }, { pts: [[0, -134], [51, -124], [95, -95]], w: 6 }],
       forests: [[-40, -170, 14, .55], [44, -226, 14, .5], [24, -80, 10, .5], [62, -150, 20, .4]],
       towns: [[20, -134, 10, 3]],
@@ -617,6 +618,9 @@ export function buildMap(def, opts = {}) {
     ...X.airheads.map(p => [p[0], p[1], 17, 15]), ...X.armsworks.map(p => [p[0], p[1], 13, 11]), ...X.lockhouses.map(p => [p[0], p[1], 7, 6]), ...X.fabs.map(p => [p[0], p[1], 12, 10]), ...[...X.batteries, ...X.radars, ...X.hospitals, ...X.bunkers, ...X.banks].map(p => [p[0], p[1], 11, 9]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
   const fell = crashes(def), crash = fell.length ? crashLand(fell) : null, offCrash = crashFree(fell);
   const banks = def.banks || 4;
+  /* low ground that floods in the rain, and what it keeps away from */
+  let pools = [];
+  const dry = [...X.starts.map(p => [...p, 40]), ...X.piles.map(p => [p[0], p[1], 11]), ...wells.map(p => [p[0], p[1], 9]), ...works.map(p => [p[0], p[1], 16]), ...X.forts.map(p => [p[0], p[1], 8]), ...sites.map(p => [p[0], p[1], p[2] + 2]), ...X.marks.map(p => [p[0], p[1], MARKS[p[3]][1]])];
   const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
     const n1 = kal(x, z, .011), n2 = kal(x, z, .045), wob = (vnoise(x * .07 + 9, z * .07 + 4) - .5);
@@ -696,16 +700,12 @@ export function buildMap(def, opts = {}) {
       const E = ix < N ? 1 : 0, S = iz < N ? V : 0, W = ix ? 1 : 0, T = iz ? V : 0;
       rock = Math.max(rock, sstep(.42, .8, hyp((LT[i + E] - LT[i - W]) / ((E + W) * CS), (LT[i + S] - LT[i - T]) / ((S + T) / V * CS))));
     }
-    /* low ground that floods in the rain (basins.rs): a level floor, and a bank round it that holds a metre and a half */
-    for (const s of X.hollows) {
-      const d = hyp(x - s[0], z - s[1]) / s[2]; if (d >= 1.6) continue;
-      const floor = s[3] + (lift ? lift(s[0], s[1]) : 0), bank = floor + 1.55;
-      h = d < 1 ? lerp(floor, Math.max(h, bank), sstep(.55, 1, d)) : Math.max(h, lerp(bank, h, sstep(1.1, 1.6, d))); if (d < 1) rock *= sstep(.7, 1, d);
-    }
     const hit = crash && crash(x, z);
     if (hit) { const L0 = lift ? LT[i] * (1 - hit.cut) : 0; if (lift) h -= LT[i] * hit.cut; h += hit.up * sstep(-1, 11, X.roads.reduce((m, r) => r.w < 7 ? m : Math.min(m, polyDist(x, z, r.pts) - r.w / 2), 12)); if (hit.level) h = lerp(h, hit.level[0] + L0, hit.level[1]); h = Math.max(h, .72 + L0); rock = Math.max(rock * (hit.level ? 1 - hit.level[1] : 1), hit.bare); pad = 0; }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
-  } };
+    }
+    if (X.hollows.length) pools = digHollows({ X, HT, rock: fRock, V, HALF, seed: def.seed, keep: dry, road: fRoad, pad: fPad, level: waterAt });
+  };
   shape();
 
   /* the big empty plots of a paved city are lawns with a walk round them */
@@ -790,7 +790,7 @@ export function buildMap(def, opts = {}) {
     if (inFarm(x, z, r)) return false;
     for (const s of X.starts) if (hyp(x - s[0], z - s[1]) < r + 36) return false;
     for (const s of X.piles) if (hyp(x - s[0], z - s[1]) < r + 9) return false;
-    for (const s of X.hollows) if (hyp(x - s[0], z - s[1]) < r + s[2]) return false;
+    for (let k = 0; k < pools.length; k++) if (hyp(x - X.hollows[k][0], z - X.hollows[k][1]) < r + X.hollows[k][2] + 2 && pools[k].some(p => hyp(x - p[0], z - p[1]) < r + 2)) return false;
     for (const s of drives) if (polyDist(x, z, s) < r + 1.5) return false;
     for (const s of wells) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
     for (const s of works) if (hyp(x - s[0], z - s[1]) < r + 13) return false;

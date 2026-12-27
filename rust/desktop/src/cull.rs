@@ -26,6 +26,14 @@ pub struct Run {
     pub unit: u16,
 }
 
+/// One more run, or a longer last one.
+pub fn join(runs: &mut Vec<Run>, r: Run) {
+    match runs.last_mut() {
+        Some(l) if l.unit == r.unit && l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
+        _ => runs.push(r),
+    }
+}
+
 /// The runs of each pass.
 #[derive(Default)]
 pub struct Runs(pub [Vec<Run>; 5]);
@@ -35,10 +43,7 @@ impl Runs {
         self.0.iter_mut().for_each(Vec::clear);
     }
     fn add(&mut self, pass: usize, r: Run) {
-        match self.0[pass].last_mut() {
-            Some(l) if l.unit == r.unit && l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
-            _ => self.0[pass].push(r),
-        }
+        join(&mut self.0[pass], r);
     }
 }
 
@@ -118,6 +123,8 @@ impl Floor {
 
 /// Higher than this above a player's camera the ground has half its points.
 pub const ABOVE: f32 = 80.0;
+/// Widest extent of what no rain falls past, metres.
+pub const SHELTER: f32 = 1.6;
 /// Shadows are kept from casters this far outside the view.
 const SPILL: f32 = 3.0;
 
@@ -394,10 +401,13 @@ pub struct Patch {
 }
 
 impl Patch {
-    /// All of it, at one level of detail.
-    pub fn whole(&self, models: &Models, level: u8) -> Run {
-        let (first, count, base) = models.mesh(self.part, level);
-        Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] }
+    /// All of it as plain as can be, for the map from above: nothing there
+    /// that keeps off no rain, and of trees their crowns.
+    pub fn plainly(&self, models: &Models) -> Option<Run> {
+        let (first, count, base) = models.crowns.get(&self.part).map_or_else(|| models.mesh(self.part, 2), |c| c[2]);
+        // Grass and ferns: no taller than a man, middle at half that.
+        let low = self.leaf && models.balls[self.part as usize].0.y * self.scale < 0.8;
+        (self.size > SHELTER && !low).then(|| Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] })
     }
     pub fn part(&self) -> u32 {
         self.part

@@ -694,6 +694,12 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     pert = mix(pert, vec3(q.n.x + lean.x, 0.0, q.n.y + lean.y), body);
     rg = mix(rg, r, body);
     on_road = body;
+    p_dirt = body;
+    if (g.air.x > 0.0) {
+      // Rain stands in the wheel lines, a stretch in one and then in the other.
+      let run = textureSampleLevel(t_noise, s_rep, vec2(rd.y * 2.0 / 64.0, 0.25 + 0.31 * sign(rd.x)), 0.0).g + (nb.g - 0.5) * 0.12;
+      p_cart = smoothstep(0.1 + aa * 0.5, -0.12, from_rut) * k * smoothstep(0.4, 0.52, run);
+    }
   }
   if (built && max(yd.x, yd.z) > -4.2) {
     // A base's yard (bases.rs): poured bays, precast slabs or rolled gravel,
@@ -923,6 +929,9 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     firm = max(firm, hard);
     // Along the kerb in town, in the ditch outside, and where wheels have run.
     p_drive = wheel * top;
+    // Water lies on it in long soft strips, most in the worn wheel lines.
+    let strip = textureSampleLevel(t_noise, s_rep, vec2(rd.y / 64.0, rd.x * 0.09), 0.0).g * 0.55 + textureSampleLevel(t_noise, s_rep, vec2(rd.y * 3.0 / 64.0 + 0.3, rd.x * 0.24), 0.0).r * 0.45;
+    p_film = top * smoothstep(0.3, 0.8, strip + 0.16 * wheel);
     p_bank = smoothstep(-2.3, -1.1, e0) * smoothstep(0.35, -0.5, e0) * open;
     p_gutter = max(max(smoothstep(0.55, 0.12, e0) * smoothstep(-0.12, 0.02, e0) * (0.4 + 0.6 * town), 0.22 * wheel * top), abs(fall) * 0.6 * f32(!is_sand));
   }
@@ -1003,7 +1012,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     if (g.fine.z > 0.0) {
       let away = normalize(p - g.eye.xz);
       var lit = vec3(0.0);
-      for (var k = 1; k < 4; k++) {
+      for (var k = 1; k < select(4, 2, LITE); k++) {
         lit += max(textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * (f32(k) * 3.2) + n.xz * 5.0), 0.0).rgb, vec3(0.0));
       }
       r += lit / (1.0 + 0.4 * max(lit.r, max(lit.g, lit.b))) * 0.22 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p);
@@ -1111,12 +1120,15 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   if (depth < -0.12) {
     discard;
   }
+  var within = 1.0;
   if (g.flood.x > 0.0 && g.flood.w > 0.5 && out_m < 0.0 && i.still < 0.5) {
     // Risen, it stays with its own shores; low ground behind them has its own.
     let low = hollow_at(p);
-    if (low.x < -50.0 || low.w > 0.5) {
+    if (low.x < -50.0 || low.w > 0.0) {
       discard;
     }
+    // Its reach ends softly, not at the edge of a cell.
+    within = mix(1.0, smoothstep(0.0, 0.45, -low.w), smoothstep(0.0, 0.1, g.flood.x));
   }
   let ice = g.misc.w;
   // Surf, swell and whitecaps belong to the open sea; lakes lie still.
@@ -1283,7 +1295,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let al = max(mix(lake, mix(0.3, 0.96, smoothstep(0.0, 1.9, depth)) * smoothstep(-0.1, 0.1, depth), sea), foam);
   // Mist lies thin on the water, or it turns to milk.
   p_lift = 2.7;
-  return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al, haze));
+  return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al * within, haze));
 }
 
 /* ---------- GPU-instanced 3D curved wind-swaying grass blade carpet ---------- */
@@ -1397,7 +1409,7 @@ struct GrassV {
   let w = still_wet(0.2);
   let deep = g.air.z * 0.22;
   let snow = smoothstep(0.02, 0.09, deep - 0.12 * i.tip);
-  let turf = dusk(mix(i.col * (1.0 - 0.38 * w), vec3(0.63, 0.68, 0.755), snow * 0.94));
+  let turf = dusk(mix(i.col * (1.0 - 0.38 * w), snow_white() * 0.96, snow * 0.94));
   let gloss = mix(0.62, 0.34, w);
   let lamps = point_lights(i.w.xyz, n, v, turf, gloss, 0.0);
   let sh = by_lamp(sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy), lamps, turf);

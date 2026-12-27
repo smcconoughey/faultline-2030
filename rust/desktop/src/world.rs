@@ -1388,7 +1388,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let dug: Vec<glam::Vec2> = m.world.digs.list.iter().filter(|d| d.what == crate::digs::What::Trench).flat_map(|d| d.at.iter().map(|p| glam::Vec2::from(*p))).collect();
             let mut shots = m.world.shots.clone();
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
-            let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), view: (glam::Vec2::new(m.cam.x, m.cam.z), m.cam.dist * 1.25 + 14.0), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
+            let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), wet: &|x, z| g.under_water((x * 1000.0) as i32, (z * 1000.0) as i32), view: (glam::Vec2::new(m.cam.x, m.cam.z), m.cam.dist * 1.25 + 14.0), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
             m.world.herds.graze(&view, &shown);
             let nation = |owner: usize| g.players.get(owner).and_then(|p| flag_no(p.faction.key())).unwrap_or(0);
@@ -1412,7 +1412,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let eye = (glam::Vec2::new(m.cam.x, m.cam.z), if near { m.cam.dist * 1.1 + 20.0 } else { 0.0 });
             if near {
                 let down: Vec<usize> = g.civ.iter().filter(|c| c.ruined).map(|c| c.site as usize).collect();
-                m.world.folk.work(&view, eye, &down);
+                m.world.folk.work(&view, eye, &down, &|x, z| m.world.plan.covers(x, z));
             }
             m.world.folk.pieces(&view, &mut m.world.fx, &mut scene, eye, &mut alive);
             if near {
@@ -2786,7 +2786,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
     for l in g.craft.lights.iter().filter(|l| l.from <= g.tick) {
         let (x, z, t) = (l.x as f32 / 1000.0, l.z as f32 / 1000.0, (g.tick - l.from) as f32 / (l.until - l.from).max(1) as f32);
-        m.world.fx.dot(Vec3::new(x, ground(g, x, z) + 24.0 - 14.0 * t, z), [3.0, 2.7, 2.1], 1.6 - t);
+        let at = Vec3::new(x, ground(g, x, z) + 26.0 - 10.0 * t, z);
+        m.world.fx.dot(at, [3.0, 2.7, 2.1], 1.6);
+        m.world.fx.dot(at, [0.3, 0.25, 0.16], 7.0);
     }
     crate::storms::lit(g, night, |x, z| ground(g, x, z), &in_sight, &mut lights);
     if night > 0.0 {

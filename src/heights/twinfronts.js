@@ -19,7 +19,7 @@ export const TWINFRONTS = {
     ],
     mesas: [[-122, -124, 12, 18, 8], [-128, 0, 10, 20, 9], [-122, 124, 12, 18, 8], [-182, -236, 34, 9, 8], [-246, 0, 8, 30, 8], [-182, 236, 34, 9, 8], ...both(s => [-248, s * 62, 7, 16, 7])],
     /* the bottom land between two crossings floods */
-    hollows: [...both(s => [-31, s * 119, 13, .55]), [-32, 0, 13, .55]],
+    hollows: [...both(s => [-31, s * 119, 25, .5]), [-32, 0, 25, .5]],
     hills: [...both(s => [-162, s * 124, 18, 15, 3]), ...both(s => [-94, s * 104, 14, 12, 2.4]), ...both(s => [-60, s * 226, 20, 14, 2.6])],
     roads: [
       /* wheel tracks between the piles, the wells and the strongpoints */

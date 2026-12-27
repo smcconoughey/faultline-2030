@@ -904,7 +904,9 @@ fn mist(c: vec3<f32>, wp: vec3<f32>, way: vec2<f32>, clear: f32) -> vec3<f32> {
     let lamp = max(textureSampleLevel(t_drift, s_clamp, lamp_page(p), 0.0).rgb, vec3(0.0));
     col += lamp * (0.05 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p));
   }
-  return mix(c, col, min(k, mix(select(0.42, 0.56, g.front.x > 2.5 && g.front.x < 3.5), 0.14, p_stand)));
+  // Moonlit it is grey and not blue, or sides could not be told by it.
+  col = mix(col, vec3(lumi(col)) * vec3(0.8, 0.85, 0.94), 0.5 * g.fine.y);
+  return mix(c, col, min(k, mix(select(0.42, 0.49, g.front.x > 2.5 && g.front.x < 3.5), 0.14, p_stand)));
 }
 
 // What drives on the wind: sand, snow, thin fog, curtains of rain. Three sheets
@@ -933,7 +935,8 @@ fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   let bed = max(relief_h(wp.xz), 0.0) - wp.y;
   let show = (1.0 - 0.72 * clear) * mix(1.0, 0.16, p_stand);
   let lit = g.sun_col.rgb * max(g.sun.y, 0.0) * 0.34 + g.hemi_sky.rgb * 0.42;
-  let col = g.storm.rgb * lit;
+  // Sand and snow in the air are pale, but the night stays night.
+  let col = g.storm.rgb * lit * select(1.0, mix(1.0, 0.4, g.fine.y), kind < 3);
 
   // The clouds in the middle.
   let up = bed + 9.0;
@@ -1334,7 +1337,7 @@ fn foliage(i: MV) -> vec4<f32> {
     albedo *= 1.0 - select(0.42, 0.26, leafy) * w;
     rough = mix(rough, 0.36, w);
     let bough = clamp(0.35 + 0.9 * n.y, 0.0, 1.0) * mix(0.1, 1.0, sky) * select(0.6, 1.0, leafy);
-    albedo = mix(albedo, vec3(0.63, 0.685, 0.76), 0.92 * smoothstep(0.12, 0.5, g.air.z * bough));
+    albedo = mix(albedo, snow_white() * 0.96, 0.92 * smoothstep(0.12, 0.5, g.air.z * bough));
   }
   albedo = dusk(albedo);
   let v = normalize(g.eye.xyz - i.w.xyz);
@@ -2040,7 +2043,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     // Water stands on the floor of a trench, snow lies on it.
     let floor_k = smoothstep(0.7, 0.95, geom_n.y);
     let stands = floor_k * smoothstep(-0.4, -0.8, i.obj.y) * smoothstep(0.35, 0.9, g.air.x);
-    albedo = mix(albedo * (1.0 - 0.42 * g.air.x), vec3(0.62, 0.67, 0.74), floor_k * smoothstep(0.1, 0.6, g.air.z) * 0.9);
+    albedo = mix(albedo * (1.0 - 0.42 * g.air.x), snow_white() * 0.94, floor_k * smoothstep(0.1, 0.6, g.air.z) * 0.9);
     rough = mix(rough, 0.07, stands);
     wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), stands * 0.9));
   }

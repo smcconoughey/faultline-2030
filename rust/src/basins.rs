@@ -14,6 +14,14 @@ pub const RISE: f32 = 0.9;
 /// How deep any hollow gets, and one the map means to flood.
 pub const PUDDLE: f32 = 0.45;
 pub const DEEP: f32 = 1.7;
+/// The same on rises, where most of it runs off.
+const FILM: f32 = 0.08;
+/// A pool this near a circle (furthest shore to the radius of as much round
+/// water) shows a made shape: it drains. Smaller ones than so many vertices
+/// pass, when full and while it fills.
+const DISC: f64 = 1.25;
+const DROP: usize = 10;
+const PART: usize = 16;
 /// Water one splashes through, and water that closes a way, metres.
 pub const WET: f32 = 0.08;
 pub const CLOSED: f32 = 0.9;
@@ -131,6 +139,17 @@ impl Basins {
                 }
             }
         }
+        // It rises as one, over all low ground that hangs together with it.
+        let mut sea: Vec<bool> = (0..count).map(|i| open[i] && locked[i] == NONE && h[i] < RISE).collect();
+        let mut shore: Vec<usize> = (0..count).filter(|&i| sea[i]).collect();
+        while let Some(i) = shore.pop() {
+            for j in beside(i, w) {
+                if !sea[j] && locked[j] == NONE && h[j] < RISE {
+                    sea[j] = true;
+                    shore.push(j);
+                }
+            }
+        }
         // As high as water could stand at each place on its own, then no higher
         // than the lowest way out: outlets first, inward from there.
         let at = |i: usize| ((i % w) as f32 * 2.0 - n as f32, (i / w) as f32 * 2.0 - n as f32);
@@ -138,17 +157,21 @@ impl Basins {
             let (dx, dz) = (at(i).0 - x as f32, at(i).1 - z as f32);
             dx * dx + dz * dz < r * r
         };
+        let deep: Vec<bool> = (0..count).map(|i| lay.hollows.iter().any(|k| near(i, k.x, k.z, k.r as f32))).collect();
+        let drained = drained(&lay.map, n, &deep);
         let mut rim: Vec<f32> = (0..count)
             .map(|i| {
                 let (x, z) = (i % w, i / w);
                 if locked[i] > NONE {
                     h[i].max(locked[i])
-                } else if open[i] {
-                    h[i].max(RISE)
-                } else if x < 3 || z < 3 || x + 3 > n || z + 3 > n || lay.plots.iter().any(|p| near(i, p.0, p.1, DRAINED)) {
+                } else if sea[i] {
+                    RISE
+                } else if x < 3 || z < 3 || x + 3 > n || z + 3 > n || drained[i] || lay.plots.iter().any(|p| near(i, p.0, p.1, DRAINED)) {
                     h[i]
-                } else if lay.hollows.iter().any(|k| !k.ford && near(i, k.x, k.z, k.r as f32)) {
+                } else if deep[i] && lay.hollows.iter().any(|k| !k.ford && near(i, k.x, k.z, k.r as f32)) {
                     h[i] + DEEP
+                } else if rises(h, w, x, z) {
+                    h[i] + FILM
                 } else {
                     h[i] + PUDDLE
                 }
@@ -160,7 +183,7 @@ impl Basins {
             if o != order(rim[i]) {
                 continue;
             }
-            for j in beside(i, w) {
+            for j in beside(i, w).filter(|&j| !sea[j]) {
                 let v = rim[i].max(h[j]);
                 if v < rim[j] {
                     rim[j] = v;
@@ -172,6 +195,7 @@ impl Basins {
         let mut bed = vec![NONE; count];
         let mut seen = vec![false; count];
         let mut lake = Vec::new();
+        let mut mark = vec![0u8; count];
         for s in 0..count {
             if seen[s] || rim[s] <= h[s] {
                 continue;
@@ -179,12 +203,11 @@ impl Basins {
             seen[s] = true;
             lake.clear();
             lake.push(s);
-            let (mut k, mut low, mut sea) = (0, h[s], false);
+            let (mut k, mut low) = (0, h[s]);
             while k < lake.len() {
                 let i = lake[k];
                 k += 1;
                 low = low.min(h[i]);
-                sea |= open[i];
                 for j in beside(i, w) {
                     if !seen[j] && rim[j] == rim[s] && rim[j] > h[j] {
                         seen[j] = true;
@@ -192,8 +215,12 @@ impl Basins {
                     }
                 }
             }
+            if !sea[s] && lake.len() >= DROP && rim[s] - low < CLOSED && shows_disc(&lake, h, (low, rim[s]), w, &mut mark) {
+                lake.iter().for_each(|&i| rim[i] = h[i]);
+                continue;
+            }
             for &i in &lake {
-                bed[i] = if sea { 0.0 } else { low };
+                bed[i] = if sea[s] { 0.0 } else { low };
             }
         }
         for i in 0..count {
@@ -229,7 +256,7 @@ impl Basins {
                 };
                 let shelter = UPWIND.iter().map(|&k| up(k, 1)).fold(0.0, f32::max);
                 let bare = UPWIND.iter().chain(&[(-3, 2), (3, -2)]).map(|&k| up(k, 1)).fold(NONE, f32::max);
-                let hollow = if rim[i] > h[i] && !open[i] { rim[i] - h[i] } else { 0.0 };
+                let hollow = if rim[i] > h[i] && !sea[i] { rim[i] - h[i] } else { 0.0 };
                 let d = COVER + ((shelter - 0.35) * 0.35).clamp(0.0, 0.6) + hollow * 0.6;
                 if bare < -0.4 { d * 0.4 } else { d.min(1.0) }
             })
@@ -261,6 +288,92 @@ impl Basins {
         let h = t.heights();
         [cz * w + cx, cz * w + cx + 1, (cz + 1) * w + cx, (cz + 1) * w + cx + 1].iter().map(|&i| self.depth(i, h[i], full)).sum::<f32>() * 0.25
     }
+}
+
+/// Vertices of paved and levelled ground. Roads through low ground that is
+/// meant to flood (`deep`) do not drain.
+fn drained(map: &str, n: usize, deep: &[bool]) -> Vec<bool> {
+    let w = n + 1;
+    let mut out = vec![false; w * w];
+    let (pads, roads) = crate::data::drained(map);
+    // Vertices within `r` of the box from a to b, and where they are.
+    let mut each = |a: [f64; 2], b: [f64; 2], r: f64, hit: &dyn Fn(usize, f64, f64) -> bool| {
+        let to = |v: f64| ((v + n as f64) / 2.0).clamp(0.0, n as f64);
+        for z in to(a[1].min(b[1]) - r) as usize..=to(a[1].max(b[1]) + r) as usize {
+            for x in to(a[0].min(b[0]) - r) as usize..=to(a[0].max(b[0]) + r) as usize {
+                let i = z * w + x;
+                out[i] |= hit(i, x as f64 * 2.0 - n as f64, z as f64 * 2.0 - n as f64);
+            }
+        }
+    };
+    for [x, z, r] in pads {
+        each([x, z], [x, z], r, &|_, a, b| (a - x) * (a - x) + (b - z) * (b - z) < r * r);
+    }
+    for [ax, az, bx, bz, half] in roads {
+        let (dx, dz, r) = (bx - ax, bz - az, half + 1.0);
+        let l = (dx * dx + dz * dz).max(1e-6);
+        each([ax, az], [bx, bz], r, &|i, x, z| {
+            let t = (((x - ax) * dx + (z - az) * dz) / l).clamp(0.0, 1.0);
+            let (u, v) = (x - ax - dx * t, z - az - dz * t);
+            !deep[i] && u * u + v * v < r * r
+        });
+    }
+    out
+}
+
+/// Whether the ground falls away on several sides, 24 or 44 metres off.
+fn rises(h: &[f32], w: usize, x: usize, z: usize) -> bool {
+    let falls = |r: i32, d: i32| {
+        [(r, 0), (-r, 0), (0, r), (0, -r), (d, d), (-d, d), (d, -d), (-d, -d)]
+            .iter()
+            .filter(|k| {
+                let (a, b) = ((x as i32 + k.0).clamp(0, w as i32 - 1) as usize, (z as i32 + k.1).clamp(0, w as i32 - 1) as usize);
+                h[z * w + x] - h[b * w + a] > 1.6
+            })
+            .count()
+    };
+    falls(12, 8) >= 3 || falls(22, 15) >= 4
+}
+
+/// Whether a pool between `low` and `top` shows as a circle at any time.
+fn shows_disc(lake: &[usize], h: &[f32], (low, top): (f32, f32), w: usize, mark: &mut [u8]) -> bool {
+    let mut part = Vec::new();
+    for k in 1..=8u8 {
+        let level = low + (top - low) * (f32::from(k) / 8.0) - 0.02;
+        lake.iter().for_each(|&i| mark[i] = u8::from(h[i] < level));
+        for &s in lake {
+            if mark[s] == 0 {
+                continue;
+            }
+            mark[s] = 0;
+            part.clear();
+            part.push(s);
+            let mut at = 0;
+            while at < part.len() {
+                for j in beside(part[at], w) {
+                    if mark[j] == 1 {
+                        mark[j] = 0;
+                        part.push(j);
+                    }
+                }
+                at += 1;
+            }
+            if part.len() >= if k == 8 { DROP } else { PART } && disc(&part, w) {
+                lake.iter().for_each(|&i| mark[i] = 0);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether these vertices make a circle.
+fn disc(lake: &[usize], w: usize) -> bool {
+    let many = lake.len() as f64;
+    let sum = lake.iter().fold((0.0, 0.0), |s, &i| (s.0 + (i % w) as f64, s.1 + (i / w) as f64));
+    let (x, z) = (sum.0 / many, sum.1 / many);
+    let far = lake.iter().map(|&i| ((i % w) as f64 - x).powi(2) + ((i / w) as f64 - z).powi(2)).fold(0.0, f64::max).sqrt() + 0.5;
+    far * far * std::f64::consts::PI < DISC * DISC * many
 }
 
 /// The four neighbours of a vertex in a square `w` wide.

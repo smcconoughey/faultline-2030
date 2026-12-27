@@ -378,8 +378,9 @@ struct MapRes {
     skirt: Skirt,
     /// Its corners, how many, and how many of them the open sea has.
     water: (wgpu::Buffer, u32, u32),
-    group: wgpu::BindGroup,
-    refl_group: wgpu::BindGroup,
+    /// With either picture from above.
+    group: [wgpu::BindGroup; 2],
+    refl_group: [wgpu::BindGroup; 2],
     /// Water in its hollows, and whose they are.
     pools: Option<(Arc<faultline_core::basins::Basins>, wgpu::Buffer, u32)>,
     fx_group: wgpu::BindGroup,
@@ -983,7 +984,9 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let water_attrs = wgpu::vertex_attr_array![0 => Float32x4];
     let water_buf = [Some(wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &water_attrs })];
     let water_pipe = pipe("water", &main_pl, "vs_water", Some("fs_water"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
-    let flood_pipe = pipe("flood", &main_pl, "vs_flood", Some("fs_flood"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
+    let flood_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32];
+    let flood_buf = [Some(wgpu::VertexBufferLayout { array_stride: 20, step_mode: wgpu::VertexStepMode::Vertex, attributes: &flood_attrs })];
+    let flood_pipe = pipe("flood", &main_pl, "vs_flood", Some("fs_flood"), &flood_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
     let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
     // Depth first, so its many parts lie one layer deep and stay glass.
@@ -1196,7 +1199,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     });
     let above = {
         let side = crate::lying::side(crate::prefs::get().low());
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
+        let views = [0, 1].map(|_| device.create_texture(&wgpu::TextureDescriptor {
             label: Some("the map from above"),
             size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
             mip_level_count: 1,
@@ -1205,7 +1208,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             format: SUN,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
-        });
+        }).create_view(&Default::default()));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("the map from above, globals"),
             size: std::mem::size_of::<Globals>() as u64,
@@ -1221,7 +1224,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
                 wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&leaf.view) },
             ],
         });
-        crate::lying::Above { view: tex.create_view(&Default::default()), uniform, group, was: None }
+        crate::lying::Above { views, on: 0, uniform, group, was: None, next: None }
     };
     let refl_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("water reflection"),
@@ -2334,7 +2337,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         crate::night::Lights::new(device, queue, &w, &lamps)
     });
     let night_view = night.as_ref().map(|l| l.tex.create_view(&Default::default()));
-    let make_group = |label: &str, uni_buf: &wgpu::Buffer| {
+    let make_group = |label: &str, uni_buf: &wgpu::Buffer, above: &wgpu::TextureView| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &res.main_layout,
@@ -2357,13 +2360,13 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
                 wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&land_t) },
                 wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&res.trail.2) },
                 wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(night_view.as_ref().unwrap_or(&res.noise.view)) },
-                wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(&res.above.view) },
+                wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(above) },
                 wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(&res.shadow_far_view) },
             ],
         })
     };
-    let group = make_group("battlefield", &res.uniform);
-    let refl_group = make_group("battlefield refl", &res.refl_uniform);
+    let group = res.above.views.each_ref().map(|v| make_group("battlefield", &res.uniform, v));
+    let refl_group = res.above.views.each_ref().map(|v| make_group("battlefield refl", &res.refl_uniform, v));
     let fx = |uni: &wgpu::Buffer| crate::books::group(device, &res.fx_layout, uni, [&res.s_rep, &res.s_clamp, &res.s_cmp], [&res.noise.view, fow, &res.shadow_view, &htex.view, night_view.as_ref().unwrap_or(&res.noise.view), &res.fx_books.view]);
     let (fx_group, refl_fx_group) = (fx(&res.uniform), fx(&res.refl_uniform));
     let (mut sc, mut meta, mut trees) = scenery(&w, &look, &land);
@@ -3061,7 +3064,7 @@ impl Frame {
             res.map = Some(map);
             res.post.loaded();
             res.far_drawn = false;
-            res.above.was = None;
+            (res.above.was, res.above.next) = (None, None);
             res.lists.patches_was.clear();
             res.tufts.thick.clear();
         }
@@ -3083,12 +3086,12 @@ impl Frame {
                 let n = land.width();
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo { texture: land, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: crate::lying::LAYER }, aspect: wgpu::TextureAspect::All },
-                    bytemuck::cast_slice(&crate::lying::layer(b, n as usize, map.world.half + crate::land::MARGIN)),
+                    bytemuck::cast_slice(&crate::lying::layer(b, &map.live.hts, n as usize, map.world.half + crate::land::MARGIN)),
                     wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 8), rows_per_image: Some(n) },
                     wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
                 );
                 let sheet = crate::lying::sheet(b, &map.live.hts);
-                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("flood"), contents: bytemuck::cast_slice(if sheet.is_empty() { &[[0.0f32; 4]] } else { &sheet[..] }), usage: wgpu::BufferUsages::VERTEX });
+                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("flood"), contents: bytemuck::cast_slice(if sheet.is_empty() { &[[0.0f32; 5]] } else { &sheet[..] }), usage: wgpu::BufferUsages::VERTEX });
                 if std::env::var_os("FL_COUNT").is_some() {
                     let mut deep: Vec<_> = sheet.chunks(6).filter_map(|c| { let i = b.rim.len().min((((c[0][2] + b.n as f32) / 2.0) as usize) * (b.n + 1) + ((c[0][0] + b.n as f32) / 2.0) as usize); Some((c[0][3] - map.live.hts.get(i)?, c[0][0], c[0][2])) }).collect();
                     deep.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -3116,7 +3119,9 @@ impl Frame {
                 }
                 // Shares of the screen's height.
                 let (wide, long) = (s.pos[3], s.pos[3].max(Vec3::from_slice(&s.axis).length()));
-                (wide * long * (k * 0.5 / c.w).powi(2) * self.camera.rect.height() / self.camera.rect.width()).min(1.0)
+                // Wide marks come in tiles.
+                let tiles = if (2.5..5.5).contains(&s.axis[3]) { s.axis[0].max(1.0) } else { 1.0 };
+                (wide * long * (k * 0.5 / c.w).powi(2) * self.camera.rect.height() / self.camera.rect.width()).min(1.0) / (tiles * tiles)
             };
             meter::cover(self.sprites.iter().map(area).sum());
         }
@@ -3354,38 +3359,58 @@ impl Frame {
         }
 
         let stands = [self.drift.0, u64::from(map.live.rev.unwrap_or(0)), (self.time / 20.0) as u64];
-        if lies && res.above.was != Some(stands) {
-            res.above.was = Some(stands);
+        if lies && res.above.next.is_none() && res.above.was.is_none_or(|(was, at)| was != stands && at.elapsed().as_secs_f32() > crate::lying::ANEW) {
+            res.above.was = Some((stands, std::time::Instant::now()));
             let mut top = gl;
             top.svp = crate::lying::matrix(map.world.half).to_cols_array_2d();
             queue.write_buffer(&res.above.uniform, 0, bytemuck::bytes_of(&top));
-            let built: Vec<&Draw> = self.draws.iter().filter(|d| crate::lying::stands(d.inst.tint[3])).collect();
+            let mut built: Vec<&Draw> = self.draws.iter().filter(|d| crate::lying::stands(d.inst.tint[3]) && cull::bounds(models, d).r * 2.0 > cull::SHELTER).collect();
+            built.sort_by_key(|d| d.part);
             let bytes: Vec<Inst> = built.iter().map(|d| d.inst).chain([Inst::new(Mat4::ZERO)]).collect();
             let houses = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("houses from above"), contents: bytemuck::cast_slice(&bytes), usage: wgpu::BufferUsages::VERTEX });
+            let mut next = crate::lying::Next { scenery: Vec::new(), built: Vec::new(), houses, begun: false };
+            for r in map.scenery.iter().flat_map(|s| &s.1).filter_map(|p| p.plainly(models)) {
+                cull::join(&mut next.scenery, r);
+            }
+            for (start, d) in (0..).zip(&built) {
+                let (first, count, base) = models.mesh(d.part, 2);
+                cull::join(&mut next.built, cull::Run { first, count, base, start, n: 1, unit: models.home[d.part as usize] });
+            }
+            if meter::on() {
+                let all = || next.scenery.iter().chain(&next.built);
+                eprintln!("the map from above: {} draws, {} tris", all().count(), all().map(|r| u64::from(r.n) * u64::from(r.count / 3)).sum::<u64>());
+            }
+            res.above.next = Some(next);
+        }
+        if let (true, Some(next)) = (lies, &mut res.above.next) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("the map from above"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &res.above.view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    view: &res.above.views[1 - res.above.on],
+                    depth_ops: Some(wgpu::Operations { load: if next.begun { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(1.0) }, store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            next.begun = true;
             pass.set_pipeline(&res.shadow_pipe);
             pass.set_bind_group(0, &res.above.group, &[]);
-            if let Some((b, patches)) = &map.scenery {
+            // Scripted pictures don't wait as long.
+            let mut room = crate::lying::SHARE * if at_once() { 4 } else { 1 };
+            if let Some((b, _)) = &map.scenery {
                 pass.set_vertex_buffer(1, b.slice(..));
-                res.depot.draw(&mut pass, &patches.iter().map(|p| p.whole(models, 1)).collect::<Vec<_>>());
+                res.depot.draw(&mut pass, &crate::lying::some(&mut next.scenery, &mut room));
             }
-            pass.set_vertex_buffer(1, houses.slice(..));
-            let runs = built.iter().enumerate().map(|(k, d)| {
-                let (first, count, base) = models.mesh(d.part, 1);
-                cull::Run { first, count, base, start: k as u32, n: 1, unit: models.home[d.part as usize] }
-            });
-            res.depot.draw(&mut pass, &runs.collect::<Vec<_>>());
+            pass.set_vertex_buffer(1, next.houses.slice(..));
+            res.depot.draw(&mut pass, &crate::lying::some(&mut next.built, &mut room));
+            if next.scenery.is_empty() && next.built.is_empty() {
+                drop(pass);
+                res.above.on = 1 - res.above.on;
+                res.above.next = None;
+            }
         }
 
         // Pass 1 & Pass 2: 2-Cascade Shadow Maps (4096x4096 tight near + 2048x2048 wide far).
@@ -3450,7 +3475,7 @@ impl Frame {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            rpass.set_bind_group(0, &map.refl_group, &[]);
+            rpass.set_bind_group(0, &map.refl_group[res.above.on], &[]);
             rpass.set_bind_group(1, res.post.no_feed(), &[]);
             rpass.set_pipeline(&res.refl_model_pipe);
             if let Some((b, _)) = &map.scenery {
@@ -3500,7 +3525,7 @@ impl Frame {
                 multiview_mask: None,
             });
             pass.set_pipeline(&res.hid_pipe);
-            pass.set_bind_group(0, &map.group, &[]);
+            pass.set_bind_group(0, &map.group[res.above.on], &[]);
             pass.set_bind_group(1, res.post.no_feed(), &[]);
             pass.set_vertex_buffer(1, b.slice(..));
             draw_runs(&mut pass, &res.depot, veiled, meter::Pass::Xray, false);
@@ -3535,7 +3560,7 @@ impl Frame {
             multiview_mask: None,
         });
         pass.set_viewport(0.0, 0.0, size[0] as f32, size[1] as f32, 0.0, 1.0);
-        pass.set_bind_group(0, &map.group, &[]);
+        pass.set_bind_group(0, &map.group[res.above.on], &[]);
         pass.set_bind_group(1, res.post.feed(), &[]);
         let units = &lists.units.0[cull::MAIN];
         // What stands comes first, so the ground under it is not painted.
@@ -3588,7 +3613,7 @@ impl Frame {
             pass.set_bind_group(0, &map.fx_group, &[]);
             pass.set_vertex_buffer(0, b.slice(..));
             pass.draw(0..6, 0..res.sprite_count);
-            pass.set_bind_group(0, &map.group, &[]);
+            pass.set_bind_group(0, &map.group[res.above.on], &[]);
         }
         if let (Some((b, _)), false) = (&res.instances, lists.ghosts.is_empty()) {
             pass.set_vertex_buffer(1, b.slice(..));
