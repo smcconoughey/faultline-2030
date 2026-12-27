@@ -2,7 +2,7 @@
   "thermal": {
     "c_ranger": 24, "c_javelin": 34, "c_sniper": 38, "c_delta": 26, "c_seal": 26, "c_humvee": 32, "c_avenger": 32, "c_guardian": 30, "c_lav": 38,
     "c_bradley": 36, "c_abrams": 38, "c_m1e3": 40, "c_apache": 42, "c_dap": 36, "c_littlebird": 32, "c_mh47g": 30, "c_gunship": 46, "c_reaper": 48, "c_altius": 36, "c_f35": 40,
-    "c_ghostx": 40, "c_ripsaw": 32, "c_codiaq": 20, "c_boltm": 22, "c_corsair": 30, "c_mkvi": 34, "coalition_tower": 44, "coalition_fb_tow": 38,
+    "c_ghostx": 40, "c_ripsaw": 32, "c_codiaq": 20, "c_boltm": 22, "c_corsair": 30, "c_mkvi": 34, "c_optimus": 28, "c_optimus_at": 34, "c_uhawk": 34, "c_xbat": 36, "c_cca": 36, "c_f47": 40, "coalition_tower": 44, "coalition_fb_tow": 38,
     "m_t90": 32, "m_99a": 36, "m_armata": 40, "m_btr": 30, "m_zbd03": 28, "m_aft10": 36, "m_escort": 30, "m_tunguska": 30, "m_kornet": 30, "m_sniper": 32, "m_wolf": 26,
     "m_hind": 38, "m_wingloong": 44, "m_hive": 40, "m_j20": 36,
     "a_sniper": 26,
@@ -15,7 +15,7 @@
     "c_typex": 34, "m_typex": 34, "a_typex": 34, "b_typex": 34, "r_typex": 34, "k_typex": 34
   },
   "ground": {
-    "c_reaper": 70, "c_apache": 48, "c_f35": 56, "coalition_fb_radar": 75,
+    "c_reaper": 70, "c_apache": 48, "c_f35": 56, "c_f47": 60, "c_raptor": 45, "c_xbat": 45, "coalition_fb_radar": 75,
     "m_command": 58, "m_wingloong": 56,
     "b_protector": 68, "b_wildcat": 56, "b_apache": 48, "b_f35b": 56,
     "r_ka52": 44, "r_su34": 50,
