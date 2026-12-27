@@ -48,6 +48,10 @@ pub enum Action {
     QuickSave,
     QuickLoad,
     Perf,
+    /// Write to your side (Shift: to everyone) in an online match.
+    Chat,
+    /// Mark the place under the pointer for your side.
+    PingMap,
 }
 
 /// A key with the modifiers that must be held.
@@ -78,7 +82,7 @@ const fn d(act: Action, id: &'static str, label: &'static str, def: Option<Chord
 }
 
 use Action as A;
-const N: usize = 58;
+const N: usize = 60;
 /// Every action, in the order the Controls page lists them.
 #[rustfmt::skip]
 static DEFS: [Def; N] = [
@@ -141,10 +145,12 @@ static DEFS: [Def; N] = [
     d(A::Edge, "signature", "Your general's own ability", k(Key::J)),
     d(A::Lock, "lock", "Lock units in place", k(Key::D)),
     d(A::Patrol, "patrol", "Patrol the map", k(Key::P)),
+    d(A::Chat, "chat", "Chat", k(Key::Enter)),
+    d(A::PingMap, "ping_map", "Ping the map for allies", k(Key::M)),
 ];
 
 /// Sections of the Controls page: title and how many of `DEFS` each takes.
-const SECTIONS: [(&str, usize); 7] = [
+const SECTIONS: [(&str, usize); 8] = [
     ("Camera", 11),
     ("Selection", 4),
     ("Orders", 4),
@@ -152,6 +158,7 @@ const SECTIONS: [(&str, usize); 7] = [
     ("Powers", 9),
     ("Control groups", 9),
     ("Game", 9),
+    ("Multiplayer", 2),
 ];
 
 /// What each action is on, in the order of `DEFS`.

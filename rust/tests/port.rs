@@ -70,7 +70,23 @@ fn catalog_has_all_authored_content() {
     let c = GameCatalog::embedded().counts();
     // Six playable nations plus France, which only ever surrenders.
     assert_eq!(c.factions, 7);
-    assert!(c.maps >= 17, "maps: {}", c.maps);
+    // The front page and the store copy give the number of maps a player can
+    // pick (`node tools/map-count.mjs` writes it).
+    let maps = GameCatalog::embedded().raw()["maps"].as_array().unwrap();
+    let open: Vec<_> = maps.iter().filter(|m| m["old"] != true).collect();
+    let small = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen";
+    let small: Vec<&str> = small.split(' ').collect();
+    let count = match open.len() {
+        n @ 0..20 => small[n].to_owned(),
+        n if n % 10 == 0 => ["twenty", "thirty", "forty"][n / 10 - 2].to_owned(),
+        n => format!("{}-{}", ["twenty", "thirty", "forty"][n / 10 - 2], small[n % 10]),
+    };
+    let most = open.iter().filter_map(|m| m["players"].as_u64()).max().unwrap();
+    for (file, text) in [("README.md", include_str!("../../README.md")), ("STORE.md", include_str!("../../STORE.md"))] {
+        let text = text.to_lowercase();
+        assert!(text.matches(" maps").count() > 0 && text.contains(&format!("{count} maps")), "{file} has another map count");
+    }
+    assert!(include_str!("../../STORE.md").contains(&format!("for 2 to {most} players")));
     assert!(c.units >= 60, "units: {}", c.units);
     assert!(c.buildings >= 60, "buildings: {}", c.buildings);
     for f in Faction::PLAYABLE.map(Faction::key) {

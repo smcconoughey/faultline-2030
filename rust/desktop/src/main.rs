@@ -19,8 +19,10 @@ mod boulders;
 mod assets3d;
 mod campaign;
 mod canal;
+mod callsigns;
 mod career;
 mod cat;
+mod chat;
 mod city;
 mod crewguns;
 mod cull;
@@ -250,6 +252,8 @@ pub struct Ping {
     pub color: Color32,
     /// Alerts also pulse on the minimap; order pings stay in the world.
     pub alert: bool,
+    /// Who marked the place, when a player did (see `chat::mark`).
+    pub by: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -336,6 +340,7 @@ pub struct Match {
     pub world: world::WorldCache,
     pub hud: hud::HudState,
     pub status: String,
+    pub chat: chat::Chat,
     /// The last lobby change that was refused, and when.
     pub lobby_note: Option<(String, Instant)>,
     /// When the lobby's map last changed: its 3D scene loads once the host
@@ -634,12 +639,12 @@ impl Match {
         (x as f32 / 1000.0 - self.cam.x).hypot(z as f32 / 1000.0 - self.cam.z) < self.cam.dist.min(110.0) * 0.7
     }
     pub fn ping(&mut self, x: i32, z: i32, color: Color32) {
-        self.pings.push(Ping { x: x as f32 / 1000.0, z: z as f32 / 1000.0, at: Instant::now(), color, alert: false });
+        self.pings.push(Ping { x: x as f32 / 1000.0, z: z as f32 / 1000.0, at: Instant::now(), color, alert: false, by: None });
     }
 
     /// A ping that also pulses on the minimap.
     pub fn alert_ping(&mut self, x: i32, z: i32, color: Color32) {
-        self.pings.push(Ping { x: x as f32 / 1000.0, z: z as f32 / 1000.0, at: Instant::now(), color, alert: true });
+        self.pings.push(Ping { x: x as f32 / 1000.0, z: z as f32 / 1000.0, at: Instant::now(), color, alert: true, by: None });
     }
 
     /// Advance the simulation by real time, running bots for computer seats.
@@ -657,6 +662,7 @@ impl Match {
         self.perf.frame(raw);
         let mut notes: Vec<(String, MsgKind)> = Vec::new();
         let mut to_ai: Vec<usize> = Vec::new();
+        let mut said: Vec<LanEvent> = Vec::new();
         let before = self.src.game().tick;
         let mut moved = false;
         let seat_name = |seats: &[Seat], p: usize| seats.get(p).map_or_else(|| format!("Player {}", p + 1), |s| s.name.clone());
@@ -694,6 +700,7 @@ impl Match {
                             LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
                             LanEvent::ObserverJoined { name } => notes.push((format!("{name} is watching."), MsgKind::Info)),
                             LanEvent::ObserverLeft { name } => notes.push((format!("{name} stopped watching."), MsgKind::Info)),
+                            ev @ (LanEvent::Chat { .. } | LanEvent::MapPing { .. }) => said.push(ev),
                             _ => {}
                         }
                     }
@@ -752,6 +759,10 @@ impl Match {
                                 format!("{} lost connection.", seat_name(&self.seats, player)),
                                 MsgKind::Warn,
                             )),
+                            ev @ (LanEvent::Chat { .. } | LanEvent::MapPing { .. }) => said.push(ev),
+                            LanEvent::CommandRejected(why) if why == "unknown-message" => {
+                                self.chat.refuse("The host's version of the game has no chat or map pings.".into());
+                            }
                             LanEvent::CommandRejected(why) if c.game.tick == 0 => {
                                 let mut why = if why == "rate-limited" { "too many changes at once, try again".to_owned() } else { why };
                                 if let Some(first) = why.get_mut(..1) {
@@ -786,6 +797,9 @@ impl Match {
             Source::Local(_) | Source::Replay(_) => {}
         }
         self.follow_lobby();
+        for ev in said {
+            chat::on_event(self, ev);
+        }
         for p in to_ai {
             let name = seat_name(&self.seats, p);
             notes.push((format!("{name} left. The AI takes over their forces."), MsgKind::Warn));
@@ -1340,6 +1354,7 @@ impl App {
         // Developer hook: FL_LAN_HOST=<map> opens a LAN game (you, one LAN
         // player seat, one medium AI) straight into the lobby.
         // FL_LAN_YOU=<n> puts you on map start n instead of 1.
+        // FL_LAN_TEAMS=1,1,2 sets the teams, in the order of the starts.
         if let Ok(map) = std::env::var("FL_LAN_HOST") {
             let mut s = menu::Setup::new(&map);
             if let Some(sl) = s.slots.get_mut(1) {
@@ -1348,6 +1363,11 @@ impl App {
             let you = std::env::var("FL_LAN_YOU").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).saturating_sub(1);
             if you > 0 && you < s.slots.len() {
                 s.slots.swap(0, you);
+            }
+            if let Ok(v) = std::env::var("FL_LAN_TEAMS") {
+                for (sl, t) in s.slots.iter_mut().zip(v.split(',')) {
+                    sl.team = t.parse().unwrap_or(0);
+                }
             }
             app.lan.load_saved();
             match menu::open_lan(&mut app, s) {
@@ -2111,6 +2131,7 @@ impl Match {
             world: world::WorldCache::default(),
             hud: hud::HudState::default(),
             status: String::new(),
+            chat: chat::Chat::default(),
             lobby_note: None,
             lobby_map_at: None,
             started: Instant::now(),

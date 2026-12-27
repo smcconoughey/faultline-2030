@@ -857,7 +857,7 @@ fn top_units(ui: &mut egui::Ui, r: Rect, m: &Match, art: &mut Art, rs: &Res) {
         let nr = txt(name, font(W::Bold, 13.0), theme::TX).paint(&p, pos2(tx, row.top() + 4.0), Align2::LEFT_TOP);
         let mut nx = nr.right() + 6.0;
         if unit.is_some() {
-            nx = txt(&format!("“{}”", career::callsign(u.id)), font(W::Regular, 12.5), theme::DIM).paint(&p, pos2(nx, row.top() + 4.5), Align2::LEFT_TOP).right() + 8.0;
+            nx = txt(&format!("“{}”", crate::callsigns::callsign(u.id, &u.def)), font(W::Regular, 12.5), theme::DIM).paint(&p, pos2(nx, row.top() + 4.5), Align2::LEFT_TOP).right() + 8.0;
         }
         if i == 0 {
             let tg = Rect::from_min_size(pos2(nx, row.top() + 6.0), Vec2::new(30.0, 13.0));

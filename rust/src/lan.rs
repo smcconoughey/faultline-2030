@@ -156,6 +156,63 @@ pub enum LanEvent {
     ObserverLeft {
         name: String,
     },
+    /// Someone wrote a line that is for us too (our own come back as well).
+    Chat {
+        /// Their seat; observers have none.
+        from: Option<usize>,
+        name: String,
+        /// Only their side reads it.
+        allies: bool,
+        text: String,
+    },
+    /// Someone on our side (or we) marked a place on the map.
+    MapPing {
+        player: usize,
+        x: i32,
+        z: i32,
+    },
+}
+
+/// Longest chat line, in characters.
+pub const CHAT_CHARS: usize = 200;
+/// Chat lines and map pings one person may send at once, and per second
+/// after that. The host allows a little more, as a line's delays can bunch up
+/// what was sent apart.
+const TALK_BURST: f64 = 6.0;
+const TALK_RATE: f64 = 1.0;
+const HOST_TALK_BURST: f64 = 10.0;
+
+/// How much more someone may say right now.
+#[derive(Clone, Copy, Debug)]
+struct Talk {
+    left: f64,
+    burst: f64,
+    at: Instant,
+}
+impl Talk {
+    fn new(burst: f64) -> Self {
+        Self { left: burst, burst, at: Instant::now() }
+    }
+    fn spend(&mut self) -> bool {
+        let now = Instant::now();
+        self.left = (self.left + now.duration_since(self.at).as_secs_f64() * TALK_RATE).min(self.burst);
+        self.at = now;
+        let ok = self.left >= 1.0;
+        if ok {
+            self.left -= 1.0;
+        }
+        ok
+    }
+}
+const TOO_FAST: &str = "Too many messages at once. Wait a moment.";
+
+/// A chat line fit to show: one line, no control or direction characters.
+/// Nothing when there is nothing left of it.
+fn clean_chat(text: &str) -> Option<String> {
+    let hidden = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let text: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
+    let text: String = text.trim().chars().take(CHAT_CHARS).collect();
+    (!text.is_empty()).then_some(text)
 }
 
 /// One seat of a LAN match, as the host sets it up. Guests change their own
@@ -506,6 +563,8 @@ struct Peer {
     watching: bool,
     /// Takes the state compressed (guests of an older build do not).
     packed: bool,
+    /// Chat lines and map pings left to send.
+    talk: Talk,
     /// An observer's last state recovery (they get at most one per
     /// [`RESYNC_COOLDOWN`]; the match does not pause for them).
     last_resync: Option<Instant>,
@@ -682,6 +741,8 @@ pub struct LanHost {
     host_name: String,
     /// Bumped each time the game is set up again before the start.
     pub setup_generation: u64,
+    /// What the host may still say (see [`Talk`]).
+    talk: Talk,
     /// This game's room on the match service (guests on the internet join
     /// with it and the join code).
     room: String,
@@ -819,6 +880,7 @@ impl LanHost {
             old_setups: VecDeque::new(),
             host_name: "Host".into(),
             setup_generation: 0,
+            talk: Talk::new(TALK_BURST),
             room: make_room(),
             listed: true,
             public_address: None,
@@ -1785,6 +1847,7 @@ impl LanHost {
                 refilled: now,
                 watching: false,
                 packed: false,
+                talk: Talk::new(HOST_TALK_BURST),
                 last_resync: None,
             });
         }
@@ -1818,6 +1881,18 @@ impl LanHost {
             }
             Some("command") => self.handle_command(index, player, &value),
             Some("pick") => self.handle_pick(index, player, &value),
+            Some("chat") => {
+                if self.peers[index].talk.spend() {
+                    let name = self.peers[index].name.clone();
+                    self.relay_chat(Some(player), &name, value["allies"] == true, value["text"].as_str().unwrap_or(""));
+                }
+            }
+            Some("map-ping") => {
+                let at = |k: &str| value[k].as_i64().and_then(|n| i32::try_from(n).ok());
+                if let (Some(x), Some(z), true) = (at("x"), at("z"), self.peers[index].talk.spend()) {
+                    self.relay_ping(player, x, z);
+                }
+            }
             Some("lobby-ready") => {
                 if !self.started {
                     let ready = value["ready"].as_bool().unwrap_or(false);
@@ -2132,8 +2207,77 @@ impl LanHost {
                 let name = self.peers[index].name.clone();
                 self.record_event(LanEvent::ObserverLeft { name });
             }
+            Some("chat") => {
+                if self.peers[index].talk.spend() {
+                    let name = self.peers[index].name.clone();
+                    self.relay_chat(None, &name, false, value["text"].as_str().unwrap_or(""));
+                }
+            }
             // Orders, picks and ready checks are not theirs to send.
             _ => {}
+        }
+    }
+
+    /// Write to everyone, or only to your own side.
+    pub fn chat(&mut self, text: &str, allies: bool) -> Result<(), String> {
+        if clean_chat(text).is_none() {
+            return Ok(());
+        }
+        if !self.talk.spend() {
+            return Err(TOO_FAST.into());
+        }
+        let name = self.host_name.clone();
+        self.relay_chat(Some(0), &name, allies, text);
+        Ok(())
+    }
+    /// Mark a place on the map for your side.
+    pub fn map_ping(&mut self, x: i32, z: i32) -> Result<(), String> {
+        if !self.talk.spend() {
+            return Err(TOO_FAST.into());
+        }
+        self.relay_ping(0, x, z);
+        Ok(())
+    }
+
+    fn same_side(&self, a: usize, b: usize) -> bool {
+        let team = |i: usize| self.game.players.get(i).map(|p| p.team);
+        a == b || team(a).is_some() && team(a) == team(b)
+    }
+
+    /// Hand a chat line to those it is for, and only to them. Observers see
+    /// the whole map, so once the match is on only observers read them.
+    fn relay_chat(&mut self, from: Option<usize>, name: &str, allies: bool, text: &str) {
+        let Some(text) = clean_chat(text) else { return };
+        let hears = |host: &Self, seat: Option<usize>| match (from, seat) {
+            (Some(a), Some(b)) => !allies || host.same_side(a, b),
+            (Some(_), None) => !allies,
+            (None, Some(_)) => !host.started,
+            (None, None) => true,
+        };
+        let line = json!({"type":"chat","from":from,"name":name,"allies":allies,"text":text});
+        for i in 0..self.peers.len() {
+            if self.peers[i].joined() && !self.peers[i].closing && hears(self, self.peers[i].player) {
+                self.queue(i, line.clone());
+            }
+        }
+        if hears(self, Some(0)) {
+            self.record_event(LanEvent::Chat { from, name: name.to_owned(), allies, text });
+        }
+    }
+
+    /// Show a place to `player`'s side.
+    fn relay_ping(&mut self, player: usize, x: i32, z: i32) {
+        let half = self.game.half_extent_milli;
+        if !self.started || x < -half || x > half || z < -half || z > half {
+            return;
+        }
+        for i in 0..self.peers.len() {
+            if !self.peers[i].closing && self.peers[i].player.is_some_and(|p| self.same_side(player, p)) {
+                self.queue(i, json!({"type":"map-ping","player":player,"x":x,"z":z}));
+            }
+        }
+        if self.same_side(player, 0) {
+            self.record_event(LanEvent::MapPing { player, x, z });
         }
     }
 
@@ -2582,6 +2726,7 @@ pub struct LanClient {
     /// The match as played so far, for a replay.
     recorder: Option<Recorder>,
     pace: Pace,
+    talk: Talk,
     /// Goes up whenever the host sends the game anew.
     pub setup_generation: u64,
 }
@@ -3038,6 +3183,7 @@ impl LanClient {
             events: VecDeque::new(),
             recorder: None,
             pace: Pace::default(),
+            talk: Talk::new(TALK_BURST),
             setup_generation: 0,
         })
     }
@@ -3110,6 +3256,30 @@ impl LanClient {
         }
         self.enqueue(json!({"type":"pick-color","color":color}));
         Ok(())
+    }
+    /// Write to everyone, or only to our own side (an observer: to everyone
+    /// in the lobby, to the other observers once the match is on). The line
+    /// comes back as a [`LanEvent::Chat`] once the host has passed it on.
+    pub fn chat(&mut self, text: &str, allies: bool) -> Result<(), String> {
+        let Some(text) = clean_chat(text) else { return Ok(()) };
+        self.may_talk()?;
+        self.enqueue(json!({"type":"chat","allies":allies && !self.observer,"text":text}));
+        Ok(())
+    }
+    /// Mark a place on the map for our side.
+    pub fn map_ping(&mut self, x: i32, z: i32) -> Result<(), String> {
+        if self.observer {
+            return Err("Observers can't mark the map.".into());
+        }
+        self.may_talk()?;
+        self.enqueue(json!({"type":"map-ping","x":x,"z":z}));
+        Ok(())
+    }
+    fn may_talk(&mut self) -> Result<(), String> {
+        if self.disconnected || self.link.is_none() {
+            return Err("Not connected to the host.".into());
+        }
+        if self.talk.spend() { Ok(()) } else { Err(TOO_FAST.into()) }
     }
     /// The difficulty of the computer player in this seat, if it has one.
     pub fn ai_level(&self, seat: usize) -> Option<u8> {
@@ -3493,6 +3663,20 @@ impl LanClient {
                     player: p,
                     resumable: v["resume-seconds"].as_u64().unwrap_or(0) > 0,
                 });
+            }
+            Some("chat") => {
+                if let Some(text) = clean_chat(v["text"].as_str().unwrap_or("")) {
+                    let from = v["from"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|p| *p < self.game.players.len());
+                    let name = clean_name(v["name"].as_str().unwrap_or(""));
+                    self.record_event(LanEvent::Chat { from, name, allies: v["allies"] == true, text });
+                }
+            }
+            Some("map-ping") => {
+                let at = |k: &str| v[k].as_i64().and_then(|n| i32::try_from(n).ok());
+                let player = v["player"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|p| *p < self.game.players.len());
+                if let (Some(player), Some(x), Some(z)) = (player, at("x"), at("z")) {
+                    self.record_event(LanEvent::MapPing { player, x, z });
+                }
             }
             Some("roster") => {
                 self.connected_players = v["roster"]

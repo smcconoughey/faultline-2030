@@ -24,7 +24,7 @@ pub use data::{CatalogCounts, GameCatalog, MapLayout, MapPoint};
 pub use lan::{
     LanAdvertisement, LanClient, LanEvent, LanHost, LanScanner, MatchRules, SeatSetup, StartKind, MAX_COLORS, NO_TEAM, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT, DIRECTORY_PAD,
     SEAT_RESERVATION, TAKEOVER_LEVEL,
-    LAN_PROTOCOL,
+    CHAT_CHARS, LAN_PROTOCOL,
 };
 pub use network::{CommandFrame, Lockstep};
 pub use pool::{PoolMap, MAP_POOL_1V1};

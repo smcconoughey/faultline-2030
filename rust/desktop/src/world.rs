@@ -3160,6 +3160,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     m.pings.retain(|p| now.duration_since(p.at).as_secs_f32() < 6.0);
     for p in &m.pings {
         let t = now.duration_since(p.at).as_secs_f32();
+        if let Some(by) = &p.by {
+            let spot = Vec3::new(p.x, ground(g, p.x, p.z), p.z);
+            for k in [t.fract(), (t + 0.5).fract()] {
+                ring(&painter, (spot.x, spot.y, spot.z), 1.0 + 6.0 * k, theme::alpha(p.color, (1.0 - k) * (6.0 - t).min(1.0)), 3.0);
+            }
+            // Which way it lies on the screen, as the camera is turned.
+            let ((sn, cs), (dx, dz)) = (m.cam.yaw.sin_cos(), (p.x - m.cam.x, p.z - m.cam.z));
+            let off = Vec2::new(dx * cs - dz * sn, dx * sn + dz * cs);
+            crate::chat::pin(&painter, rect, camera.project(spot + Vec3::Y * 0.3), off, p.color, by, (6.0 - t).min(1.0));
+            continue;
+        }
         if t < 0.45 {
             let k = t / 0.45;
             let c = theme::alpha(p.color, 1.0 - k);
@@ -3666,7 +3677,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     if resp.clicked_by(egui::PointerButton::Primary) {
         let p = resp.interact_pointer_pos().unwrap_or_default();
-        if let Some(mode) = m.mode.clone() {
+        if ui.input(|i| i.modifiers.alt) && crate::chat::can_ping(m) {
+            if let Some(at) = camera.pick(p, |x, z| ground(g, x, z)) {
+                crate::chat::ping(m, at);
+            }
+        } else if let Some(mode) = m.mode.clone() {
             // Build where the ghost stands: a yard may have slid onto the shore.
             let at = if matches!(mode, Mode::Place { .. }) { place_at(m).or(m.world.ground) } else { m.world.ground };
             if let Some((x, z)) = at {
