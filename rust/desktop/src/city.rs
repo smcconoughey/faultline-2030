@@ -1,7 +1,7 @@
-//! San Francisco by night, still awake: the light on Alcatraz turning out
-//! over the bay, a few cars still about in the streets, a cable car and a
-//! ferry. Decoration only, like `life.rs`: nothing here reads into or changes
-//! the match, and it goes by no more than the viewer can see.
+//! People still about: cars, vans and tractors on every map's roads, and San
+//! Francisco by night, with the light on Alcatraz turning out over the bay, a
+//! cable car and a ferry. Decoration only, like `life.rs`: nothing here reads
+//! into or changes the match, and it goes by no more than the viewer can see.
 use crate::assets3d::{Models, World};
 use crate::fx::{Fx, Sprite};
 use crate::near::{Glow, Hull, Scene as Night, LAMP};
@@ -40,6 +40,12 @@ const WARY: f32 = 50.0;
 /// What drives about: saloons only, pale or dark, never in the colour of a
 /// side; a pickup could be somebody's.
 const CAR: &str = "env:car_white";
+/// By day and out of town: model, half its length, its pace, and how often one
+/// comes by in town and on the land.
+const KINDS: [(&str, f32, f32, f32, f32); 6] = [(CAR, 2.1, 1.0, 5.0, 2.0), ("env:pickup_plain", 2.3, 0.95, 1.5, 3.0), ("env:van", 2.45, 0.92, 3.0, 1.5), ("env:lorry", 3.3, 0.78, 1.5, 2.0), ("env:bus", 3.7, 0.76, 1.0, 0.2), ("env:tractor", 2.9, 0.42, 0.0, 2.5)];
+/// Shots nearer than this stop a car outside the city; farther off its driver
+/// puts his foot down.
+const NEAR_MISS: f32 = 20.0;
 const PAINTS: [[f32; 3]; 5] = [[0.95, 0.95, 0.93], [0.42, 0.43, 0.44], [0.16, 0.165, 0.175], [0.62, 0.58, 0.5], [0.26, 0.255, 0.24]];
 
 /// What the viewer knows of the match this frame.
@@ -47,6 +53,8 @@ pub struct Scene<'a> {
     pub w: &'a World,
     pub dt: f32,
     pub time: f32,
+    /// How far people have their lights on.
+    pub lit: f32,
     /// Shots seen lately: x, z and when.
     pub shots: &'a [(f32, f32, f32)],
     /// Everybody in sight on the ground, and every ship: where, and how wide.
@@ -90,13 +98,21 @@ struct Street {
 struct Net {
     nodes: Vec<Vec2>,
     streets: Vec<Street>,
+    /// Country roads end somewhere: there they turn round and go back.
+    turns: bool,
     /// What closed streets when they were last looked over.
-    known: (usize, usize),
+    known: (usize, usize, usize),
+    /// Where they cross bridges: which street, a place on the deck and its height.
+    decks: Vec<(usize, Vec2, f32)>,
 }
 
 struct Car {
     id: u64,
     paint: usize,
+    kind: usize,
+    /// Seconds a fright still lasts, and until a driver who ran comes back.
+    fear: f32,
+    back: f32,
     /// Its way ahead in even steps, and how far along it is.
     way: VecDeque<Vec2>,
     at: f32,
@@ -203,6 +219,8 @@ pub fn in_lane(x: f32, z: f32) -> bool {
 #[derive(Default)]
 pub struct City {
     map: String,
+    /// San Francisco itself, not some road on the land.
+    town: bool,
     /// The lantern on Alcatraz, and the building it stands on.
     lantern: Option<(Vec3, usize)>,
     net: Net,
@@ -252,8 +270,9 @@ fn walled(w: &World, p: Vec2, by: f32) -> bool {
 
 impl Net {
     fn new(id: &str, w: &World) -> Self {
-        let roads: Vec<(Vec<Vec2>, f32)> = crate::land::joined(id, w).into_iter().filter(|r| (0.5..1.5).contains(&r.kind)).map(|r| (r.pts.iter().map(|p| Vec2::from(*p)).collect(), r.half)).collect();
-        let mut net = Net::default();
+        let town = id == "sanfrancisco";
+        let roads: Vec<(Vec<Vec2>, f32)> = crate::land::joined(id, w).into_iter().filter(|r| if town { (0.5..1.5).contains(&r.kind) } else { r.kind < 1.5 && r.half > 1.9 }).map(|r| (r.pts.iter().map(|p| Vec2::from(*p)).collect(), r.half)).collect();
+        let mut net = Net { turns: !town, ..Net::default() };
         // Where streets meet: crossings, and ends that run into another one.
         let mut meets: Vec<Vec<(f32, usize)>> = vec![Vec::new(); roads.len()];
         let boxes: Vec<(Vec2, Vec2)> = roads.iter().map(|r| r.0.iter().fold((Vec2::MAX, Vec2::MIN), |b, p| (b.0.min(*p), b.1.max(*p)))).collect();
@@ -285,6 +304,26 @@ impl Net {
             on.sort_by(|a, b| a.0.total_cmp(&b.0));
             on.dedup_by_key(|m| m.1);
             let line = even(&pts, 1.0);
+            if !town && line.len() > 24 {
+                let n = line.len() - 1;
+                let mut node = |p: Vec2| {
+                    net.nodes.push(p);
+                    net.nodes.len() - 1
+                };
+                let ring = line[0].distance(line[n]) < 3.0;
+                if on.first().is_none_or(|m| m.0 > 12.0) {
+                    let k = node(line[0]);
+                    on.insert(0, (0.0, k));
+                    if ring {
+                        on.push((n as f32 * 0.5, node(line[n / 2])));
+                        on.push((n as f32, k));
+                        on.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    }
+                }
+                if !ring && on.last().is_none_or(|m| m.0 < n as f32 - 12.0) {
+                    on.push((n as f32, node(line[n])));
+                }
+            }
             for m in on.windows(2) {
                 let (a, b) = (m[0].0.round() as usize, (m[1].0.round() as usize).min(line.len()));
                 if b < a + 16 || m[0].1 == m[1].1 {
@@ -293,6 +332,9 @@ impl Net {
                 let part = line[a..b].to_vec();
                 // On firm ground in the city, clear of the bridges, the sites and the bases.
                 let fit = |p: &Vec2| {
+                    if !town && w.decks.iter().any(|d| d.at(p.x, p.y).is_some()) {
+                        return true;
+                    }
                     let y = w.height(p.x, p.y);
                     y > 1.0
                         && p.abs().max_element() < w.half - 8.0
@@ -308,10 +350,28 @@ impl Net {
                     let side = right((part[(i + 1).min(part.len() - 1)] - part[i.saturating_sub(1)]).normalize_or_zero()) * half * 0.47;
                     !walled(w, part[i] + side, 1.2) && !walled(w, part[i] - side, 1.2)
                 };
-                if !rails && part.iter().all(fit) && (0..part.len()).step_by(2).all(clear) {
-                    net.streets.push(Street { ends: [m[0].1, m[1].1], pts: part, half, open: true });
+                if town {
+                    if !rails && part.iter().all(fit) && (0..part.len()).step_by(2).all(clear) {
+                        net.streets.push(Street { ends: [m[0].1, m[1].1], pts: part, half, open: true });
+                    }
+                    continue;
+                }
+                // As far as it goes: up to a bridge, a site or a base, and on from there.
+                let good: Vec<bool> = (0..part.len()).map(|i| fit(&part[i]) && (i % 2 == 1 || clear(i))).collect();
+                let mut i = 0;
+                while i < good.len() {
+                    let n = good[i..].iter().take_while(|g| **g).count();
+                    if n >= 28 {
+                        let mut end = |at: usize, whole: bool, k: usize| if whole { k } else { net.nodes.push(part[at]); net.nodes.len() - 1 };
+                        let ends = [end(i, i == 0, m[0].1), end(i + n - 1, i + n == good.len(), m[1].1)];
+                        net.streets.push(Street { ends, pts: part[i..i + n].to_vec(), half, open: true });
+                    }
+                    i += n + 1;
                 }
             }
+        }
+        for (k, s) in net.streets.iter().enumerate().filter(|_| !town) {
+            net.decks.extend(s.pts.iter().step_by(4).filter_map(|p| w.decks.iter().find_map(|d| d.at(p.x, p.y)).map(|y| (k, *p, y))));
         }
         net.prune();
         net
@@ -319,12 +379,17 @@ impl Net {
 
     /// Close what has been built on or dug across, and all that leads nowhere since.
     fn look_over(&mut self, c: &Scene) {
-        if self.known == (c.built.len(), c.dug.len()) {
+        let down = |d: &&(usize, Vec2, f32)| (c.ground)(d.1.x, d.1.y) < d.2 - 0.8;
+        let fallen = self.decks.iter().filter(down).count();
+        if self.known == (c.built.len(), c.dug.len(), fallen) {
             return;
         }
-        self.known = (c.built.len(), c.dug.len());
-        for s in self.streets.iter_mut().filter(|s| s.open) {
-            s.open = !s.pts.iter().step_by(2).any(|p| c.built.iter().any(|b| b.distance_squared(*p) < BASE * BASE) || c.dug.iter().any(|b| b.distance(*p) < s.half + 2.0));
+        self.known = (c.built.len(), c.dug.len(), fallen);
+        let shut: Vec<usize> = self.decks.iter().filter(down).map(|d| d.0).collect();
+        // Out in the country a mended bridge opens the road again.
+        let again = self.turns;
+        for (k, s) in self.streets.iter_mut().enumerate().filter(|(_, s)| s.open || again) {
+            s.open = !shut.contains(&k) && !s.pts.iter().step_by(2).any(|p| c.built.iter().any(|b| b.distance_squared(*p) < BASE * BASE) || c.dug.iter().any(|b| b.distance(*p) < s.half + 2.0));
         }
         self.prune();
     }
@@ -349,6 +414,9 @@ impl Net {
     }
 
     fn prune(&mut self) {
+        if self.turns {
+            return;
+        }
         while let Some(k) = (0..self.streets.len()).find(|&k| self.streets[k].open && [false, true].iter().any(|&a| self.exits(k, a).next().is_none())) {
             self.streets[k].open = false;
         }
@@ -409,10 +477,11 @@ impl Car {
         let d0 = (end - self.way[self.way.len() - 3]).normalize_or(Vec2::Y);
         self.turns += 1;
         let best = net.exits(self.street, self.along).map(|(k, along, straight)| (straight * 0.7 + hash(seed * 977 + self.turns, k as u32) * 1.3, k, along)).max_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, k, along)) = best else { return false };
+        let round = best.is_none();
+        let Some((_, k, along)) = best.or((net.turns && net.streets[self.street].open).then_some((0.0, self.street, !self.along))) else { return false };
         let lane = net.lane(k, along);
         let (p1, d1) = (lane[0], (lane[1] - lane[0]).normalize_or(d0));
-        let h = end.distance(p1) * 0.42;
+        let h = if round { 5.0 } else { end.distance(p1) * 0.42 };
         let from = self.length();
         let bend: Vec<Vec2> = (0..=24)
             .map(|i| {
@@ -431,22 +500,24 @@ impl Car {
 impl City {
     fn settle(&mut self, id: &str, w: &World) {
         *self = City { map: id.to_owned(), ..City::default() };
-        if id != "sanfrancisco" {
-            return;
-        }
-        // The tower stands at this corner of the cellhouse model.
-        self.lantern = w.civ.iter().position(|c| c.model.contains(":cellhouse:")).map(|i| {
-            let c = &w.civ[i];
-            let (s, k) = c.rot.sin_cos();
-            (Vec3::new(c.x + 10.2 * k - 0.6 * s, c.y + 12.6, c.z + 10.2 * s + 0.6 * k), i)
-        });
+        self.town = id == "sanfrancisco";
         self.net = Net::new(id, w);
-        self.tram = Some(Shuttle::new(&RAILS, 0.3));
-        self.ferry = Some(Shuttle::new(&LANE, 0.0));
-        // Spread over the whole city, each in its lane somewhere along a street.
+        if self.town {
+            // The tower stands at this corner of the cellhouse model.
+            self.lantern = w.civ.iter().position(|c| c.model.contains(":cellhouse:")).map(|i| {
+                let c = &w.civ[i];
+                let (s, k) = c.rot.sin_cos();
+                (Vec3::new(c.x + 10.2 * k - 0.6 * s, c.y + 12.6, c.z + 10.2 * s + 0.6 * k), i)
+            });
+            self.tram = Some(Shuttle::new(&RAILS, 0.3));
+            self.ferry = Some(Shuttle::new(&LANE, 0.0));
+        }
+        // Spread over the whole map, each in its lane somewhere along a street.
         let salt = (w.civ.len() as u32) % 997;
+        let len: f32 = self.net.streets.iter().map(|s| s.pts.len() as f32).sum();
+        let (most, gap) = if self.town { (CARS, 70.0) } else { (((len / 60.0) as usize).min(24), 26.0) };
         for i in 0..400u32 {
-            if self.cars.len() >= CARS || self.net.streets.is_empty() {
+            if self.cars.len() >= most || self.net.streets.is_empty() {
                 break;
             }
             let street = (hash(i, salt) * self.net.streets.len() as f32) as usize % self.net.streets.len();
@@ -456,8 +527,18 @@ impl City {
                 continue;
             }
             let at = 3.0 + hash(i, salt + 2) * (way.len() as f32 * STEP - 8.0);
-            let car = Car { id: u64::from(i), paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), way: way.into(), at, speed: SPEED * 0.8, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0 };
-            if self.cars.iter().all(|c| c.middle().distance(car.middle()) > 70.0) {
+            let mid = way[(at / STEP) as usize % way.len()];
+            let kind = if self.town {
+                0
+            } else {
+                // Tractors stay out of town, buses in it.
+                let houses = w.civ.iter().filter(|c| mid.distance(Vec2::new(c.x, c.z)) < 45.0).count();
+                let much = |k: &(&str, f32, f32, f32, f32)| if houses > 5 { k.3 } else { k.4 };
+                let mut left = hash(i, salt + 4) * KINDS.iter().map(much).sum::<f32>();
+                KINDS.iter().position(|k| { left -= much(k); left < 0.0 }).unwrap_or(0)
+            };
+            let car = Car { id: u64::from(i), paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), kind, fear: 0.0, back: 0.0, way: way.into(), at, speed: SPEED * 0.8 * KINDS[kind].2, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0 };
+            if self.cars.iter().all(|c| c.middle().distance(car.middle()) > gap) {
                 self.cars.push(car);
             }
         }
@@ -476,8 +557,19 @@ impl City {
         self.shuttles(c, dt, &bangs);
         for i in 0..self.cars.len() {
             let (mid, dir) = (self.cars[i].middle(), self.cars[i].way());
-            if bangs.iter().any(|b| b.distance(mid) < FRIGHT) {
+            let near = bangs.iter().map(|b| b.distance(mid)).fold(f32::MAX, f32::min);
+            if near < if self.town { FRIGHT } else { NEAR_MISS } {
                 self.cars[i].left = true;
+            }
+            if !self.town {
+                let car = &mut self.cars[i];
+                car.fear = if near < FRIGHT { 7.0 } else { (car.fear - dt).max(0.0) };
+                // Whoever ran comes back once it has been quiet for a while, if
+                // there is a car left to come back to.
+                car.back = if !car.left || car.fear > 0.0 { 25.0 + 40.0 * hash(i as u32, 6) } else { car.back - dt };
+                if car.left && car.back <= 0.0 && car.flat == 0.0 && car.off.length() < 0.3 {
+                    (car.left, car.held, car.lamps) = (false, 0.0, 1.0);
+                }
             }
             if !self.cars[i].left {
                 self.look_ahead(i, c, dt);
@@ -510,7 +602,7 @@ impl City {
                 }
             }
             let mid = car.middle();
-            car.gone |= c.built.iter().any(|b| b.distance(mid) < 4.5);
+            car.gone |= c.built.iter().any(|b| b.distance(mid) < 4.5) || !self.town && (c.ground)(mid.x, mid.y) < 0.1;
         }
         self.cars.retain(|c| !c.gone);
     }
@@ -561,7 +653,8 @@ impl City {
             }
         }
         let car = &self.cars[i];
-        let mut room = car.length() - car.at - 2.2;
+        let nose = KINDS[car.kind].1;
+        let mut room = car.length() - car.at - nose - 0.1;
         if room < 0.5 {
             // The road is closed ahead.
             self.cars[i].left = true;
@@ -574,7 +667,7 @@ impl City {
             if g.3 || mine > g.1 + 2.5 {
                 continue;
             }
-            let ahead = g.0 - mine - 2.1;
+            let ahead = g.0 - mine - nose;
             if ahead < 12.0 {
                 let rails = self.tram.as_ref().is_some_and(|t| t.middle().distance(self.net.nodes[g.2]) < if t.left { 6.5 } else { 13.0 });
                 let busy = rails || self.cars.iter().enumerate().any(|(j, o)| j != i && (!o.left && o.gates.iter().any(|q| q.2 == g.2 && q.3) || o.left && o.middle().distance(self.net.nodes[g.2]) < 7.0));
@@ -583,30 +676,30 @@ impl City {
             break;
         }
         // Whoever stands or drives in the lane ahead.
-        let look = 2.1 + car.speed * car.speed / (2.0 * BRAKE) + 5.0;
+        let look = nose + car.speed * car.speed / (2.0 * BRAKE) + 5.0;
         let mid = car.middle();
         let near: Vec<(Vec2, f32)> = c
             .army
             .iter()
             .map(|a| (a.0, a.1 * WIDE))
-            .chain(self.cars.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, o)| [-1.2, 1.2].map(|k| (o.middle() + o.way() * k, 0.85))))
+            .chain(self.cars.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, o)| [-1.0, 0.0, 1.0].map(|k| (o.middle() + o.way() * k * (KINDS[o.kind].1 - 0.9), 0.85))))
             .chain(self.tram.iter().flat_map(|t| [-3.2, -1.1, 1.1, 3.2].map(|k| (t.middle() + t.lies(2.6) * k, 1.2))))
             .chain(c.dug.iter().map(|p| (*p, 1.4)))
             .chain(c.built.iter().map(|p| (*p, 5.0)))
             .filter(|(p, r)| p.distance(mid) < look + r + 2.0)
             .collect();
-        let mut s = 2.1;
+        let mut s = nose;
         while s < look && !near.is_empty() {
             let p = car.point(mine + s);
             if near.iter().any(|(q, r)| q.distance(p) < r + 0.95) {
-                room = room.min(s - 2.1 - 1.6);
+                room = room.min(s - nose - 1.6);
                 break;
             }
             s += STEP;
         }
         // Slower into a bend.
         let bend = car.way().angle_to((car.point(mine + 7.0) - car.point(mine + 5.5)).normalize_or(car.way())).abs();
-        let pace = (SPEED * (0.88 + 0.2 * hash(i as u32, 5)) / (1.0 + 1.1 * bend)).min((2.0 * BRAKE * 0.7 * room.max(0.0)).sqrt());
+        let pace = (SPEED * KINDS[car.kind].2 * (0.88 + 0.2 * hash(i as u32, 5)) * (1.0 + 0.09 * car.fear.min(5.0)) / (1.0 + 1.1 * bend)).min((2.0 * BRAKE * 0.7 * room.max(0.0)).sqrt());
         let car = &mut self.cars[i];
         if let Some(k) = take {
             car.gates[k].3 = true;
@@ -638,17 +731,18 @@ impl City {
             let y = z.cross(x).normalize();
             let x = y.cross(z);
             let at = Vec3::new(mid.x, (front + back) * 0.5, mid.y);
-            out.push(Piece { model: CAR, base: Mat4::from_cols(x.extend(0.0), (y * (1.0 - 0.55 * car.flat)).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: PAINTS[car.paint], moving: (car.speed / 3.0).min(1.0) });
-            fx.contact(at, dir.x.atan2(dir.y), [0.85, -2.1, 2.1], 0.0, 0.5);
-            night.hulls.push(Hull { x: mid.x, z: mid.y, fwd: Vec3::new(dir.x, 0.0, dir.y), wide: 0.85, ends: [-2.1, 2.1], top: 1.4 });
-            if car.lamps > 0.0 {
-                let k = car.lamps;
+            out.push(Piece { model: KINDS[car.kind].0, base: Mat4::from_cols(x.extend(0.0), (y * (1.0 - 0.55 * car.flat)).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: PAINTS[car.paint], moving: (car.speed / 3.0).min(1.0) });
+            let half = KINDS[car.kind].1;
+            fx.contact(at, dir.x.atan2(dir.y), [0.85, -half, half], 0.0, 0.5);
+            night.hulls.push(Hull { x: mid.x, z: mid.y, fwd: Vec3::new(dir.x, 0.0, dir.y), wide: 0.85, ends: [-half, half], top: if half > 2.4 { 2.6 } else { 1.4 } });
+            let k = car.lamps * c.lit;
+            if k > 0.0 {
                 for s in [-0.58, 0.58] {
-                    fx.dot(at + z * 2.2 + y * 0.62 + x * s, [0.95 * k, 0.88 * k, 0.68 * k], 0.34);
-                    fx.dot(at - z * 2.2 + y * 0.68 + x * s, [0.5 * k, 0.03 * k, 0.015 * k], 0.3);
+                    fx.dot(at + z * (half + 0.1) + y * 0.62 + x * s, [0.95 * k, 0.88 * k, 0.68 * k], 0.34);
+                    fx.dot(at - z * (half + 0.1) + y * 0.68 + x * s, [0.5 * k, 0.03 * k, 0.015 * k], 0.3);
                 }
                 // Dipped, and well short of an army lorry's.
-                let nose = at + z * 2.4;
+                let nose = at + z * (half + 0.3);
                 night.glows.push(Glow { key: KEY | 1 << 8 | car.id, p: Vec3::new(nose.x, 0.8, nose.z), way: Vec3::new(dir.x, 0.0, dir.y), hue: LAMP, k: 1.1 * k, r: 10.0 });
             }
         }
@@ -727,12 +821,12 @@ impl City {
 
     /// Something big has come down: the streets round it go dark.
     pub fn struck(&mut self, x: f32, z: f32) {
-        if self.awake() && self.dark.iter().all(|d| (d[0] - x).hypot(d[1] - z) > 6.0) {
+        if self.town && self.dark.iter().all(|d| (d[0] - x).hypot(d[1] - z) > 6.0) {
             self.dark.push([x, z]);
         }
     }
 
-    /// Whether this map has a city with somebody in it.
+    /// Whether there is a road here with somebody on it.
     pub fn awake(&self) -> bool {
         !self.net.streets.is_empty()
     }
@@ -848,7 +942,128 @@ fn stage() -> Mesh {
     m
 }
 
+/// Doors, sills and corners of something square on wheels, nose to +z: a box
+/// with a raked front, dark glass round it at window height.
+fn body(m: &mut Mesh, half: f32, low: f32, top: f32, back: f32, front: f32, col: u32) {
+    m.cube(Vec3::new(0.0, (low + top) * 0.5, (back + front) * 0.5), Vec3::new(half * 2.0, top - low, front - back), 0.0, 0.0, col, 110, 40, 0, PLAIN);
+}
+const GLASS: u32 = 0x1c242a;
+const TRIM: u32 = 0x34373a;
+
+fn axles(m: &mut Mesh, half: f32, r: f32, at: &[f32]) {
+    for z in at {
+        for s in [-1.0f32, 1.0] {
+            crate::props::wheel(m, s * half, *z, r, 0x202022);
+        }
+    }
+}
+fn eyes(m: &mut Mesh, half: f32, front: f32, back: f32, y: f32) {
+    for s in [-1.0f32, 1.0] {
+        m.cube(Vec3::new(s * half, y, front), Vec3::new(0.26, 0.16, 0.05), 0.0, 0.0, 0xe8e4d4, 50, 60, 30, PLAIN);
+        m.cube(Vec3::new(s * half, y + 0.06, back), Vec3::new(0.18, 0.2, 0.05), 0.0, 0.0, 0xa02c20, 70, 20, 20, PLAIN);
+    }
+}
+
+fn van() -> Mesh {
+    let mut m = Mesh::default();
+    body(&mut m, 0.92, 0.36, 2.05, -2.4, 1.15, 0xe2e0d8);
+    body(&mut m, 0.9, 0.36, 1.08, 1.15, 2.4, 0xdcdad2);
+    // The windscreen slopes from the roof to the short bonnet.
+    let p = Vec3::new;
+    m.quad(p(-0.84, 1.08, 1.95), p(0.84, 1.08, 1.95), p(0.8, 2.03, 1.15), p(-0.8, 2.03, 1.15), GLASS, 35, 40, 0, PLAIN);
+    for s in [-1.0f32, 1.0] {
+        m.cube(p(s * 0.925, 1.55, 0.72), p(0.02, 0.52, 0.75), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
+        m.cube(p(s * 0.93, 0.72, -0.6), p(0.02, 0.05, 3.2), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
+        m.cube(p(s * 1.04, 1.32, 1.3), p(0.16, 0.24, 0.1), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
+    }
+    m.cube(p(0.0, 1.5, -2.41), p(1.4, 0.55, 0.03), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
+    m.cube(p(0.0, 0.42, 2.42), p(1.7, 0.2, 0.1), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
+    // Ladder and roof bars.
+    for z in [-1.8f32, -0.6, 0.6] {
+        m.cube(p(0.0, 2.12, z), p(1.7, 0.05, 0.07), 0.0, 0.0, TRIM, 160, 90, 0, STEEL);
+    }
+    for x in [0.25f32, 0.6] {
+        m.cube(p(x, 2.18, -0.6), p(0.06, 0.06, 3.0), 0.0, 0.0, 0xb0b2b0, 140, 120, 0, STEEL);
+    }
+    eyes(&mut m, 0.66, 2.41, -2.41, 0.76);
+    axles(&mut m, 0.8, 0.36, &[-1.5, 1.5]);
+    m
+}
+
+fn lorry() -> Mesh {
+    let mut m = Mesh::default();
+    let p = Vec3::new;
+    m.cube(p(0.0, 0.72, -0.4), p(0.9, 0.2, 5.6), 0.0, 0.0, 0x2a2c2e, 170, 80, 0, STEEL);
+    body(&mut m, 1.02, 0.55, 2.35, 1.75, 3.25, 0xdedcd4);
+    m.cube(p(0.0, 1.82, 3.26), p(1.8, 0.72, 0.04), 0.0, 0.0, GLASS, 35, 40, 0, PLAIN);
+    m.cube(p(0.0, 1.05, 3.27), p(1.5, 0.45, 0.04), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
+    for s in [-1.0f32, 1.0] {
+        m.cube(p(s * 1.03, 1.75, 2.62), p(0.02, 0.6, 0.85), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
+        m.cube(p(s * 1.18, 1.8, 3.2), p(0.2, 0.42, 0.1), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
+        // Drop sides under a tarpaulin.
+        m.cube(p(s * 1.08, 1.18, -0.9), p(0.07, 0.6, 4.6), 0.0, 0.0, 0x7d6a4e, 220, 0, 0, WOOD);
+    }
+    m.cube(p(0.0, 0.92, -0.9), p(2.1, 0.1, 4.6), 0.0, 0.0, 0x6d573f, 230, 0, 0, WOOD);
+    m.cube(p(0.0, 2.0, -0.9), p(2.02, 1.15, 4.5), 0.0, 0.0, 0xa39c82, 240, 0, 0, 11);
+    for z in [-2.9f32, -1.9, -0.9, 0.1, 1.1] {
+        m.cube(p(0.0, 2.02, z), p(2.08, 1.2, 0.06), 0.0, 0.0, 0x8c866e, 240, 0, 0, 11);
+    }
+    eyes(&mut m, 0.8, 3.28, -3.2, 0.78);
+    axles(&mut m, 0.86, 0.44, &[-2.3, -1.35, 2.45]);
+    m
+}
+
+fn bus() -> Mesh {
+    let mut m = Mesh::default();
+    let p = Vec3::new;
+    body(&mut m, 1.05, 0.4, 2.7, -3.65, 3.65, 0xdcd9ce);
+    m.cube(p(0.0, 0.72, 0.0), p(2.13, 0.3, 7.32), 0.0, 0.0, 0x9a9890, 130, 40, 0, PLAIN);
+    for s in [-1.0f32, 1.0] {
+        for i in 0..6 {
+            m.cube(p(s * 1.055, 1.75, -2.85 + i as f32 * 1.12), p(0.02, 0.8, 1.0), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
+        }
+    }
+    m.cube(p(0.0, 1.7, 3.66), p(1.9, 1.15, 0.04), 0.0, 0.0, GLASS, 35, 40, 0, PLAIN);
+    m.cube(p(0.0, 2.45, 3.67), p(1.3, 0.24, 0.04), 0.0, 0.0, 0xd8a040, 60, 0, 30, PLAIN);
+    m.cube(p(0.0, 1.85, -3.66), p(1.7, 0.7, 0.04), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
+    m.cube(p(0.0, 2.82, -1.4), p(1.3, 0.22, 1.7), 0.0, 0.0, 0xb8b6ae, 170, 40, 0, PLAIN);
+    eyes(&mut m, 0.82, 3.67, -3.67, 0.72);
+    axles(&mut m, 0.92, 0.46, &[-2.2, 2.4]);
+    m
+}
+
+/// A tractor with a trailer of straw behind it.
+fn tractor() -> Mesh {
+    let mut m = Mesh::default();
+    let p = Vec3::new;
+    m.cube(p(0.0, 0.98, 2.0), p(0.72, 0.58, 1.5), 0.0, 0.0, 0xd8d4c8, 130, 30, 0, PLAIN);
+    m.cube(p(0.0, 0.92, 2.78), p(0.66, 0.5, 0.06), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
+    m.cube(p(0.0, 1.62, 0.85), p(1.1, 0.95, 1.0), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
+    m.cube(p(0.0, 2.14, 0.85), p(1.25, 0.1, 1.2), 0.0, 0.0, 0xd8d4c8, 130, 30, 0, PLAIN);
+    m.cyl(0.3, 1.9, 1.2, 1.95, 0.05, 0.05, 6, 0x2c2a28, 160, 100, STEEL);
+    axles(&mut m, 0.66, 0.34, &[2.3]);
+    for s in [-1.0f32, 1.0] {
+        let mut w = Mesh::default();
+        w.cyl(0.0, 0.0, -0.17, 0.17, 0.7, 0.7, 14, 0x222222, 235, 0, PLAIN);
+        w.cyl(0.0, 0.0, -0.2, 0.2, 0.34, 0.34, 10, 0xc0a24a, 170, 30, PLAIN);
+        m.put(w, glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), p(s * 0.78, 0.7, 0.65));
+        m.cube(p(s * 0.72, 1.42, 0.65), p(0.4, 0.06, 1.0), 0.0, 0.0, 0xd8d4c8, 130, 30, 0, PLAIN);
+    }
+    m.cube(p(0.0, 0.62, -0.15), p(0.1, 0.1, 0.9), 0.0, 0.0, TRIM, 160, 90, 0, STEEL);
+    m.cube(p(0.0, 0.85, -1.7), p(1.8, 0.14, 2.5), 0.0, 0.0, 0x7d6a4e, 230, 0, 0, WOOD);
+    for (x, y, z) in [(-0.45f32, 1.25f32, -1.1f32), (0.45, 1.25, -1.1), (-0.45, 1.25, -2.2), (0.45, 1.25, -2.2), (0.0, 1.92, -1.65)] {
+        m.cube(p(x, y, z), p(0.86, 0.68, 1.04), 0.0, 0.0, if x > 0.0 { 0xc8ab70 } else { 0xb99a60 }, 245, 0, 0, PLAIN);
+    }
+    axles(&mut m, 0.84, 0.34, &[-1.9]);
+    m
+}
+
 pub fn add_models(out: &mut Models) {
+    crate::props::car(0xd8d6cc, true).into_model(out, "env:pickup_plain");
+    van().into_model(out, "env:van");
+    lorry().into_model(out, "env:lorry");
+    bus().into_model(out, "env:bus");
+    tractor().into_model(out, "env:tractor");
     cablecar(true).into_model(out, "env:cablecar");
     cablecar(false).into_model(out, "env:cablecar_dark");
     ferry(true).into_model(out, "env:ferry");

@@ -700,7 +700,7 @@ fn crates_and_barrels() -> Mesh {
 
 /// A car or pickup, nose to +z: the body as stations along its length (z, top
 /// height, half width at the shoulder), glass over the cabin.
-fn car(col: u32, bed: bool) -> Mesh {
+pub fn car(col: u32, bed: bool) -> Mesh {
     let mut m = Mesh::default();
     let k = |f: f32| [16, 8, 0].iter().fold(0, |c, s| c | (((col >> s & 255) as f32 * f).min(255.0) as u32) << s);
     let (glass, tyre) = (0x1c242a, 0x202022);
@@ -743,7 +743,7 @@ fn car(col: u32, bed: bool) -> Mesh {
     m
 }
 
-fn wheel(m: &mut Mesh, x: f32, z: f32, r: f32, col: u32) {
+pub fn wheel(m: &mut Mesh, x: f32, z: f32, r: f32, col: u32) {
     let at = |a: f32, r: f32, x: f32| Vec3::new(x, 0.34 + a.sin() * r, z + a.cos() * r);
     let (i, o) = (x - x.signum() * 0.1, x + x.signum() * 0.12);
     for k in 0..9 {

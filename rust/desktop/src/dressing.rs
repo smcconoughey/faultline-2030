@@ -637,6 +637,10 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         for p in crate::marks::all(id, w) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
+        let scenes = crate::scenes::places(w, &roads, &|x, z| pit.at(w, x, z), &mut |x, z, r| !fields.iter().any(|f| f.at(x, z).2 > -r) && free(x, z, r));
+        for p in crate::scenes::props(w, &scenes) {
+            put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+        }
         for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }

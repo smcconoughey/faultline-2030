@@ -404,6 +404,9 @@ pub fn models() -> &'static Models {
         crate::homes::add_models(&mut out);
         crate::boulders::add_models(&mut out);
         crate::city::add_models(&mut out);
+        crate::scenes::add_models(&mut out);
+        crate::herds::add_models(&mut out);
+        crate::wear::stacks(&mut out);
         crate::scaffold::add_models(&mut out);
         out.balls();
         crate::rubble::add_models(&mut out);

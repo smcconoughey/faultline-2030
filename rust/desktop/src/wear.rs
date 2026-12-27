@@ -176,6 +176,50 @@ pub fn chimneys(id: &str, meta: &mut Value) {
     meta["smoke"] = serde_json::json!(at);
 }
 
+/// The chimneys of the towns' houses, found by their shape: something narrow
+/// that stands well clear of the roof round it.
+pub fn stacks(out: &mut crate::assets3d::Models) {
+    let ids: Vec<usize> = out.by_id.iter().filter(|m| m.0.starts_with("civ:")).map(|m| *m.1).collect();
+    for mi in ids {
+        let m = &out.list[mi];
+        if !m.meta["smoke"].is_null() || m.top < 3.0 {
+            continue;
+        }
+        let mut pts: Vec<Vec3> = m.parts.iter().flat_map(|p| out.indices[p.first as usize..(p.first + p.count) as usize].iter().map(|i| p.pivot + Vec3::from_array(out.vertices[(p.base + *i as i32) as usize].pos))).filter(|p| p.y > m.top * 0.45).collect();
+        pts.sort_by(|a, b| b.y.total_cmp(&a.y));
+        let mut found: Vec<Vec3> = Vec::new();
+        let mut last = Vec3::MAX;
+        for p in &pts {
+            if found.len() == 2 || p.distance(last) < 0.05 {
+                continue;
+            }
+            last = *p;
+            let flat = |q: &Vec3| (q.x - p.x).hypot(q.z - p.z);
+            if found.iter().any(|f| flat(f) < 1.6) {
+                continue;
+            }
+            let head = pts.iter().filter(|q| flat(q) < 1.1 && (q.y - p.y).abs() < 0.16);
+            let (lo, hi) = head.fold((Vec3::MAX, Vec3::MIN), |b, q| (b.0.min(*q), b.1.max(*q)));
+            let (c, size) = ((lo + hi) * 0.5, hi - lo);
+            let round = pts.iter().filter(|q| (0.85..1.9).contains(&(q.x - c.x).hypot(q.z - c.z))).map(|q| q.y).fold(f32::MIN, f32::max);
+            let shaft = pts.iter().any(|q| (q.x - c.x).hypot(q.z - c.z) < 0.8 && q.y < p.y - 0.6);
+            if (0.35..1.1).contains(&size.x) && (0.35..1.1).contains(&size.z) && shaft && p.y - round > 0.5 {
+                found.push(c.with_y(p.y));
+            }
+        }
+        if !found.is_empty() {
+            if std::env::var_os("FL_COUNT").is_some() {
+                eprintln!("FL_COUNT chimneys {:?} on {:?}", found, out.by_id.iter().find(|b| *b.1 == mi).map(|b| b.0));
+            }
+            let list: Vec<[f32; 3]> = found.iter().map(|f| f.to_array()).collect();
+            if !out.list[mi].meta.is_object() {
+                out.list[mi].meta = serde_json::json!({});
+            }
+            out.list[mi].meta["smoke"] = serde_json::json!(list);
+        }
+    }
+}
+
 /// Soot: round the mouth of a chimney, and at the end of a gun.
 fn smoked(name: &str, meta: &Value, vs: &mut [ModelVertex]) {
     let mouths: Vec<Vec3> = meta["smoke"].as_array().into_iter().flatten().map(crate::world::point).collect();
