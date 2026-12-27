@@ -166,7 +166,9 @@ impl Game {
     fn regiment_of(&self, e: &Entity) -> Option<&'static Value> {
         let cfg = self.edge_is(e.owner, "regiment")?;
         let ours = cfg["tags"].as_array()?.iter().filter_map(Value::as_str).any(|t| tagged(e, &[t]));
-        (ours && e.tac.edge.as_ref().is_none_or(|s| s.n == 0)).then_some(cfg)
+        // The workshop has room for so many at a time.
+        let full = cfg["most"].as_u64().is_some_and(|most| self.edges.armor.back.iter().filter(|l| l.owner == e.owner).count() as u64 >= most);
+        (ours && !full && e.tac.edge.as_ref().is_none_or(|s| s.n == 0)).then_some(cfg)
     }
 
     /// One of Crane's is destroyed.
@@ -234,11 +236,13 @@ impl Game {
             Order::Move { x, z } | Order::AttackMove { x, z } => (x, z),
             _ => (u.x, u.z),
         });
+        let mended = self.edge_is(l.owner, "regiment").and_then(|c| c["hp"].as_f64()).unwrap_or(1.0);
         let e = self.entities.get_mut(&id).expect("just made");
         (e.vet, e.xp, e.kills) = (l.vet.min(3), l.xp, l.kills);
         let (o, n) = (RANKS[0].3, RANKS[usize::from(e.vet)].3);
         e.spec.hp = ((i64::from(e.spec.hp) * n + o / 2) / o) as i32;
-        e.hp = e.spec.hp;
+        // Patched up, not as new.
+        e.hp = (f64::from(e.spec.hp) * mended).round() as i32;
         share(e).n = 1;
         e.order = match to.or(rally) {
             Some((x, z)) => Order::AttackMove { x, z },
