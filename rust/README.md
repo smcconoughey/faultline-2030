@@ -12,7 +12,7 @@ downloads, features and building the game.
 `data/catalog.json` is generated from `src/data.js` and `src/maps.js`. It
 contains the authored definitions for six nations (United States, China,
 Ashfall Front, United Kingdom, Russia, North Korea), eighteen generals, 136 units,
-118 buildings, upgrades, powers, five biomes and all 15 map layouts.
+118 buildings, upgrades, powers, five biomes and every map layout.
 Each faction also carries `force` (the named task force it sends) and
 `answer` (its answer to the game's one sentence, `cat::PITCH` in the desktop),
 shown on the setup screen and in the opening briefing.

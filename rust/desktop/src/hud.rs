@@ -41,6 +41,8 @@ pub struct HudState {
     pub skin: Option<std::sync::Arc<Skin>>,
     pub low: Vec2,
     pub folded: bool,
+    /// The place under the pointer on the minimap, in metres.
+    pub mini_at: Option<(f32, f32)>,
     /// Charges set and not yet gone off, yours and those on what is yours.
     pub charges: Vec<crate::ops::Charge>,
 }
@@ -877,6 +879,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
         tip = quick_row(ui, &p, m, screen, sz, rig).or(tip);
     }
     let tip = bottom_bar(ui, &p, m, art, screen, sz, acc, &buttons, rig).or(tip);
+    crate::chat::draw(ui, m, screen);
     if let Some((anchor, t)) = tip {
         tooltip(&p, &ctx, anchor, &t, screen, sz, acc, rig);
     }
@@ -1648,8 +1651,8 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
     if ui.ctx().memory(|mem| mem.focused().is_some()) || keys::capturing(ui.ctx()) {
         return;
     }
-    let events = ui.input(|i| i.events.clone());
-    for ev in events {
+    let mut events = ui.input(|i| i.events.clone()).into_iter();
+    while let Some(ev) = events.next() {
         let egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers: mods } = ev else {
             continue;
         };
@@ -1693,7 +1696,7 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
         if !matches!(
             hit,
             None | Some(Press::Do(
-                A::PanLeft | A::PanRight | A::PanUp | A::PanDown | A::ZoomIn | A::ZoomOut | A::RotateLeft | A::RotateRight | A::CombatCam | A::LastAlert | A::Fold | A::Perf
+                A::Chat | A::PingMap | A::PanLeft | A::PanRight | A::PanUp | A::PanDown | A::ZoomIn | A::ZoomOut | A::RotateLeft | A::RotateRight | A::CombatCam | A::LastAlert | A::Fold | A::Perf
             ))
         ) {
             m.acted();
@@ -1717,6 +1720,15 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
             None => continue,
         };
         match act {
+            Action::Chat => {
+                if crate::chat::open(m, mods.shift) {
+                    // The rest is for the box.
+                    let typed: String = events.filter_map(|e| if let egui::Event::Text(t) = e { Some(t) } else { None }).collect();
+                    crate::chat::begin(m, &typed);
+                    return;
+                }
+            }
+            Action::PingMap => crate::chat::ping_pointer(ui.ctx(), m),
             Action::Group(d) => {
                 let d = usize::from(d);
                 let twice = m.hud.last_group.is_some_and(|(k, t)| k == d && t.elapsed().as_millis() < 350);
@@ -3608,7 +3620,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             } else {
                 cls += " · ";
             }
-            cls += &format!("{} “{}”", faultline_core::RANKS[usize::from(o.vet.min(3))].0, crate::career::callsign(o.id));
+            cls += &format!("{} “{}”", faultline_core::RANKS[usize::from(o.vet.min(3))].0, crate::callsigns::callsign(o.id, o.catalog_id.as_deref().unwrap_or_default()));
             if o.kills > 0 {
                 cls += &format!(" · {} kill{}", o.kills, if o.kills == 1 { "" } else { "s" });
             }
@@ -4154,7 +4166,12 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             ((pos.y - r.top()) / side * 2.0 - 1.0) * half / 1000.0,
         )
     };
-    if resp.clicked() || resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) {
+    m.hud.mini_at = resp.hover_pos().map(at);
+    if crate::chat::can_ping(m) && ctx.input(|i| i.modifiers.alt) {
+        if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.clicked()) {
+            crate::chat::ping(m, at(pos));
+        }
+    } else if resp.clicked() || resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) {
         if let Some(pos) = resp.interact_pointer_pos() {
             let (x, z) = at(pos);
             m.cam.x = x;

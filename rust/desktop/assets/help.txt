@@ -51,6 +51,8 @@ Any order given without ⟦Shift⟧ replaces the queue. ⟦Shift⟧ also queues 
 {scroll} :: Scroll the map (so does the screen edge).
 {zoom_in} {zoom_out} :: Zoom.
 {rotate_left} {rotate_right} :: Rotate the camera.
+{chat} :: Multiplayer: write to your allies. ⟦Shift⟧ + {chat} writes to everyone.
+{ping_map} :: Multiplayer: mark the place under the pointer for your allies.
 {quick_save} :: Quick save.
 {quick_load} :: Load the quick save.
 ⟦Esc⟧ :: Cancel, deselect, or open the menu.
@@ -160,6 +162,10 @@ Each nation is a different answer to the same sentence.
 **Joining.** Paste the host's invite and press Join, or click a game found on your network. Press Watch instead to observe: no seat, the whole map revealed.
 
 **Your name.** Set it on the Multiplayer screen, or click your name in the lobby and type a new one. Everyone in the lobby sees the change.
+
+**Chat.** Write to everyone in the box under the lobby's map. In a match, press {chat}, type and press ⟦Enter⟧. It goes to your allies if you have any; ⟦Tab⟧ switches between them and everyone. Observers can only write to each other once the match has started.
+
+**Map pings.** Point at the ground or the minimap and press {ping_map}, or hold ⟦Alt⟧ and click. Everyone on your team sees a marker with your name there, and {last_alert} takes them to it.
 
 **During a match.** Multiplayer matches cannot be paused. If a player drops, the match waits for them to reconnect; if they do not come back, a computer player takes over their seat.
 

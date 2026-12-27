@@ -3,6 +3,7 @@
 //! captures and promotions into a score. Saved as JSON in the user's data
 //! folder. Nothing here touches the simulation.
 
+use crate::callsigns::callsign;
 use crate::{cat, Match};
 use faultline_core::career::{level_for_xp, title_for_level, xp_for_level};
 use serde::{Deserialize, Serialize};
@@ -1047,7 +1048,7 @@ pub fn def_name(def: &str) -> &'static str {
 /// Arleigh Burke “Rourke”
 pub fn unit_label(id: u32, def: &str) -> String {
     if cat::cat().unit(def).is_some() {
-        format!("{} “{}”", def_name(def), callsign(id))
+        format!("{} “{}”", def_name(def), callsign(id, def))
     } else {
         def_name(def).to_owned()
     }
@@ -1448,15 +1449,4 @@ pub struct Res {
     /// My units on the field at the end.
     pub alive: u32,
     pub trk: Tracker,
-}
-
-/// Callsigns for veterans: the same unit gets the same name everywhere.
-pub fn callsign(id: u32) -> &'static str {
-    const NAMES: [&str; 40] = [
-        "Hale", "Okafor", "Reyes", "Kowalski", "Nakamura", "Brennan", "Volkov", "Ashby", "Duarte", "Lindqvist",
-        "Mercer", "Haddad", "Quinn", "Sato", "Ferreira", "Kade", "Morrow", "Petrov", "Calloway", "Ibarra", "Wren",
-        "Novak", "Achebe", "Strand", "Vance", "Takeda", "Rourke", "Mbeki", "Harlan", "Sorensen", "Castillo",
-        "Draven", "Ito", "Kessler", "Abara", "Lowe", "Marek", "Santos", "Thorne", "Yilmaz",
-    ];
-    NAMES[(id.wrapping_mul(2_654_435_761) as usize) % NAMES.len()]
 }

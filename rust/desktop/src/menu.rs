@@ -2070,7 +2070,8 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
     }
 
     /* ---------- the lobby as it stands ---------- */
-    let mine = |i: usize| !m.spectate && i == me;
+    let spectate = m.spectate;
+    let mine = move |i: usize| !spectate && i == me;
     let (host, seats, rules, invite, problem, open, launching) = match &m.src {
         crate::Source::Host(run) => {
             let h = run.lock();
@@ -2108,10 +2109,21 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
         left += 272.0;
     }
     // The map takes what the table leaves, within reason.
-    let side = (inner.right() - left - 22.0 - 680.0).min(inner.height() - 270.0).clamp(330.0, 560.0);
+    // What is known of the map stands under it, and the chat under that.
+    let side = lobby_side(p, &map, (inner.right() - left - 22.0 - 680.0).clamp(330.0, 560.0), inner.bottom() - row_top);
     let pv = Rect::from_min_size(pos2(left, row_top), Vec2::splat(side));
     let pins = map_view(p, art, pv, &map, |k| seat_at(k).filter(|&i| seats[i].person || seats[i].ai.is_some()).and_then(|i| colors.get(seats[i].color)).map(|c| c.1));
-    map_facts(p, &map, pos2(pv.left(), pv.bottom() + 8.0), side);
+    // A map with much to tell scrolls it over the chat.
+    let facts = Rect::from_min_max(pos2(pv.left(), pv.bottom() + 8.0), pos2(pv.right(), inner.bottom() - LOBBY_CHAT - 4.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(facts));
+    let told = egui::ScrollArea::vertical().id_salt("lobby-facts").auto_shrink([false, false]).show(&mut child, |ui| {
+        let at = ui.cursor().min;
+        let end = map_facts(ui.painter(), &map, at, side - 12.0);
+        ui.allocate_space(Vec2::new(side - 14.0, end - at.y));
+        end
+    });
+    let talk = Rect::from_min_max(pos2(pv.left(), told.inner.min(facts.bottom()) + 4.0), pos2(pv.right(), inner.bottom()));
+    crate::chat::lobby(ui, m, talk);
     for (k, &at) in pins.iter().enumerate() {
         let seat = seat_at(k);
         let taken = seat.is_some_and(|i| seats[i].person);
@@ -2402,6 +2414,29 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
         crate::flyover::again(m);
     }
     leave
+}
+
+/// The least height of the lobby's chat.
+const LOBBY_CHAT: f32 = 118.0;
+
+/// How wide the lobby's map can be, up to `most`, with room in `height` for
+/// what is told about it and for the chat.
+fn lobby_side(p: &egui::Painter, map: &str, most: f32, height: f32) -> f32 {
+    let ctx = p.ctx();
+    let id = egui::Id::new("lobby-side");
+    let key = (map.to_owned(), most.to_bits(), height.to_bits(), theme::readable(13.0).to_bits());
+    if let Some((k, side)) = ctx.data(|d| d.get_temp::<((String, u32, u32, u32), f32)>(id)) {
+        if k == key {
+            return side;
+        }
+    }
+    let blind = p.with_clip_rect(Rect::NOTHING);
+    let mut side = most;
+    while side > 330.0 && side + 8.0 + map_facts(&blind, map, Pos2::ZERO, side - 12.0) + 4.0 + LOBBY_CHAT > height {
+        side -= 10.0;
+    }
+    ctx.data_mut(|d| d.insert_temp(id, (key, side)));
+    side
 }
 
 /// The seats of an online match for the lobby, by seat number.

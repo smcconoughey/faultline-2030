@@ -1163,3 +1163,89 @@ fn a_host_alone_can_start_against_the_computer() {
     assert!(host.is_started());
     assert_eq!(host.game.players.len(), 2);
 }
+
+/// What was said and marked, as this end heard it.
+fn heard(events: Vec<LanEvent>) -> Vec<String> {
+    events
+        .into_iter()
+        .filter_map(|e| match e {
+            LanEvent::Chat { from, allies, text, .. } => Some(format!("{}{}: {text}", from.map_or("watcher".into(), |p| p.to_string()), if allies { " (allies)" } else { "" })),
+            LanEvent::MapPing { player, x, z } => Some(format!("{player} at {x},{z}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn chat_and_pings_reach_only_those_they_are_for() {
+    // The host and the first guest against the second guest, and an observer.
+    let seats = vec![SeatSetup::human(Faction::Coalition, 1, 6000), SeatSetup::human(Faction::Uk, 1, 6000), SeatSetup::human(Faction::Russia, 2, 6000)];
+    let mut host = LanHost::open("tripoint", 5, seats, 0, 0).unwrap();
+    host.set_manual_start(true);
+    host.set_host_name("Host");
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let mut ally = connect(&mut host, addr);
+    let mut foe = connect(&mut host, addr);
+    let code = host.join_code().to_owned();
+    let mut watcher = with_host(&mut host, move || {
+        LanClient::watch_route(faultline_core::Route::direct(addr), &code, "Watcher", Duration::from_secs(5)).expect("watch")
+    });
+    fn settle(host: &mut LanHost, all: &mut [&mut LanClient]) -> [Vec<String>; 4] {
+        let until = Instant::now() + Duration::from_millis(400);
+        while Instant::now() < until {
+            host.step();
+            for c in all.iter_mut() {
+                c.poll();
+                c.step();
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        let mut out = [heard(host.drain_events()), Vec::new(), Vec::new(), Vec::new()];
+        for (o, c) in out[1..].iter_mut().zip(all.iter_mut()) {
+            *o = heard(c.drain_events());
+        }
+        out
+    }
+    // In the lobby everyone reads everything, and nobody can mark the map.
+    watcher.chat("good luck", false).unwrap();
+    foe.chat("  hi\nall\u{202e} ", false).unwrap();
+    foe.chat(" \n ", false).unwrap();
+    ally.map_ping(1, 2).unwrap();
+    for got in settle(&mut host, &mut [&mut ally, &mut foe, &mut watcher]) {
+        assert!(got.contains(&"watcher: good luck".into()) && got.contains(&"2: hi all".into()), "{got:?}");
+        assert_eq!(got.len(), 2, "{got:?}");
+    }
+    ally.set_ready(true).unwrap();
+    foe.set_ready(true).unwrap();
+    run_all(&mut host, &mut [&mut ally, &mut foe, &mut watcher], 10, |h, _| h.start_problem().is_none());
+    host.start_lobby().unwrap();
+    run_all(&mut host, &mut [&mut ally, &mut foe, &mut watcher], 10, |h, c| h.is_started() && c.iter().all(|c| c.is_started()));
+
+    let says = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    ally.chat("flank left", true).unwrap();
+    let all = [&mut ally, &mut foe, &mut watcher];
+    let [h, a, f, w] = settle(&mut host, &mut { all });
+    assert_eq!((h, a), (says(&["1 (allies): flank left"]), says(&["1 (allies): flank left"])));
+    assert_eq!((f, w), (vec![], vec![]));
+
+    host.map_ping(-5000, 7000).unwrap();
+    ally.map_ping(i32::MAX, 0).unwrap();
+    let [h, a, f, w] = settle(&mut host, &mut [&mut ally, &mut foe, &mut watcher]);
+    assert_eq!((h, a), (says(&["0 at -5000,7000"]), says(&["0 at -5000,7000"])), "a place off the map is dropped");
+    assert_eq!((f, w), (vec![], vec![]));
+
+    // An observer sees the whole map: players don't hear from one.
+    watcher.chat("they are behind you", false).unwrap();
+    assert!(watcher.map_ping(0, 0).is_err());
+    foe.chat("gg", false).unwrap();
+    let [h, a, f, w] = settle(&mut host, &mut [&mut ally, &mut foe, &mut watcher]);
+    assert_eq!((h, a, f), (says(&["2: gg"]), says(&["2: gg"]), says(&["2: gg"])));
+    assert_eq!(w.len(), 2, "{w:?}");
+
+    // Nobody can flood the others, and none of it touches the match.
+    let sent = (0..50).filter(|i| foe.chat(&format!("spam {i}"), false).is_ok()).count();
+    assert!((1..=7).contains(&sent), "{sent}");
+    settle(&mut host, &mut [&mut ally, &mut foe, &mut watcher]);
+    let tick = host.game.tick;
+    run_all(&mut host, &mut [&mut ally, &mut foe, &mut watcher], 10, |h, c| h.game.tick > tick + 30 && c.iter().all(|c| c.game.tick > tick));
+}
