@@ -36,11 +36,18 @@ pub struct Depot {
     ready: Arc<Mutex<Vec<(u16, Arc<Geo>)>>>,
 }
 
-/// Units the next match will want.
+/// Units the next match will want, and who is getting them.
 static NEXT: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+static JOB: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 
-/// A match of these nations is about to start: get their models ready.
-pub fn expect(nations: &[&str]) {
+/// A match of these nations on this map is about to start: get their models ready.
+pub fn expect(nations: &[&str], map: &str) {
+    let nations: Vec<String> = nations.iter().map(|n| (*n).to_owned()).collect();
+    let crashed = !crate::scars::of(map).is_empty();
+    *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::spawn(move || unpack(&nations, crashed)));
+}
+
+fn unpack(nations: &[String], crashed: bool) {
     let m = models();
     let c = crate::cat::cat();
     let of = |id: &str| {
@@ -49,13 +56,24 @@ pub fn expect(nations: &[&str]) {
             Some(("b", k)) => c.building(k),
             _ => return false,
         };
-        d.is_some_and(|d| d["f"].as_str().is_none_or(|f| nations.contains(&f)))
+        d.is_some_and(|d| d["f"].as_str().is_none_or(|f| nations.iter().any(|n| n == f)))
     };
     let mut need: Vec<u16> = m.by_id.iter().filter(|(id, _)| of(id)).map(|(_, &k)| m.unit(k)).collect();
+    if crashed {
+        need.extend(m.get("scar:iron0").map(|k| m.unit(k)));
+    }
     need.sort_unstable();
     need.dedup();
     *NEXT.lock().unwrap_or_else(|e| e.into_inner()) = need.clone();
-    std::thread::spawn(move || crate::assets3d::side_by_side(need.len(), |k| drop(m.geo(need[k]))));
+    crate::assets3d::side_by_side(need.len(), |k| drop(m.geo(need[k])));
+}
+
+/// Wait until the models that are expected are in memory.
+pub fn unpacked() {
+    let job = JOB.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(job) = job {
+        let _ = job.join();
+    }
 }
 
 impl Depot {
@@ -84,6 +102,7 @@ impl Depot {
     /// Start a match: only what it is known to need stays, `parts` and what
     /// was expected.
     pub fn fill(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, m: &Models, parts: impl Iterator<Item = u32>) {
+        unpacked();
         let mut need = NEXT.lock().unwrap_or_else(|e| e.into_inner()).clone();
         need.extend(parts.map(|p| m.home[p as usize]));
         need.extend((0..m.units.len()).filter(|&k| m.units[k].made()).map(|k| k as u16));

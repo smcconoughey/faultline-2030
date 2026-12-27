@@ -1,0 +1,57 @@
+{
+ "wheels": [
+  "c_guardian",
+  "c_jammer",
+  "c_leonidas",
+  "c_lav",
+  "m_btr",
+  "m_tunguska",
+  "r_btr",
+  "k_m2010",
+  "b_rch",
+  "c_rail",
+  "m_rail",
+  "a_rail",
+  "b_rail",
+  "r_rail",
+  "k_rail"
+ ],
+ "floats": {
+  "r_bmp3": [
+   60,
+   "BMP-3: two water jets, 10 km/h"
+  ],
+  "r_bmd4": [
+   60,
+   "BMD-4M: two water jets, 10 km/h"
+  ],
+  "r_sprut": [
+   60,
+   "2S25 Sprut-SD: two water jets, 8 to 10 km/h"
+  ],
+  "r_btr": [
+   55,
+   "BTR-82A: water jet, 10 km/h"
+  ],
+  "m_btr": [
+   55,
+   "ZBL-08: two propellers, 8 km/h"
+  ],
+  "c_lav": [
+   55,
+   "LAV-25: two propellers, 10 km/h"
+  ],
+  "m_zbd03": [
+   45,
+   "ZBD-03: driven by its tracks, 6 km/h"
+  ],
+  "m_command": [
+   40,
+   "on the ZBD-04A: calm water, driven by its tracks"
+  ],
+  "b_viking": [
+   40,
+   "BvS10: driven by its tracks, 5 km/h"
+  ]
+ }
+}

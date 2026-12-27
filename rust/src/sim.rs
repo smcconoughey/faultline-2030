@@ -1478,6 +1478,10 @@ pub struct Game {
     pub objectives: Vec<Objective>,
     pub piles: Vec<ResourcePile>,
     pub events: Vec<GameEvent>,
+    /// What the bots spent of the coming tick's searches. Always nought
+    /// between ticks, so it is not kept.
+    #[serde(skip)]
+    searched: i64,
     /// Set once at most one team is left; the simulation stops advancing.
     #[serde(default)]
     pub over: bool,
@@ -1570,6 +1574,9 @@ pub struct Game {
     /// Day, night, weather and sensors (see `theater.rs`).
     #[serde(default)]
     pub theater: theater::Theater,
+    /// Rain water and who is in its way (see `waters.rs`).
+    #[serde(default)]
+    pub waters: waters::Waters,
     /// What the nations make of it (see `craft.rs`).
     #[serde(default)]
     pub craft: craft::State,
@@ -1608,6 +1615,8 @@ pub enum GameEvent {
         #[serde(default)]
         damage: i32,
     },
+    /// Water stands in a building (see `waters.rs`).
+    Flooding { id: EntityId, owner: usize, at: (i32, i32) },
     /// A bridge fell (see `bridges.rs`).
     BridgeDown { bridge: u32, at: (i32, i32) },
     /// A bridge was rebuilt, by builders of `owner`'s.
@@ -2020,6 +2029,7 @@ impl Game {
             objectives: Vec::new(),
             piles: Vec::new(),
             events: Vec::new(),
+            searched: 0,
             over: false,
             win_team: None,
             bots: BTreeMap::new(),
@@ -2051,6 +2061,7 @@ impl Game {
             patrols: Vec::new(),
             edges: edges::Edges::default(),
             theater: theater::Theater::default(),
+            waters: waters::Waters::default(),
             craft: craft::State::default(),
             next_id: 1,
         })
@@ -3899,7 +3910,8 @@ impl Game {
             return;
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
-        SEARCH_LEFT.set(SEARCH_BUDGET);
+        SEARCH_LEFT.set(SEARCH_BUDGET - std::mem::take(&mut self.searched));
+        ways::new_tick();
         // Last player to hit each entity this tick, for kill experience.
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
@@ -3913,6 +3925,7 @@ impl Game {
             self.cut_ways();
             self.update_bridges();
             self.update_canal();
+            self.update_waters();
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
@@ -5752,6 +5765,9 @@ impl Game {
         if let Some(t) = &self.terrain {
             mix(&mut h, u64::from(t.revision));
             mix(&mut h, t.fallen.len() as u64);
+            if !t.lay.hollows.is_empty() {
+                digest::add(&mut h, &t.lay.hollows);
+            }
         }
         if !self.fleets.is_empty() {
             digest::add(&mut h, &self.fleets);
@@ -5767,6 +5783,9 @@ impl Game {
         }
         if self.theater.on {
             digest::add(&mut h, &self.theater);
+        }
+        if self.waters != waters::Waters::default() {
+            digest::add(&mut h, &self.waters);
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);
@@ -6167,6 +6186,8 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     }
     if e.tac.swimming {
         speed = speed * 13 / 20;
+    } else if e.tac.mire > 0 {
+        speed = speed * i32::from(e.tac.mire) / 100;
     }
     if e.tac.covert.disguised {
         speed = speed.min(covert::disguise_speed());
@@ -6238,6 +6259,7 @@ fn move_unit(
         let (cx, cz) = terrain.world_cell(entity.x, entity.z);
         entity.tac.swimming = terrain.water_cell(cx, cz);
     }
+    entity.tac.mire = waters::mire(entity, terrain, foot);
     let need = path_clearance(entity);
     if ground_line_clear(
         terrain, snapshot, need, entity.x, entity.z, x, z, foot,
@@ -6260,7 +6282,8 @@ fn move_unit(
     if spent && (next_blocked || entity.path.is_empty()) {
         return;
     }
-    if (entity.path_target != Some(goal_cell) && !spent) || next_blocked {
+    let here = terrain.world_cell(entity.x, entity.z);
+    if (!still_leads(entity.path_target, goal_cell, here) && !spent) || next_blocked {
         entity.path = find_path(
             terrain,
             snapshot,
@@ -6306,6 +6329,13 @@ fn move_unit(
         entity.path_index = 0;
         entity.path_retry = 30;
     }
+}
+
+/// Whether a way found to `aim` still does although the goal is elsewhere now:
+/// it moved by little for how far there is to go. Whoever chases something
+/// that moves would look for a new way every other tick otherwise.
+fn still_leads(aim: Option<(i32, i32)>, goal: (i32, i32), here: (i32, i32)) -> bool {
+    aim.is_some_and(|a| a == goal || path_heuristic(a, goal) * 10 < path_heuristic(here, goal))
 }
 
 /// [`elevation::approach`] over ground this unit can walk.
@@ -6516,6 +6546,8 @@ struct PathScratch {
     /// By cell, with a closed rim one cell wide round the map.
     cells: Vec<Visit>,
     open: BinaryHeap<Reverse<(u64, u32)>>,
+    /// The same for ships.
+    sea: BinaryHeap<Reverse<u64>>,
     generation: u32,
 }
 
@@ -6530,6 +6562,7 @@ impl PathScratch {
     /// Room for `count` cells, and the stamp of the new search.
     fn begin(&mut self, count: usize) -> u32 {
         self.open.clear();
+        self.sea.clear();
         self.generation = self.generation.wrapping_add(1);
         if self.cells.len() != count || self.generation == 0 {
             self.cells = vec![Visit::default(); count];
@@ -6574,6 +6607,7 @@ fn find_path(
     }
     // A long way round water or through a city: let the lie of the land lead.
     let way = ways::to(terrain, entities, a, b, foot);
+    SEARCH_LEFT.set(SEARCH_LEFT.get() - ways::price(entities, foot, a, b, way.as_ref()));
     search_path(terrain, entities, need, start, target, foot, way.as_ref()).0
 }
 

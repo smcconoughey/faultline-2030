@@ -409,6 +409,32 @@ fn expand_points(
     points
 }
 
+/// Ground a map levels or paves, which drains: round places [x, z, radius] and
+/// roads [x, z, x, z, half width], metres.
+pub(crate) fn drained(map_id: &str) -> (Vec<[f64; 3]>, Vec<[f64; 5]>) {
+    const PADS: [(&str, f64); 19] = [
+        ("piles", 9.0), ("derricks", 8.0), ("refineries", 14.0), ("yards", 12.0), ("forts", 6.0), ("ports", 15.0), ("landmarks", 12.0),
+        ("depots", 12.0), ("heavyguns", 14.0), ("pads", 15.0), ("airheads", 19.0), ("armsworks", 15.0), ("lockhouses", 9.0), ("fabs", 14.0),
+        ("batteries", 13.0), ("radars", 13.0), ("hospitals", 13.0), ("bunkers", 13.0), ("banks", 13.0),
+    ];
+    let Some(m) = GameCatalog::embedded().map(map_id) else { return Default::default() };
+    let symmetry = m["sym"].as_u64().unwrap_or(1).max(1) as usize;
+    let pads = PADS.iter().flat_map(|&(key, r)| expand_points(&m["sector"], m.get("center"), key, symmetry, true).into_iter().map(move |p| [p.x, p.z, r])).collect();
+    let mut roads = Vec::new();
+    let mut lay = |from: &Value, (sin, cos): (f64, f64)| {
+        for r in from["roads"].as_array().into_iter().flatten() {
+            let pts: Vec<(f64, f64)> = r["pts"].as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?))).map(|(x, z)| (x * cos - z * sin, x * sin + z * cos)).collect();
+            let half = r["w"].as_f64().unwrap_or(0.0) / 2.0;
+            roads.extend(pts.windows(2).map(|p| [p[0].0, p[0].1, p[1].0, p[1].1, half]));
+        }
+    };
+    for k in 0..symmetry {
+        lay(&m["sector"], turn(k, symmetry));
+    }
+    lay(&m["center"], (0.0, 1.0));
+    (pads, roads)
+}
+
 /// Low ground a map means to flood: `hollows`, [x, z, radius, metres dug].
 pub(crate) fn hollows(map_id: &str) -> Vec<crate::basins::Hollow> {
     let Some(m) = GameCatalog::embedded().map(map_id) else { return Vec::new() };

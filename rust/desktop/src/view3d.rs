@@ -226,8 +226,12 @@ pub struct Frame {
     pub plan: Arc<crate::bases::Plan>,
     /// Trenches and other digging seen so far.
     pub digs: Arc<crate::digs::Digs>,
+    /// Where water and snow gather, while there is weather.
+    pub basins: Option<Arc<faultline_core::basins::Basins>>,
     /// What gives light on a night map.
     pub night: crate::near::Scene,
+    /// Animals in the grass: x, z, how far round them it is pressed down.
+    pub trod: Vec<[f32; 3]>,
     /// The light at this hour, and whether it moves on this map (daylight.rs).
     pub look: crate::looks::Look,
     pub moves: bool,
@@ -303,6 +307,8 @@ struct Globals {
     air: [f32; 4],
     front: [f32; 4],
     mist: [f32; 4],
+    flood: [f32; 4],
+    sky: [f32; 4],
 }
 
 impl Globals {
@@ -336,6 +342,7 @@ impl Globals {
         self.air = look.air;
         self.front = look.front;
         self.mist = [look.mist[0], look.mist[1], look.mist[2], 0.0];
+        self.flood = [look.flood[0], look.flood[1], look.flood[2], 0.0];
         self.sensed.n[3] = look.drive;
         self.hemi_sky[3] = look.flare;
     }
@@ -371,8 +378,11 @@ struct MapRes {
     skirt: Skirt,
     /// Its corners, how many, and how many of them the open sea has.
     water: (wgpu::Buffer, u32, u32),
-    group: wgpu::BindGroup,
-    refl_group: wgpu::BindGroup,
+    /// With either picture from above.
+    group: [wgpu::BindGroup; 2],
+    refl_group: [wgpu::BindGroup; 2],
+    /// Water in its hollows, and whose they are.
+    pools: Option<(Arc<faultline_core::basins::Basins>, wgpu::Buffer, u32)>,
     fx_group: wgpu::BindGroup,
     refl_fx_group: wgpu::BindGroup,
     /// The terrain's squares in its index buffer.
@@ -468,6 +478,8 @@ pub struct Resources {
     terrain_pipe: wgpu::RenderPipeline,
     grass_pipe: wgpu::RenderPipeline,
     water_pipe: wgpu::RenderPipeline,
+    flood_pipe: wgpu::RenderPipeline,
+    above: crate::lying::Above,
     model_pipe: wgpu::RenderPipeline,
     ghost_pipe: wgpu::RenderPipeline,
     ghost_depth: wgpu::RenderPipeline,
@@ -849,7 +861,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("battlefield"),
         source: wgpu::ShaderSource::Wgsl({
-            let text = [("shader.wgsl", include_str!("shader.wgsl")), ("land.wgsl", include_str!("land.wgsl")), ("digs.wgsl", include_str!("digs.wgsl")), ("beasts.wgsl", include_str!("beasts.wgsl"))].map(|(name, own)| crate::tour::text(name, own)).concat();
+            let text = [("shader.wgsl", include_str!("shader.wgsl")), ("land.wgsl", include_str!("land.wgsl")), ("digs.wgsl", include_str!("digs.wgsl")), ("beasts.wgsl", include_str!("beasts.wgsl")), ("lying.wgsl", include_str!("lying.wgsl"))].map(|(name, own)| crate::tour::text(name, own)).concat();
             if kit() == 0 { text.replace("const LITE: bool = false;", "const LITE: bool = true;") } else { text }.into()
         }),
     });
@@ -894,6 +906,12 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             tex_entry(15, D2Array),
             tex_entry(16, D2Array),
             tex_entry(17, D2),
+            wgpu::BindGroupLayoutEntry {
+                binding: 18,
+                visibility: all,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: D2, multisampled: false },
+                count: None,
+            },
             wgpu::BindGroupLayoutEntry {
                 binding: 19,
                 visibility: all,
@@ -966,6 +984,9 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let water_attrs = wgpu::vertex_attr_array![0 => Float32x4];
     let water_buf = [Some(wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &water_attrs })];
     let water_pipe = pipe("water", &main_pl, "vs_water", Some("fs_water"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
+    let flood_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32];
+    let flood_buf = [Some(wgpu::VertexBufferLayout { array_stride: 20, step_mode: wgpu::VertexStepMode::Vertex, attributes: &flood_attrs })];
+    let flood_pipe = pipe("flood", &main_pl, "vs_flood", Some("fs_flood"), &flood_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
     let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
     // Depth first, so its many parts lie one layer deep and stay glass.
@@ -1109,8 +1130,13 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let trail = (u64::MAX, trail, view);
     let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
-    let t = assets3d::rgba(assets3d::SURF_N_GZ);
-    let surf_n = texture(device, queue, "surf n", t.w, t.h, t.layers, &t.data, lin, true, true);
+    // Low does without the bumps.
+    let surf_n = if kit() == 0 {
+        texture(device, queue, "surf n", 1, 1, 1, &[128, 128, 255, 255], lin, false, true)
+    } else {
+        let t = assets3d::rgba(assets3d::SURF_N_GZ);
+        texture(device, queue, "surf n", t.w, t.h, t.layers, &t.data, lin, true, true)
+    };
     let concrete = assets3d::photo("concrete_floor_worn_001_a", 512).unwrap_or_else(|| vec![160; 512 * 512 * 4]);
     let tri_k = {
         let mut s = [0f64; 3];
@@ -1171,6 +1197,35 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&leaf.view) },
         ],
     });
+    let above = {
+        let side = crate::lying::side(crate::prefs::get().low());
+        let views = [0, 1].map(|_| device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("the map from above"),
+            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SUN,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        }).create_view(&Default::default()));
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("the map from above, globals"),
+            size: std::mem::size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("the map from above"),
+            layout: &shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&s_rep) },
+                wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&leaf.view) },
+            ],
+        });
+        crate::lying::Above { views, on: 0, uniform, group, was: None, next: None }
+    };
     let refl_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("water reflection"),
         size: wgpu::Extent3d { width: REFL_W, height: REFL_H, depth_or_array_layers: 1 },
@@ -1200,6 +1255,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         terrain_pipe,
         grass_pipe,
         water_pipe,
+        flood_pipe,
+        above,
         model_pipe,
         ghost_pipe,
         ghost_depth,
@@ -2047,7 +2104,7 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u16> {
 /// Colours and roads of the land (`land.rs`) for the ground shader, and what
 /// it all comes to (`soil.rs`) for what stands on it.
 fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::Land) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 6 };
+    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 7 };
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("land"),
         size,
@@ -2058,7 +2115,7 @@ fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize), &vec![0; land.size.pow(2) as usize * 4], &land.slopes].concat();
+    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize), &vec![0; land.size.pow(2) as usize * 4], &land.slopes, &vec![0; land.size.pow(2) as usize * 4]].concat();
     queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&texels), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(land.size * 8), rows_per_image: Some(land.size) }, size);
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
@@ -2104,6 +2161,10 @@ fn lay_out(id: &str, w: &World, ground: Option<&crate::ground::Ground>) -> Laid 
 
 /// The map's scene is being made ready: there is nothing to see yet.
 pub static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The models are still on their way: nothing can be drawn at all.
+pub fn waiting() -> bool {
+    !at_once() && !assets3d::ready()
+}
 /// Pictures and tests want the first frame whole; a player wants a window that
 /// answers meanwhile.
 fn at_once() -> bool {
@@ -2260,6 +2321,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         air: [0.0; 4],
         front: [0.0; 4],
         mist: [0.0; 4],
+        flood: [0.0; 4],
+        sky: [0.0; 4],
     };
     base.light(&look, base_rgb);
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
@@ -2274,7 +2337,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         crate::night::Lights::new(device, queue, &w, &lamps)
     });
     let night_view = night.as_ref().map(|l| l.tex.create_view(&Default::default()));
-    let make_group = |label: &str, uni_buf: &wgpu::Buffer| {
+    let make_group = |label: &str, uni_buf: &wgpu::Buffer, above: &wgpu::TextureView| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &res.main_layout,
@@ -2297,12 +2360,13 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
                 wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&land_t) },
                 wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&res.trail.2) },
                 wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(night_view.as_ref().unwrap_or(&res.noise.view)) },
+                wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(above) },
                 wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(&res.shadow_far_view) },
             ],
         })
     };
-    let group = make_group("battlefield", &res.uniform);
-    let refl_group = make_group("battlefield refl", &res.refl_uniform);
+    let group = res.above.views.each_ref().map(|v| make_group("battlefield", &res.uniform, v));
+    let refl_group = res.above.views.each_ref().map(|v| make_group("battlefield refl", &res.refl_uniform, v));
     let fx = |uni: &wgpu::Buffer| crate::books::group(device, &res.fx_layout, uni, [&res.s_rep, &res.s_clamp, &res.s_cmp], [&res.noise.view, fow, &res.shadow_view, &htex.view, night_view.as_ref().unwrap_or(&res.noise.view), &res.fx_books.view]);
     let (fx_group, refl_fx_group) = (fx(&res.uniform), fx(&res.refl_uniform));
     let (mut sc, mut meta, mut trees) = scenery(&w, &look, &land);
@@ -2418,7 +2482,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     });
     let floor = cull::Floor::new(&live.fine, sn, scs);
     resoil(queue, &soil, &live, w.splat_size, [f32::MIN, f32::MIN, f32::MAX, f32::MAX]);
-    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live, soil }
+    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, pools: None, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live, soil }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2972,7 +3036,11 @@ impl Frame {
             } else {
                 if res.laying.as_ref().is_none_or(|l| l.0 != self.map_id || !Arc::ptr_eq(&l.1, &self.world)) {
                     let (id, w, g) = (self.map_id.clone(), self.world.clone(), self.ground.clone());
-                    res.laying = Some((id.clone(), w.clone(), std::thread::spawn(move || lay_out(&id, &w, g.as_deref()))));
+                    res.laying = Some((id.clone(), w.clone(), std::thread::spawn(move || {
+                        let laid = lay_out(&id, &w, g.as_deref());
+                        crate::depot::unpacked();
+                        laid
+                    })));
                 }
                 let Some((.., job)) = res.laying.take_if(|l| l.2.is_finished()) else {
                     // The picture before stays out of sight (main.rs).
@@ -2990,9 +3058,13 @@ impl Frame {
             let m = assets3d::models();
             let town = self.world.civ.iter().flat_map(|c| [m.get(&c.model), m.get(&assets3d::ruin_of(&c.model, &self.world))]).flatten().map(|k| m.list[k].first);
             res.depot.fill(device, queue, m, parts.chain(self.draws.iter().chain(&self.units).map(|d| d.part)).chain(town));
+            if kit() < 2 || crate::gauge::tight() {
+                m.forget();
+            }
             res.map = Some(map);
             res.post.loaded();
             res.far_drawn = false;
+            (res.above.was, res.above.next) = (None, None);
             res.lists.patches_was.clear();
             res.tufts.thick.clear();
         }
@@ -3006,6 +3078,33 @@ impl Frame {
                 upload_splat(queue, &map.live, map.world.splat_size);
             }
             map.shore.plane = map.world.mirror(self.camera.target.x, self.camera.target.z);
+            if map.world.pools.is_empty() && !map.world.ice && self.basins.is_some() {
+                map.shore.plane += crate::lying::risen();
+            }
+            if let Some(b) = self.basins.as_ref().filter(|b| map.pools.as_ref().is_none_or(|p| !Arc::ptr_eq(&p.0, b))) {
+                let land = map.live.land.texture();
+                let n = land.width();
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: land, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: crate::lying::LAYER }, aspect: wgpu::TextureAspect::All },
+                    bytemuck::cast_slice(&crate::lying::layer(b, &map.live.hts, n as usize, map.world.half + crate::land::MARGIN)),
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 8), rows_per_image: Some(n) },
+                    wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+                );
+                let sheet = crate::lying::sheet(b, &map.live.hts);
+                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("flood"), contents: bytemuck::cast_slice(if sheet.is_empty() { &[[0.0f32; 5]] } else { &sheet[..] }), usage: wgpu::BufferUsages::VERTEX });
+                if std::env::var_os("FL_COUNT").is_some() {
+                    let mut deep: Vec<_> = sheet.chunks(6).filter_map(|c| { let i = b.rim.len().min((((c[0][2] + b.n as f32) / 2.0) as usize) * (b.n + 1) + ((c[0][0] + b.n as f32) / 2.0) as usize); Some((c[0][3] - map.live.hts.get(i)?, c[0][0], c[0][2])) }).collect();
+                    deep.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    let mut far: Vec<(f32, f32, f32)> = Vec::new();
+                    for d in deep {
+                        if far.iter().all(|f| (f.1 - d.1).hypot(f.2 - d.2) > 14.0) {
+                            far.push(d);
+                        }
+                    }
+                    eprintln!("FL_COUNT {}: {} cells of water, deepest {:?}", map.id, sheet.len() / 6, &far[..far.len().min(14)]);
+                }
+                map.pools = Some((b.clone(), buf, sheet.len() as u32));
+            }
             if map.live.dug.behind(&self.digs) {
                 dig_up(map, queue, &self.digs);
             }
@@ -3020,7 +3119,9 @@ impl Frame {
                 }
                 // Shares of the screen's height.
                 let (wide, long) = (s.pos[3], s.pos[3].max(Vec3::from_slice(&s.axis).length()));
-                (wide * long * (k * 0.5 / c.w).powi(2) * self.camera.rect.height() / self.camera.rect.width()).min(1.0)
+                // Wide marks come in tiles.
+                let tiles = if (2.5..5.5).contains(&s.axis[3]) { s.axis[0].max(1.0) } else { 1.0 };
+                (wide * long * (k * 0.5 / c.w).powi(2) * self.camera.rect.height() / self.camera.rect.width()).min(1.0) / (tiles * tiles)
             };
             meter::cover(self.sprites.iter().map(area).sum());
         }
@@ -3075,6 +3176,12 @@ impl Frame {
         gl.dark = self.dark;
         gl.sensed = self.sensed;
         gl.sensed.n[3] = self.look.drive;
+        gl.flood[3] = f32::from(u8::from(map.pools.is_some()));
+        // What the sky reaches, for as long as there is something to reach it.
+        let lies = gl.air[0] + gl.air[2] + gl.air[3] > 0.0;
+        if lies {
+            gl.sky = [0.5 / crate::lying::reach(map.world.half), 0.0, 0.0, 0.0];
+        }
         gl.vp = vp_main.to_cols_array_2d();
         gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
         gl.prev_vp = prev_vp.to_cols_array_2d();
@@ -3138,7 +3245,7 @@ impl Frame {
         }
         let rim: Vec<u8> = map.skirt.sides.iter().map(|s| views.passes(&s.1, 0.0)).collect();
         if grass_on {
-            map.lawn.list(self.camera.target.x, self.camera.target.z, &map.live.splat_px, map.world.splat_size as usize, &views, &mut res.tufts);
+            map.lawn.list(self.camera.target.x, self.camera.target.z, &self.trod, &map.live.splat_px, map.world.splat_size as usize, &views, &mut res.tufts);
             queue.write_buffer(&res.tufts.buf, 0, bytemuck::cast_slice(&res.tufts.ids));
             grass_on = !res.tufts.ids.is_empty();
         }
@@ -3251,6 +3358,60 @@ impl Frame {
             queue.write_buffer(&res.refl_uniform, 0, bytemuck::bytes_of(&gl_refl));
         }
 
+        let stands = [self.drift.0, u64::from(map.live.rev.unwrap_or(0)), (self.time / 20.0) as u64];
+        if lies && res.above.next.is_none() && res.above.was.is_none_or(|(was, at)| was != stands && at.elapsed().as_secs_f32() > crate::lying::ANEW) {
+            res.above.was = Some((stands, std::time::Instant::now()));
+            let mut top = gl;
+            top.svp = crate::lying::matrix(map.world.half).to_cols_array_2d();
+            queue.write_buffer(&res.above.uniform, 0, bytemuck::bytes_of(&top));
+            let mut built: Vec<&Draw> = self.draws.iter().filter(|d| crate::lying::stands(d.inst.tint[3]) && cull::bounds(models, d).r * 2.0 > cull::SHELTER).collect();
+            built.sort_by_key(|d| d.part);
+            let bytes: Vec<Inst> = built.iter().map(|d| d.inst).chain([Inst::new(Mat4::ZERO)]).collect();
+            let houses = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("houses from above"), contents: bytemuck::cast_slice(&bytes), usage: wgpu::BufferUsages::VERTEX });
+            let mut next = crate::lying::Next { scenery: Vec::new(), built: Vec::new(), houses, begun: false };
+            for r in map.scenery.iter().flat_map(|s| &s.1).filter_map(|p| p.plainly(models)) {
+                cull::join(&mut next.scenery, r);
+            }
+            for (start, d) in (0..).zip(&built) {
+                let (first, count, base) = models.mesh(d.part, 2);
+                cull::join(&mut next.built, cull::Run { first, count, base, start, n: 1, unit: models.home[d.part as usize] });
+            }
+            if meter::on() {
+                let all = || next.scenery.iter().chain(&next.built);
+                eprintln!("the map from above: {} draws, {} tris", all().count(), all().map(|r| u64::from(r.n) * u64::from(r.count / 3)).sum::<u64>());
+            }
+            res.above.next = Some(next);
+        }
+        if let (true, Some(next)) = (lies, &mut res.above.next) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("the map from above"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &res.above.views[1 - res.above.on],
+                    depth_ops: Some(wgpu::Operations { load: if next.begun { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(1.0) }, store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            next.begun = true;
+            pass.set_pipeline(&res.shadow_pipe);
+            pass.set_bind_group(0, &res.above.group, &[]);
+            let mut room = crate::lying::SHARE;
+            if let Some((b, _)) = &map.scenery {
+                pass.set_vertex_buffer(1, b.slice(..));
+                res.depot.draw(&mut pass, &crate::lying::some(&mut next.scenery, &mut room));
+            }
+            pass.set_vertex_buffer(1, next.houses.slice(..));
+            res.depot.draw(&mut pass, &crate::lying::some(&mut next.built, &mut room));
+            if next.scenery.is_empty() && next.built.is_empty() {
+                drop(pass);
+                res.above.on = 1 - res.above.on;
+                res.above.next = None;
+            }
+        }
+
         // Pass 1 & Pass 2: 2-Cascade Shadow Maps (4096x4096 tight near + 2048x2048 wide far).
         if self.shadows {
             let mut render_shadow = |label: &str, view: &wgpu::TextureView, group: &wgpu::BindGroup, draw_all: bool, id: meter::Pass, k: usize, slot: Slot| {
@@ -3313,7 +3474,7 @@ impl Frame {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            rpass.set_bind_group(0, &map.refl_group, &[]);
+            rpass.set_bind_group(0, &map.refl_group[res.above.on], &[]);
             rpass.set_bind_group(1, res.post.no_feed(), &[]);
             rpass.set_pipeline(&res.refl_model_pipe);
             if let Some((b, _)) = &map.scenery {
@@ -3363,7 +3524,7 @@ impl Frame {
                 multiview_mask: None,
             });
             pass.set_pipeline(&res.hid_pipe);
-            pass.set_bind_group(0, &map.group, &[]);
+            pass.set_bind_group(0, &map.group[res.above.on], &[]);
             pass.set_bind_group(1, res.post.no_feed(), &[]);
             pass.set_vertex_buffer(1, b.slice(..));
             draw_runs(&mut pass, &res.depot, veiled, meter::Pass::Xray, false);
@@ -3398,7 +3559,7 @@ impl Frame {
             multiview_mask: None,
         });
         pass.set_viewport(0.0, 0.0, size[0] as f32, size[1] as f32, 0.0, 1.0);
-        pass.set_bind_group(0, &map.group, &[]);
+        pass.set_bind_group(0, &map.group[res.above.on], &[]);
         pass.set_bind_group(1, res.post.feed(), &[]);
         let units = &lists.units.0[cull::MAIN];
         // What stands comes first, so the ground under it is not painted.
@@ -3433,6 +3594,11 @@ impl Frame {
         if water_on {
             pass.draw(0..map.water.1, 0..1);
         }
+        if let Some((_, b, n)) = map.pools.as_ref().filter(|p| p.2 > 0 && gl.flood[0] > 0.0) {
+            pass.set_pipeline(&res.flood_pipe);
+            pass.set_vertex_buffer(0, b.slice(..));
+            pass.draw(0..*n, 0..1);
+        }
         if let (Some((.., shapes)), false) = (&res.hidden, squares.is_empty()) {
             pass.set_pipeline(&res.veil_pipe);
             pass.set_bind_group(1, shapes, &[]);
@@ -3446,7 +3612,7 @@ impl Frame {
             pass.set_bind_group(0, &map.fx_group, &[]);
             pass.set_vertex_buffer(0, b.slice(..));
             pass.draw(0..6, 0..res.sprite_count);
-            pass.set_bind_group(0, &map.group, &[]);
+            pass.set_bind_group(0, &map.group[res.above.on], &[]);
         }
         if let (Some((b, _)), false) = (&res.instances, lists.ghosts.is_empty()) {
             pass.set_vertex_buffer(1, b.slice(..));

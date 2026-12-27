@@ -84,6 +84,9 @@ pub struct Look {
     /// What the fronts do to the ground, 0 to 1: wet, rain falling, snow
     /// settled, sand blown over the roads.
     pub air: [f32; 4],
+    /// The water in the hollows: how full they are, how full they have been,
+    /// and how fresh the mark is that left.
+    pub flood: [f32; 3],
     /// The front itself: its number in the shader, where its head and its tail
     /// are in metres along the wind, how soft its edge is.
     pub front: [f32; 4],
@@ -168,6 +171,7 @@ impl Look {
             storm: [0.0; 4],
             drive: 1.0,
             air: [0.0; 4],
+            flood: [0.0; 3],
             front: [0.0; 4],
             mist: [0.0, 1.0, 0.0],
             own_k: 0.0,

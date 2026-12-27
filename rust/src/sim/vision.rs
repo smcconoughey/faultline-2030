@@ -68,12 +68,18 @@ impl Relief {
         for z in 0..size {
             // Mostly it is a few trees that fell: only their rows.
             let (h, b) = (row(&heights, t.n + 1, z, 3), row(&blockers, t.n, z, 2));
-            if known && (level || self.heights[h.clone()] == heights[h]) && self.blockers[b.clone()] == blockers[b] {
+            if known && (level || alike(&self.heights[h.clone()], &heights[h])) && self.blockers[b.clone()] == blockers[b] {
                 continue;
             }
             for x in 0..size {
                 let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| (x * 2 + a, z * 2 + b));
-                if known && level && four.iter().all(|&(cx, cz)| self.blockers.get(cz * t.n + cx) == blockers.get(cz * t.n + cx)) {
+                let flat = || {
+                    level || (0..3).all(|k| {
+                        let row = (z * 2 + k) * (t.n + 1) + x * 2;
+                        self.heights.get(row..row + 3) == heights.get(row..row + 3)
+                    })
+                };
+                if known && four.iter().all(|&(cx, cz)| self.blockers.get(cz * t.n + cx) == blockers.get(cz * t.n + cx)) && flat() {
                     continue;
                 }
                 self.cells[z * size + x] = 0.0;
@@ -93,6 +99,11 @@ impl Relief {
         self.top = self.tops.iter().fold(0.0, |a, b| a.max(*b));
         (self.heights, self.blockers) = (heights, blockers);
     }
+}
+
+/// Bit for bit, many at a time.
+fn alike(a: &[f32], b: &[f32]) -> bool {
+    a.iter().zip(b).fold(0, |d, (a, b)| d | (a.to_bits() ^ b.to_bits())) == 0
 }
 
 /// Where the ground under row `z` of the vision cells lies in a grid of `wide`.

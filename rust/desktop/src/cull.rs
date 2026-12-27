@@ -26,6 +26,14 @@ pub struct Run {
     pub unit: u16,
 }
 
+/// One more run, or a longer last one.
+pub fn join(runs: &mut Vec<Run>, r: Run) {
+    match runs.last_mut() {
+        Some(l) if l.unit == r.unit && l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
+        _ => runs.push(r),
+    }
+}
+
 /// The runs of each pass.
 #[derive(Default)]
 pub struct Runs(pub [Vec<Run>; 5]);
@@ -35,10 +43,7 @@ impl Runs {
         self.0.iter_mut().for_each(Vec::clear);
     }
     fn add(&mut self, pass: usize, r: Run) {
-        match self.0[pass].last_mut() {
-            Some(l) if l.unit == r.unit && l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
-            _ => self.0[pass].push(r),
-        }
+        join(&mut self.0[pass], r);
     }
 }
 
@@ -118,6 +123,8 @@ impl Floor {
 
 /// Higher than this above a player's camera the ground has half its points.
 pub const ABOVE: f32 = 80.0;
+/// Widest extent of what no rain falls past, metres.
+pub const SHELTER: f32 = 1.6;
 /// Shadows are kept from casters this far outside the view.
 const SPILL: f32 = 3.0;
 
@@ -189,7 +196,7 @@ impl<'a> Views<'a> {
         // Points of a 1080 line picture.
         let px = p.size * self.px / self.lines * 1080.0 / (self.eye - p.b.c).length().max(1.0);
         let least = if p.leaf { 5.0 } else { 3.0 } * (self.high / 250.0).min(1.0);
-        (px >= least).then(|| (p.leaf && px < 95.0).then(|| usize::from(px < 40.0)))
+        (px >= least).then(|| (p.leaf && px < 95.0).then(|| usize::from(px < 40.0) + usize::from(px < 10.0)))
     }
     /// Level of detail in the main view and in the near shadow map, from how
     /// far off (metres) each level is; `was` keeps it from flickering at a
@@ -246,7 +253,11 @@ fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), star
     let far = if crate::meter::full() { 0 } else { 2 };
     for (pass, level) in [(NEAR, lv.1), (FAR, far), (REFL, far), (MAIN, lv.0), (VEIL, lv.0)] {
         if mask & 1 << pass != 0 {
-            let (first, count, base) = models.mesh(part, level);
+            let (first, mut count, base) = models.mesh(part, level);
+            // Shadows are drawn from both sides as it is.
+            if pass == NEAR || pass == FAR {
+                count -= models.backs.get(&part).map_or(0, |b| b[level as usize]);
+            }
             if count > 0 {
                 runs.add(pass, Run { first, count, base, start, n, unit: models.home[part as usize] });
             }
@@ -390,6 +401,12 @@ pub struct Patch {
 }
 
 impl Patch {
+    /// All of it as plain as can be, for the map from above: nothing there
+    /// that keeps off no rain, and of trees their crowns.
+    pub fn plainly(&self, models: &Models) -> Option<Run> {
+        let (first, count, base) = models.crowns.get(&self.part).map_or_else(|| models.mesh(self.part, 2), |c| c[2]);
+        (self.size > SHELTER).then(|| Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] })
+    }
     pub fn part(&self) -> u32 {
         self.part
     }
@@ -443,15 +460,20 @@ pub fn list_patches(models: &Models, patches: &[Patch], levels: &mut Vec<u8>, v:
     for (p, was) in patches.iter().zip(levels) {
         let mask = v.passes(&p.b, p.size);
         let Some(crown) = v.crown(p).filter(|_| mask != 0) else { continue };
-        if let Some(c) = crown.and_then(|k| models.crowns.get(&p.part).map(|c| c[k])) {
+        if let Some((k, all)) = crown.and_then(|k| Some((k, models.crowns.get(&p.part)?))) {
             for pass in [NEAR, FAR, MAIN].into_iter().filter(|k| mask & 1 << k != 0) {
+                let c = all[if pass == FAR && v.high > ABOVE { 2 } else { k }];
                 runs.add(pass, Run { first: c.0, count: c.1, base: c.2, start: p.start, n: p.n, unit: models.home[p.part as usize] });
             }
             continue;
         }
         let e = models.errs[p.part as usize];
-        let lv = v.levels(&p.b, [e[0] * p.scale, e[1] * p.scale], Some(*was));
+        let mut lv = v.levels(&p.b, [e[0] * p.scale, e[1] * p.scale], Some(*was));
         *was = lv.0;
+        // A crown's shadow shows less than the crown.
+        if p.leaf && lv.0 > 0 {
+            lv.1 = 2;
+        }
         add(runs, models, p.part, mask, lv, p.start, p.n);
     }
 }

@@ -46,7 +46,7 @@ const TEXTS: &[Text] = &[
         map: "panama",
         points: &[
             p(Near(&[(0.0, 0.0)]), "The bank at Gamboa", 100.0, &["The best pay on the map, on an island.", "Gold, right where the lake meets the cut."]),
-            p(Own(Lockhouse), "The canal locks", 105.0, &["Hold the pair, and no enemy ship gets by.", "Whoever has the gates decides who sails."]),
+            p(Own(Lockhouse), "The canal locks", 105.0, &["Hold both, and no enemy ship gets by.", "Whoever has the gates decides who sails."]),
             p(Own(Refinery), "The canal refineries", 100.0, &["Built in pairs. Take both.", "The second best money, on the water's edge."]),
             p(Near(&[(132.0, 85.0)]), "The Culebra Cut", 150.0, &["Ships pass in single file, right below the banks."]),
         ],
@@ -98,7 +98,7 @@ const TEXTS: &[Text] = &[
         map: "breakwater",
         points: &[
             p(Near(&[(0.0, 0.0)]), "The container yard", 105.0, &["A maze of steel. Send people on foot.", "Its landing pad flies in free vehicles."]),
-            p(Own(Refinery), "The quay refineries", 105.0, &["As far from one base as from the other.", "The quay road leads straight to it."]),
+            p(Own(Refinery), "The quay refineries", 105.0, &["The big money, right on the quay.", "The quay road leads straight to it."]),
             p(Own(Derrick), "The harbour wells", 100.0, &["Quick money beside the quay road."]),
         ],
         fault: ("The Breakwater", &["Quay roads on both sides, a maze between.", "Go through the yard, or go round it."]),
@@ -156,7 +156,7 @@ const TEXTS: &[Text] = &[
     Text {
         map: "manifold",
         points: &[
-            p(Own(Refinery), "The tank farm", 105.0, &["One between every two camps. Try for both.", "Half way to the next camp. Be quick."]),
+            p(Own(Refinery), "The tank farm", 105.0, &["One on either side of you. Try for both.", "The best pay within reach. Be quick."]),
             p(Near(&[(-34.0, -112.0), (96.0, -67.0), (93.0, 71.0), (-38.0, 111.0), (-117.0, -2.0)]), "The strongpoint", 105.0, &["It covers the refinery next to it."]),
             p(Near(&[(0.0, 0.0)]), "The pipeline hub", 130.0, &["Five wells round one strongpoint.", "Every road crosses here."]),
         ],

@@ -475,9 +475,8 @@ impl Intro {
 
 /* ---------- keys, and the way back into the match ---------- */
 
-/// Before anything else in the frame: a key or a click cuts it short, and does
-/// nothing else.
-pub fn input(ctx: &egui::Context, m: &mut Match) {
+/// Right after the news of the frame: the host's order to start, or its end.
+pub fn heed(m: &mut Match) {
     let begun = m.src.game().tick > 0;
     match m.opening.filter(|_| !begun) {
         Some(at) if !m.opened => {
@@ -492,6 +491,12 @@ pub fn input(ctx: &egui::Context, m: &mut Match) {
         }
         _ => {}
     }
+}
+
+/// Before anything else in the frame: a key or a click cuts it short, and does
+/// nothing else.
+pub fn input(ctx: &egui::Context, m: &mut Match) {
+    let begun = m.src.game().tick > 0;
     let waiting = m.waiting();
     let Some(i) = &mut m.intro else {
         if waiting {
@@ -712,6 +717,15 @@ fn badge(p: &egui::Painter, what: &Badge, b: Rect, art: Option<&mut Art>, u: f32
     }
 }
 
+/// Two lines of about the same length where one is too short: no last word
+/// alone.
+fn even(s: &str, size: f32, most: f32, ctx: &egui::Context) -> theme::Txt {
+    let t = || txt(s, font(W::Bold, size), hex(0x334150));
+    let wide = t().size(ctx).x;
+    let w = if wide > most && !s.contains('\n') { (wide * 0.5 + size * 2.4).min(most) } else { most };
+    t().width(w).rows(2)
+}
+
 /// Over the player's base: whose it is, and a word about his own match.
 #[allow(clippy::too_many_arguments)]
 fn sign(p: &egui::Painter, cam: &crate::view3d::Camera, base: Vec3, note: Option<&Note>, screen: Rect, t: f32, off: f32, art: &mut Art) {
@@ -732,7 +746,7 @@ fn sign(p: &egui::Painter, cam: &crate::view3d::Camera, base: Vec3, note: Option
         let most = 440.0 * u;
         let over = txt(n.over(), font(W::Heavy, 15.0 * u), hex(0x1f8f4e));
         let head = theme::fit_line(txt(&n.head, font(W::Black, 28.0 * u), INK), most, ctx);
-        let line = txt(&n.line, font(W::Bold, 20.0 * u), hex(0x334150)).width(most).rows(2);
+        let line = even(&n.line, 20.0 * u, most, ctx);
         let (pad, pic) = (16.0 * u, 88.0 * u);
         let text = over.size(ctx).y + head.size(ctx).y + line.size(ctx).y + 5.0 * u;
         let size = Vec2::new(over.size(ctx).x.max(head.size(ctx).x).max(line.size(ctx).x) + pic + pad * 3.0, text.max(pic) + pad * 2.0);
@@ -984,7 +998,7 @@ fn stop(p: &egui::Painter, c: &Stop, me: Color32, pose: &Pose, cam: &crate::view
     let most = 400.0 * u;
     let over = theme::fit_line(txt(c.over, font(W::Heavy, 15.0 * u), hex(0x5b6976)), most, ctx);
     let head = theme::fit_line(txt(&c.head, font(W::Black, 33.0 * u), INK), most, ctx);
-    let line = txt(&c.line, font(W::Bold, 21.0 * u), hex(0x334150)).width(most).rows(2);
+    let line = even(&c.line, 21.0 * u, most, ctx);
     let chips: Vec<(theme::Txt, Color32)> = c.chips.iter().map(|(t, col)| (txt(t, font(W::Heavy, 15.0 * u), Color32::WHITE), *col)).collect();
     let row = chips.iter().map(|c| c.0.size(ctx).x + 28.0 * u).sum::<f32>();
     let w = over.size(ctx).x.max(head.size(ctx).x).max(line.size(ctx).x).max(row) + pic + pad * 3.0;
