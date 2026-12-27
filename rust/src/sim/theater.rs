@@ -581,6 +581,15 @@ impl Game {
         }
     }
 
+    /// Whether a thermal sight of `team` has the entity in its cone.
+    fn warm(&self, team: u8, o: &Entity) -> bool {
+        let share = 35 + 30 * self.theater.dark(self.tick) / 100;
+        self.theater.gaze.iter().any(|(id, g)| {
+            let near = i64::from(g.reach) * share / if self.blanketed(o) { 200 } else { 100 };
+            self.entities.get(id).is_some_and(|e| self.players[e.owner].team == team && within(g.look, near, i64::from(o.x - e.x), i64::from(o.z - e.z)))
+        })
+    }
+
     /// Whether a hit on `victim` by `by`'s `shooter` goes unreported for now:
     /// struck from the dark by those who live off it, or with a suppressed
     /// rifle, with no guard, gun or sensor near. A building that falls is noticed.
@@ -598,12 +607,17 @@ impl Game {
         if !self.theater.on || v.kind != EntityKind::Building || amount >= v.hp || self.players[owner].team == p.team || !self.theater.cover(tick) {
             return false;
         }
+        let team = self.players[owner].team;
+        // Whoever has them in a thermal sight or in the light tells at once.
+        let found = self.entities.get(&shooter).is_some_and(|s| self.lit(team, s) || self.warm(team, s));
         if let Some(h) = self.theater.hush.iter_mut().find(|h| h.owner == owner && distance_sq(h.at.0, h.at.1, at.0, at.1) < QUARTER * QUARTER) {
             h.last = tick;
+            if found {
+                h.until = tick;
+            }
             return tick < h.until;
         }
-        let team = self.players[owner].team;
-        let watched = self.entities.values().any(|g| {
+        let watched = found || self.entities.values().any(|g| {
             g.id != victim
                 && g.construction.is_none()
                 && self.players[g.owner].team == team

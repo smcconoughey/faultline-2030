@@ -984,6 +984,15 @@ impl Game {
                     let dmg = if plant { dmg * 3 / 2 } else { dmg };
                     let r = radius_of(t).max(2000);
                     self.apply_effect(Effect::Blast { x, z, r, dmg, kind: DamageKind::Charge, team, falloff: 0, burn: None, mk: 0, pd: 0 });
+                    if self.theater.live() {
+                        let (owner, sx, sz) = { let e = &self.entities[&by]; (e.owner, e.x, e.z) };
+                        let t = &self.entities[&target];
+                        let (victim, building) = (t.owner, t.kind == EntityKind::Building);
+                        let falls = if t.hp > 0 { 0 } else { i32::MAX };
+                        if !self.hush(owner, by, target, falls) {
+                            self.players[victim].alert = Some(Alert { x, z, tick: self.tick, building, sx, sz });
+                        }
+                    }
                 }
             }
             Effect::Credits { owner, amount, at } => {
