@@ -1127,8 +1127,13 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let trail = (u64::MAX, trail, view);
     let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
-    let t = assets3d::rgba(assets3d::SURF_N_GZ);
-    let surf_n = texture(device, queue, "surf n", t.w, t.h, t.layers, &t.data, lin, true, true);
+    // Low does without the bumps.
+    let surf_n = if kit() == 0 {
+        texture(device, queue, "surf n", 1, 1, 1, &[128, 128, 255, 255], lin, false, true)
+    } else {
+        let t = assets3d::rgba(assets3d::SURF_N_GZ);
+        texture(device, queue, "surf n", t.w, t.h, t.layers, &t.data, lin, true, true)
+    };
     let concrete = assets3d::photo("concrete_floor_worn_001_a", 512).unwrap_or_else(|| vec![160; 512 * 512 * 4]);
     let tri_k = {
         let mut s = [0f64; 3];
@@ -2153,6 +2158,10 @@ fn lay_out(id: &str, w: &World, ground: Option<&crate::ground::Ground>) -> Laid 
 
 /// The map's scene is being made ready: there is nothing to see yet.
 pub static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The models are still on their way: nothing can be drawn at all.
+pub fn waiting() -> bool {
+    !at_once() && !assets3d::ready()
+}
 /// Pictures and tests want the first frame whole; a player wants a window that
 /// answers meanwhile.
 fn at_once() -> bool {
@@ -3024,7 +3033,11 @@ impl Frame {
             } else {
                 if res.laying.as_ref().is_none_or(|l| l.0 != self.map_id || !Arc::ptr_eq(&l.1, &self.world)) {
                     let (id, w, g) = (self.map_id.clone(), self.world.clone(), self.ground.clone());
-                    res.laying = Some((id.clone(), w.clone(), std::thread::spawn(move || lay_out(&id, &w, g.as_deref()))));
+                    res.laying = Some((id.clone(), w.clone(), std::thread::spawn(move || {
+                        let laid = lay_out(&id, &w, g.as_deref());
+                        crate::depot::unpacked();
+                        laid
+                    })));
                 }
                 let Some((.., job)) = res.laying.take_if(|l| l.2.is_finished()) else {
                     // The picture before stays out of sight (main.rs).
@@ -3042,6 +3055,9 @@ impl Frame {
             let m = assets3d::models();
             let town = self.world.civ.iter().flat_map(|c| [m.get(&c.model), m.get(&assets3d::ruin_of(&c.model, &self.world))]).flatten().map(|k| m.list[k].first);
             res.depot.fill(device, queue, m, parts.chain(self.draws.iter().chain(&self.units).map(|d| d.part)).chain(town));
+            if kit() < 2 || crate::gauge::tight() {
+                m.forget();
+            }
             res.map = Some(map);
             res.post.loaded();
             res.far_drawn = false;
