@@ -2370,6 +2370,7 @@ impl App {
                 strikes::dev::frame(&ctx, m);
                 tour::frame(&ctx, m);
                 m.step();
+                flyover::heed(m);
                 saves::tend(m, &self.career);
                 let t = Instant::now();
                 // The lobby covers the scene, which loads behind it.
