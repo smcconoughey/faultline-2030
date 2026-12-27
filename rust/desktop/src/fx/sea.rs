@@ -140,7 +140,7 @@ impl Fx {
     /// Water standing up out of the sea, `h` high at its highest.
     pub(crate) fn column(&mut self, p: Vec3, wide: f32, h: f32, life: f32, a: f32) {
         let lean = WIND * 0.07 + self.out() * 0.05;
-        let c = if self.night { self.spray() } else { [0.83, 0.88, 0.92] };
+        let c = super::mix([0.83, 0.88, 0.92], [0.60, 0.65, 0.70], self.night);
         self.emit(Kind::Plume, Vec3::new(p.x, self.level(p) + 0.05, p.z), Vec3::new(lean.x, h, lean.z), life, wide, wide, c, a, 0.0, 0.0);
     }
 

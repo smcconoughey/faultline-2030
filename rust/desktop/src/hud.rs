@@ -3806,9 +3806,12 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         theme::outline(p, r, 6.0, 1.0, Color32::BLACK);
     }
     p.rect_filled(r, f32::from(round), Color32::BLACK);
+    // It goes with the light of the hour; one that is drawn for the night stays.
+    let by_night = cat::map(&m.map_id).is_some_and(|d| d["night"].as_bool() == Some(true));
+    let hour = m.world.light.filter(|_| !by_night).map_or(Color32::WHITE, |l| crate::daylight::map_tint(&l));
     if let Some(tex) = art.mini(&ctx, &m.map_id) {
         p.add(egui::Shape::Rect(
-            egui::epaint::RectShape::filled(r, egui::CornerRadius::same(round), Color32::WHITE)
+            egui::epaint::RectShape::filled(r, egui::CornerRadius::same(round), hour)
                 .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))),
         ));
     }
@@ -3822,7 +3825,8 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         let stale = m.hud.mini_fog.as_ref().is_none_or(|(v, _)| *v != ver);
         if stale {
             let n = 96usize;
-            let night = cat::map(&m.map_id).is_some_and(|d| d["night"].as_bool() == Some(true));
+            let night = if by_night { 1.0 } else { m.world.light.map_or(0.0, |l| l.night) };
+            let (known, unknown) = ((105.0 - 35.0 * night) as u8, (175.0 - 45.0 * night) as u8);
             let mut img = egui::ColorImage::filled([n, n], Color32::TRANSPARENT);
             for cz in 0..n {
                 for cx in 0..n {
@@ -3832,11 +3836,9 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
                     let a = if g.sees_point(team, x, z) {
                         0
                     } else if g.explored(team, x, z) {
-                        if night { 70 } else { 105 }
-                    } else if night {
-                        130
+                        known
                     } else {
-                        175
+                        unknown
                     };
                     img[(cx, cz)] = Color32::from_rgba_unmultiplied(0, 0, 0, a);
                 }

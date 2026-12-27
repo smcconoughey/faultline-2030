@@ -14,7 +14,7 @@ struct G {
   eye: vec4<f32>,      // xyz, time
   sun: vec4<f32>,      // direction to the sun, exposure
   sun_col: vec4<f32>,  // colour * intensity, shadows on
-  hemi_sky: vec4<f32>, // colour * intensity
+  hemi_sky: vec4<f32>,     // w: how much brighter the lamps burn
   hemi_gnd: vec4<f32>,
   env_top: vec4<f32>,
   env_hor: vec4<f32>,
@@ -45,6 +45,8 @@ struct G {
   near: vec4<f32>,     // near light picture: corner x, z, texels a metre, texels across
   ruts: vec4<f32>,     // picture of the tracks: corner x, z, 1 / its size, metres to a texel (0 none)
   dark: array<vec4<f32>, 2>, // power cut for now: middle x, z, radius, how far gone (0 none)
+  sun0: vec4<f32>,     // the sun the ground was painted under, how much of it is in the paint (0: it stands there)
+  glow: vec4<f32>,     // light from the horizon where the sun is just out of sight, w: from the right or the left
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -296,14 +298,23 @@ fn lamps_left(xz: vec2<f32>) -> f32 {
   let own = smoothstep(0.25, 0.75, textureSampleLevel(t_noise, s_rep, xz * 0.023 + 0.37, 0.0).r) * 0.75;
   return 1.0 - smoothstep(own, own + 0.2, k);
 }
+// How much of the street lamps' light there is: at dusk they come on a few at
+// a time, all over the map.
+fn lamps_on(xz: vec2<f32>) -> f32 {
+  if (g.fine.z > 0.999) {
+    return lamps_left(xz);
+  }
+  let own = smoothstep(0.25, 0.75, textureSampleLevel(t_noise, s_rep, xz * 0.031 + 0.71, 0.0).g) * 0.8;
+  return smoothstep(own, own + 0.18, g.fine.z) * lamps_left(xz);
+}
 fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
-  if (g.fine.y < 0.01) {
+  if (max(g.fine.y, g.fine.z) < 0.01) {
     return vec3(0.0);
   }
   // A wall is lit by what falls on the pavement before it.
   let at = wp.xz + n.xz * 1.1;
   let q = lamp_page(at);
-  let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * vec4(vec3(lamps_left(at)), 1.0);
+  let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * vec4(vec3(lamps_on(at)), 1.0);
   let m = textureSampleLevel(t_drift, s_clamp, near_page(at), 0.0);
   if (max(max(lamp.r, max(lamp.g, lamp.b)), m.x) < 1e-4) {
     return vec3(0.0);
@@ -324,7 +335,8 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
     // The glow of a fire climbs the houses round it.
     c += near_hue(m) * (m.x * exp(-high * mix(0.1, 0.32, min(2.0 * m.y / m.x, 1.0)))) * lamp_on(l, 0.12, n, v, diff, f0, a * a);
   }
-  return c * g.fine.y;
+  // They show before it is quite dark.
+  return c * max(g.fine.y, 0.75 * g.fine.z) * (1.0 + g.hemi_sky.w);
 }
 
 // The lights that reach a place, a bit for each (cull.rs).
@@ -447,6 +459,10 @@ const SUN: f32 = 1.3;
 fn shade_of(fill: vec3<f32>) -> vec3<f32> {
   return mix(fill, vec3(lumi(fill)), 0.4) * 0.6;
 }
+// The sky over the sun that is just out of sight. It throws no shadow.
+fn afterglow(n: vec3<f32>) -> vec3<f32> {
+  return g.glow.rgb * max(dot(n, vec3(0.894 * g.glow.w, 0.447, 0.0)), 0.0) * 0.6;
+}
 fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, env_int: f32, sh: f32) -> vec3<f32> {
   let l = g.sun.xyz;
   let ndl = max(dot(n, l), 0.0);
@@ -470,7 +486,7 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   var fill = mix(g.hemi_gnd.rgb * p_ground, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
   fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * env_int;
-  col += diff * shade_of(fill) * shut / PI;
+  col += diff * (shade_of(fill) + afterglow(n)) * shut / PI;
   // Reflections (the split-sum fit of Karis).
   let c0 = vec4(-1.0, -0.0275, -0.572, 0.022) * rough + vec4(1.0, 0.0425, 1.04, -0.04);
   let a004 = min(c0.x * c0.x, exp2(-9.28 * ndv)) * c0.x + c0.y;
@@ -511,7 +527,7 @@ fn shade_fine(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: 
   var fill = mix(g.hemi_gnd.rgb * p_ground, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
   fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.66;
-  col += diff * shade_of(fill) * mix(0.45, 1.0, p_open) / PI;
+  col += diff * (shade_of(fill) + afterglow(n)) * mix(0.45, 1.0, p_open) / PI;
   let r = reflect(-v, n);
   let fr = pow(1.0 - ndv, 5.0);
   col += (f0 + (max(vec3(1.0 - rough), f0) - f0) * fr) * mirror_sky(r, rough, sh) * (1.0 - rough * 0.35);
@@ -729,7 +745,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   }
   // A power cut at night takes the shine off everything but fire and lamps.
   // By day the ground stays as it is: it would only look like a cloud.
-  let dusk = blackout(wp.xz) * p_dusk * step(0.01, g.fine.y);
+  let dusk = blackout(wp.xz) * p_dusk * g.fine.y;
   if (dusk > 0.0) {
     let hot = smoothstep(1.6, 5.0, max(o.r, max(o.g, o.b)));
     o *= mix(vec3(1.0), vec3(0.55, 0.6, 0.71), dusk * (1.0 - hot));
@@ -744,7 +760,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let mem = smoothstep(0.02, 0.4, k);
     let vis = smoothstep(0.43, 0.97, k);
     // At night there is far less to dim, and a city's lights carry anyway.
-    let night = step(0.01, g.fine.y);
+    let night = g.fine.y;
     let grey = mix(vec3(lumi(o)), o, mix(mix(0.25, 0.6, night), mix(0.5, 0.7, night), mem)) * vec3(0.86, 0.93, 1.07);
     let dim = grey * mix(mix(0.21, 0.46, night), mix(0.47, 0.66, night), mem);
     o = mix(dim, o, vis);
@@ -1738,7 +1754,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // Lamps and flames keep their colour.
   albedo = mix(dusk(albedo), albedo, max(0.75 * i.mat.x, step(0.01, emis)));
   // Through a skylight one looks down on the lamps of the hall below.
-  let skylight = g.fine.y > 0.0 && mode > 2.5 && mode < 3.5 && i.kind == 0u && emis > 0.06 && emis < 0.1 && i.on.y > 0.5;
+  let skylight = g.fine.z > 0.0 && mode > 2.5 && mode < 3.5 && i.kind == 0u && emis > 0.06 && emis < 0.1 && i.on.y > 0.5;
   if (skylight) {
     albedo = vec3(0.03, 0.036, 0.048);
     rough = 0.3;
@@ -1784,7 +1800,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var lamp_hue = vec3(1.0);
   var is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
   var is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
-  if (g.fine.y > 0.0 && !site && (is_civ_win_dark || is_civ_win_lit)) {
+  if (g.fine.z > 0.0 && !site && (is_civ_win_dark || is_civ_win_lit)) {
     // After dark each room has its light on or not, and its own lamp.
     let on_u = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on)));
     let home = floor((i.w.xz - i.obj.xz) * 0.5);
@@ -1793,7 +1809,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     // rooms at a time.
     let side = normalize(cross(vec3(0.0, 1.0, 0.0), n));
     // Lobbies and shop windows burn longer than the floors above.
-    is_civ_win_lit = room < select(0.46, 0.72, i.obj.y < 3.0) * (1.0 - struck(i.w.xz + n.xz * 0.6 + side.xz * ((floor(on_u / 1.55) + 0.5) * 1.55 - on_u))) && !(down && fract(room * 53.0) < i.team.w + 1.0);
+    // At dusk every room has its own moment; until then it is as by day.
+    let after = g.fine.z > 0.97 * fract(room * 71.0);
+    is_civ_win_lit = select(is_civ_win_lit, room < select(0.46, 0.72, i.obj.y < 3.0) * (1.0 - struck(i.w.xz + n.xz * 0.6 + side.xz * ((floor(on_u / 1.55) + 0.5) * 1.55 - on_u))) && !(down && fract(room * 53.0) < i.team.w + 1.0), after);
     let hue = fract(room * 37.0);
     lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.22 + 0.6 * fract(room * 91.0));
     is_civ_win_dark = !is_civ_win_lit;
@@ -2344,11 +2362,11 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
       way += to_l / sqrt(d2 + 1.0) * (e.r + e.g);
     }
   }
-  if (g.fine.y > 0.0) {
+  if (max(g.fine.y, g.fine.z) > 0.0) {
     // Lamps and fires light smoke too, up to about their own height.
     let q = lamp_page(ctr.xz);
     let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
-    let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * lamps_left(ctr.xz);
+    let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * lamps_on(ctr.xz);
     let m = textureSampleLevel(t_drift, s_clamp, near_page(ctr.xz), 0.0);
     let high = max(ctr.y - d.w - 4.5, 0.0);
     let e = lamp.rgb * (exp(-high * mix(0.32, 0.055, lamp.w)) * g.fine.y * 0.55);

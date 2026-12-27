@@ -68,6 +68,15 @@ pub struct Look {
     pub weather_k: f32,
     /// After dark: 1 lights the street lamps and windows (0 by day).
     pub night: f32,
+    /// How many of the lamps are on, and the light on open water and thrown
+    /// back by the ground: both move with the hour (daylight.rs).
+    pub lamps: f32,
+    pub level: f32,
+    /// Light from the horizon without a shadow, and the side it comes from
+    /// (1 right, -1 left): the sun below the hills.
+    pub glow: [f32; 4],
+    /// How much brighter than elsewhere the lamps burn.
+    pub flare: f32,
     /// Fog lying on the sea: its middle (x, z) and half sizes, 0 for none.
     pub bank: [f32; 4],
 }
@@ -98,7 +107,7 @@ impl Look {
     }
 
     /// The default look for a biome: what the map gets before its own touches.
-    fn biome(b: &str) -> Look {
+    pub fn biome(b: &str) -> Look {
         let base = Look {
             sun_az: 37.0,
             sun_el: 51.0,
@@ -137,6 +146,10 @@ impl Look {
             weather: Weather::Clear,
             weather_k: 0.0,
             night: 0.0,
+            lamps: 0.0,
+            level: 1.0,
+            glow: [0.0; 4],
+            flare: 0.0,
             bank: [0.0; 4],
         };
         match b {
@@ -214,7 +227,8 @@ impl Look {
 
 /// The look of a map.
 pub fn of(map: &str, biome: &str) -> Look {
-    crate::tour::look(map, set(map, biome))
+    let l = crate::tour::look(map, set(map, biome));
+    Look { lamps: l.night, ..l }
 }
 
 fn set(map: &str, biome: &str) -> Look {

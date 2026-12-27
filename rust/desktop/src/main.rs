@@ -24,6 +24,7 @@ mod cat;
 mod city;
 mod crewguns;
 mod cull;
+mod daylight;
 mod debrief;
 mod bases;
 mod digs;

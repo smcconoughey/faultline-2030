@@ -103,6 +103,8 @@ pub struct WorldCache {
     pub site: Option<u32>,
     /// What each unit's class badge shows.
     signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
+    /// The light of this hour, on maps where it moves.
+    pub light: Option<crate::looks::Look>,
     /// Where ships and aircraft carry their lights, by model.
     nav: std::collections::HashMap<usize, crate::navlights::Nav>,
     /// Where base buildings are lit from after dark, by model.
@@ -1252,8 +1254,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // What lies loose on this map's ground, and its colours when kicked up.
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
-    let dark = map_look.as_ref().is_some_and(|(l, _)| l.night > 0.0);
-    m.world.fx.night = dark;
+    let moves = map_look.is_some() && crate::daylight::hour(m).is_some();
+    let light = map_look.as_ref().map(|(l, w)| crate::daylight::of(m, l, w.info["biome"].as_str().unwrap_or("temperate")));
+    let night = light.map_or(0.0, |l| l.night);
+    let lamps = crate::daylight::dark(m);
+    m.world.light = light.filter(|_| moves);
+    // Lamps come on one after another, each by its number.
+    let on = |id: u32| crate::daylight::on(lamps, id);
+    let dark = lamps > 0.0;
+    m.world.fx.night = night;
+    m.world.strikes.night = night;
     if m.world.strips.is_none_or(|s| s.0 != team) {
         let salvors = |f: &str| cat::cat().raw()["units"].as_object().is_some_and(|all| all.values().any(|d| cat::s(d, "f") == f && !d["salv"].is_null()));
         m.world.strips = Some((team, g.players.iter().any(|p| p.team == team && salvors(p.faction.key()))));
@@ -1713,10 +1723,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.team[3] = view3d::IDLE;
         }
         // What the map comes with is lit already.
-        if dark && building && !unlit && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "heavygun" | "landpad" | "fortgun") {
+        // On a map that has evenings the light picture is ready before they come.
+        if (dark || moves) && building && !unlit && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "heavygun" | "landpad" | "fortgun") {
             let half = def.filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)).map(cat::halves);
             let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
-            if let Some(p) = fit.door {
+            if let Some(p) = fit.door.filter(|_| on(e.id as u32)) {
                 m.world.fx.dot(base.transform_point3(p), [1.0, 0.8, 0.52], 0.45);
             }
             scene.camps.push(crate::near::Camp { id: u64::from(e.id), at: base, fit: fit.clone() });
@@ -1760,8 +1771,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Two less for one in the air: no outline of its own behind things.
             inst.dust[3] = if airborne { -3.0 } else { -1.0 } - flash.min(1.0);
             // A few pixels of cloth are lost in the dark where a hull is not.
-            if dark && mk == "inf" {
-                inst.tint = [1.6, 1.6, 1.6, inst.tint[3]];
+            if night > 0.0 && mk == "inf" {
+                let k = 1.0 + 0.6 * night;
+                inst.tint = [k, k, k, inst.tint[3]];
             }
         }
         // Going up: its frame round it, a crew at the edge, a light over it.
@@ -1778,7 +1790,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             crate::scaffold::begun(&mut inst, y, plan.reached(k), k);
             plan.draw(models, &base, view3d::Inst { team: inst.team, ..mats.neutral() }, k, &mut units);
             if !fogged || g.sees(team, e) {
-                if dark {
+                if on(e.id as u32) {
                     scene.glows.extend(plan.flood(&base, k, e.id, &mut m.world.fx));
                 }
                 if let Some(&(bx, bz)) = crews.get(&e.id).filter(|b| (b.0 - x).hypot(b.1 - z) < model.radius + 6.0) {
@@ -1972,12 +1984,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let at = draws.len() - model.parts.len() + at;
             draws[at].inst.team[3] = k * 6.6 - 0.2;
         }
-        if dark && !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) {
+        if on(e.id as u32) && !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) {
             let foot = if model.foot[2] > 0.0 { model.foot } else { [model.radius * 0.5, -model.radius * 0.8, model.radius * 0.8] };
             scene.vehicle(e.id, Vec3::new(x + jx, gy, z + jz), Vec3::new(rot.sin(), 0.0, rot.cos()), foot.map(|f| f * scale), model.top * scale, moving);
         }
         // Submarines and one-way drones run dark.
-        if dark && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !e.tac.raid && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {
+        if on(e.id as u32) && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !e.tac.raid && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {
             let r = def.map_or(1.0, |d| cat::n(d, "r"));
             let nav = m.world.nav.entry(mi).or_insert_with(|| crate::navlights::Nav::of(models, mi, ship, ship && r > 2.6));
             if ship {
@@ -2041,7 +2053,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 m.world.fx.limp(e.id, p, hpk, def.map_or(1.4, |d| cat::n(d, "r")) as f32, airborne, dt);
                 // In flames, as `limp` has it, and lighting the road it drives on.
                 if dark && !ship && !airborne && hpk < 0.25 {
-                    scene.fire(u64::from(e.id) << 2 | 2, Vec3::new(x, y, z), 0.6, 0.8, time);
+                    scene.fire(u64::from(e.id) << 2 | 2, Vec3::new(x, y, z), 0.6, 0.8 * night, time);
                 }
             }
         }
@@ -2189,7 +2201,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             let turn = f32::from(g.site_facing(o)) * std::f32::consts::PI / 12.0;
             let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn);
-            if dark && holder.is_some() {
+            if (dark || moves) && holder.is_some() {
                 let half = cat::cat().building(o.kind.id()).map(cat::halves);
                 let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
                 scene.camps.push(crate::near::Camp { id: 1 << 62 | k as u64, at: base, fit: fit.clone() });
@@ -2467,7 +2479,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     if dark {
         // The bulbs of the bases' masts and gates; what they light is in night.rs.
-        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0) {
+        for (i, (id, at)) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0).enumerate() {
+            if !on(i as u32) {
+                continue;
+            }
             let (p, k) = if id == "env:mast" { (Vec3::new(0.0, 7.6, 0.4), 1.0) } else if id.starts_with("env:gate") { (Vec3::new(2.5, 2.0, 0.0), 0.7) } else { continue };
             let mut p = at.transform_point3(p);
             if !in_sight((p.x * 1000.0) as i32, (p.z * 1000.0) as i32) {
@@ -2476,6 +2491,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             p.y += ground(g, p.x, p.z);
             m.world.fx.dot(p, [1.0 * k, 0.84 * k, 0.58 * k], 0.7);
             m.world.fx.dot(p, [0.12 * k, 0.1 * k, 0.065 * k], 3.4);
+        }
+        // And of the lamps along the streets, on maps that see them by day too.
+        for (i, l) in crate::daylight::POSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().enumerate() {
+            if moves && on(i as u32) && (l[0] - m.cam.x).hypot(l[2] - m.cam.z) < 170.0 {
+                let p = Vec3::new(l[0], l[1] + 0.25, l[2]);
+                m.world.fx.dot(p, [1.0, 0.82, 0.54], 0.62);
+                m.world.fx.dot(p, [0.11, 0.09, 0.055], 3.2);
+            }
         }
     }
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
@@ -2494,7 +2517,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         !last.1
     });
     if let Some((_, w)) = &m.world.map3d {
-        let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
+        let look = light.unwrap_or_else(|| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")));
         // Over the marks on the ground, under smoke and fire.
         let at = sprites.iter().position(|s| !s.grounded()).unwrap_or(sprites.len());
         sprites.splice(at..at, crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low()));
@@ -2527,7 +2550,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         None => (0, Arc::new(Vec::new()), crate::weather::Drifts::SIZE as u32),
     };
     let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
-    if dark {
+    if night > 0.0 {
         m.world.fx.fires(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), &mut scene);
     }
     let painter = ui.painter_at(rect);
@@ -2555,6 +2578,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 plan: m.world.plan.clone(),
                 digs: m.world.digs.clone(),
                 night: scene,
+                look: light.unwrap_or_else(|| crate::looks::Look::biome("temperate")),
+                moves,
             },
         )));
     } else {

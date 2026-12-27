@@ -218,6 +218,9 @@ pub struct Frame {
     pub digs: Arc<crate::digs::Digs>,
     /// What gives light on a night map.
     pub night: crate::near::Scene,
+    /// The light at this hour, and whether it moves on this map (daylight.rs).
+    pub look: crate::looks::Look,
+    pub moves: bool,
 }
 
 #[repr(C)]
@@ -280,6 +283,41 @@ struct Globals {
     ruts: [f32; 4],
     /// Power cuts: middle (x, z), radius, how far gone.
     dark: [[f32; 4]; 2],
+    /// Way of the sun the ground was painted under, how much of its light is in
+    /// the paint (0: the sun stands there still).
+    sun0: [f32; 4],
+    glow: [f32; 4],
+}
+
+impl Globals {
+    /// All that goes with the hour. `ground`: the map's own colour, linear.
+    fn light(&mut self, look: &crate::looks::Look, ground: [f32; 3]) {
+        let lin4 = |h: u32, k: f32| {
+            let c = crate::looks::lin(h);
+            [c[0] * k, c[1] * k, c[2] * k, 0.0]
+        };
+        let srgb4 = |h: u32, w: f32| [((h >> 16) & 255) as f32 / 255.0, ((h >> 8) & 255) as f32 / 255.0, (h & 255) as f32 / 255.0, w];
+        self.sun = { let s = look.sun_dir(); [s.x, s.y, s.z, look.exposure] };
+        // The eye takes some of the colour out of the light by itself.
+        self.sun_col = { let (c, k) = (crate::looks::lin(look.sun), look.sun_i); let l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722; let f = |v: f32| (v + (l - v) * 0.35) * k; [f(c[0]), f(c[1]), f(c[2]), 0.0] };
+        self.hemi_sky = lin4(look.hemi_sky, look.amb_i);
+        self.hemi_gnd = lin4(look.hemi_gnd, look.amb_i);
+        self.env_top = lin4(look.env_top, 1.0);
+        self.env_hor = lin4(look.env_hor, 1.0);
+        self.env_gnd = [ground[0] * look.level, ground[1] * look.level, ground[2] * look.level, 0.0];
+        self.fog = srgb4(look.fog, look.fog_near);
+        self.shallow = lin4(look.shallow, 1.0);
+        // w: open sea, with surf.
+        self.deep = { let c = lin4(look.deep, 1.0); [c[0], c[1], c[2], self.deep[3]] };
+        self.grade_a = srgb4(look.shade_tint, look.sat);
+        self.grade_b = srgb4(look.light_tint, look.contrast);
+        self.cloud = [look.clouds, look.cloud_dark, 1.0 / look.cloud_size.max(1.0), 1.6];
+        self.haze = srgb4(look.haze, look.haze_k);
+        self.fine[1] = look.night;
+        self.fine[2] = look.lamps;
+        self.glow = look.glow;
+        self.hemi_sky[3] = look.flare;
+    }
 }
 
 #[repr(C)]
@@ -453,7 +491,8 @@ pub struct Resources {
     fow: Option<(u32, u64, wgpu::Texture, wgpu::TextureView)>,
     trail: (u64, wgpu::Texture, wgpu::TextureView),
     press: crate::tracks::Press,
-    drift: (u64, wgpu::Texture, wgpu::TextureView),
+    /// The drifts of loose cover shown, in a free corner of the same picture.
+    drift: u64,
     map: Option<MapRes>,
     instances: Option<(wgpu::Buffer, u64)>,
     lists: Lists,
@@ -1011,23 +1050,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let noise = texture(device, queue, "noise", 256, 256, 1, &noise_rgba(), lin, true, false);
     let t = assets3d::rgba(assets3d::SKIN_GZ);
     let skin = texture(device, queue, "skin", t.w, t.h, 1, &t.data, srgb, true, false);
-    // Map-wide grids the game fills in: unit tracks, and drifts of loose cover.
-    let grid = |label: &str, n: u32, format: wgpu::TextureFormat| {
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = tex.create_view(&Default::default());
-        (u64::MAX, tex, view)
-    };
     // Two layers, for there is no room for another texture: the tracks, and
-    // the map's grid of wear in a corner of the second.
+    // the map's grids of wear and of drifted cover in corners of the second.
     let trail = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("trails"),
         size: wgpu::Extent3d { width: crate::tracks::N, height: crate::tracks::N, depth_or_array_layers: 2 },
@@ -1041,7 +1065,6 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let press = crate::tracks::Press::new(device, &trail);
     let view = trail.create_view(&Default::default());
     let trail = (u64::MAX, trail, view);
-    let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
     let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
     let t = assets3d::rgba(assets3d::SURF_N_GZ);
@@ -1184,7 +1207,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         fow: None,
         trail,
         press,
-        drift,
+        drift: u64::MAX,
         map: None,
         instances: None,
         lists: Lists::default(),
@@ -1969,7 +1992,7 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u16> {
 /// Colours and roads of the land (`land.rs`) for the ground shader, and what
 /// it all comes to (`soil.rs`) for what stands on it.
 fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::Land) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 5 };
+    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 6 };
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("land"),
         size,
@@ -1980,7 +2003,7 @@ fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize), &vec![0; land.size.pow(2) as usize * 4]].concat();
+    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize), &vec![0; land.size.pow(2) as usize * 4], &land.slopes].concat();
     queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&texels), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(land.size * 8), rows_per_image: Some(land.size) }, size);
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
@@ -2096,37 +2119,30 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
             tints[k][c] *= look.layers[k][c];
         }
     }
-    let lin4 = |h: u32, k: f32| {
-        let c = crate::looks::lin(h);
-        [c[0] * k, c[1] * k, c[2] * k, 0.0]
-    };
-    let srgb4 = |h: u32, w: f32| [((h >> 16) & 255) as f32 / 255.0, ((h >> 8) & 255) as f32 / 255.0, (h & 255) as f32 / 255.0, w];
-    let base = Globals {
+    let mut base = Globals {
         vp: Mat4::IDENTITY.to_cols_array_2d(),
         inv_vp: Mat4::IDENTITY.to_cols_array_2d(),
         prev_vp: Mat4::IDENTITY.to_cols_array_2d(),
         svp: Mat4::IDENTITY.to_cols_array_2d(),
         svp_far: Mat4::IDENTITY.to_cols_array_2d(),
         eye: [0.0; 4],
-        sun: { let s = look.sun_dir(); [s.x, s.y, s.z, look.exposure] },
-        // The eye takes some of the colour out of the light by itself.
-        sun_col: { let (c, k) = (crate::looks::lin(look.sun), look.sun_i); let l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722; let f = |v: f32| (v + (l - v) * 0.35) * k; [f(c[0]), f(c[1]), f(c[2]), 0.0] },
-        hemi_sky: lin4(look.hemi_sky, look.amb_i),
-        hemi_gnd: lin4(look.hemi_gnd, look.amb_i),
-        env_top: lin4(look.env_top, 1.0),
-        env_hor: lin4(look.env_hor, 1.0),
-        env_gnd: [base_rgb[0], base_rgb[1], base_rgb[2], 0.0],
-        fog: srgb4(look.fog, look.fog_near),
+        sun: [0.0; 4],
+        sun_col: [0.0; 4],
+        hemi_sky: [0.0; 4],
+        hemi_gnd: [0.0; 4],
+        env_top: [0.0; 4],
+        env_hor: [0.0; 4],
+        env_gnd: [0.0; 4],
+        fog: [0.0; 4],
         misc: [look.fog_far, 1.0 / (half * 2.0), half, if w.ice { 1.0 } else { 0.0 }],
-        shallow: lin4(look.shallow, 1.0),
-        // w: open sea, with surf.
-        deep: { let c = lin4(look.deep, 1.0); [c[0], c[1], c[2], if w.sea { 1.0 } else { 0.0 }] },
+        shallow: [0.0; 4],
+        deep: [0.0, 0.0, 0.0, if w.sea { 1.0 } else { 0.0 }],
         tri: [res.tri_k[0], res.tri_k[1], res.tri_k[2], 0.22],
         tints,
-        grade_a: srgb4(look.shade_tint, look.sat),
-        grade_b: srgb4(look.light_tint, look.contrast),
-        cloud: [look.clouds, look.cloud_dark, 1.0 / look.cloud_size.max(1.0), 1.6],
-        haze: srgb4(look.haze, look.haze_k),
+        grade_a: [0.0; 4],
+        grade_b: [0.0; 4],
+        cloud: [0.0; 4],
+        haze: [0.0; 4],
         patch: { let c = crate::looks::lin(look.patch); [c[0], c[1], c[2], look.patch_k] },
         cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, snowline(&w), 0.0],
         leaf_a: { let c = crate::weather::leaf_colours(&look); [c[0][0], c[0][1], c[0][2], 0.0] },
@@ -2136,19 +2152,27 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         light_col: [[0.0; 4]; 32],
         light_n: [0.0; 4],
         grass_cfg: [0.0, 0.0, 0.85, 0.0],
-        fine: [1.0, look.night, 0.0, if w.pools.is_empty() { 0.0 } else { 1.0 }],
+        fine: [1.0, 0.0, 0.0, if w.pools.is_empty() { 0.0 } else { 1.0 }],
         bank: look.bank,
         light_at: [0.0; 4],
         light_in: [[0; 4]; cull::CELLS * cull::CELLS / 4],
         near: [0.0; 4],
         ruts: [0.0; 4],
         dark: [[0.0; 4]; 2],
+        sun0: [0.0; 4],
+        glow: [0.0; 4],
     };
+    base.light(&look, base_rgb);
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
     let soil = crate::soil::Soil::new(&w, &look, &land.texels, land.size as usize, &hd);
     let lawn = crate::lawn::Lawn::new(half, &hd, sv, &paint);
     let cover = crate::dressing::ground_cover(id, &w, &look, &land);
-    let night = (look.night > 0.0).then(|| crate::night::Lights::new(device, queue, &w, &cover.lamps));
+    // A map that has evenings needs the picture of its lamps too.
+    let night = (look.night > 0.0 || crate::daylight::moves(id)).then(|| {
+        let lamps: Vec<[f32; 4]> = cover.lamps.iter().map(|l| [l[0], l[1], l[2], if look.night > 0.0 { l[3] } else { 1.0 }]).collect();
+        *crate::daylight::POSTS.lock().unwrap_or_else(|e| e.into_inner()) = if look.night > 0.0 { Vec::new() } else { lamps.clone() };
+        crate::night::Lights::new(device, queue, &w, &lamps)
+    });
     let night_view = night.as_ref().map(|l| l.tex.create_view(&Default::default()));
     let make_group = |label: &str, uni_buf: &wgpu::Buffer| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2172,19 +2196,19 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
                 wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&res.surf_n.view) },
                 wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&land_t) },
                 wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&res.trail.2) },
-                wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(night_view.as_ref().unwrap_or(&res.drift.2)) },
+                wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(night_view.as_ref().unwrap_or(&res.noise.view)) },
                 wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(&res.shadow_far_view) },
             ],
         })
     };
     let group = make_group("battlefield", &res.uniform);
     let refl_group = make_group("battlefield refl", &res.refl_uniform);
-    let fx = |uni: &wgpu::Buffer| crate::books::group(device, &res.fx_layout, uni, [&res.s_rep, &res.s_clamp, &res.s_cmp], [&res.noise.view, fow, &res.shadow_view, &htex.view, night_view.as_ref().unwrap_or(&res.drift.2), &res.fx_books.view]);
+    let fx = |uni: &wgpu::Buffer| crate::books::group(device, &res.fx_layout, uni, [&res.s_rep, &res.s_clamp, &res.s_cmp], [&res.noise.view, fow, &res.shadow_view, &htex.view, night_view.as_ref().unwrap_or(&res.noise.view), &res.fx_books.view]);
     let (fx_group, refl_fx_group) = (fx(&res.uniform), fx(&res.refl_uniform));
     let (mut sc, mut meta, mut trees) = scenery(&w, &look, &land);
     beyond(id, &w, &look, &mut sc);
     // On a night map the lamps are in the light picture already.
-    let lamps = if night.is_some() { Vec::new() } else { cover.lamps };
+    let lamps = if look.night > 0.0 { Vec::new() } else { cover.lamps.into_iter().filter(|l| l[3] > 0.02).collect() };
     let growth = sc.len()..sc.len() + cover.draws.len();
     meta.resize(growth.end, crate::ground::Meta::Shift);
     sc.extend(cover.draws);
@@ -2803,16 +2827,23 @@ impl Frame {
                 f.1 = *fv;
             }
         }
-        for (grid, (ver, data, size), bytes, z) in [(&mut res.trail, &self.trail, 4, 1), (&mut res.drift, &self.drift, 1, 0)] {
-            if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() >= *size {
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z }, aspect: wgpu::TextureAspect::All },
-                    data,
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*size * bytes), rows_per_image: Some(*size) },
-                    wgpu::Extent3d { width: *size, height: *size, depth_or_array_layers: 1 },
-                );
-                grid.0 = *ver;
-            }
+        let put = |data: &[u8], size: u32, x: u32| {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &res.trail.1, mip_level: 0, origin: wgpu::Origin3d { x, y: 0, z: 1 }, aspect: wgpu::TextureAspect::All },
+                data,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: Some(size) },
+                wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            );
+        };
+        let (ver, data, n) = &self.trail;
+        if res.trail.0 != *ver && data.len() as u32 == n * n * 4 && res.trail.1.width() >= *n {
+            put(data, *n, 0);
+            res.trail.0 = *ver;
+        }
+        let (ver, data, n) = &self.drift;
+        if res.drift != *ver && data.len() as u32 == n * n {
+            put(&data.iter().flat_map(|&v| [v, 0, 0, 0]).collect::<Vec<_>>(), *n, res.trail.1.width() / 2);
+            res.drift = *ver;
         }
         if fow_new || res.map.as_ref().is_none_or(|m| m.id != self.map_id || !Arc::ptr_eq(&m.world, &self.world)) {
             let fow = &res.fow.as_ref().expect("made above").3;
@@ -2862,7 +2893,7 @@ impl Frame {
         let [jx, jy] = res.post.jitter();
         let vp_main = Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * vp_unjit;
 
-        let near = res.map.as_mut().and_then(|m| m.night.as_mut()).map(|l| {
+        let near = res.map.as_mut().and_then(|m| m.night.as_mut()).filter(|_| self.moves || self.look.night > 0.0).map(|l| {
             let t = std::time::Instant::now();
             let c = self.camera.footprint(0.0);
             let view = [0, 1].map(|k| c.iter().map(|p| p[k]).fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v))));
@@ -2874,6 +2905,11 @@ impl Frame {
         let map = res.map.as_ref().expect("built above");
         let mut grass_on = !low && map.has_grass;
         let mut gl = map.base;
+        if self.moves {
+            gl.light(&self.look, map.world.bio_rgb("base"));
+            let s = Vec3::from_slice(&map.base.sun[..3]);
+            gl.sun0 = [s.x, s.y, s.z, if map.world.info["biome"] == "desert" { 0.55 } else { 1.0 }];
+        }
         gl.near = near.unwrap_or_default();
         gl.ruts = ruts;
         gl.dark = self.dark;
@@ -2989,7 +3025,7 @@ impl Frame {
             gl.light_col[ln] = lc;
             ln += 1;
         }
-        if ln < 32 && !map.lamps.is_empty() {
+        if ln < 32 && !map.lamps.is_empty() && !self.moves {
             let max_d2 = (self.camera.distance + 65.0).powi(2);
             let mut near_lamps: Vec<(f32, [f32; 4])> = map
                 .lamps
@@ -3167,8 +3203,8 @@ impl Frame {
         }
 
         let target = res.post.scene.as_ref().expect("made in begin");
-        let fog = map.base.fog;
-        let exp = map.base.sun[3].max(0.1);
+        let fog = gl.fog;
+        let exp = (gl.sun[3] / (1.0 + self.flash)).max(0.1);
         let fog_hdr = |s: f32| -> f64 {
             let y = assets3d::srgb_to_linear(s).min(0.95);
             let u = (0.433 * y + (0.1875 * y * y + 0.952 * y * (1.0 - 0.984 * y)).max(0.0).sqrt()) / (2.0 * (1.0 - 0.984 * y)).max(0.05);

@@ -369,7 +369,7 @@ pub struct Fx {
     /// Burnt ground that will want its soot once the mark on it goes.
     burnt: Vec<Burnt>,
     /// The map is set after dark.
-    pub night: bool,
+    pub night: f32,
     /// Whoever is watching strips wrecks: a hull stays while it is worth it.
     pub salvage: bool,
     seed: std::cell::Cell<u32>,
@@ -567,7 +567,7 @@ impl Fx {
             }
         }
         self.burnt.push(Burnt { p, size, due: self.time + life * 0.75, seen: None });
-        self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], if self.night { 0.66 } else { 0.85 }, 0.0, 0.0);
+        self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], self.dark(0.85, 0.66), 0.0, 0.0);
     }
     /// Where soot is all that is left by now of what burnt, and how far across.
     pub fn cooled(&mut self, saw: impl Fn(Vec3) -> bool) -> Vec<(Vec3, f32)> {
@@ -1158,12 +1158,16 @@ impl Fx {
         true
     }
 
+    /// Between what it is by day and what it is by night.
+    fn dark(&self, day: f32, night: f32) -> f32 {
+        day + (night - day) * self.night
+    }
     /// Vapour and spray have no light of their own after dark.
     fn dim(&self) -> f32 {
-        if self.night { 0.3 } else { 1.0 }
+        self.dark(1.0, 0.3)
     }
     fn spray(&self) -> [f32; 3] {
-        if self.night { [0.60, 0.65, 0.70] } else { [0.93, 0.96, 0.98] }
+        mix([0.93, 0.96, 0.98], [0.60, 0.65, 0.70], self.night)
     }
 
     /// A beam weapon: a thin white core in a blue haze, and what it burns.
@@ -1439,9 +1443,9 @@ impl Fx {
     pub fn alight(&mut self, p: Vec3, r: f32, h: f32, fire: f32, smoke: f32, seed: f32) {
         let mut out = std::mem::take(&mut self.now);
         let n = out.len();
-        if fire > 0.03 || self.night {
+        if fire > 0.03 || self.night > 0.0 {
             // What it stands on is lit by it; burnt ground glows a while in the dark.
-            let k = (fire.min(1.0) * if self.night { 0.55 } else { 0.22 }).max(0.09 * smoke) * (0.85 + 0.15 * (self.time * (3.0 + 10.0 * fire) + seed * 40.0).sin());
+            let k = (fire.min(1.0) * self.dark(0.22, 0.55)).max(0.09 * smoke * if fire > 0.03 { 1.0 } else { self.night }) * (0.85 + 0.15 * (self.time * (3.0 + 10.0 * fire) + seed * 40.0).sin());
             out.push(Sprite { pos: [p.x, p.y + 0.15, p.z, r * 5.5], col: [k, k * 0.36, k * 0.06, 0.0], axis: [0.0, 0.0, 0.0, 4.0], side: [0.0, 0.0, 0.0, seed] });
         }
         self.blaze(&mut out, p, r, h, fire, smoke, seed);
@@ -1458,12 +1462,12 @@ impl Fx {
             return;
         }
         let across = Vec3::new(fwd.z, 0.0, -fwd.x);
-        if self.night {
+        if self.night > 0.0 {
             // The city catches the two arms of the wake.
             for side in [-1.0, 1.0] {
                 let way = (across * side * 0.32 - fwd).normalize() * len * 1.7;
                 let q = p + across * side * len * 0.12 - fwd * len * 0.5 + way * 0.5 + Vec3::Y * 0.1;
-                let k = 0.009 * speed.min(1.0);
+                let k = 0.009 * speed.min(1.0) * self.night;
                 self.now.push(Sprite { pos: [q.x, q.y, q.z, len * 0.4], col: [0.9 * k, k, 1.15 * k, 0.0], axis: [-way.x, 0.0, -way.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
             }
         }
@@ -1611,7 +1615,8 @@ impl Fx {
     pub fn contact(&mut self, p: Vec3, rot: f32, foot: [f32; 3], up: f32, k: f32) {
         let (w, l) = (foot[0], (foot[2] - foot[1]) * 0.5);
         let k = k * (-up * 0.16).exp();
-        if k < 0.03 || self.night {
+        let k = k * (1.0 - self.night);
+        if k < 0.03 {
             return;
         }
         let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
@@ -2066,12 +2071,12 @@ impl Fx {
     /// What burns on land, for the light picture of a night map.
     pub fn fires(&self, vis: impl Fn(f32, f32) -> bool, scene: &mut crate::near::Scene) {
         for w in self.wrecks.iter().filter(|w| w.age < 26.0 && w.sea.is_none() && w.fall <= 0.0 && vis(w.p.x, w.p.z)) {
-            scene.fire(crate::near::spot(w.p), w.p, w.r, (1.0 - (w.age - 16.0) / 10.0).clamp(0.0, 1.0), self.time);
+            scene.fire(crate::near::spot(w.p), w.p, w.r, (1.0 - (w.age - 16.0) / 10.0).clamp(0.0, 1.0) * self.night, self.time);
         }
         for b in self.burns.iter().filter(|b| vis(b.p.x, b.p.z) && !self.at_sea(b.p)) {
             let k = b.level() * b.fire;
             if k > 0.02 {
-                scene.fire(crate::near::spot(b.p), b.p, b.r, k.min(1.0), self.time);
+                scene.fire(crate::near::spot(b.p), b.p, b.r, k.min(1.0) * self.night, self.time);
             }
         }
     }
@@ -2087,7 +2092,7 @@ impl Fx {
             // Merge nearby overlapping fireballs/flashes so one blast doesn't consume all light slots.
             for (lp, lc) in out.iter_mut() {
                 let d2 = (lp[0] - pos.x).powi(2) + (lp[1] - pos.y).powi(2) + (lp[2] - pos.z).powi(2);
-                if d2 < if self.night { 20.0 } else { 9.0 } {
+                if d2 < self.dark(9.0, 20.0) {
                     lp[3] = lp[3].max(rad);
                     lc[0] = (lc[0] + col[0] * intensity * 0.35).min(20.0);
                     lc[1] = (lc[1] + col[1] * intensity * 0.35).min(11.0);
@@ -2119,9 +2124,9 @@ impl Fx {
         // Fires: warm flickering amber light onto snow, roads & hulls.
         let flick = |idx: usize| 0.82 + 0.18 * (time * 13.7 + idx as f32 * 2.3).sin() + 0.10 * (time * 23.1 + idx as f32 * 5.1).cos();
         for (idx, w) in self.wrecks.iter().enumerate() {
-            if (!self.night || w.fall > 0.0) && w.age < 26.0 && w.sea.is_none() && vis(w.p.x, w.p.z) {
+            if (self.night < 1.0 || w.fall > 0.0) && w.age < 26.0 && w.sea.is_none() && vis(w.p.x, w.p.z) {
                 let fade = (1.0 - ((w.age - 16.0) / 10.0).max(0.0)).clamp(0.0, 1.0);
-                push_merge(&mut out, w.p + Vec3::Y * (1.4 + w.fall), 19.0 * (0.78 + 0.22 * fade), [1.0, 0.34, 0.05], 10.5 * fade * flick(idx));
+                push_merge(&mut out, w.p + Vec3::Y * (1.4 + w.fall), 19.0 * (0.78 + 0.22 * fade), [1.0, 0.34, 0.05], if w.fall > 0.0 { 10.5 } else { self.dark(10.5, 0.0) } * fade * flick(idx));
             }
         }
         for (idx, l) in self.limps.iter().enumerate().filter(|(_, l)| l.fire > 0.3 && vis(l.p.x, l.p.z)) {
@@ -2136,10 +2141,11 @@ impl Fx {
             let k = b.level() * b.fire;
             if k > 0.05 && vis(b.p.x, b.p.z) {
                 // On land they are in the near light picture after dark (`fires`).
-                if self.night && !self.at_sea(b.p) {
+                let land = !self.at_sea(b.p);
+                if land && self.night >= 1.0 {
                     continue;
                 }
-                let (up, wide, much) = if self.night { (1.2, 15.0, 13.0) } else { (b.r * 0.8, 10.0 + b.r * 4.0, 10.0) };
+                let (up, wide, much) = (self.dark(b.r * 0.8, 1.2), self.dark(10.0 + b.r * 4.0, 15.0), self.dark(10.0, if land { 0.0 } else { 13.0 }));
                 push_merge(&mut out, b.p + Vec3::Y * up, wide, [1.0, 0.34, 0.05], much * k * flick(idx + 7));
             }
         }
@@ -2178,12 +2184,12 @@ impl Fx {
         // Rocket motors, and after dark the glow of a shell on its way.
         for s in self.shots.iter().filter(|s| s.t > 0.0 && !s.hidden()) {
             use DamageKind as D;
-            if self.night && matches!(s.v.kind, D::Cannon | D::Arty | D::Autocannon) && s.seen {
-                push_merge(&mut out, s.at(s.t), 9.0, [1.0, 0.55, 0.2], if s.v.kind == D::Autocannon { 1.6 } else { 3.5 });
+            if self.night > 0.0 && matches!(s.v.kind, D::Cannon | D::Arty | D::Autocannon) && s.seen {
+                push_merge(&mut out, s.at(s.t), 9.0, [1.0, 0.55, 0.2], self.night * if s.v.kind == D::Autocannon { 1.6 } else { 3.5 });
             }
             if matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) {
                 // After dark a motor lights the road it flies over.
-                let (wide, much) = if self.night { (20.0, 13.0) } else { (12.0, 6.5) };
+                let (wide, much) = (self.dark(12.0, 20.0), self.dark(6.5, 13.0));
                 push_merge(&mut out, s.at(s.t), wide, [1.0, 0.5, 0.16], much);
             }
         }
@@ -2194,10 +2200,10 @@ impl Fx {
             out.truncate(32);
         }
         // In the dark a fire is seen by what it lights, a street away.
-        if self.night {
+        if self.night > 0.0 {
             for (lp, lc) in &mut out {
-                lp[3] *= 1.3;
-                *lc = lc.map(|v| v * 1.5);
+                lp[3] *= self.dark(1.0, 1.3);
+                *lc = lc.map(|v| v * self.dark(1.0, 1.5));
             }
         }
         // The brightest of all go in whatever else there is, sized for the dark already.
@@ -2248,7 +2254,7 @@ impl Fx {
             if self.wrecks[k + 1..].iter().any(|o| o.sea.is_none() && o.fall <= 0.0 && (o.p - w.p).length_squared() < w.r * w.r * 5.0) {
                 continue;
             }
-            let a = (w.age * 0.7).min(1.0) * (2.0 - w.sunk).min(1.0) * if self.night { 0.75 } else { 0.95 };
+            let a = (w.age * 0.7).min(1.0) * (2.0 - w.sunk).min(1.0) * self.dark(0.95, 0.75);
             out.push(Sprite { pos: [w.p.x, w.p.y + 0.05, w.p.z, w.r * 5.2], col: [0.0, 0.0, 0.0, a], axis: [0.0, 0.0, 0.0, 5.0], side: [w.seed * TAU, (w.age / 180.0).min(1.0), 1.0, w.seed] });
         }
         for w in &self.wrecks {
