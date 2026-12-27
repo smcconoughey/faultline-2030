@@ -1754,7 +1754,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // Lamps and flames keep their colour.
   albedo = mix(dusk(albedo), albedo, max(0.75 * i.mat.x, step(0.01, emis)));
   // Through a skylight one looks down on the lamps of the hall below.
-  let skylight = g.fine.z > 0.0 && mode > 2.5 && mode < 3.5 && i.kind == 0u && emis > 0.06 && emis < 0.1 && i.on.y > 0.5;
+  let skylight = g.fine.z > 0.9 * h31(vec3(floor((i.w.xz - i.obj.xz) * 0.5), 5.0)) && mode > 2.5 && mode < 3.5 && i.kind == 0u && emis > 0.06 && emis < 0.1 && i.on.y > 0.5;
   if (skylight) {
     albedo = vec3(0.03, 0.036, 0.048);
     rough = 0.3;

@@ -483,7 +483,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         }
     });
     row(ui, "Day and night", |ui| {
-        ui.checkbox(&mut p.day_night, "Each match starts at its own time of day, and the light slowly moves on");
+        ui.checkbox(&mut p.day_night, "Each match at its own hour, in slowly moving light");
     });
 
     heading(ui, "Accessibility");

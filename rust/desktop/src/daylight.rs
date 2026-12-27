@@ -84,7 +84,8 @@ fn pinned() -> Option<(f32, f32)> {
 /// The hour the picture tour asks for (tour.rs), below zero for the setting off.
 pub static SHOWN: std::sync::Mutex<Option<f32>> = std::sync::Mutex::new(None);
 
-/// The hour of a match, if the light moves.
+/// The hour of a match, if the light moves: what everything that goes by the
+/// time of day asks.
 pub fn hour(m: &Match) -> Option<f32> {
     static OFF: OnceLock<bool> = OnceLock::new();
     if fixed(&m.map_id) || !crate::prefs::get().day_night || *OFF.get_or_init(|| std::env::var("FL_HOUR").is_ok_and(|v| v == "off")) {
@@ -93,17 +94,28 @@ pub fn hour(m: &Match) -> Option<f32> {
     if let Some(h) = *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) {
         return (h >= 0.0).then_some(h);
     }
-    let mins = m.game().tick as f32 / (60.0 * faultline_core::TICKS_PER_SECOND as f32);
-    if let Some((h, k)) = pinned() {
-        return Some(if k == 0.0 { h } else { later(h, mins * k) });
-    }
+    Some(match pinned() {
+        Some((h, 0.0)) => h,
+        Some((h, k)) => later(h, played(m) * k),
+        None => clock(m),
+    })
+}
+
+/// Minutes of play so far.
+fn played(m: &Match) -> f32 {
+    m.game().tick as f32 / (60.0 * faultline_core::TICKS_PER_SECOND as f32)
+}
+
+/// Where the hour comes from: the match's seed and its ticks.
+fn clock(m: &Match) -> f32 {
+    let mins = played(m);
     if !night_map(&m.map_id) {
-        return Some(later(start(m.setup.seed, &STARTS), mins));
+        return later(start(m.setup.seed, &STARTS), mins);
     }
     let from = start(m.setup.seed, &DARK_STARTS);
     // On to first light and no further.
     let left = (along(DARK.1, |c| c.0, |c| c.1) - along(from, |c| c.0, |c| c.1)).rem_euclid(CYCLE);
-    Some(later(from, mins.min(left)))
+    later(from, mins.min(left))
 }
 
 fn night_map(map: &str) -> bool {
@@ -119,10 +131,17 @@ pub fn of(m: &Match, base: &Look, biome: &str) -> Look {
 /// lights on. A map whose light stands still answers for its own.
 pub fn dark(m: &Match) -> f32 {
     let still = || crate::cat::map(&m.map_id).map_or(0.0, |d| crate::looks::of(&m.map_id, d["biome"].as_str().unwrap_or("temperate")).night);
-    if night_map(&m.map_id) {
-        return 1.0;
+    hour(m).map_or_else(still, |h| lit(h.rem_euclid(24.0), night_map(&m.map_id)))
+}
+
+/// How far the lamps are on at `h`. A city never quite goes to bed: its lights
+/// are on from before sunset until the sun is up.
+fn lit(h: f32, city: bool) -> f32 {
+    if city {
+        sstep(17.0, 18.2, h) + sstep(6.7, 5.7, h)
+    } else {
+        Key::at(h).lamps
     }
-    hour(m).map_or_else(still, |h| Key::at(h.rem_euclid(24.0)).lamps)
 }
 
 /// Whether something with this number has its lamps on: each comes on at its
@@ -314,7 +333,7 @@ fn ground(l: &Look) -> [f32; 3] {
 
 /// Least light on the ground at any hour, of what the map has at noon: under a
 /// low sun, where long shadows take their share of the picture, and by night.
-const FLOOR: (f32, f32) = (0.84, 0.7);
+const FLOOR: (f32, f32) = (0.84, 0.66);
 
 /// The look of a map at hour `h`.
 pub fn at(base: &Look, biome: &str, h: f32) -> Look {
@@ -376,11 +395,10 @@ pub fn at(base: &Look, biome: &str, h: f32) -> Look {
         shallow: water(|l| l.shallow),
         deep: water(|l| l.deep),
         night: f(k.night, |l| l.night),
-        // A city never quite goes to bed.
-        lamps: if dark { 1.0 } else { k.lamps },
+        lamps: lit(h, dark),
         level,
         // The brighter the night, the brighter its lamps have to be.
-        flare: 1.8 * k.lamps * (1.0 - own_night),
+        flare: 0.8 * k.lamps * (1.0 - own_night),
         glow: [rose[0], rose[1], rose[2], if h < 12.0 { 1.0 } else { -1.0 }],
         ..*base
     };
@@ -394,6 +412,9 @@ pub fn at(base: &Look, biome: &str, h: f32) -> Look {
         look.sun_i *= need.powf(0.3);
         let [sun, sky, rest] = ground(&look);
         look.amb_i *= ((floor / look.exposure - sun - rest) / sky.max(1e-3)).max(1.0);
+    } else {
+        // And no night brighter than another.
+        look.exposure *= need.max(0.4).powf(k.night * (1.0 - own_night));
     }
     look
 }
