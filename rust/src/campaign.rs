@@ -105,6 +105,7 @@ pub const MISSIONS: [MissionInfo; 6] = [
             "Frostline, winter. Both sides have run out of open ground. Infantry that stops and stays together digs in: a trench, then wattle, sandbags, wire and camouflage, each stage harder to kill.",
             "You have ninety seconds and $1,200 before two assault waves hit the marked ground. Dig there and hold.",
             "Then break their line: dug-in riflemen and Kornet teams behind wire, a command post behind them that keeps sending counter-attacks. Wire slows infantry, trenches blunt direct fire; Engineers sweep wire and artillery ignores trenches. The offensive stalls if the post still stands nine minutes after the order.",
+            "Taking their trench is not the end. Their counter-offensive will come for it in three waves, and you hold it until relief arrives.",
         ],
         bonus: &[task("Have sandbags on your line when the assault hits"), keep("Lose no more than six infantry"), keep("Break their line within 5:00 of the order")],
     },
@@ -118,7 +119,7 @@ pub const MISSIONS: [MissionInfo; 6] = [
         brief: &[
             "Crossroads. An enemy gun battery and an air-defense site, covered by two more guns and an armoured reserve, stand between the corps and the bridge. The bridge assault goes at 12:00.",
             "Your Humvees are scouts: everything they see is marked. Against a marked target your Paladins reach 60 m instead of 50 and hit 20% harder. Their Msta guns reach 48 m, and an Orlan drone looks for your guns on their behalf.",
-            "The battery fires on anything it can see. When your guns give themselves away, an armoured hunter group comes for them. Lancets go for anything that spots. Keep the scouts alive, screen the guns, and finish both sites before the assault.",
+            "The battery fires on anything it can see. When your guns give themselves away, an armoured hunter group comes for them. Lancets go for anything that spots. Keep the scouts alive, screen the guns, and finish both sites. Then their armoured column will try to reach the crossing before the assault does.",
         ],
         bonus: &[keep("Lose no Paladin"), task("Shoot down both Orlans"), keep("Finish before 8:00")],
     },
@@ -1116,6 +1117,8 @@ mod trenches {
     const ASSAULT: usize = 1;
     const CLEAR: usize = 2;
     const POST: usize = 3;
+    const HOLD: usize = 4;
+    const HOLD_SECS: u64 = 180;
     /// groups: their line, assault waves (two), reinforcements, command
     /// post, counter-attacks, our infantry (for losses).
     const LINE: usize = 0;
@@ -1240,7 +1243,7 @@ mod trenches {
                     run.phase_to(g, 2);
                 }
             }
-            _ => {
+            2 => {
                 if run.flag(2) {
                     // Reinforcements and money to break their line.
                     let at = toward(g.starts[0], line, 0.75);
@@ -1298,9 +1301,62 @@ mod trenches {
                     run.say(Tone::Good, "Command post destroyed.");
                 }
                 if run.done(CLEAR) && run.done(POST) {
-                    run.win("Your line held and theirs broke.");
+                    // Their counter-offensive: hold what you took.
+                    run.bonus_done(2);
+                    run.phase_to(g, 3);
+                    run.deadline = None;
+                    let i = run.goal(format!("Hold their trench until relief arrives ({})", mmss(HOLD_SECS)));
+                    debug_assert_eq!(i, HOLD);
+                    run.clock = Some(("Relief".into(), g.tick + HOLD_SECS * TPS));
+                    run.markers = vec![Marker { x: theirs.0, z: theirs.1, r: 16_000, label: "Hold here".into(), hostile: false }];
+                    run.focus = Some(theirs);
+                    let at = ground(g, offset(theirs, line, 45_000, 0));
+                    squad(g, 0, &[("c_bradley", 2), ("c_ranger", 4), ("c_javelin", 2)], at, theirs);
+                    run.say(Tone::Warn, "Their counter-offensive is forming behind the post. Two Bradleys and a rifle section are coming up behind you: turn their trench around and hold it until relief arrives.");
+                    run.say(Tone::Tip, "Get infantry into the captured trench: they dig it to your side while they stand. Javelins and the Bradley for the armour, and keep the Paladin firing where the Humvee can see.");
                 } else if count_units(g, 0, |e| e.spec.damage > 0) == 0 && g.players[0].credits < 200 {
                     run.lose("Your force was destroyed in front of their wire.");
+                }
+            }
+            _ => {
+                let t = run.secs_in(g);
+                let foe = g.starts[1];
+                // Three waves, each heavier than the last.
+                let waves: [(u64, &[(&str, usize)], i32); 3] = [
+                    (25, &[("r_motor", 6), ("r_btr", 2)], 0),
+                    (60, &[("r_shturm", 6), ("r_bmp3", 2), ("r_kornet", 2)], 24_000),
+                    (120, &[("r_t72", 2), ("r_shturm", 6), ("r_motor", 4), ("r_kornet", 1)], -24_000),
+                ];
+                for (k, (at, list, side)) in waves.iter().enumerate() {
+                    if t >= *at && run.flag(10 + k as u32) {
+                        let from = ground(g, offset(theirs, foe, 70_000, *side));
+                        let ids = run.foe_squad(g, 1, list, from, theirs);
+                        attack_move(g, 1, &ids, theirs);
+                        run.groups[COUNTER].extend(ids);
+                        run.say(Tone::Warn, ["First counter-attack wave: motor rifles and BTRs.", "Second wave: assault infantry with BMP-3s, from the right.", "Third wave: T-72s leading assault infantry, from the left."][k]);
+                    }
+                }
+                if g.tick % (TPS * 8) == 0 {
+                    let c = run.groups[COUNTER].clone();
+                    push_on(g, 1, &c, theirs);
+                }
+                run.progress(HOLD, t.min(HOLD_SECS) as i64, HOLD_SECS as i64);
+                // Lost once they have stood in it unopposed for 15 seconds.
+                let theirs_now = count_near(g, 0, theirs, 24_000) == 0 && count_near(g, 1, theirs, 16_000) > 0;
+                let since = *run.memo_at(1);
+                if !theirs_now {
+                    *run.memo_at(1) = 0;
+                } else if since == 0 {
+                    *run.memo_at(1) = g.tick as i64;
+                    run.say(Tone::Warn, "They are in the trench. Retake it within 15 seconds.");
+                }
+                if theirs_now && since != 0 && g.tick as i64 - since >= (15 * TPS) as i64 {
+                    run.lose("Their counter-attack retook the trench line.");
+                } else if t >= HOLD_SECS {
+                    run.tick_off(HOLD);
+                    run.win("You broke their line and held it until relief arrived.");
+                } else if count_units(g, 0, |e| e.spec.damage > 0) == 0 {
+                    run.lose("Your force was destroyed holding their trench.");
                 }
             }
         }
@@ -1327,6 +1383,12 @@ mod marking {
     const LANCETS: usize = 7;
     const BAT2: usize = 8;
     const RESERVE: usize = 9;
+    const COLUMN: usize = 10;
+    const COL: usize = 3;
+    /// How long the column stays in its assembly area, and how close to
+    /// the crossing three of its vehicles must get to win the race.
+    const COLUMN_WAIT: u64 = 110;
+    const CROSSING: i32 = 30_000;
 
     pub fn setup(g: &mut Game, run: &mut Run) {
         g.players[0].credits = 0;
@@ -1403,6 +1465,11 @@ mod marking {
         }
     }
 
+    /// Seconds into the column phase, counting it as due to move once hit.
+    fn t_hit(run: &Run, g: &Game) -> u64 {
+        run.secs_in(g).max(COLUMN_WAIT)
+    }
+
     fn battery_targets(g: &Game, run: &Run) -> Vec<EntityId> {
         alive(g, &run.groups[BAT]).into_iter().filter(|id| g.entities[id].catalog_id.as_deref() == Some("r_msta")).collect()
     }
@@ -1463,7 +1530,7 @@ mod marking {
         if drone.is_empty() {
             // Both are down once the second (launched as the battery
             // falls) is gone too.
-            if run.phase == 1 && run.flags & 1 != 0 {
+            if run.phase >= 1 && run.flags & 1 != 0 {
                 run.bonus_done(1);
             }
         } else if g.tick % (TPS * 10) == 0 {
@@ -1520,7 +1587,7 @@ mod marking {
                     }
                 }
             }
-            _ => {
+            1 => {
                 if run.flag(0) {
                     // Lancets come for the eyes.
                     let ad = run.spots[1];
@@ -1556,7 +1623,60 @@ mod marking {
                             e.hp = 0;
                         }
                     }
-                    run.win("Battery and air defense destroyed. You saw first and struck from range.");
+                    run.tick_off(SITE);
+                    run.phase_to(g, 2);
+                    // Their armour forms up in an assembly area off the
+                    // road, then drives for the crossing.
+                    let (home, foe) = (g.starts[0], g.starts[1]);
+                    let corner = (foe.0, home.1);
+                    let assembly = ground(g, toward(corner, (0, 0), 0.35));
+                    // Dispersed over three laagers, so one salvo cannot catch it all.
+                    let mut column = run.foe_squad(g, 1, &[("r_t90m", 2), ("r_bmp3", 2), ("r_motor", 3)], assembly, run.spots[2]);
+                    column.extend(run.foe_squad(g, 1, &[("r_t72", 2), ("r_bmp3", 1), ("r_kornet", 2)], ground(g, offset(assembly, run.spots[2], -12_000, 32_000)), run.spots[2]));
+                    column.extend(run.foe_squad(g, 1, &[("r_t72", 1), ("r_bmp3", 2), ("r_pantsir", 1), ("r_motor", 2)], ground(g, offset(assembly, run.spots[2], -18_000, -32_000)), run.spots[2]));
+                    hold(g, 1, &column, 10_000);
+                    run.groups.resize(COLUMN + 1, Vec::new());
+                    run.groups[COLUMN] = column;
+                    run.spots.push(assembly);
+                    let i = run.goal("Find and destroy the armoured column before it reaches the crossing");
+                    debug_assert_eq!(i, COL);
+                    // The report puts it in the wrong place.
+                    let told = offset(assembly, (0, 0), -30_000, 22_000);
+                    run.markers = vec![
+                        Marker { x: told.0, z: told.1, r: 30_000, label: "Column (reported, unconfirmed)".into(), hostile: true },
+                        Marker { x: run.spots[2].0, z: run.spots[2].1, r: CROSSING, label: "Crossing".into(), hostile: false },
+                    ];
+                    // The corps sends its lead elements up to the crossing.
+                    let ids = squad(g, 0, &[("c_abrams", 2), ("c_bradley", 2), ("c_javelin", 4), ("c_humvee", 1)], run.spots[2], assembly);
+                    run.groups[SCOUTS].extend(ids.iter().copied().filter(|id| g.entities[id].catalog_id.as_deref() == Some("c_humvee")));
+                    run.say(Tone::Good, "Air-defense site destroyed. Two Abrams, two Bradleys, Javelins and a Humvee are at the crossing.");
+                    run.say(Tone::Warn, "Signals intelligence reports an armoured column forming up to the east. It will move on the crossing in about two minutes. The location is unconfirmed.");
+                    run.say(Tone::Tip, "Get a scout out first: guns fire on what someone sees, not on a report. Move the Paladins toward the column's road and keep the screen between it and them.");
+                }
+            }
+            _ => {
+                let column = alive(g, &run.groups[COLUMN]);
+                // The goal counts its vehicles; the infantry riding with it is not the column.
+                let armour: Vec<EntityId> = column.iter().copied().filter(|id| !has_tag(&g.entities[id], "inf")).collect();
+                let total = *run.memo_at(8).max(&mut (armour.len() as i64));
+                *run.memo_at(8) = total;
+                // Once it is shelled it stops waiting.
+                let hit = armour.len() < total as usize || armour.iter().any(|id| g.entities[id].hp < g.entities[id].spec.hp);
+                let t = if hit { t_hit(run, g) } else { run.secs_in(g) };
+                run.progress(COL, total - armour.len() as i64, total);
+                if t >= COLUMN_WAIT && run.flag(10) {
+                    attack_move(g, 1, &column, run.spots[2]);
+                    run.say(Tone::Warn, "The column is moving on the crossing.");
+                }
+                if t >= COLUMN_WAIT && g.tick % (TPS * 8) == 0 {
+                    push_on(g, 1, &column, run.spots[2]);
+                }
+                let at_crossing = armour.iter().filter(|id| near(&g.entities[id], run.spots[2], CROSSING)).count();
+                if armour.is_empty() {
+                    run.tick_off(COL);
+                    run.win("Battery, air defense and column destroyed. You saw first and struck from range.");
+                } else if at_crossing >= 3 {
+                    run.lose("Their column reached the crossing ahead of the assault.");
                 }
             }
         }
@@ -1954,6 +2074,25 @@ impl Run {
                         let p = ground(g, line);
                         g.command(me, Command::Move { ids: army, x: p.0, z: p.1 }).ok();
                     }
+                } else if self.phase >= 3 {
+                    // Hold the captured trench: everyone but the gun stands in it.
+                    let guns: Vec<EntityId> = army.iter().copied().filter(|id| g.entities[id].catalog_id.as_deref() == Some("c_paladin")).collect();
+                    fire(g, &guns, 58_000);
+                    if g.tick % (TPS * 4) == 0 && !wrong {
+                        let p = ground(g, theirs);
+                        let off: Vec<EntityId> = army.iter().copied().filter(|id| !guns.contains(id) && (!near(&g.entities[id], p, 10_000) || is_idle(g, *id))).collect();
+                        if !off.is_empty() {
+                            g.command(me, Command::Guard { ids: off, x: p.0, z: p.1, radius: 12_000 }).ok();
+                        }
+                        let q = ground(g, offset(theirs, line, 30_000, 0));
+                        let far: Vec<EntityId> = guns.iter().copied().filter(|id| !near(&g.entities[id], q, 6_000) && !matches!(g.entities[id].order, crate::sim::Order::Attack { .. })).collect();
+                        if !far.is_empty() {
+                            g.command(me, Command::Move { ids: far, x: q.0, z: q.1 }).ok();
+                        }
+                    }
+                    if g.tick % (TPS * 6) == 0 && !wrong {
+                        train(g, "barracks", "c_ranger");
+                    }
                 } else {
                     let guns: Vec<EntityId> = army.iter().copied().filter(|id| g.entities[id].catalog_id.as_deref() == Some("c_paladin")).collect();
                     fire(g, &guns, 58_000);
@@ -1986,10 +2125,10 @@ impl Run {
             "eyes_forward" => {
                 let (battery, ad) = (self.spots[0], self.spots[1]);
                 // The nearest thing left of what this phase has to kill.
-                let grp = if self.phase == 0 { &self.groups[0] } else { &self.groups[1] };
+                let grp = match self.phase { 0 => &self.groups[0], 1 => &self.groups[1], _ => &self.groups[10] };
                 // In the first phase that means the guns, wherever they have moved to.
                 let key: Vec<EntityId> = alive(g, grp).into_iter().filter(|id| self.phase != 0 || g.entities[id].catalog_id.as_deref() == Some("r_msta")).collect();
-                let target = key.iter().map(|id| (g.entities[id].x, g.entities[id].z)).min_by_key(|p| dist2(*p, self.spots[2])).unwrap_or(if self.phase == 0 { battery } else { ad });
+                let target = key.iter().map(|id| (g.entities[id].x, g.entities[id].z)).min_by_key(|p| dist2(*p, self.spots[2])).unwrap_or(match self.phase { 0 => battery, 1 => ad, _ => self.spots.get(3).copied().unwrap_or(ad) });
                 let scouts = alive(g, &self.groups[2]);
                 let guns = alive(g, &self.groups[3]);
                 let rest: Vec<EntityId> = army.iter().copied().filter(|id| !scouts.contains(id) && !guns.contains(id)).collect();
@@ -2033,7 +2172,22 @@ impl Run {
                     // In reach of the marked guns, not of theirs.
                     let p = ground(g, offset(target, self.spots[2], 50_000, 0));
                     g.command(me, Command::Move { ids: guns.clone(), x: p.0, z: p.1 }).ok();
-                } else if !shooting && !armour_out && (self.phase == 1 || wrong || scouts.is_empty() || g.tick > 40 * TPS) && g.tick % (TPS * 5) == 0 {
+                } else if !wrong && self.phase >= 2 && g.tick % (TPS * 5) == 0 {
+                    // The column: block the road at the crossing, guns at
+                    // standoff range behind the block.
+                    let block = ground(g, offset(self.spots[2], target, 25_000, 0));
+                    let loose: Vec<EntityId> = rest.iter().copied().filter(|id| g.entities[id].catalog_id.as_deref() != Some("c_avenger") && !near(&g.entities[id], block, 12_000)).collect();
+                    if !loose.is_empty() {
+                        g.command(me, Command::Guard { ids: loose, x: block.0, z: block.1, radius: 14_000 }).ok();
+                    }
+                    if !shooting {
+                        let p = ground(g, offset(self.spots[2], target, -10_000, 0));
+                        let far: Vec<EntityId> = guns.iter().copied().filter(|id| !near(&g.entities[id], p, 8_000)).collect();
+                        if !far.is_empty() {
+                            g.command(me, Command::Move { ids: far, x: p.0, z: p.1 }).ok();
+                        }
+                    }
+                } else if !shooting && !armour_out && (self.phase >= 1 || wrong || scouts.is_empty() || g.tick > 40 * TPS) && g.tick % (TPS * 5) == 0 {
                     // Nothing seen: walk the line forward to spot, guns behind.
                     attack_move(g, me, &rest, offset(target, self.spots[2], 22_000, 0));
                     let p = ground(g, offset(target, self.spots[2], 48_000, 0));

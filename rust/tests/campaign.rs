@@ -122,6 +122,7 @@ fn a_dug_line_holds_and_the_enemy_line_breaks() {
     assert!(g.trenches.iter().any(|t| t.owner == 0), "we dug a line");
     let o = run.outcome.expect("decided");
     assert!(o.win, "{}", o.why);
+    assert!(g.tick >= 6 * 60 * 30, "won too fast: {} s", g.tick / 30);
 }
 
 #[test]
@@ -132,10 +133,11 @@ fn guns_that_never_get_a_scout_miss_the_assault() {
 }
 
 #[test]
-fn marked_guns_with_a_screen_take_both_sites() {
-    let (_, run) = play(3, false, 12 * 60, 1234);
+fn marked_guns_with_a_screen_take_both_sites_and_the_column() {
+    let (g, run) = play(3, false, 12 * 60, 1234);
     let o = run.outcome.expect("decided");
     assert!(o.win, "{}", o.why);
+    assert!(g.tick >= 4 * 60 * 30, "won too fast: {} s", g.tick / 30);
 }
 
 #[test]
