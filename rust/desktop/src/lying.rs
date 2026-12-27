@@ -118,7 +118,8 @@ pub fn sheet(b: &Basins, ground: &[f32]) -> Vec<[f32; 5]> {
     for z in 0..b.n {
         for x in 0..b.n {
             let Some(c) = water.corners(b, ground, x, z) else { continue };
-            if c.iter().all(|c| b.bed[c.0] == NONE || open(b, c.0) || b.bed[c.0] == b.rim[c.0]) {
+            // Nor at the shore of open water, which rises by itself.
+            if c.iter().any(|c| open(b, c.0)) || c.iter().all(|c| b.bed[c.0] == NONE || b.bed[c.0] == b.rim[c.0]) {
                 continue;
             }
             // Nowhere does the water come over the ground.
