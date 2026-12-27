@@ -22,6 +22,7 @@ mod canal;
 mod career;
 mod cat;
 mod city;
+mod crew;
 mod crewguns;
 mod cull;
 mod daylight;
@@ -64,6 +65,7 @@ mod marks;
 mod menu;
 mod meter;
 mod moorings;
+mod motors;
 mod near;
 mod night;
 mod navlights;
@@ -103,6 +105,7 @@ mod storms;
 mod voice;
 mod wear;
 mod weather;
+mod works;
 mod world;
 
 fn main() -> eframe::Result {

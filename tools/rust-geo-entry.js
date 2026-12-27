@@ -24,7 +24,7 @@ import { airshipModel } from '../src/units/airships.js';
 import { autoUnit, autoBuilding } from '../src/units/autonomous.js';
 import { shipModel } from '../src/units/naval.js';
 import { navalYardModel } from '../src/units/ports.js';
-import { personModel, NPEOPLE } from '../src/units/people.js';
+import { personModel, NPEOPLE, crewModel, CREWS } from '../src/units/people.js';
 import { POWERS, powersModel } from '../src/units/powers_models.js';
 import { birdModel, BIRDKINDS } from '../src/units/wildlife.js';
 import { slim, bakeAO } from './ao.js';
@@ -173,6 +173,8 @@ export function exportModels(cache) {
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
   for (const [id, d] of Object.entries(BONUS.buildings)) model('b:' + id, bonusModel(id, d.size));
   for (let k = 0; k < NPEOPLE; k++) model('civ:person' + k, personModel(k));
+  /* the people who run a base, two of each nation */
+  for (const f of Object.keys(CREWS)) for (let k = 0; k < 2; k++) model(`crew:${f}${k}`, crewModel(f, k));
   for (const k of BIRDKINDS) model('life:' + k, birdModel(k));
   model('prop:bridge', bridgeModel());
   for (const [k, make] of Object.entries({ ...CITY_PROPS, ...CANAL_PROPS })) model('prop:' + k, make());

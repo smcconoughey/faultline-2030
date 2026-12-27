@@ -30,10 +30,16 @@ const UV_BLOOM: [f32; 4] = [0.255, 0.503, 0.495, 0.747];
 const UV_BIG: [f32; 4] = [0.255, 0.253, 0.495, 0.497];
 const UV_FERN: [f32; 4] = [0.755, 0.503, 0.995, 0.747];
 
+/// Added to a colour: the shade of a coat of paint whose colour each one drawn
+/// brings along (`Inst::pa` to `pc`).
+pub const COAT: u32 = 1 << 24;
+
 #[derive(Default)]
 pub struct Mesh {
-    v: Vec<ModelVertex>,
+    pub v: Vec<ModelVertex>,
     i: Vec<u32>,
+    /// Where the small things begin that nobody misses from afar.
+    small: Option<usize>,
 }
 
 impl Mesh {
@@ -46,11 +52,62 @@ impl Mesh {
             pos: p.to_array(),
             nrm: [q(n.x), q(n.y), q(n.z), 0],
             col: [(col >> 16) as u8, (col >> 8) as u8, col as u8, rough],
-            mat: [0, 0, metal, emis],
+            mat: [0, if col & COAT != 0 { 255 } else { 0 }, metal, emis],
             uv: [u16q(uv[0]), u16q(uv[1])],
             kind: [kind, 0, 0, 0],
         });
         (self.v.len() - 1) as u32
+    }
+
+    /// Whatever comes from here on is left out of the simpler model.
+    pub fn small(&mut self) {
+        self.small.get_or_insert(self.i.len());
+    }
+
+    /// Round off every edge whose faces meet at less than this (a cosine).
+    pub fn soften(&mut self, least: f32) {
+        let at = |v: &ModelVertex| Vec3::from(v.pos);
+        let mut size = vec![0.0f32; self.v.len()];
+        for t in self.i.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|k| at(&self.v[k as usize]));
+            let s = (b - a).cross(c - a).length();
+            t.iter().for_each(|k| size[*k as usize] += s);
+        }
+        let mut meet: std::collections::HashMap<[i32; 3], Vec<usize>> = std::collections::HashMap::new();
+        for (k, v) in self.v.iter().enumerate() {
+            meet.entry(v.pos.map(|x| (x * 2000.0).round() as i32)).or_default().push(k);
+        }
+        let was: Vec<Vec3> = self.v.iter().map(|v| Vec3::new(v.nrm[0] as f32, v.nrm[1] as f32, v.nrm[2] as f32).normalize_or_zero()).collect();
+        for all in meet.values() {
+            for &k in all {
+                let n: Vec3 = all.iter().filter(|&&j| was[j].dot(was[k]) > least).map(|&j| was[j] * size[j]).sum();
+                let n = n.normalize_or(was[k]) * 127.0;
+                self.v[k].nrm = [n.x.round() as i8, n.y.round() as i8, n.z.round() as i8, 0];
+            }
+        }
+    }
+
+    /// Another mesh moved by `by`, its small things among those of this one.
+    pub fn join(&mut self, m: Mesh, by: Vec3) {
+        let first = self.v.len() as u32;
+        let small = self.i.split_off(self.small.unwrap_or(self.i.len()));
+        let (a, b) = m.i.split_at(m.small.unwrap_or(m.i.len()));
+        self.i.extend(a.iter().map(|i| first + i));
+        self.small = Some(self.i.len());
+        self.i.extend(small);
+        self.i.extend(b.iter().map(|i| first + i));
+        self.v.extend(m.v.into_iter().map(|v| ModelVertex { pos: (Vec3::from(v.pos) + by).to_array(), ..v }));
+    }
+
+    /// The same with its coat of paint baked in.
+    pub fn painted(mut self, col: u32) -> Mesh {
+        for v in self.v.iter_mut().filter(|v| v.mat[1] == 255) {
+            v.mat[1] = 0;
+            for (k, s) in [16, 8, 0].into_iter().enumerate() {
+                v.col[k] = (f32::from(v.col[k]) * (col >> s & 255) as f32 / 255.0) as u8;
+            }
+        }
+        self
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -168,20 +225,37 @@ impl Mesh {
     }
 
     pub fn into_model(self, out: &mut Models, id: &str) {
-        let base = out.vertices.len() as i32;
-        let first = out.indices.len() as u32;
-        let (mut top, mut radius) = (0.0f32, 0.0f32);
-        for v in &self.v {
-            top = top.max(v.pos[1]);
-            radius = radius.max(v.pos[0].hypot(v.pos[2]));
-        }
-        out.vertices.extend(self.v);
-        out.indices.extend(&self.i);
+        Mesh::into_parts(vec![("body", None, Vec3::ZERO, self)], out, id);
+    }
+
+    /// A model of several parts, each with its name, the one it hangs on and
+    /// where it turns, in the model's own space.
+    pub fn into_parts(parts: Vec<(&str, Option<usize>, Vec3, Mesh)>, out: &mut Models, id: &str) {
         let first_part = out.flat.len() as u32;
-        out.flat.push((first, self.i.len() as u32, base));
-        let part = Part { name: "body".into(), pivot: Vec3::ZERO, parent: None, first, count: self.i.len() as u32, base };
+        let (mut top, mut radius) = (0.0f32, 0.0f32);
+        let mut list = Vec::new();
+        for (name, parent, pivot, m) in parts {
+            let (base, first, count) = (out.vertices.len() as i32, out.indices.len() as u32, m.i.len() as u32);
+            for v in &m.v {
+                top = top.max(v.pos[1] + pivot.y);
+                radius = radius.max((v.pos[0] + pivot.x).hypot(v.pos[2] + pivot.z));
+            }
+            out.vertices.extend(m.v);
+            out.indices.extend(&m.i);
+            if let Some(n) = m.small.filter(|n| *n > 0) {
+                while out.lods.len() < out.flat.len() {
+                    let f = out.flat[out.lods.len()];
+                    out.lods.push([(f.0, f.1); 2]);
+                    out.errs.push([0.0; 2]);
+                }
+                out.lods.push([(first, n as u32); 2]);
+                out.errs.push([0.035, 0.05]);
+            }
+            out.flat.push((first, count, base));
+            list.push(Part { name: name.into(), pivot, parent, first, count, base });
+        }
         out.by_id.insert(id.to_owned(), out.list.len());
-        out.list.push(Model { parts: vec![part], first: first_part, meta: Value::Null, top, foot: [0.0; 3], slab: [0.0; 2], radius });
+        out.list.push(Model { parts: list, first: first_part, meta: Value::Null, top, foot: [0.0; 3], slab: [0.0; 2], radius });
     }
 }
 
@@ -698,70 +772,6 @@ fn crates_and_barrels() -> Mesh {
     m
 }
 
-/// A car or pickup, nose to +z: the body as stations along its length (z, top
-/// height, half width at the shoulder), glass over the cabin.
-pub fn car(col: u32, bed: bool) -> Mesh {
-    let mut m = Mesh::default();
-    let k = |f: f32| [16, 8, 0].iter().fold(0, |c, s| c | (((col >> s & 255) as f32 * f).min(255.0) as u32) << s);
-    let (glass, tyre) = (0x1c242a, 0x202022);
-    let hull: &[(f32, f32, f32)] = if bed { &[(-2.35, 0.82, 0.86), (-2.3, 0.95, 0.88), (0.95, 0.98, 0.9), (2.1, 0.92, 0.86), (2.3, 0.7, 0.8)] } else { &[(-2.1, 0.66, 0.78), (-2.02, 0.86, 0.82), (-0.9, 0.93, 0.86), (0.95, 0.93, 0.86), (1.95, 0.82, 0.82), (2.1, 0.6, 0.76)] };
-    let cabin: &[(f32, f32, f32)] = if bed { &[(-0.55, 0.96, 0.84), (-0.42, 1.66, 0.7), (0.55, 1.68, 0.7), (1.15, 0.97, 0.82)] } else { &[(-1.6, 0.9, 0.78), (-0.95, 1.4, 0.64), (0.3, 1.44, 0.64), (1.05, 0.92, 0.8)] };
-    let low = 0.3;
-    for s in hull.windows(2) {
-        let ((z0, y0, w0), (z1, y1, w1)) = (s[0], s[1]);
-        let p = Vec3::new;
-        m.quad(p(-w0, y0, z0), p(-w1, y1, z1), p(w1, y1, z1), p(w0, y0, z0), k(1.05), 90, 40, 0, KIND_PLAIN);
-        m.quad(p(w0, low, z0), p(w0, y0, z0), p(w1, y1, z1), p(w1, low, z1), k(0.85), 90, 40, 0, KIND_PLAIN);
-        m.quad(p(-w1, low, z1), p(-w1, y1, z1), p(-w0, y0, z0), p(-w0, low, z0), k(0.85), 90, 40, 0, KIND_PLAIN);
-    }
-    let (a, b) = (hull[0], hull[hull.len() - 1]);
-    m.quad(Vec3::new(-a.2, low, a.0), Vec3::new(-a.2, a.1, a.0), Vec3::new(a.2, a.1, a.0), Vec3::new(a.2, low, a.0), k(0.7), 110, 30, 0, KIND_PLAIN);
-    m.quad(Vec3::new(b.2, low, b.0), Vec3::new(b.2, b.1, b.0), Vec3::new(-b.2, b.1, b.0), Vec3::new(-b.2, low, b.0), k(0.7), 110, 30, 0, KIND_PLAIN);
-    for (i, s) in cabin.windows(2).enumerate() {
-        let ((z0, y0, w0), (z1, y1, w1)) = (s[0], s[1]);
-        let p = Vec3::new;
-        let (c, r) = if i == 1 { (k(1.1), 90) } else { (glass, 35) };
-        m.quad(p(-w0, y0, z0), p(-w1, y1, z1), p(w1, y1, z1), p(w0, y0, z0), c, r, 40, 0, KIND_PLAIN);
-        m.quad(p(w0, 0.9, z0), p(w0, y0, z0), p(w1, y1, z1), p(w1, 0.9, z1), glass, 40, 40, 0, KIND_PLAIN);
-        m.quad(p(-w1, 0.9, z1), p(-w1, y1, z1), p(-w0, y0, z0), p(-w0, 0.9, z0), glass, 40, 40, 0, KIND_PLAIN);
-    }
-    if bed {
-        // The open load bed, with something in it.
-        m.cube(Vec3::new(0.0, 0.985, -1.45), Vec3::new(1.5, 0.02, 1.6), 0.0, 0.0, 0x2c2a28, 220, 0, 0, KIND_PLAIN);
-        m.cube(Vec3::new(-0.25, 1.14, -1.7), Vec3::new(0.8, 0.4, 0.7), 0.15, 0.0, 0x8a7052, 230, 0, 0, KIND_WOOD);
-    }
-    let nose = b.0 + 0.01;
-    for s in [-1.0f32, 1.0] {
-        m.cube(Vec3::new(s * 0.58, 0.62, nose), Vec3::new(0.28, 0.13, 0.05), 0.0, 0.0, 0xe8e4d4, 50, 60, 30, KIND_PLAIN);
-        m.cube(Vec3::new(s * 0.62, 0.68, a.0 - 0.01), Vec3::new(0.22, 0.13, 0.05), 0.0, 0.0, 0xa02c20, 70, 20, 20, KIND_PLAIN);
-        for z in if bed { [-1.5f32, 1.45] } else { [-1.28, 1.28] } {
-            wheel(&mut m, s * 0.76, z, 0.34, tyre);
-        }
-    }
-    m.cube(Vec3::new(0.0, 0.42, nose), Vec3::new(1.5, 0.16, 0.12), 0.0, 0.0, 0x3a3c3e, 170, 60, 0, KIND_PLAIN);
-    m.cube(Vec3::new(0.0, 0.42, a.0), Vec3::new(1.5, 0.16, 0.12), 0.0, 0.0, 0x3a3c3e, 170, 60, 0, KIND_PLAIN);
-    m
-}
-
-pub fn wheel(m: &mut Mesh, x: f32, z: f32, r: f32, col: u32) {
-    let at = |a: f32, r: f32, x: f32| Vec3::new(x, 0.34 + a.sin() * r, z + a.cos() * r);
-    let (i, o) = (x - x.signum() * 0.1, x + x.signum() * 0.12);
-    for k in 0..9 {
-        let (a, b) = (k as f32 / 9.0 * TAU, (k + 1) as f32 / 9.0 * TAU);
-        let (q, hub) = ([at(a, r, i), at(b, r, i), at(b, r, o), at(a, r, o)], [Vec3::new(o, 0.34, z), at(a, r, o), at(b, r, o)]);
-        let cap = [Vec3::new(o * 1.01, 0.34, z), at(a, r * 0.55, o * 1.01), at(b, r * 0.55, o * 1.01)];
-        if x > 0.0 {
-            m.quad(q[1], q[0], q[3], q[2], col, 230, 0, 0, KIND_PLAIN);
-            m.tri(hub[0], hub[2], hub[1], col, 230, KIND_PLAIN);
-            m.tri(cap[0], cap[2], cap[1], 0x8a8e92, 90, KIND_PLAIN);
-        } else {
-            m.quad(q[0], q[1], q[2], q[3], col, 230, 0, 0, KIND_PLAIN);
-            m.tri(hub[0], hub[1], hub[2], col, 230, KIND_PLAIN);
-            m.tri(cap[0], cap[1], cap[2], 0x8a8e92, 90, KIND_PLAIN);
-        }
-    }
-}
-
 /// A round bale of straw on its side: rolled up in the ends, held by a net.
 fn bale() -> Mesh {
     let mut m = Mesh::default();
@@ -963,10 +973,6 @@ pub fn add_models(out: &mut Models) {
     blossom([0x8c9cd0, 0x808fc0, 0x96a0c8]).into_model(out, "env:flax");
     reeds().into_model(out, "env:reeds");
     lily().into_model(out, "env:lily");
-    car(0xd8d6cc, false).into_model(out, "env:car_white");
-    car(0x8c3228, false).into_model(out, "env:car_red");
-    car(0x3f5f7c, false).into_model(out, "env:car_blue");
-    car(0xa89a80, true).into_model(out, "env:pickup");
     bale().into_model(out, "env:bale");
     stubble().into_model(out, "env:stubble");
     boat().into_model(out, "env:boat");
