@@ -44,6 +44,16 @@ pub struct Perks {
     pub regen: bool,
     #[serde(default)]
     pub spy: u8,
+    /// Lives through one killing hit, fights better in a pack, picks targets
+    /// of its own, steers past air defences (`national.rs`).
+    #[serde(default)]
+    pub spare: bool,
+    #[serde(default)]
+    pub pack: bool,
+    #[serde(default)]
+    pub hunt: bool,
+    #[serde(default)]
+    pub steer: bool,
 }
 
 impl Perks {
@@ -96,6 +106,10 @@ impl Perks {
         self.era |= json_truthy(&u["era"]);
         self.aps |= json_truthy(&u["aps"]);
         self.regen |= json_truthy(&u["regen"]);
+        self.spare |= json_truthy(&u["spare"]);
+        self.pack |= json_truthy(&u["pack"]);
+        self.hunt |= json_truthy(&u["hunt"]);
+        self.steer |= json_truthy(&u["steer"]);
         if let Some(l) = u["spy"].as_u64() {
             self.spy = self.spy.max(l.min(9) as u8);
         }
@@ -104,16 +118,16 @@ impl Perks {
 
 /// Whether upgrade `u` covers the unit or building `def`: a per-unit upgrade
 /// names its unit, a faction-wide one lists tags.
-pub(crate) fn applies(u: &serde_json::Value, def: &serde_json::Value) -> bool {
-    match u["unit"].as_str() {
-        Some(unit) => def["id"] == unit || def["variant"] == unit,
-        None => u["tags"]
+pub(crate) fn applies(u: &'static serde_json::Value, def: &'static serde_json::Value) -> bool {
+    match u.look("unit").as_str() {
+        Some(unit) => def.look("id") == unit || def.look("variant") == unit,
+        None => u.look("tags")
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|v| v.as_str())
             .any(|t| {
-                def["tags"]
+                def.look("tags")
                     .as_array()
                     .is_some_and(|a| a.iter().any(|x| x == t))
             }),

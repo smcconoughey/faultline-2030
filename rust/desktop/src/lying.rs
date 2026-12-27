@@ -1,7 +1,6 @@
 //! What weather leaves lying, made ready for lying.wgsl: the hollows of the
 //! ground as a picture and as sheets of water, how full they are, and the map
 //! seen from straight above, which tells what rain and snow can reach.
-use crate::cull;
 use crate::land::half_float;
 use eframe::egui_wgpu::wgpu;
 use faultline_core::basins::{Basins, NONE, RISE};
@@ -122,9 +121,4 @@ pub fn matrix(half: f32) -> Mat4 {
 /// not what drives or flies past.
 pub fn stands(mode: f32) -> bool {
     (2.5..4.4).contains(&mode)
-}
-
-/// All of a map's scenery in one go, plainer than it is drawn.
-pub fn scenery(models: &crate::assets3d::Models, patches: &[cull::Patch]) -> Vec<cull::Run> {
-    patches.iter().map(|p| p.whole(models, 1)).collect()
 }

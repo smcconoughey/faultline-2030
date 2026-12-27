@@ -994,6 +994,11 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                         job.append(&format!("\nOpening: {}", cat::s(op, "win")), 0.0, fmt(theme::TX, W::Bold));
                         job.append(&format!(" {}", cat::s(op, "plan")), 0.0, fmt(theme::DIM, W::Regular));
                     }
+                    let (name, rest) = faultline_core::sim::craft::nation(f.key()).split_once(". ").unwrap_or_default();
+                    if s.sky && !name.is_empty() {
+                        job.append(&format!("\nAt night: {name}."), 0.0, fmt(theme::TX, W::Bold));
+                        job.append(&format!(" {rest}"), 0.0, fmt(theme::DIM, W::Regular));
+                    }
                     match you.general.as_ref().and_then(|g| cat::general(g)) {
                         Some(g) => {
                             job.append(&format!("\n{}, {}.", cat::s(g, "name"), cat::s(g, "title")), 0.0, fmt(theme::TX, W::Bold));
@@ -1936,8 +1941,12 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
         .map_err(|e| format!("Could not open the game: {e}"))?;
     host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp, sky: setup.sky })?;
     host.set_manual_start(true);
+    if crate::flyover::on() {
+        host.set_opening(crate::flyover::WAIT);
+    }
     host.set_host_name(&f.name);
     host.advertise_code = f.show_code;
+    host.eases = true;
     let mut note = String::new();
     // Internet guests need no setup: the invite carries everything.
     if f.open_router {

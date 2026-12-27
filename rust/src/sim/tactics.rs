@@ -46,6 +46,15 @@ pub const MARK_COST: [i32; 2] = [2500, 4000];
 /// Tactical state carried by every entity.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tactics {
+    /// Whom a railgun is charging for, and when it is ready.
+    #[serde(default)]
+    pub charge: (EntityId, u64),
+    /// Its armour has taken the hit that would have killed it.
+    #[serde(default)]
+    pub spared: bool,
+    /// Other robots of its pack close by.
+    #[serde(default)]
+    pub pack: u8,
     /// (team, until tick) for teams that painted or marked this entity.
     pub painted: Vec<(u8, u64)>,
     pub ecm_until: u64,
@@ -298,12 +307,12 @@ impl Spot {
     pub fn link_range(&self, src: &Entity, t: &Entity) -> i64 {
         let team = self.teams[src.owner];
         let d = abilities::unit_def(src);
-        let mut r = if d.is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) || self.called(t.id, team) {
+        let mut r = if d.is_some_and(|d| has(d.look("link"))) && self.painted(t.id, team) || self.called(t.id, team) {
             1200
         } else {
             1000
         };
-        if d.is_some_and(|d| has(&d["hull"])) && self.tick.saturating_sub(src.still_since) > 3 * TPS {
+        if d.is_some_and(|d| has(d.look("hull"))) && self.tick.saturating_sub(src.still_since) > 3 * TPS {
             r = r * 1100 / 1000;
         }
         if src.tac.lead_until > self.tick {
@@ -319,7 +328,7 @@ impl Spot {
             && airborne(t)
             && src.spec.class != UnitClass::Aircraft
             && abilities::unit_def(t).is_some_and(|d| tagged(d, "heli"))
-            && abilities::unit_def(src).is_some_and(|d| d["role"] == "aa" || tagged(d, "aa") || d["w"]["ag"] == false);
+            && abilities::unit_def(src).is_some_and(|d| d.look("role") == "aa" || tagged(d, "aa") || d["w"]["ag"] == false);
         if hides { low } else { 1000 }
     }
 
@@ -389,13 +398,12 @@ pub(super) fn facing(t: &Entity, x: i32, z: i32) -> bool {
 impl Game {
     /// Teams with a powered Comms Relay.
     fn relay_teams(&self) -> u32 {
-        let catalog = crate::data::GameCatalog::embedded();
         let mut m = 0;
         for e in self.entities.values() {
             if e.kind != EntityKind::Building || e.construction.is_some() {
                 continue;
             }
-            let relay = e.catalog_id.as_deref().and_then(|id| catalog.building(id)).is_some_and(|b| b["role"] == "relay");
+            let relay = abilities::unit_def(e).is_some_and(|b| b.look("role") == "relay");
             if let Some(p) = self.players.get(e.owner).filter(|p| relay && !p.defeated && !p.low_power) {
                 m |= bit(p.team);
             }
@@ -414,6 +422,7 @@ impl Game {
         for &(t, id, _) in &self.craft.called {
             *called.entry(id).or_default() |= bit(t);
         }
+        let relays: Vec<u8> = (0..32).filter(|t| relay & bit(*t) != 0).collect();
         for e in self.entities.values() {
             if e.kind == EntityKind::Building && e.construction.is_none() {
                 cyber[e.owner] |= abilities::unit_def(e).is_some_and(|d| abilities::fact(d, "cyber", |d| d["role"] == "cyber"));
@@ -428,11 +437,9 @@ impl Game {
                 }
             }
             let mut all = own;
-            if relay != 0 {
-                for t in 0..32u8 {
-                    if relay & bit(t) != 0 && all & bit(t) == 0 && self.sees(t, e) {
-                        all |= bit(t);
-                    }
+            for &t in &relays {
+                if all & bit(t) == 0 && self.sees(t, e) {
+                    all |= bit(t);
                 }
             }
             if own != 0 {
@@ -534,30 +541,30 @@ impl Game {
             let team = teams[e.owner];
             let dark = e.kind == EntityKind::Building
                 && self.players[e.owner].low_power
-                && d["power"].as_f64().unwrap_or(0.0) < 0.0;
+                && d.look("power").as_f64().unwrap_or(0.0) < 0.0;
             if dark {
                 continue;
             }
-            if has(&d["paint"]) || Self::scout_kit(e) {
-                let mut sight = d["sight"].as_f64().unwrap_or(16.0);
+            if has(d.look("paint")) || Self::scout_kit(e) {
+                let mut sight = d.look("sight").as_f64().unwrap_or(16.0);
                 if Self::scout_kit(e) {
                     sight *= 1.35;
                 }
                 auras.push((Aura::Paint, team, e.x, e.z, (sight * 1000.0) as i64));
             }
-            if let Some(r) = d["ecm"].as_f64() {
+            if let Some(r) = d.look("ecm").as_f64() {
                 auras.push((Aura::Ecm, team, e.x, e.z, (r * 1000.0) as i64));
             }
-            if let Some(r) = d["airecm"].as_f64() {
+            if let Some(r) = d.look("airecm").as_f64() {
                 auras.push((Aura::AirEcm, team, e.x, e.z, (r * 1000.0) as i64));
             }
-            if let Some(r) = d["gps"].as_f64() {
+            if let Some(r) = d.look("gps").as_f64() {
                 auras.push((Aura::Gps, team, e.x, e.z, (r * 1000.0) as i64));
             }
-            if let Some(r) = d["radar"].as_f64() {
+            if let Some(r) = d.look("radar").as_f64() {
                 auras.push((Aura::Radar, team, e.x, e.z, (r * 1000.0) as i64));
             }
-            if has(&d["smoke"])
+            if has(d.look("smoke"))
                 && e.hp > 0
                 && e.hp * 10 < e.spec.hp * 6
                 && e.tac.smoke_ready <= tick

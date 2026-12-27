@@ -332,6 +332,9 @@ pub struct BotMemory {
     pub claims: BTreeMap<u32, super::holdings::Claim>,
     #[serde(default)]
     pub men_short: bool,
+    /// Dozers off to set up a mine, and at which crash site.
+    #[serde(default)]
+    pub digs: BTreeMap<EntityId, u32>,
     /// Places a night raid could go to, as they were when last in sight.
     #[serde(default)]
     pub looks: Vec<super::sorties::Look>,
@@ -715,14 +718,10 @@ impl Game {
                 let (dx, dz) = DIRS[(start + k) % 32];
                 let x = snap_map_coord(milli(cx + dx * r));
                 let z = snap_map_coord(milli(cz + dz * r));
-                if self.placement_facing(def, x, z, turn).is_none() || strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, turn))) || !self.explored(self.players[owner].team, x, z) {
+                if !self.explored(self.players[owner].team, x, z) {
                     continue;
                 }
                 let (wx, wz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
-                // On the same level, unless there is no room left there.
-                if ramps && !((loose < 1.0 || self.same_level((wx, wz), (cx, cz))) && self.off_ramps((wx, wz), radius)) {
-                    continue;
-                }
                 let clear = own.iter().all(|&(bx, bz, br, brole)| {
                     // Keep the exit lane in front of each building clear.
                     let (fx, fz) = super::front_dir(milli(bx), milli(bz));
@@ -732,7 +731,14 @@ impl Game {
                     let lane = side < br + radius + 1.0 && ahead > 0.0 && ahead < br + radius + 9.0;
                     !lane && dist(wx, wz, bx, bz) >= br + radius + gap(brole)
                 });
-                if clear {
+                if !clear || strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, turn))) {
+                    continue;
+                }
+                // On the same level, unless there is no room left there.
+                if ramps && !((loose < 1.0 || self.same_level((wx, wz), (cx, cz))) && self.off_ramps((wx, wz), radius)) {
+                    continue;
+                }
+                if self.placement_facing(def, x, z, turn).is_some() {
                     return Some((x, z));
                 }
             }
@@ -985,7 +991,7 @@ impl Game {
         a.stance.retain(|id, _| self.entities.contains_key(id));
         a.mission_at.retain(|id, _| self.entities.contains_key(id));
         a.fell_at.retain(|id, _| self.entities.contains_key(id));
-        let buildings: Vec<&Seen> = mine.iter().filter(|s| s.def["kind"] == "bld").collect();
+        let buildings: Vec<&Seen> = mine.iter().filter(|s| s.def.look("kind") == "bld").collect();
         let hq = buildings.iter().find(|b| b.role == "hq").copied();
         let base = hq.map_or(start, |h| (h.x, h.z));
         // On high ground the army stands behind the ramp, not over a cliff.
@@ -1007,7 +1013,7 @@ impl Game {
         }
         let has = |role: &str| have.get(role).copied().unwrap_or(0);
         let sites: Vec<&Seen> = buildings.iter().copied().filter(|b| !b.done).collect();
-        let all_units: Vec<&Seen> = mine.iter().filter(|s| s.def["kind"] == "unit").collect();
+        let all_units: Vec<&Seen> = mine.iter().filter(|s| s.def.look("kind") == "unit").collect();
         // JS skips units that are inside something and drones that fly
         // themselves, then sorts the rest by job.
         let units: Vec<&Seen> = all_units
@@ -1035,7 +1041,7 @@ impl Game {
             if matches!(u.role, "builder" | "hauler" | "agent") || u.flag("naval") {
                 continue;
             }
-            if u.def["auton"].is_array() {
+            if u.def.look("auton").is_array() {
                 autos.push(u);
             } else if u.flag("jet") {
                 jets.push(u);
@@ -1058,7 +1064,7 @@ impl Game {
         // Robots run themselves (`fleet.rs`), but they are this bot's army.
         let robots = self.smart(owner);
         let bulk = army.len() + if robots { autos.len() } else { 0 };
-        let count = |id: &str| all_units.iter().filter(|u| u.def["id"] == id).count();
+        let count = |id: &str| all_units.iter().filter(|u| u.def.look("id") == id).count();
         let credits = self.players[owner].credits;
         let building_def = |role: &str| catalog.force_building(f, role);
         let alert = self.players[owner].alert;
@@ -1159,7 +1165,11 @@ impl Game {
                     .is_some_and(|u| json_truthy(&u["fly"]) && u["w"].is_object())
         });
         let uses_power = json_truthy(&f["usesPower"]);
-        if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
+        // A dozer for a crash site leaves the base building to the others.
+        let settled = has("depot") > 0 && has("barracks") + has("factory") > 0;
+        let gone = if settled { self.bot_mines(owner, level, a, &army, &idle, base, gather, t) } else { None };
+        let idle: Vec<&Seen> = idle.into_iter().filter(|b| Some(b.id) != gone).collect();
+        if !idle.is_empty() && sites.iter().filter(|s| s.role != "starmine").count() < if d.prod > 1.0 { 2 } else { 1 } {
             let p = &self.players[owner];
             let spare = p.power - p.power_use;
             a.no_room.retain(|_, until| *until > t);
@@ -1247,6 +1257,11 @@ impl Game {
             let guns = if sharp { (1 + (t / if level > 2 { 150.0 } else { 190.0 }) as usize + usize::from(t - a.danger_at < 90.0) + if credits > FLUSH { 3 } else { 0 }).min(11) } else { 0 };
             if want.is_none() && has("factory") > 0 && has("turret") < guns && fits("turret") && t > 150.0 && !sites.iter().any(|s| s.role == "turret") {
                 want = Some("turret".into());
+            }
+            // A gun at its mine: that is where somebody comes first.
+            if want.is_none() && smart && credits > 1_400 && has("turret") < 16 && fits("turret") && !sites.iter().any(|s| s.role == "turret") {
+                post = self.bare_mine(owner, credits);
+                want = post.map(|_| "turret".into());
             }
             // Whoever has nothing on wheels against aircraft digs it in.
             if want.is_none() && enemy_air && !robots && can_build_role(f, "aa") && has("factory") > 0 && has("aa") < 3.min(1 + (t / 240.0) as usize) && fits("aa") && !sites.iter().any(|s| s.role == "aa") && !self.bot_flak(owner) {
@@ -1565,7 +1580,8 @@ impl Game {
             } else {
                 170.0
             };
-            let builders_wanted = if d.prod > 0.7 && t > second_at { 2 } else { 1 };
+            let mines = self.material() == Some(materials::Material::Metal) && d.prod > 0.7;
+            let builders_wanted = if d.prod > 0.7 && t > second_at { 2 } else { 1 } + usize::from(mines && t > second_at + 60.0);
             if builders.len() + queued(builder_id) < builders_wanted && !self.left_alone(owner, builder_id) {
                 let _ = self.command(
                     owner,
@@ -1713,9 +1729,16 @@ impl Game {
                 let better = general_edge(&general, def);
                 Some(weight * (better * better).clamp(1.0, 2.2))
             };
+            // With a few machines of star metal or chips out, enough for the next upgrade is put by.
+            let put_by = {
+                let made = self.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Unit && abilities::unit_def(e).is_some_and(|d| d["mat"].is_string())).count();
+                let ups = crate::data::GameCatalog::embedded().raw()["upgrades"][self.players[owner].faction.key()].as_array();
+                let open = |u: &&Value| super::materials::ore(u) > 0 && !self.players[owner].upgrades.contains(u["id"].as_str().unwrap_or("")) && self.upgrade_open(owner, u);
+                if made < 4 || self.material().is_none() { 0 } else { ups.into_iter().flatten().filter(open).map(super::materials::ore).min().unwrap_or(0) }
+            };
             // Whether it wants another of these from that building at all.
             let open = |g: &Game, b: &Seen, def: &Value| {
-                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) || g.players[owner].stock < super::materials::ore(def) {
+                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) || def["mat"].is_string() && g.players[owner].stock < super::materials::ore(def) + put_by {
                     return false;
                 }
                 let n = count(def["id"].as_str().unwrap_or(""));
@@ -3457,7 +3480,7 @@ impl Game {
 
 /// How much more this general gets out of a unit than others would.
 pub(super) fn general_edge(general: &str, def: &Value) -> f64 {
-    let of = |k: &str| super::powers::general_mod(general, k, def, None);
+    let of = |k: &'static str| super::powers::general_mod(general, k, def, None);
     // Price and time are for all he gets of it.
     let n = f64::from(super::edges::armor::batch(general, def));
     of("dmg") * of("hp") * of("range") * n * n / (of("cost") * of("time"))
@@ -3616,7 +3639,9 @@ impl Game {
                         a.unit_upgrade_at = t + if self.players[owner].credits > FLUSH { 25.0 } else { 75.0 };
                     }
                 } else if !options.is_empty() {
-                    let i = (self.bot_random() * options.len() as f64) as usize;
+                    // What the map's own material buys goes first, the nation's own last on that list.
+                    let own = options.iter().rposition(|o| catalog.upgrade(&o.0).is_some_and(|u| super::materials::ore(u) > 0));
+                    let i = own.unwrap_or((self.bot_random() * options.len() as f64) as usize);
                     let (id, building) = options[i.min(options.len() - 1)].clone();
                     let _ = self.command(
                         owner,

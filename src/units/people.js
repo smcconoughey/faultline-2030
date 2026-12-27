@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { MB } from '../kit.js';
 import { HP, lerp } from '../util.js';
 import { add, sub, unit, at, dirOf, aim, frame, skeleton, body, hand, head, shell, rimAt, cord, pillow, carry, collar, ring, rig, on, lin, put, cone, blend, wrap, mesh, noise } from './figure.js';
-import { spot, belt, strap, bandolier, vest, pack, cap, scarf, glasses } from './gear.js';
+import { spot, belt, strap, bandolier, vest, pack, cap, scarf, glasses, turban, headset, pouch } from './gear.js';
+import { beret } from './soldier_kit.js';
 import { infantry } from './infantry.js';
 
 /* Townspeople, and the crews that ride on vehicles, boats and quays. */
@@ -50,6 +51,8 @@ const LOOKS = [
   { skin: 0xcf9a74, face: 'f2', fem: 1, top: ['weave', 0x8c7a62], legs: ['weave', 0x2e2c30], j: { hem: .36, flare: 1.18, loose: .014 }, l: { loose: .004 }, boot: SHOE, do(b, J) { hijab(b, J, 0xb06a78, { fem: 1 }); buttons(b, J, 0x4a3a2a, 5, -.1, .2); ring(b, J.skin, at(J.F.pelvis, 0, .125, 0), at(J.F.pelvis, 0, .085, 0), 0x6a5a46, { cap: .25, n: 20, off: .018 }); on(b, J, 'armL'); bag(b, [.285, .6, .05], 0xb88a4a); on(b, J, 'body'); }, bag: 1 },
 ];
 export const NPEOPLE = LOOKS.length;
+/* those with both hands free bend their elbows: they work the fields, ride and drive (HANDY in the client's folk.rs) */
+const HANDY = [0, 3, 4, 8, 9];
 const hoodUp = (b, J, hex) => { const c = J.F.chest, f = blend([cone(at(c, -.09, .375, -.03), at(c, -.04, .32, -.125), .036, .042), cone(at(c, .09, .375, -.03), at(c, .04, .32, -.125), .036, .042), cone(at(c, -.04, .3, -.125), at(c, .04, .3, -.125), .045, .045), cone(at(c, -.07, .385, .03), at(c, 0, .35, .08), .026, .02), cone(at(c, .07, .385, .03), at(c, 0, .35, .08), .026, .02)], .035), k = lin(hex); put(b, mesh(f, .03), p => k.map(v => v * (.75 + .25 * noise(p[0] * 20, p[1] * 40, p[2] * 20))), { tile: () => C('knit') }); };
 /* turned-back edges of an open jacket */
 const lapels = (b, J, hex, w, y0) => { for (const q of [-1, 1]) { const P = [], N = [], I = [], c = lin(hex); for (let i = 0; i <= 6; i++) { const t = i / 6, m = spot(J, J.skin, J.F.chest, y0 + (.385 - y0) * t, 0, .0), k = w * (.2 + .8 * t), o = .008 + .036 * Math.sin(Math.min(1, t * 1.1) * 2.6); for (const [x, z] of [[k - .006, .015], [k + o * .5, .017], [k + o, .003]]) { P.push(at(m, q * x, 0, z - x * x * 2.2)); N.push(dirOf(m, q * x * 4, 0, 1)); } } for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) { const A = i * 3 + j; I.push(A, A + 1, A + 4, A, A + 4, A + 3); } put(b, { P, N, I }, () => c.map(v => v * .8), { tile: () => C('weave') }); } };
@@ -69,12 +72,55 @@ export function personModel(k) {
   for (const n of ['L', 'R']) { h[n].f = unit(h[n].f); h[n].n = unit(h[n].n); }
   const J = skeleton({ ...WALK, fem: s.fem, tall: s.tall, hands: h }), i = k % LOOKS.length, l = { pocket: 0, cut: .025, leg: .05, loose: .012, ...s.l }; if (s.robe) { l.robe = s.robe; l.cut = s.skirt ? .13 : .035; }
   /* how far each arm swings with the stride: hands in pockets, on a strap or round a handle hardly move */
-  rig(b, J, 'pair', { swing: s.pocket ? [.12, .12] : [s.bag || i === 6 ? .35 : 1, i === 10 ? .08 : 1], ...(s.robe ? { robe: 1 } : {}) });
+  rig(b, J, 'pair', { swing: s.pocket ? [.12, .12] : [s.bag || i === 6 ? .35 : 1, i === 10 ? .08 : 1], ...(s.robe ? { robe: 1 } : {}), ...(HANDY.includes(i) ? { fore: 1 } : {}) });
   body(b, J, { tile: C(s.top[0]), top: s.top[1], legTile: C(s.legs[0]), legs: s.legs[1], jacket: { loose: .011, cuff: .038, cut: 1, neck: k === 5 || k === 11 ? 0 : 1, ...s.j }, leg: l, boot: s.boot, crease: .0065, seed: k * 5.3 });
-  for (const n of ['L', 'R']) { on(b, J, 'arm' + n); hand(b, n, J[n].wrist, h[n].f, h[n].n, h[n].curl, s.skin, { scale: s.fem ? .95 : 1.04 }); if (s.j.short) { const S = J[n], a = add(S.sh, sub(S.elbow, S.sh), .6), c = lin(s.skin); put(b, mesh(blend([cone(a, S.elbow, .05, .042), cone(S.elbow, S.wrist, .042, .029)], .02), .034), () => c.map(v => v * .86), { rough: .6 }); } on(b, J, 'body'); }
+  for (const n of ['L', 'R']) { on(b, J, 'fore' + n); hand(b, n, J[n].wrist, h[n].f, h[n].n, h[n].curl, s.skin, { scale: s.fem ? .95 : 1.04 }); if (s.j.short) { const S = J[n], a = add(S.sh, sub(S.elbow, S.sh), .6), c = lin(s.skin); put(b, mesh(blend([cone(a, S.elbow, .05, .042), cone(S.elbow, S.wrist, .042, .029)], .02), .034), () => c.map(v => v * .86), { rough: .6 }); } on(b, J, 'body'); }
   if (s.skirt) for (const n of ['L', 'R']) { const S = J[n], c = lin(s.skin); on(b, J, 'shin' + n); put(b, mesh(blend([cone(S.ankle, add(S.ankle, unit(sub(S.knee, S.ankle)), .2), .036, .046)], .01), .034), () => c.map(v => v * .8), { rough: .6 }); b.part('body'); }
   if (s.robe && k !== 5 && !s.fem) collar(b, J, s.top[1], { tile: C(s.top[0]), r: .06 }); else if (!s.robe && !s.pocket && k !== 11) collar(b, J, s.top[1], { tile: C(s.top[0]), open: .3, r: .064 });
   head(b, J, { skin: s.skin, face: s.face, fem: s.fem, noears: !!(s.robe && !s.skirt) || k === 11 }); s.do(b, J); b.meta.person = 1; return b.build();
+}
+
+/* ---------------- a base's own people: mechanics, loaders, ground crew ----------------
+   two of each nation, dressed for work rather than war; their arms bend, so they can hold and reach */
+const BOOT = (hex, shaft = .13) => ({ hex, sole: 0x17140f, shaft, lace: 0x2a241c }), HARD = hex => ({ hex, hard: 1, peak: .045, up: .05 });
+const shine = (b, J, f, F, ys, hex = 0xe6e6da) => { for (const y of ys) belt(b, J, f, F, y, .036, .012, hex, { rough: .3 }); };
+export const CREWS = {
+  coalition: [
+    { skin: 0xc08c68, face: 'm2', top: [C('knit'), 0x9a8560], legs: [['ranger', 'cloth'], 0xffffff], j: { hem: .03, short: 1, loose: .012 }, boot: BOOT(0x96805c), glove: 0x6a5a40, do(b, J) { cap(b, J, { hex: 0x7c6c4c, peak: .066, wide: .85, up: .034, h: .13 }); hair(b, J, 0x3a2818, 'crop', 0, 1); headset(b, J, 0x5d6b3a, { band: 1 }); belt(b, J, J.skin, J.F.pelvis, .085, .045, .012, 0x5c4f38); pouch(b, J, J.skin, .04, 1.3, .1, .13, .06, null, { hex: 0x6c5c40, F: J.F.pelvis }); } },
+    { skin: 0x7a4e34, face: 'm1', top: [C('weave'), 0x7b8060], legs: [C('weave'), 0x7b8060], j: { hem: .06, loose: .016 }, l: { loose: .016 }, boot: BOOT(0x3a3026), glove: 0x2c2d2a, do(b, J) { cap(b, J, HARD(0xd8d4c6)); glasses(b, J, { h: .018, hex: 0x2a3438 }); headset(b, J, 0x2c2d2b); const v = vest(b, J, { hex: 0xd4dc38, thick: .02, y0: -.02 }); shine(b, J, v, J.F.chest, [.05, .19]); } },
+  ],
+  meridian: [
+    { skin: 0xc9966c, face: 'm3', top: [C('weave'), 0x51647c], legs: [C('weave'), 0x51647c], j: { hem: .06, loose: .015 }, l: { loose: .015 }, boot: BOOT(0x22211f, .06), glove: 0xd2cec0, do(b, J) { cap(b, J, HARD(0xe8e6de)); belt(b, J, J.skin, J.F.pelvis, .08, .04, .012, 0x2c3036); shine(b, J, J.skin, J.F.chest, [.14]); } },
+    { skin: 0xb98058, face: 'young', top: [['conscript', 'cloth'], 0xffffff], legs: [['conscript', 'cloth'], 0xffffff], j: { hem: .1, loose: .012 }, boot: BOOT(0x1e1d1b), glove: 0x3a3d34, do(b, J) { cap(b, J, { hex: 0x55633f, flat: .132, peak: .05, up: .036 }); hair(b, J, 0x14100c, 'crop', 0, 1); belt(b, J, J.skin, J.F.pelvis, .085, .05, .012, 0x4d5638); scarf(b, J, 0xa8a48c, { k: .75 }); } },
+  ],
+  ashfall: [
+    { skin: 0x9a663f, face: 'beard', top: [C('weave'), 0x8c7c5e], legs: [C('weave'), 0x6e6450], j: { hem: .3, flare: 1.14, loose: .016, cuff: .045 }, l: { loose: .02 }, boot: { ...SANDAL, hex: 0x4a3424 }, do(b, J) { turban(b, J, 0x3a3a38); vest(b, J, { tile: C('weave'), hex: 0x4c4636, thick: .018, y0: -.04 }); belt(b, J, J.skin, J.F.pelvis, .1, .05, .014, 0x3c2c1c); } },
+    { skin: 0xa8744c, face: 'm1', top: [C('knit'), 0x35383a], legs: [C('weave'), 0x7a6f52], j: { hem: .05, short: 1, loose: .014 }, l: { pocket: 1, loose: .016 }, boot: BOOT(0x4c3a28, .06), do(b, J) { hair(b, J, 0x15100c, 'short'); scarf(b, J, 0xb8b0a0, { k: 1.15, alt: 0x8c2f28, bib: 1 }); belt(b, J, J.skin, J.F.pelvis, .08, .04, .01, 0x3c2c1c); } },
+  ],
+  uk: [
+    { skin: 0xd8aa84, face: 'm1', top: [C('weave'), 0x51593f], legs: [C('weave'), 0x51593f], j: { hem: .06, loose: .015 }, l: { loose: .014 }, boot: BOOT(0x3a2c20), glove: 0x33342c, do(b, J) { beret(b, J, 0x2c3a5c); hair(b, J, 0x5a3820, 'crop', 0, 1); headset(b, J, 0x5e6a34); belt(b, J, J.skin, J.F.pelvis, .08, .05, .012, 0x3c4230); } },
+    { skin: 0xc8946c, face: 'grey', top: [['tommy', 'cloth'], 0xffffff], legs: [['tommy', 'cloth'], 0xffffff], j: { hem: .06, loose: .012 }, boot: BOOT(0x4c3826), glove: 0x33342c, do(b, J) { cap(b, J, HARD(0x3c6a4c)); headset(b, J, 0xb08a2c); const v = vest(b, J, { hex: 0xe07c28, thick: .02, y0: -.03 }); shine(b, J, v, J.F.chest, [.04, .18]); } },
+  ],
+  russia: [
+    { skin: 0xd8aa84, face: 'm3', top: [C('weave'), 0x2f3a4a], legs: [C('weave'), 0x2f3a4a], j: { hem: .07, loose: .016, girth: 1.04 }, l: { loose: .016 }, boot: BOOT(0x1b1a18, .2), glove: 0x2a2724, do(b, J) { cap(b, J, { hex: 0x22252a, peak: 0, h: .136, up: .022, tile: C('knit') }); front(b, J, .06, 0xd8dce0, C('stripe'), .12); belt(b, J, J.skin, J.F.pelvis, .085, .05, .012, 0x3a2a1c); } },
+    { skin: 0xcf9a74, face: 'm2', top: [C('weave'), 0x6a6a46], legs: [['ratnik', 'cloth'], 0xffffff], j: { hem: .12, loose: .02, girth: 1.06 }, l: { loose: .014 }, boot: BOOT(0x1b1a18, .2), glove: 0x3a3428, do(b, J) { cap(b, J, { hex: 0x6d6a4c, peak: .055, up: .034, h: .13 }); headset(b, J, 0x2a2c2a, { band: 1 }); zip(b, J, 0x2a2a24); belt(b, J, J.skin, J.F.pelvis, .1, .045, .012, 0x4a3420); } },
+  ],
+  korea: [
+    { skin: 0xc8996f, face: 'm3', top: [C('weave'), 0x6e6638], legs: [C('weave'), 0x6e6638], j: { hem: .13, flare: 1.1, loose: .014 }, l: { loose: .018 }, boot: BOOT(0x26221c, .2), do(b, J) { cap(b, J, { hex: 0x666034, flat: .133, peak: .046, up: .036 }); carry(b, J.F.head, () => b.box(.024, .024, .006, 0, .075, .128, 0xb8322a, { bevel: 0 })); belt(b, J, J.skin, J.F.pelvis, .1, .05, .012, 0x4e3a22); buttons(b, J, 0xb89a4c, 5, 0, .3); } },
+    { skin: 0xb98a64, face: 'grey', top: [C('knit'), 0x34404e], legs: [C('weave'), 0x3a4048], j: { hem: .08, loose: .022, girth: 1.05 }, l: { loose: .02 }, boot: BOOT(0x23201c, .06), glove: 0xcac6b8, do(b, J) { cap(b, J, HARD(0xb0402c)); scarf(b, J, 0xd6d2c4, { k: .8 }); belt(b, J, J.skin, J.F.pelvis, .08, .04, .012, 0x2a2420); } },
+  ],
+};
+export function crewModel(f, k) {
+  const s = CREWS[f][k], b = new MB(); b.grime = -1e9; const h = side(.26, .87); for (const n of ['L', 'R']) { h[n].f = unit(h[n].f); h[n].n = unit(h[n].n); h[n].curl = .75; }
+  const J = skeleton({ ...WALK, hands: h }); rig(b, J, 'pair', { swing: [1, 1], fore: 1 });
+  body(b, J, { tile: s.top[0], top: s.top[1], legTile: s.legs[0], legs: s.legs[1], jacket: { loose: .012, cuff: .038, cut: 1, neck: 1, ...s.j }, leg: { pocket: 0, cut: .025, leg: .05, loose: .012, ...s.l }, boot: s.boot, crease: .0065, seed: k * 5.3 + f.length });
+  for (const n of ['L', 'R']) {
+    const S = J[n], c = lin(s.skin), bare = q => put(b, mesh(q, .034), (p, m) => c.map(v => v * (.7 + .14 * m[1])), { rough: .6 });
+    if (s.j.short) { on(b, J, 'arm' + n); bare(blend([cone(add(S.sh, sub(S.elbow, S.sh), .6), S.elbow, .05, .042)], .02)); on(b, J, 'fore' + n); bare(blend([cone(S.elbow, S.wrist, .042, .029)], .02)); }
+    on(b, J, 'fore' + n); hand(b, n, S.wrist, h[n].f, h[n].n, h[n].curl, s.glove ?? s.skin, { scale: 1.04, glove: s.glove != null });
+  }
+  on(b, J, 'body');
+  collar(b, J, s.top[1] === 0xffffff ? 0x6a6448 : s.top[1], { tile: C('weave'), open: .3, r: .064 }); head(b, J, { skin: s.skin, face: s.face }); s.do(b, J); b.meta.person = 1; return b.build();
 }
 
 /* ---------------- crews ---------------- */

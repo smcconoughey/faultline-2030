@@ -31,7 +31,7 @@ struct G {
   haze: vec4<f32>,     // low mist colour (sRGB), strength
   patches: vec4<f32>,  // ground colour patches (linear), strength
   cover: vec4<f32>,    // loose ground cover: kind, amount
-  leaf_a: vec4<f32>,   // fallen-leaf colours (linear)
+  leaf_a: vec4<f32>,   // fallen-leaf colours (linear); w of both: how much of t_frame is in use
   leaf_b: vec4<f32>,
   heat_n: vec4<f32>,   // y: frame, z: refl_enabled, w: clip_y
   lights: array<vec4<f32>, 32>,    // xyz = world pos, w = radius
@@ -81,6 +81,10 @@ struct G {
 // Last frame's ambient occlusion and the depth it was seen at; for water, the
 // mirrored scene.
 @group(1) @binding(0) var t_frame: texture_2d<f32>;
+
+// True on the Low setting (view3d.rs): fewer looks at textures, one sample to
+// a pixel. Shapes, shadows and all that tells friend from foe stay.
+const LITE: bool = false;
 
 var<private> SURF_S: array<f32, 12> = array<f32, 12>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5, 0.38);
 const PI: f32 = 3.14159265;
@@ -160,6 +164,9 @@ const GOLD_11: vec2<f32> = vec2<f32>(0.2992842, 0.9541640);
 // 2-Cascade CSM soft shadows: tight 4096x4096 near cascade (12-tap IGN Vogel PCF)
 // seamlessly cross-fading into wide 2048x2048 far mountain/ridge cascade (4-tap PCF).
 fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  if (LITE) {
+    return 1.0;
+  }
   let slope = 1.0 - clamp(dot(n, g.sun.xyz), 0.0, 1.0);
   let biased = wp + n * (0.14 + 0.28 * slope) + g.sun.xyz * 0.08;
   let c = g.svp_far * vec4(biased, 1.0);
@@ -184,12 +191,17 @@ fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
 // How open the point is to the sky, for shade(): set by shadow().
 var<private> p_open: f32 = 1.0;
 fn openness(wp: vec3<f32>) -> f32 {
+  if (LITE) {
+    return 1.0;
+  }
   let c = g.prev_vp * vec4(wp, 1.0);
   let uv = vec2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
   if (c.w < 1.0 || any(uv < vec2(0.0)) || any(uv > vec2(1.0))) {
     return 1.0;
   }
-  let s = textureSampleLevel(t_frame, s_clamp, uv, 0.0).rg;
+  // Only a part of it was drawn on.
+  let part = vec2(g.leaf_a.w, g.leaf_b.w);
+  let s = textureSampleLevel(t_frame, s_clamp, min(uv * part, part - 0.5 / vec2<f32>(textureDimensions(t_frame))), 0.0).rg;
   return mix(s.r, 1.0, smoothstep(0.012, 0.035, abs(s.g - c.w) / c.w));
 }
 
@@ -212,6 +224,15 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   let radius = 1.95 * (1.0 + 0.7 * g.fine.y) * texel;
   let z = p.z - (0.00036 + 0.00050 * slope);
   var d = vec2(cos(rot), sin(rot));
+  if (LITE) {
+    var few = 0.0;
+    d *= 1.1 * texel;
+    for (var k = 0; k < 4; k++) {
+      few += textureSampleCompareLevel(t_shadow, s_cmp, uv + d, z);
+      d = vec2(-d.y, d.x);
+    }
+    return mix(1.0, few * 0.25, smoothstep(0.0, 0.05, m_near) * (1.0 - 0.12 * g.fine.y));
+  }
   var s = textureSampleCompareLevel(t_shadow, s_cmp, uv + d * (radius * 0.2041241), z);
   // Then from the rim inwards, a golden angle at a time. Where the middle and
   // the rim all agree, so does what lies between.
@@ -672,7 +693,10 @@ fn clouds(wp: vec3<f32>) -> f32 {
   let wind = vec2(0.8, 0.45) * g.eye.w * g.cloud.w * g.cloud.z;
   let a = textureSampleLevel(t_noise, s_rep, q * 0.11 + wind * 0.11, 0.0).r;
   let b = textureSampleLevel(t_noise, s_rep, q * 0.27 + wind * 0.2 + vec2(0.37, 0.71), 0.0).g;
-  let c = textureSampleLevel(t_noise, s_rep, q * 0.7 + wind * 0.3 + vec2(0.13, 0.29), 0.0).b;
+  var c = 0.5;
+  if (!LITE) {
+    c = textureSampleLevel(t_noise, s_rep, q * 0.7 + wind * 0.3 + vec2(0.13, 0.29), 0.0).b;
+  }
   let n = a * 0.6 + b * 0.3 + c * 0.1;
   let t = 1.0 - g.cloud.x;
   let k = smoothstep(t * 0.9 + 0.05 - 0.07, t * 0.9 + 0.05 + 0.09, n);
@@ -967,13 +991,11 @@ fn fow_at(xz: vec2<f32>) -> f32 {
 
 /* ---------- models ---------- */
 
-struct VIn {
-  @location(0) pos: vec3<f32>,
-  @location(1) nrm: vec4<f32>,
-  @location(2) col: vec4<f32>,
-  @location(3) mat: vec4<f32>,
-  @location(4) uv: vec2<f32>,
-  @location(5) kind: vec4<u32>,
+struct VRaw {
+  @location(0) pos: vec4<f32>,
+  @location(1) col: vec4<f32>,
+  @location(2) uv: vec2<f32>,
+  @location(3) bits: vec2<u32>,
   @location(6) m0: vec4<f32>,
   @location(7) m1: vec4<f32>,
   @location(8) m2: vec4<f32>,
@@ -985,6 +1007,60 @@ struct VIn {
   @location(14) tint: vec4<f32>,
   @location(15) dust: vec4<f32>,
 };
+struct VIn {
+  pos: vec3<f32>,
+  nrm: vec4<f32>,
+  col: vec4<f32>,
+  mat: vec4<f32>,
+  uv: vec2<f32>,
+  kind: vec4<u32>,
+  m0: vec4<f32>,
+  m1: vec4<f32>,
+  m2: vec4<f32>,
+  m3: vec4<f32>,
+  team: vec4<f32>,
+  pa: vec4<f32>,
+  pb: vec4<f32>,
+  pc: vec4<f32>,
+  tint: vec4<f32>,
+  dust: vec4<f32>,
+};
+// Undo `Packed` in assets3d.rs.
+const CAMO: array<f32, 8> = array<f32, 8>(0.0, 0.2509804, 0.3764706, 0.5019608, 0.6980392, 0.8509804, 0.9254902, 1.0);
+fn open(r: VRaw) -> VIn {
+  var v: VIn;
+  let a = r.bits.x;
+  let b = r.bits.y;
+  v.pos = r.pos.xyz * (r.pos.w * 512.0);
+  let bones = living(r.tint.w);
+  var e = vec2(f32(extractBits(i32(a), 0u, 10u)), f32(extractBits(i32(a), 10u, 10u))) / 511.0;
+  e = select(e, vec2(f32(extractBits(i32(b), 0u, 8u)), f32(extractBits(i32(b), 8u, 8u))) / 127.0, bones);
+  var n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  let t = max(-n.z, 0.0);
+  n = vec3(n.xy - select(vec2(-t), vec2(t), n.xy >= vec2(0.0)), n.z);
+  v.nrm = vec4(normalize(n), f32(extractBits(b, 21u, 6u)) / 127.0);
+  v.col = r.col;
+  var camo = CAMO;
+  v.mat = vec4(f32(extractBits(a, 28u, 1u)), camo[a >> 29u], f32(b >> 27u) / 31.0, f32(extractBits(a, 20u, 8u)) / 255.0);
+  v.uv = r.uv;
+  v.kind = vec4(extractBits(b, 0u, 5u), extractBits(b, 5u, 1u), extractBits(b, 6u, 7u), extractBits(b, 13u, 8u));
+  if (bones) {
+    let k = extractBits(b, 16u, 9u);
+    v.mat = unpack4x8unorm(a);
+    v.kind = vec4(k % 5u, k / 40u, b >> 25u, (1u << (k / 5u % 8u)) >> 1u);
+  }
+  v.m0 = r.m0;
+  v.m1 = r.m1;
+  v.m2 = r.m2;
+  v.m3 = r.m3;
+  v.team = r.team;
+  v.pa = r.pa;
+  v.pb = r.pb;
+  v.pc = r.pc;
+  v.tint = r.tint;
+  v.dust = r.dust;
+  return v;
+}
 struct MV {
   @builtin(position) p: vec4<f32>,
   @location(0) w: vec4<f32>,
@@ -1099,7 +1175,11 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
   return vec3(q.x, q.y * (1.0 - 1.2 * k * k), q.z) + k * vec3(sin(q.y * 1.7 + q.z * 0.9), sin(q.x * 0.8 + q.z * 1.1 + 1.0), sin(q.y * 1.5 + q.x * 1.0 + 2.0));
 }
 
-@vertex fn vs_model(v: VIn) -> MV {
+@vertex fn vs_model(raw: VRaw) -> MV {
+  let v = open(raw);
+  if (living(v.tint.w)) {
+    return vs_living(v);
+  }
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   let part = torn(v, swayed(v, m));
   var wp = m * vec4(buckled(v, part.xyz), 1.0);
@@ -1410,6 +1490,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let shed = floor((v0.tz.w + 0.01) * 0.5) / 15.0;
   i.tz.w = v0.tz.w - 30.0 * shed;
   let mode = i.tint.w;
+  if (living(mode)) {
+    return hide(i);
+  }
   let fol = mode > 0.5 && mode < 1.5;
   if (fol) {
     let leaf = foliage(i);
@@ -1611,15 +1694,21 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     var sn3 = vec3(0.5);
     if (bw.x > LOST) {
       sc += textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x;
-      sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
+      if (!LITE) {
+        sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
+      }
     }
     if (bw.y > LOST) {
       sc += textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y;
-      sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
+      if (!LITE) {
+        sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
+      }
     }
     if (bw.z > LOST) {
       sc += textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
-      sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+      if (!LITE) {
+        sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+      }
     }
     // Calibrate bright architectural surfaces so white panels never clip highlights.
     let mult = mix(2.05, 1.65, smoothstep(0.28, 0.78, lumi(base)));
@@ -1691,7 +1780,11 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var du = cling * swept * fract(i.pb.w) * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
   du *= f32(!clean);
   if (du > 0.0) {
-    du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+    if (LITE) {
+      du *= 0.5;
+    } else {
+      du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+    }
   }
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
@@ -2155,6 +2248,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     em_k *= min(1.0 - struck(i.w.xz), lamps_left(i.w.xz));
   }
   em_k *= 1.0 - smoothstep(0.5, 0.85, hurt);
+  if (i.kind == STONE) {
+    // Heat deep in a crack: hardly seen by day.
+    em_k *= mix(0.05, 1.0, g.fine.y);
+  }
   if (skylight) {
     let at = (i.w.xz - v.xz / max(v.y, 0.3) * 1.6) / 2.1;
     let off = fract(at) - 0.5;
@@ -2227,7 +2324,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
 // colour. How far the line round it has come up, 0 to 1, rides on the build
 // cut height.
 struct Hid { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c: vec4<f32> };
-@vertex fn vs_hid(v: VIn) -> Hid {
+@vertex fn vs_hid(raw: VRaw) -> Hid {
+  let v = open(raw);
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: Hid;
   o.p = g.vp * m * vec4(swayed(v, m), 1.0);
@@ -2294,9 +2392,14 @@ struct SV {
 @vertex fn vs_terrain_shadow(@location(0) pos: vec4<f32>, @location(1) nrm: vec4<f32>) -> @builtin(position) vec4<f32> {
   return g.svp * vec4(pos.xyz, 1.0);
 }
-@vertex fn vs_shadow(v: VIn) -> SV {
+@vertex fn vs_shadow(raw: VRaw) -> SV {
+  let v = open(raw);
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
+  if (living(v.tint.w)) {
+    let at = m * vec4(posed(v).p, 1.0);
+    return SV(g.svp * at, vec2(0.0), 0u, at.xz);
+  }
   var wp = m * vec4(buckled(v, torn(v, swayed(v, m)).xyz), 1.0);
   wp.y -= unbuilt(v, wp.y);
   // The slab under a building fades into the ground: it casts nothing there.

@@ -158,7 +158,8 @@ struct Shot {
     weave: f32,
     /// Its smoke trail.
     trail: u64,
-    /// Rounds without tracer are not seen.
+    /// Rounds without tracer are not seen; a rocket without one was thrown out
+    /// cold, and its motor lights a moment later.
     seen: bool,
     /// Width of its line, and its length.
     line: (f32, f32),
@@ -713,7 +714,16 @@ impl Fx {
     /// rifle, else as `fired`. `craft`: its guns, its pods and its shots so far.
     pub fn arms(&mut self, v: Volley, who: &str, craft: Option<([Option<[Vec3; 2]>; 2], u32)>) {
         let Some(([guns, pods], shots)) = craft else {
-            return if matches!(who, "c_delta" | "c_seal") { self.hushed(v) } else { self.fired(v) };
+            return match who {
+                "c_delta" | "c_seal" => self.hushed(v),
+                // 140 and 152 mm: more in front of the gun, more where it lands.
+                "c_embt" | "b_embt" | "r_t152" => {
+                    self.long_gun(v);
+                    self.fired(Volley { splash: 3.2, ..v });
+                }
+                "m_coil" => self.thrown(v),
+                _ => self.fired(v),
+            };
         };
         match (v.kind, guns, pods) {
             // Bursts of a good half second, both guns at once.
@@ -1919,6 +1929,10 @@ impl Fx {
             let done = s.t >= s.dur;
             match s.v.kind {
                 _ if s.hidden() => {}
+                D::Rocket if !s.seen && s.t < slug::COLD.min(s.dur * 0.4) => {
+                    let (l, q) = (d * 3.0, at - d * 1.5);
+                    self.now.push(Sprite { pos: [q.x, q.y, q.z, 0.3], col: [0.35, 0.7, 1.5, 0.6], axis: [l.x, l.y, l.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
+                }
                 D::Bullet | D::Autocannon | D::None | D::Cannon if s.seen && (!done || s.t - dt <= 0.0) => {
                     let (w, len) = s.line;
                     // There and gone within one slow frame: spread along the way, or
@@ -2188,7 +2202,7 @@ impl Fx {
             if self.night > 0.0 && matches!(s.v.kind, D::Cannon | D::Arty | D::Autocannon) && s.seen {
                 push_merge(&mut out, s.at(s.t), 9.0, [1.0, 0.55, 0.2], self.night * if s.v.kind == D::Autocannon { 1.6 } else { 3.5 });
             }
-            if matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) {
+            if matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) && (s.seen || s.t > slug::COLD) {
                 // After dark a motor lights the road it flies over.
                 let (wide, much) = (self.dark(12.0, 20.0), self.dark(6.5, 13.0));
                 push_merge(&mut out, s.at(s.t), wide, [1.0, 0.5, 0.16], much);

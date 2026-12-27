@@ -15,6 +15,7 @@
 //! Not ported yet: jamming (sight x0.6), stealth/infiltration/ghillie hiding,
 //! timed reveals from powers and exposed players.
 use super::*;
+use crate::shared::Shared;
 use serde::{Deserialize, Serialize};
 
 /// Map units per vision cell.
@@ -38,8 +39,8 @@ struct Relief {
     tops: Vec<f32>,
     top: f32,
     /// The ground it was worked out from.
-    heights: Vec<f32>,
-    blockers: Vec<u8>,
+    heights: Shared<Vec<f32>>,
+    blockers: Shared<Vec<u8>>,
 }
 
 // Follows from the terrain, so it never tells two games apart.
@@ -51,12 +52,14 @@ impl PartialEq for Relief {
 impl Eq for Relief {}
 
 impl Relief {
+    fn current(&self, t: &crate::terrain::TerrainMap, size: usize) -> bool {
+        self.revision == Some(t.revision) && self.cells.len() == size * size
+    }
+
     fn refresh(&mut self, t: &crate::terrain::TerrainMap, size: usize) {
-        if self.revision == Some(t.revision) && self.cells.len() == size * size {
-            return;
-        }
         self.revision = Some(t.revision);
-        let (heights, blockers) = (t.heights(), t.blockers());
+        let (heights, blockers) = t.ground();
+        let level = self.heights.same(&heights);
         let known = self.cells.len() == size * size && self.heights.len() == heights.len() && self.blockers.len() == blockers.len();
         if !known {
             self.cells = vec![0.0; size * size];
@@ -64,15 +67,18 @@ impl Relief {
         }
         for z in 0..size {
             // Mostly it is a few trees that fell: only their rows.
-            let (h, b) = (row(heights, t.n + 1, z, 3), row(blockers, t.n, z, 2));
-            if known && self.heights[h.clone()] == heights[h] && self.blockers[b.clone()] == blockers[b] {
+            let (h, b) = (row(&heights, t.n + 1, z, 3), row(&blockers, t.n, z, 2));
+            if known && (level || self.heights[h.clone()] == heights[h]) && self.blockers[b.clone()] == blockers[b] {
                 continue;
             }
-            self.tops[z] = 0.0;
             for x in 0..size {
+                let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| (x * 2 + a, z * 2 + b));
+                if known && level && four.iter().all(|&(cx, cz)| self.blockers.get(cz * t.n + cx) == blockers.get(cz * t.n + cx)) {
+                    continue;
+                }
                 self.cells[z * size + x] = 0.0;
                 let mut low = f32::MAX;
-                for (cx, cz) in [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| (x * 2 + a, z * 2 + b)) {
+                for (cx, cz) in four {
                     if matches!(t.blocker(cx, cz), Some(0 | 3 | 4 | 6)) {
                         let (a, b) = t.cell_relief(cx as i32, cz as i32);
                         low = low.min((a + b) / 2.0);
@@ -80,15 +86,12 @@ impl Relief {
                 }
                 if low > PEAK && low < f32::MAX {
                     self.cells[z * size + x] = low;
-                    self.tops[z] = self.tops[z].max(low);
                 }
             }
+            self.tops[z] = self.cells[z * size..][..size].iter().fold(0.0, |a, b| a.max(*b));
         }
         self.top = self.tops.iter().fold(0.0, |a, b| a.max(*b));
-        self.heights.clear();
-        self.heights.extend_from_slice(heights);
-        self.blockers.clear();
-        self.blockers.extend_from_slice(blockers);
+        (self.heights, self.blockers) = (heights, blockers);
     }
 }
 
@@ -110,6 +113,14 @@ pub struct TeamVision {
     pub veiled: Vec<u64>,
 }
 
+impl TeamVision {
+    /// [`Vision::shows`] for an entity in vision cell `i`.
+    #[inline]
+    pub(super) fn shows(&self, i: usize, e: &Entity) -> bool {
+        bit(&self.now, i) || (bit(&self.veiled, i) && airborne(e))
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Vision {
     /// Cells per side; 0 when the game has no map.
@@ -119,7 +130,7 @@ pub struct Vision {
     #[serde(skip)]
     pub(super) rims: hillguns::Rims,
     #[serde(skip)]
-    relief: Relief,
+    relief: Shared<Relief>,
 }
 
 fn bit(words: &[u64], i: usize) -> bool {
@@ -134,7 +145,7 @@ impl Vision {
             size,
             half_extent_milli,
             rims: hillguns::Rims::default(),
-            relief: Relief::default(),
+            relief: Default::default(),
             teams: teams
                 .into_iter()
                 .map(|t| {
@@ -169,10 +180,7 @@ impl Vision {
     /// Whether `team` sees where the entity is: from below, what flies over
     /// a mountain but not what stands on it.
     pub fn shows(&self, team: u8, e: &Entity) -> bool {
-        let i = self.cell(e.x, e.z);
-        self.teams
-            .get(&team)
-            .is_some_and(|v| bit(&v.now, i) || (bit(&v.veiled, i) && airborne(e)))
+        self.teams.get(&team).is_some_and(|v| v.shows(self.cell(e.x, e.z), e))
     }
 
     /// Light up the one cell at (x, z) for `team`.
@@ -308,9 +316,10 @@ impl Game {
             v.veiled.iter_mut().for_each(|w| *w = 0);
         }
         if let Some(t) = &self.terrain {
-            self.vision.relief.refresh(t, self.vision.size);
+            if !self.vision.relief.current(t, self.vision.size) {
+                self.vision.relief.refresh(t, self.vision.size);
+            }
         }
-        let catalog = crate::data::GameCatalog::embedded();
         let table = self.table_level();
         let mut stamps = Vec::new();
         let mut cones = Vec::new();
@@ -331,15 +340,9 @@ impl Game {
                 }
                 continue;
             }
-            let def = e.catalog_id.as_deref().and_then(|id| {
-                if e.kind == EntityKind::Building {
-                    catalog.building(id)
-                } else {
-                    catalog.unit(id)
-                }
-            });
+            let def = super::abilities::unit_def(e);
             let sight = def
-                .and_then(|d| d["sight"].as_f64())
+                .and_then(|d| d.look("sight").as_f64())
                 .map_or(f64::from(e.spec.range_milli), |s| s * 1000.0)
                 .max(f64::from(e.civ_sight));
             let height = if e.kind == EntityKind::Unit && e.spec.class != UnitClass::Aircraft {
@@ -370,7 +373,7 @@ impl Game {
             }
             // A scout quadcopter goes up while its vehicle stands (`quad`).
             let quad = def
-                .and_then(|d| d["quad"].as_f64())
+                .and_then(|d| d.look("quad").as_f64())
                 .filter(|_| super::abilities::quad_up(e, self.tick) >= 1.0 && e.jam_until <= self.tick);
             if let Some(s) = quad {
                 sight = sight.max(s * 10.0 * left.map_or(100.0, |l| l[1] as f64));

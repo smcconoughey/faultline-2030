@@ -15,6 +15,7 @@ pub mod network;
 pub mod pool;
 pub mod portmap;
 pub mod replay;
+pub mod shared;
 pub mod sim;
 pub mod signal;
 pub mod terrain;

@@ -76,8 +76,11 @@ struct Laid { col: vec3<f32>, pert: vec3<f32>, rough: f32, pool: f32 };
 // How far water runs along the kerb or the ditch here (0 to 1), and the wheel
 // lines of a road. Set by fs_terrain.
 var<private> p_gutter: f32 = 0.0;
-// `hard`: how far it is paved; `heap`: what the wind has piled at walls.
-fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: vec3<f32>, wn: vec3<f32>, hard: f32, heap: f32, na: vec4<f32>, nb: vec4<f32>, near: f32) -> Laid {
+var<private> p_drive: f32 = 0.0;
+// Where a plough leaves its bank beside the road.
+var<private> p_bank: f32 = 0.0;
+// `hard`: how far it is paved, `road` how far a road; `heap`: what the wind has piled at walls.
+fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: vec3<f32>, wn: vec3<f32>, hard: f32, road: f32, heap: f32, na: vec4<f32>, nb: vec4<f32>, near: f32) -> Laid {
   var o = Laid(col, pert, rough, 0.0);
   let p = wp.xz;
   if (g.air.w > 0.0 && hard > 0.01) {
@@ -98,10 +101,24 @@ fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: v
     // Metres of snow: less on a slope, more behind a rise and against a wall,
     // little under a roof, pressed down by tracks and swept off roads.
     let holds = smoothstep(0.5, 0.86, wn.y + 0.12 * g.air.z);
-    var deep = g.air.z * low.z * holds * mix(0.12, 1.0, sky) * (1.0 + 1.6 * heap);
-    deep -= 0.1 * p_rut + 0.045 * hard * (1.0 - g.air.z * 0.6);
+    var deep = g.air.z * low.z * holds * mix(0.12, 1.0, sky);
+    // The wind lays it in long tongues, takes it off between them and drops it
+    // behind whatever stands in its way.
+    let tongue = textureSampleLevel(t_noise, s_rep, vec2(dot(p, WIND) * 0.011, dot(p, vec2(-WIND.y, WIND.x)) * 0.043), 0.0).g;
+    var lee = 0.0;
+    if (g.sky.x > 0.0) {
+      let up = wp - vec3(WIND.x, 0.0, WIND.y) * 2.3 + vec3(0.0, 1.3, 0.0);
+      lee = 1.0 - textureSampleCompareLevel(t_sky, s_cmp, up.xz * g.sky.x + 0.5, (SKY_TOP - up.y) / SKY_DEEP);
+    }
+    deep *= smoothstep(0.22, 0.72, tongue) * 1.25 + 0.3 + 1.1 * lee * sky + 1.6 * heap;
+    // Roads are driven on: packed and thin, bare in the wheel lines, a bank
+    // where the plough has thrown it. Crews clear half of a yard.
+    let yard = max(hard - road, 0.0);
+    deep *= 1.0 - 0.74 * road - 0.72 * yard * smoothstep(0.46, 0.56, nb.g * 0.25 + tongue * 0.3 + na.r * 0.45);
+    deep += g.air.z * 0.12 * p_bank * (0.6 + 0.8 * nb.g);
+    deep -= 0.11 * p_rut + 0.075 * p_drive + 0.018 * hard;
     // Grass and stones stand out of it until it is deep enough.
-    let stubble = mix(0.012 + 0.075 * nb.g + 0.03 * na.g, 0.018 + 0.012 * nb.g, hard);
+    let stubble = mix(0.01 + 0.1 * nb.g + 0.05 * na.g, 0.01 + 0.03 * nb.g, hard);
     let k = smoothstep(0.0, 0.045, deep - stubble);
     let crust = vec3(0.66, 0.71, 0.785) * (0.97 + 0.06 * na.b);
     // Thin snow lets the ground through and is trodden to slush.
@@ -256,6 +273,10 @@ fn lain(i: MV, was: Lain, geo: vec3<f32>, curve: f32, dirt: vec4<f32>, onp: vec2
     let steep = 0.2 * g.air.z;
     let holds = smoothstep(0.6 - steep, 0.84 - steep, geo.y) * smoothstep(9.0, 3.0, curve);
     var deep = g.air.z * sky * holds * (1.0 - 0.9 * shed) * select(1.0, 0.85, unit) * (1.0 - 0.55 * team);
+    if (!unit) {
+      // Blown thin in places, and melting where there is a stove under it.
+      deep *= (0.45 + 1.1 * vn3(vec3(p.x * 0.34, 3.0, p.z * 0.34))) * select(1.0, 0.6, fract(own * 7.3) < 0.35);
+    }
     var n = vec3(0.0, 1.0, 0.0);
     if (!unit && holds > 0.0) {
       // Rounded where the roof ends.

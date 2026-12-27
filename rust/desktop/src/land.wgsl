@@ -99,8 +99,12 @@ fn rut_at(p: vec2<f32>, px: f32) -> Rut {
   }
   let e = max(g.ruts.w, px * 0.7);
   let h = rut_h(t);
-  let hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
-  let hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
+  var hx = h;
+  var hz = h;
+  if (!LITE) {
+    hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
+    hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
+  }
   let k = smoothstep(0.0, 0.03, rim);
   o.busy = busy * k;
   o.deep = mix(t.r * (1.0 - 0.25 * t.b), 0.55, busy) * k;
@@ -194,7 +198,7 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     o.col = o.col * (1.0 - 0.12 * pressed * (1.0 - paved));
     var acc = vec4(0.0);
     if (amount > 0.01) {
-      for (var k = 0; k < 4; k++) {
+      for (var k = 0; k < select(4, 2, LITE); k++) {
         let cells = 1.25 + f32(k) * 0.5;
         let sh = leaf_sheet(p, cells, f32(k) + 1.0, amount, px);
         acc = vec4(mix(acc.rgb, sh.rgb, sh.a), max(acc.a, sh.a));
@@ -299,7 +303,7 @@ fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, near: f32) -> Lay {
   o.a = mix(fine, wide, 0.38) * g.tints[l].rgb;
   o.n = vec2(0.0);
   o.r = 0.86;
-  if (near > 0.0) {
+  if (near > 0.0 && !LITE) {
     let n = textureSampleGrad(t_ln, s_rep, uv * sc, l, dx * sc, dy * sc).rgb;
     o.n = (n.xy - 0.5) * near;
     o.r = mix(0.86, n.z, near);
@@ -575,6 +579,9 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
   }
   col = col * land.rgb;
 
+  // Scorched black (scars.rs): the rock under it as well, and the asphalt half.
+  let soot = f32(is_sand) * smoothstep(0.5, 0.24, lumi(land.rgb));
+
   // Rock, wherever it is steep too.
   let steep0 = smoothstep(select(0.86, 0.82, is_snow), select(0.72, 0.66, is_snow), wn.y + (na.r - 0.5) * 0.12) * (1.0 - max(sp.b, sp.a));
   // Pond banks are earth, not rock.
@@ -583,7 +590,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
   var pert = vec3(pn.x, 0.0, pn.y);
   if (rocky > 0.01) {
     let rk = rock_at(wp, wn, gx, gy, v, na, near);
-    var rc = rk.a * (0.86 + 0.28 * na.a) * mix(vec3(1.0), land.rgb, 0.45);
+    var rc = rk.a * (0.86 + 0.28 * na.a) * mix(vec3(1.0), land.rgb, max(0.45, soot));
     // What settles on the flats and shelves: snow, sand, or a little green.
     let flat_k = wn.y + (nb.r - 0.5) * 0.3 + rk.shelf * 0.22;
     var cap = smoothstep(0.8, 0.93, flat_k) * smoothstep(0.34, 0.6, na.g * 0.6 + nb.g * 0.4) * 0.65;
@@ -906,7 +913,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
       c = mix(c, col, creep);
       r = mix(r, rg, creep);
     }
-    col = mix(col, c, top);
+    col = mix(col, c * (1.0 - 0.5 * soot), top);
     // Cambered: each side leans to its own ditch.
     let lean = ax * 0.05 * smoothstep(0.0, 1.2, lat);
     pert = mix(pert, vec3(q.n.x * 0.25 + lean.x, 0.0, q.n.y * 0.25 + lean.y), top);
@@ -915,6 +922,8 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     on_road = max(on_road, hard);
     firm = max(firm, hard);
     // Along the kerb in town, in the ditch outside, and where wheels have run.
+    p_drive = wheel * top;
+    p_bank = smoothstep(-2.3, -1.1, e0) * smoothstep(0.35, -0.5, e0) * open;
     p_gutter = max(max(smoothstep(0.55, 0.12, e0) * smoothstep(-0.12, 0.02, e0) * (0.4 + 0.6 * town), 0.22 * wheel * top), abs(fall) * 0.6 * f32(!is_sand));
   }
 
@@ -935,7 +944,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
   }
   var pool = 0.0;
   if (g.air.x + g.air.z + g.air.w + g.flood.z > 0.0) {
-    let ld = laid_down(col, pert, rg, select(tone(1) * 1.15, l0.a, is_sand) * land.rgb, wp, wn, max(on_road, pave) * f32(built), mulch.a * inside, na, nb, smoothstep(120.0, 60.0, dist));
+    let ld = laid_down(col, pert, rg, select(tone(1) * 1.15, l0.a, is_sand) * land.rgb, wp, wn, max(on_road, pave) * f32(built), on_road, mulch.a * inside, na, nb, smoothstep(120.0, 60.0, dist));
     col = ld.col;
     pert = ld.pert;
     rg = ld.rough;

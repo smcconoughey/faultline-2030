@@ -1245,6 +1245,74 @@ def locked(i):
     return land(y, s, 0.3, 0.5, 1800, 0.04)
 
 
+# ---------- the flight over the map before a match ----------
+# In D like the menu theme, whose tune the cards pick out as they come.
+
+
+def guitar(s, f, bright, g=1.0):
+    """A fifth on a loud amp: saws, the amp, and its box."""
+    t = tt(s)
+    y = np.zeros(n(s))
+    for r, k in ((1.0, 1.0), (1.5, 0.75), (2.0, 0.6)):
+        for d in (0.997, 1.0, 1.0035):
+            y += k * (2 * ((f * r * d * t + rng.random()) % 1.0) - 1)
+    y = drive(lp(hp(y, 90), 2600), 3.2)
+    return g * lp(y, bright, 3)
+
+
+def tom(s, f, g=1.0):
+    return g * (sub(s, f * 1.7, f, 0.16, 1.0) + bp(white(s), 180, 1500) * dec(s, 0.02) * 0.5)
+
+
+def intro_swell(i):
+    # Air rushing up into the push from C to D, let ring.
+    s, hit = 3.0, 0.42
+    t = tt(s)
+    up = np.where(t < hit, (t / hit) ** 2.2, np.exp(-np.maximum(t - hit, 0) / 0.05))
+    y = (hp(white(s), 900) * 0.3 + bp(white(s), 250, 1400) * 0.4) * up
+    put(y, fall(guitar(hit, 65.4, 1700, 0.6), hit - 0.1, 0.02) * (tt(hit) / hit) ** 1.5, 0.0)
+    rung = guitar(s - hit, 73.4, 2400) * swell(s - hit, 0.004, 0.62)
+    dark = guitar(s - hit, 73.4, 650) * swell(s - hit, 0.02, 1.0)
+    put(y, rung * 0.42 + dark * 0.6, hit)
+    put(y, tom(1.4, 73.4, 0.95), hit)
+    put(y, tom(0.8, 110, 0.4), hit - 0.15)
+    put(y, chime(s - hit, [(0.0, 587.3, 0.3, 0.5), (0.02, 880.0, 0.2, 0.55), (0.04, 1174.7, 0.14, 0.45)], 0.3), hit)
+    return land(y, s, 0.3, 0.5, 3200, 0.03)
+
+
+def intro_card(k):
+    # A tick, and under it the next note of the tune.
+    f = [587.3, 698.5, 784.0, 880.0][k]
+
+    def go(i):
+        s = 1.0
+        y = put(np.zeros(n(s)), clack(0.05, (2100, 3300, 4700), 0.004), 0.0, 0.5)
+        y += chime(s, [(0.004, f, 0.75, 0.22), (0.004, f / 2, 0.4, 0.2)], 0.4)
+        put(y, tom(0.4, f / 8, 0.5), 0.004)
+        put(y, fall(guitar(0.3, f / 4, 1500, 0.2), 0.05, 0.05), 0.004)
+        return land(y, s, 0.15, 0.2, 3600, 0.03)
+    return go
+
+
+def intro_crack(i):
+    # The first snap, then the split running off both ways with the ground groaning under it.
+    s = 3.6
+    t = tt(s)
+    y = snapfront(s, 2.6, 0.006) + sub(s, 150, 34, 0.42, 1.1) + bp(white(s), 300, 2400) * dec(s, 0.035) * 0.55
+    at_ = 0.09
+    while at_ < 1.9:
+        g = (1 - at_ / 2.3) * rng.uniform(0.25, 0.8)
+        put(y, bp(white(0.09), 500, rng.uniform(2500, 7000)) * dec(0.09, rng.uniform(0.004, 0.014)), at_, g * 1.7)
+        at_ += rng.exponential(0.07) + 0.02
+    groan = np.sin(2 * np.pi * np.cumsum(46 + 9 * np.sin(2 * np.pi * 0.8 * t) + 6 * lp(white(s), 6) * 20) / R)
+    y += drive(groan * swell(s, 0.3, 0.9), 2.5) * 0.32 * swell(s, 0.2, 1.0)
+    put(y, takes("building-collapse", 2, 3.0), 0.12, 0.5)
+    put(y, takes("debris", 1, 1.8), 0.9, 0.35)
+    # Where it leaves the two sides: the low note of the theme.
+    put(y, guitar(s - 0.12, 36.7, 420, 0.5) * swell(s - 0.12, 0.05, 1.1), 0.12)
+    return land(drive(y, 1.5), s, 0.35, 0.8, 1500, 0.09)
+
+
 # ---------- far layers ----------
 
 
@@ -1417,7 +1485,10 @@ SOUNDS = {
     "ui-click": (ui_click, 3, -24, 4, R), "ui-deny": (ui_deny, 1, -20, 4, R), "ui-ready": (ui_ready, 1, -19, 4, R),
     "construction": (built, 1, -18, 4, R), "credits": (credits, 3, -22, 4, R), "placement": (placement, 2, -17, 4, R),
     "rank-up": (rank_up, 1, -18, 4, R), "medal": (medal, 1, -17, 4, R), "multi": (multi_kill, 1, -16, 4, R),
-    "alert": (alert, 1, -15.5, 4, R), "thunder": (thunder, 4, -17, 3, FAR),
+    "alert": (alert, 1, -15.5, 4, R),
+    "intro-swell": (intro_swell, 1, -15.5, 4, R), "intro-crack": (intro_crack, 1, -12.5, 4, R),
+    **{f"intro-card{k + 1}": (intro_card(k), 1, -19, 4, R) for k in range(4)},
+    "thunder": (thunder, 4, -17, 3, FAR),
 }
 LOOPS = {
     "loop-tank": (loop_tank, 1, -21, 4, R), "loop-tracks": (loop_tracks, 1, -24, 4, R), "loop-wheeled": (loop_wheeled, 1, -23, 4, R),

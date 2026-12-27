@@ -22,6 +22,8 @@ pub struct Run {
     pub base: i32,
     pub start: u32,
     pub n: u32,
+    /// The unit of models it is in.
+    pub unit: u16,
 }
 
 /// The runs of each pass.
@@ -34,7 +36,7 @@ impl Runs {
     }
     fn add(&mut self, pass: usize, r: Run) {
         match self.0[pass].last_mut() {
-            Some(l) if l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
+            Some(l) if l.unit == r.unit && l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
             _ => self.0[pass].push(r),
         }
     }
@@ -75,9 +77,9 @@ pub struct Views<'a> {
     /// How far a simplified surface may be off on screen, pixels.
     tol: f32,
     texel: [f32; 2],
-    /// How much of the small scenery is left out, 0 to 1: a view of the whole
-    /// map from far above.
-    pub thin: f32,
+    /// Metres the camera is above where a player gets: plainer trees and
+    /// ground, and nothing small.
+    pub high: f32,
 }
 
 /// Lowest ground: shadows end there.
@@ -114,6 +116,8 @@ impl Floor {
     }
 }
 
+/// Higher than this above a player's camera the ground has half its points.
+pub const ABOVE: f32 = 80.0;
 /// Shadows are kept from casters this far outside the view.
 const SPILL: f32 = 3.0;
 
@@ -134,7 +138,7 @@ impl<'a> Views<'a> {
             lines: height_px,
             tol,
             texel: [near.map_or(0.0, |n| n.1), far.map_or(0.0, |f| f.1)],
-            thin: 0.0,
+            high: 0.0,
         }
     }
     pub fn seen(&self, b: &Bounds) -> bool {
@@ -170,25 +174,22 @@ impl<'a> Views<'a> {
             m |= 1 << REFL;
         }
         let n = self.near.as_ref().is_some_and(|p| inside(p, b));
-        let f = self.far.as_ref().is_some_and(|p| inside(p, b)) && size > self.texel[1] * 1.5;
+        let f = self.far.as_ref().is_some_and(|p| inside(p, b)) && size > self.texel[1] * if self.high > ABOVE { 4.0 } else { 1.5 };
         if (n || f) && self.shades(b) {
             m |= u8::from(n) << NEAR | u8::from(f) << FAR;
         }
         m
     }
-    /// How many of the `n` things in a patch of scenery to draw. From far
-    /// above, what is hardly a dot goes, and a wood needs fewer of its trees.
-    fn share(&self, p: &Patch) -> u32 {
-        if self.thin <= 0.0 {
-            return p.n;
+    /// How a patch of scenery is drawn from high up: not at all where it is
+    /// hardly a dot, its trees as one of their crowns.
+    fn crown(&self, p: &Patch) -> Option<Option<usize>> {
+        if self.high <= 0.0 || crate::meter::full() {
+            return Some(None);
         }
         // Points of a 1080 line picture.
         let px = p.size * self.px / self.lines * 1080.0 / (self.eye - p.b.c).length().max(1.0);
-        if px < if p.leaf { 5.0 } else { 2.5 } * self.thin {
-            return 0;
-        }
-        let part = if p.leaf { (px / 22.0).powi(2).clamp(0.22, 1.0) } else { 1.0 };
-        ((p.n as f32 * (1.0 - self.thin * (1.0 - part))).ceil() as u32).min(p.n)
+        let least = if p.leaf { 5.0 } else { 3.0 } * (self.high / 250.0).min(1.0);
+        (px >= least).then(|| (p.leaf && px < 95.0).then(|| usize::from(px < 40.0)))
     }
     /// Level of detail in the main view and in the near shadow map, from how
     /// far off (metres) each level is; `was` keeps it from flickering at a
@@ -247,7 +248,7 @@ fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), star
         if mask & 1 << pass != 0 {
             let (first, count, base) = models.mesh(part, level);
             if count > 0 {
-                runs.add(pass, Run { first, count, base, start, n });
+                runs.add(pass, Run { first, count, base, start, n, unit: models.home[part as usize] });
             }
         }
     }
@@ -392,7 +393,10 @@ impl Patch {
     /// All of it, at one level of detail.
     pub fn whole(&self, models: &Models, level: u8) -> Run {
         let (first, count, base) = models.mesh(self.part, level);
-        Run { first, count, base, start: self.start, n: self.n }
+        Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] }
+    }
+    pub fn part(&self) -> u32 {
+        self.part
     }
 }
 
@@ -443,14 +447,17 @@ pub fn list_patches(models: &Models, patches: &[Patch], levels: &mut Vec<u8>, v:
     levels.resize(patches.len(), 0);
     for (p, was) in patches.iter().zip(levels) {
         let mask = v.passes(&p.b, p.size);
-        let n = v.share(p);
-        if mask == 0 || n == 0 {
+        let Some(crown) = v.crown(p).filter(|_| mask != 0) else { continue };
+        if let Some(c) = crown.and_then(|k| models.crowns.get(&p.part).map(|c| c[k])) {
+            for pass in [NEAR, FAR, MAIN].into_iter().filter(|k| mask & 1 << k != 0) {
+                runs.add(pass, Run { first: c.0, count: c.1, base: c.2, start: p.start, n: p.n, unit: models.home[p.part as usize] });
+            }
             continue;
         }
         let e = models.errs[p.part as usize];
         let lv = v.levels(&p.b, [e[0] * p.scale, e[1] * p.scale], Some(*was));
         *was = lv.0;
-        add(runs, models, p.part, mask, lv, p.start, n);
+        add(runs, models, p.part, mask, lv, p.start, p.n);
     }
 }
 
@@ -458,6 +465,8 @@ pub fn list_patches(models: &Models, patches: &[Patch], levels: &mut Vec<u8>, v:
 pub struct Tile {
     first: u32,
     count: u32,
+    /// Its indices over every other point, for high up.
+    plain: (u32, u32),
     b: Bounds,
 }
 
@@ -489,8 +498,20 @@ pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32) -> 
             }
             let at = |k: usize| k as f32 * cell - half;
             let (a, b) = (Vec3::new(at(tx), lo - SLACK, at(tz)), Vec3::new(at(ex), hi + SLACK, at(ez)));
-            out.push(Tile { first, count: idx.len() as u32 - first, b: Bounds { c: (a + b) * 0.5, h: (b - a) * 0.5, r: 0.0 } });
+            out.push(Tile { first, count: idx.len() as u32 - first, plain: (0, 0), b: Bounds { c: (a + b) * 0.5, h: (b - a) * 0.5, r: 0.0 } });
         }
+    }
+    for (tile, t) in out.iter_mut().zip((0..sn).step_by(TILE).flat_map(|z| (0..sn).step_by(TILE).map(move |x| (x, z)))) {
+        let first = idx.len() as u32;
+        let (ex, ez) = ((t.0 + TILE).min(sn), (t.1 + TILE).min(sn));
+        for z in (t.1..ez).step_by(2) {
+            for x in (t.0..ex).step_by(2) {
+                let at = |x: usize, z: usize| (z.min(ez) * sv + x.min(ex)) as u32;
+                let (a, b, c, d) = (at(x, z), at(x + 2, z), at(x, z + 2), at(x + 2, z + 2));
+                idx.extend_from_slice(&[a, c, b, b, c, d]);
+            }
+        }
+        tile.plain = (first, idx.len() as u32 - first);
     }
     (idx, out)
 }
@@ -499,10 +520,11 @@ pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32) -> 
 pub fn list_tiles(tiles: &[Tile], v: &Views, out: &mut [Vec<(u32, u32)>; 4]) {
     for t in tiles {
         let mask = v.passes(&t.b, f32::MAX);
+        let (first, count) = if v.high > ABOVE { t.plain } else { (t.first, t.count) };
         for (_, l) in out.iter_mut().enumerate().filter(|(p, _)| mask & 1 << p != 0) {
             match l.last_mut() {
-                Some(r) if r.0 + r.1 == t.first => r.1 += t.count,
-                _ => l.push((t.first, t.count)),
+                Some(r) if r.0 + r.1 == first => r.1 += count,
+                _ => l.push((first, count)),
             }
         }
     }

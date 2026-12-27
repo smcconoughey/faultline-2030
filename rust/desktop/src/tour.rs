@@ -46,6 +46,14 @@ pub fn frame(ctx: &egui::Context, m: &mut Match) {
         }
         return;
     };
+    // With FL_PERF: what each of them costs (meter.rs).
+    if crate::meter::on() {
+        match n % p.wait {
+            3 => drop(crate::meter::report()),
+            r if r == p.wait - 1 => eprintln!("cost of {c:?}\n{}", crate::meter::report()),
+            _ => {}
+        }
+    }
     m.quiet = true;
     m.cam.x = c.first().copied().unwrap_or(0.0);
     m.cam.z = c.get(1).copied().unwrap_or(0.0);

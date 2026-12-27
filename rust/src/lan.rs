@@ -95,6 +95,15 @@ const CATCH_UP_EASY: u64 = 6;
 /// [`CATCH_UP_MAX`] ticks a step.
 const CATCH_UP_DOUBLE: u64 = 30;
 const CATCH_UP_MAX: u64 = 15;
+/// Once a step has caught up for this long the rest waits for the next one,
+/// so that a slow machine shows what it has instead of standing still.
+const CATCH_UP_TIME: Duration = Duration::from_millis(30);
+/// A guest further behind than this, in ticks, which does not catch up by
+/// itself, gets longer ticks from the host (see [`LanHost::tick_length`]).
+const EASE_AFTER: u64 = 24;
+/// Percent a tick can grow longer for the sake of a slow guest. One that
+/// needs more still falls behind.
+const EASE_MOST: u32 = 50;
 /// The running match is checked against the host's this often. The checksum
 /// goes over everything there is, so late in a match it costs more than the
 /// tick it checks.
@@ -156,6 +165,10 @@ pub enum LanEvent {
     ObserverLeft {
         name: String,
     },
+}
+
+fn tick_length(slow: u32) -> Duration {
+    Duration::from_nanos(10_000_000 / u64::from(crate::sim::TICKS_PER_SECOND) * u64::from(100 + slow))
 }
 
 /// One seat of a LAN match, as the host sets it up. Guests change their own
@@ -509,6 +522,8 @@ struct Peer {
     /// An observer's last state recovery (they get at most one per
     /// [`RESYNC_COOLDOWN`]; the match does not pause for them).
     last_resync: Option<Instant>,
+    /// Ticks this guest was behind at its last ping, and before that.
+    behind: (u64, u64),
 }
 
 impl Seat {
@@ -677,8 +692,15 @@ pub struct LanHost {
     /// Each seat's colour, all different (cosmetic: changing one does not
     /// set the game up again or clear anyone's Ready).
     colors: Vec<u8>,
+    /// Percent the ticks run longer now, for a guest who cannot keep up.
+    slow: u32,
+    /// Whoever steps this host keeps to [`LanHost::tick_length`].
+    pub eases: bool,
     /// Wait for [`LanHost::start`] instead of starting once everyone is in.
     manual_start: bool,
+    /// The wait before the first tick, and when it is over.
+    opening_wait: Duration,
+    opening: Option<Instant>,
     launch: bool,
     /// Fingerprints of the last lobby setups, newest last: a guest may still
     /// confirm one of these while the next is on its way to it.
@@ -819,7 +841,11 @@ impl LanHost {
             seat_hold: SEAT_RESERVATION,
             colors: assign_colors(&seats.iter().map(|s| s.color).collect::<Vec<_>>()),
             setups: seats,
+            slow: 0,
+            eases: false,
             manual_start: false,
+            opening_wait: Duration::ZERO,
+            opening: None,
             launch: false,
             old_setups: VecDeque::new(),
             host_name: "Host".into(),
@@ -848,6 +874,22 @@ impl LanHost {
         }
         self.rules = rules;
         self.rebuild()
+    }
+
+    /// The match does not begin after all.
+    fn call_off(&mut self) {
+        if self.opening.take().is_some() {
+            self.broadcast(json!({"type":"opening"}));
+        }
+    }
+    /// How long everybody waits between the order to start and the first tick
+    /// (the desktop's flight over the map). Nothing by default.
+    pub fn set_opening(&mut self, wait: Duration) {
+        self.opening_wait = wait;
+    }
+    /// When the first tick comes, once the order to start is given.
+    pub fn opening(&self) -> Option<Instant> {
+        self.opening
     }
 
     /// Wait for [`Self::start`] before starting, even once every seat is
@@ -1018,6 +1060,7 @@ impl LanHost {
         self.game = game;
         // The host looks at the new setup before starting it.
         self.launch = false;
+        self.call_off();
         self.recorder = None;
         self.lockstep = Lockstep::default();
         self.history.clear();
@@ -1290,6 +1333,32 @@ impl LanHost {
     /// True while the match clock runs.
     pub fn is_started(&self) -> bool {
         self.running
+    }
+    /// Time from one tick to the next. When someone's machine cannot keep up
+    /// it grows a little, for everyone, instead of leaving them ever further
+    /// behind.
+    pub fn tick_length(&self) -> Duration {
+        tick_length(self.slow)
+    }
+    /// Percent the match runs slower for a guest who cannot keep up.
+    pub fn slowed(&self) -> u32 {
+        self.slow
+    }
+    /// Once a second: find the pace the slowest guest can keep.
+    fn ease(&mut self) {
+        let worst = self
+            .peers
+            .iter()
+            .filter(|p| !p.closing && p.player.is_some_and(|i| self.seats[i].ready))
+            // Who catches up needs no help.
+            .filter(|p| p.behind.0 + 4 > p.behind.1)
+            .map(|p| p.behind.0)
+            .max()
+            .unwrap_or(0);
+        self.slow = match worst.saturating_sub(EASE_AFTER) {
+            0 => self.slow.saturating_sub(2),
+            over => (self.slow + 2 + (over / 6).min(8) as u32).min(EASE_MOST),
+        };
     }
     /// True once the match has started, paused or not.
     pub fn has_started(&self) -> bool {
@@ -1682,6 +1751,15 @@ impl LanHost {
             }
             return;
         }
+        if !self.started && !self.opening_wait.is_zero() {
+            if self.opening.is_none() {
+                self.opening = Some(Instant::now() + self.opening_wait);
+                self.broadcast(json!({"type":"opening","ms":self.opening_wait.as_millis() as u64}));
+            }
+            if self.opening.is_some_and(|at| Instant::now() < at) {
+                return;
+            }
+        }
         if !self.running {
             if self.started && self.paused.is_some() {
                 self.record_event(LanEvent::Resumed);
@@ -1701,11 +1779,17 @@ impl LanHost {
         let ai = self.ai_list();
         advance(&mut self.game, &mut self.lockstep, &ai, &mut self.recorder);
         let tick = self.game.tick;
-        self.broadcast(if tick.is_multiple_of(CHECK_EVERY) || self.game.over {
-            json!({"type":"state","tick":tick,"hash":self.game.fingerprint()})
-        } else {
-            json!({"type":"state","tick":tick})
-        });
+        if self.eases && tick.is_multiple_of(u64::from(crate::sim::TICKS_PER_SECOND)) {
+            self.ease();
+        }
+        let mut state = json!({"type":"state","tick":tick});
+        if tick.is_multiple_of(CHECK_EVERY) || self.game.over {
+            state["hash"] = self.game.fingerprint().into();
+        }
+        if self.slow > 0 {
+            state["slow"] = self.slow.into();
+        }
+        self.broadcast(state);
     }
 
     fn answer_discovery(&mut self) {
@@ -1791,6 +1875,7 @@ impl LanHost {
                 watching: false,
                 packed: false,
                 last_resync: None,
+                behind: (0, 0),
             });
         }
     }
@@ -1819,6 +1904,10 @@ impl LanHost {
         match value["type"].as_str() {
             Some("ping") => {
                 note_inputs(&mut self.game, player, &value["inputs"]);
+                if let Some(at) = value["tick"].as_u64() {
+                    let p = &mut self.peers[index];
+                    p.behind = (self.game.tick.saturating_sub(at), p.behind.0);
+                }
                 self.queue(index, json!({"type":"pong","tick":self.game.tick,"t":value["t"]}));
             }
             Some("command") => self.handle_command(index, player, &value),
@@ -2277,6 +2366,9 @@ impl LanHost {
         }
         let now = Instant::now();
         seat.reserved_until = if self.started { now + hold } else { now };
+        if !self.started {
+            self.call_off();
+        }
         let takeover = self.started && abandon;
         self.record_event(LanEvent::PeerLeft {
             player,
@@ -2575,6 +2667,8 @@ pub struct LanClient {
     replay_target: Option<(u64, u64)>,
     ready_sent: bool,
     started: bool,
+    /// When the first tick comes, once the host has given the order.
+    opening: Option<Instant>,
     disconnected: bool,
     left: bool,
     host_left: bool,
@@ -2618,6 +2712,10 @@ struct Pace {
     hold: u32,
     /// Counts the steps of gentle catching up.
     beat: u8,
+    /// Percent the host's ticks run longer now, and what that has added up
+    /// to, milliseconds.
+    slow: u32,
+    longer: f64,
 }
 
 impl Pace {
@@ -2631,7 +2729,8 @@ impl Pace {
     fn arrived(&mut self, tick: u64, at: Instant) {
         const TICK_MS: f64 = 1000.0 / crate::sim::TICKS_PER_SECOND as f64;
         let epoch = *self.epoch.get_or_insert(at);
-        let due = at.saturating_duration_since(epoch).as_secs_f64() * 1000.0 - tick as f64 * TICK_MS;
+        self.longer += TICK_MS * f64::from(self.slow) / 100.0;
+        let due = at.saturating_duration_since(epoch).as_secs_f64() * 1000.0 - tick as f64 * TICK_MS - self.longer;
         if self.due.len() == Self::NEAR {
             self.due.pop_front();
         }
@@ -2713,6 +2812,14 @@ impl LanClient {
     /// Round trip to the host, from the last ping.
     pub fn rtt_ms(&self) -> Option<u32> {
         self.rtt_ms
+    }
+    /// Time from one tick to the next (see [`LanHost::tick_length`]).
+    pub fn tick_length(&self) -> Duration {
+        tick_length(self.pace.slow)
+    }
+    /// Percent the match runs slower for a guest who cannot keep up.
+    pub fn slowed(&self) -> u32 {
+        self.pace.slow
     }
     /// Ticks the host is ahead of this client's simulation.
     pub fn lag_ticks(&self) -> u64 {
@@ -3032,6 +3139,7 @@ impl LanClient {
             replay_target: None,
             ready_sent: false,
             started: false,
+            opening: None,
             disconnected: false,
             left: false,
             host_left: false,
@@ -3376,6 +3484,10 @@ impl LanClient {
                 self.replay_target = Some((tick, hash.unwrap_or(0)));
                 self.host_tick = self.host_tick.max(tick);
             }
+            Some("opening") if !self.started && self.game.tick == 0 => {
+                // Without a time it is called off.
+                self.opening = v["ms"].as_u64().map(|ms| Instant::now() + Duration::from_millis(ms.min(60_000)));
+            }
             Some("start") => {
                 let (tick, hash) = tick_hash(&v);
                 if let Some(hash) = hash {
@@ -3455,6 +3567,7 @@ impl LanClient {
                 let (tick, hash) = tick_hash(&v);
                 self.note_host_tick(tick, hash);
                 if v["type"] == "state" {
+                    self.pace.slow = v["slow"].as_u64().unwrap_or(0).min(u64::from(EASE_MOST)) as u32;
                     self.pace.arrived(tick, at);
                 }
                 for (i, n) in v["inputs"].as_array().into_iter().flatten().enumerate() {
@@ -3615,6 +3728,7 @@ impl LanClient {
             self.request_resync();
             return;
         };
+        game.chart();
         let same = game.tick >= self.game.tick;
         self.setup_generation += 1;
         let old = std::mem::replace(&mut self.game, game);
@@ -3684,12 +3798,17 @@ impl LanClient {
             return;
         }
         let n = self.pace.ticks(self.host_tick.saturating_sub(self.game.tick));
+        let began = Instant::now();
         for _ in 0..n {
             self.advance_one();
-            if self.resync_requested.is_some() {
+            if self.resync_requested.is_some() || began.elapsed() > CATCH_UP_TIME {
                 break;
             }
         }
+    }
+    /// When the first tick comes, once the host has given the order to start.
+    pub fn opening(&self) -> Option<Instant> {
+        self.opening
     }
     pub fn drain_events(&mut self) -> Vec<LanEvent> {
         self.events.drain(..).collect()

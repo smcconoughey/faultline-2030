@@ -84,6 +84,11 @@ pub static SHOWN: std::sync::Mutex<Option<f32>> = std::sync::Mutex::new(None);
 /// The hour of a match, if the light moves: what everything that goes by the
 /// time of day asks.
 pub fn hour(m: &Match) -> Option<f32> {
+    let h = plain_hour(m)?;
+    Some(m.intro.as_ref().map_or(h, |i| i.hour(h)))
+}
+
+fn plain_hour(m: &Match) -> Option<f32> {
     static OFF: OnceLock<bool> = OnceLock::new();
     if fixed(&m.map_id) || *OFF.get_or_init(|| std::env::var("FL_HOUR").is_ok_and(|v| v == "off")) {
         return None;

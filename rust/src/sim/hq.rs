@@ -5,7 +5,7 @@
 use super::*;
 
 pub(super) fn is_hq(e: &Entity) -> bool {
-    e.kind == EntityKind::Building && abilities::unit_def(e).is_some_and(|d| d["role"] == "hq")
+    e.kind == EntityKind::Building && abilities::unit_def(e).is_some_and(|d| d.look("role") == "hq")
 }
 
 impl Game {

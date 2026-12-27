@@ -37,12 +37,87 @@ pub(crate) type Quick<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
 type ById = Quick<&'static str, &'static Value>;
 
 struct Index {
-    units: ById,
-    buildings: ById,
+    /// Units, then buildings, and from where on it is buildings.
+    all: Vec<(&'static str, &'static Value)>,
+    built: usize,
+    units: Quick<&'static str, usize>,
+    buildings: Quick<&'static str, usize>,
+    /// The other tables things are looked up in all the time, by name.
+    tables: [ById; 5],
 }
 
-/// FNV-1a: quick for short ids.
+const TABLES: [&str; 5] = ["factions", "rosters", "forces", "generals", "upgradesById"];
+
+impl Index {
+    /// The definitions of the embedded catalog by id. A step of the
+    /// simulation looks up thousands of them.
+    fn get() -> &'static Self {
+        static INDEX: OnceLock<Index> = OnceLock::new();
+        INDEX.get_or_init(|| {
+            let of = |kind: &str| GameCatalog::embedded().raw[kind].as_object().into_iter().flatten().map(|(id, d)| (id.as_str(), d));
+            let mut all: Vec<_> = of("units").collect();
+            let built = all.len();
+            all.extend(of("buildings"));
+            let places = |from: usize, to: usize| all[from..to].iter().enumerate().map(|(i, d)| (d.0, from + i)).collect();
+            Self { units: places(0, built), buildings: places(built, all.len()), tables: TABLES.map(|t| of(t).collect()), built, all }
+        })
+    }
+}
+
+/// The place of an entity's definition in the catalog, once it was looked up.
+#[derive(Debug, Default)]
+pub struct Place(std::sync::atomic::AtomicU32);
+
+impl Clone for Place {
+    fn clone(&self) -> Self {
+        Self(self.0.load(std::sync::atomic::Ordering::Relaxed).into())
+    }
+}
+
+/// The definition of a unit or building, for one asked about over and over.
+pub(crate) fn definition(id: &str, building: bool, place: &Place) -> Option<&'static Value> {
+    numbered(id, building, place).map(|n| Index::get().all[n].1)
+}
+
+/// `a == b` for short ids, without a call.
+#[inline]
+fn alike(a: &str, b: &str) -> bool {
+    let (a, b, n) = (a.as_bytes(), b.as_bytes(), a.len());
+    if n != b.len() || n < 8 {
+        return a == b;
+    }
+    let word = |of: &[u8]| of.try_into().map_or(0, u64::from_ne_bytes);
+    // The last eight may overlap the ones before.
+    word(&a[n - 8..]) == word(&b[n - 8..]) && a.chunks_exact(8).zip(b.chunks_exact(8)).all(|(a, b)| word(a) == word(b))
+}
+
+/// Which one of [`defined`] that is.
+pub(crate) fn numbered(id: &str, building: bool, place: &Place) -> Option<usize> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let index = Index::get();
+    let n = place.0.load(Relaxed) as usize;
+    if index.all.get(n).is_some_and(|k| alike(k.0, id)) && building == (n >= index.built) {
+        return Some(n);
+    }
+    let n = *if building { &index.buildings } else { &index.units }.get(id)?;
+    place.0.store(n as u32, Relaxed);
+    Some(n)
+}
+
+/// Every unit and building there is, for tables of what follows from them.
+pub(crate) fn defined() -> impl Iterator<Item = &'static Value> {
+    Index::get().all.iter().map(|d| d.1)
+}
+
+/// Quick for short ids: eight letters at a time.
 pub(crate) struct Fnv(u64);
+
+impl Fnv {
+    #[inline]
+    fn mix(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(23) ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
 
 impl Default for Fnv {
     fn default() -> Self {
@@ -51,18 +126,65 @@ impl Default for Fnv {
 }
 
 impl Hasher for Fnv {
+    #[inline]
     fn finish(&self) -> u64 {
-        self.0
+        self.0 ^ self.0 >> 32
     }
 
+    #[inline]
     fn write(&mut self, bytes: &[u8]) {
-        for b in bytes {
-            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        if let Some(last) = bytes.last_chunk::<8>() {
+            for b in bytes.chunks_exact(8) {
+                self.mix(u64::from_le_bytes(b.try_into().expect("eight")));
+            }
+            self.mix(u64::from_le_bytes(*last));
+        } else if let (Some(a), Some(b)) = (bytes.first_chunk::<4>(), bytes.last_chunk::<4>()) {
+            self.mix(u64::from(u32::from_le_bytes(*a)) << 32 | u64::from(u32::from_le_bytes(*b)));
+        } else {
+            for b in bytes {
+                self.mix(u64::from(*b));
+            }
         }
     }
 
+    #[inline]
+    fn write_u8(&mut self, n: u8) {
+        self.0 = self.0.wrapping_add(u64::from(n));
+    }
+
+    #[inline]
     fn write_i64(&mut self, n: i64) {
-        self.0 = (self.0.rotate_left(23) ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.mix(n as u64);
+    }
+}
+
+/// `d[key]` of a catalog entry, looked for only once. Entries and the names
+/// in the code live for ever, so their addresses do for finding it again.
+pub(crate) trait Look {
+    fn look(self, key: &'static str) -> &'static Value;
+}
+
+struct Found {
+    at: (usize, usize, usize),
+    value: &'static Value,
+    next: OnceLock<Box<Found>>,
+}
+
+static FOUND: [OnceLock<Box<Found>>; 8192] = [const { OnceLock::new() }; 8192];
+
+impl Look for &'static Value {
+    #[inline]
+    fn look(self, key: &'static str) -> &'static Value {
+        let at = (std::ptr::from_ref(self) as usize, key.as_ptr() as usize, key.len());
+        let h = (at.0 as u64 >> 4).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (at.1 as u64).wrapping_mul(0xd6e8_feb8_6659_fd93);
+        let mut slot = &FOUND[(h >> 51) as usize];
+        loop {
+            let f = slot.get_or_init(|| Box::new(Found { at, value: &self[key], next: OnceLock::new() }));
+            if f.at == at {
+                return f.value;
+            }
+            slot = &f.next;
+        }
     }
 }
 
@@ -80,6 +202,18 @@ pub struct CatalogCounts {
 pub struct MapPoint {
     pub x: f64,
     pub z: f64,
+}
+
+/// Where a meteorite came down: the crater, the way it came, the plot for a
+/// mine beside it, and how many times as much as the others it yields.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Crash {
+    pub x: f64,
+    pub z: f64,
+    pub radius: f64,
+    pub heading: f64,
+    pub plot: MapPoint,
+    pub rich: i32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -118,9 +252,15 @@ pub struct MapLayout {
     #[serde(default)]
     pub lockhouses: Vec<MapPoint>,
     #[serde(default)]
+    pub crashes: Vec<Crash>,
+    /// The plots beside them.
+    #[serde(default)]
     pub mines: Vec<MapPoint>,
     #[serde(default)]
     pub fabs: Vec<MapPoint>,
+    /// How many times as much as the others each of `fabs` makes.
+    #[serde(default)]
+    pub fab_rich: Vec<i32>,
     /// Credits every two seconds from a kind of site, where this map pays
     /// something else than the others.
     #[serde(default)]
@@ -161,8 +301,10 @@ impl MapLayout {
             bunkers: Vec::new(),
             banks: Vec::new(),
             lockhouses: Vec::new(),
+            crashes: Vec::new(),
             mines: Vec::new(),
             fabs: Vec::new(),
+            fab_rich: Vec::new(),
             pays: value["pays"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_i64()? as i32))).collect(),
         };
         layout.starts = expand_points(sector, center, "starts", symmetry, false);
@@ -183,8 +325,17 @@ impl MapLayout {
         layout.bunkers = expand_points(sector, center, "bunkers", symmetry, true);
         layout.banks = expand_points(sector, center, "banks", symmetry, true);
         layout.lockhouses = expand_points(sector, center, "lockhouses", symmetry, true);
-        layout.mines = expand_points(sector, center, "mines", symmetry, true);
-        layout.fabs = expand_points(sector, center, "fabs", symmetry, true);
+        // These stand where they are, not once for each player.
+        let own = |key: &str| center.and_then(|c| c[key].as_array()).into_iter().flatten().filter_map(Value::as_array);
+        layout.crashes = own("crashes")
+            .filter_map(|c| {
+                let n = |i: usize| c.get(i).and_then(Value::as_f64);
+                Some(Crash { x: n(0)?, z: n(1)?, radius: n(2)?, heading: n(3)?, plot: MapPoint { x: n(4)?, z: n(5)? }, rich: n(6).unwrap_or(1.0) as i32 })
+            })
+            .collect();
+        layout.mines = layout.crashes.iter().map(|c| c.plot).collect();
+        layout.fabs = own("fabs").filter_map(|f| Some(MapPoint { x: f.first()?.as_f64()?, z: f.get(1)?.as_f64()? })).collect();
+        layout.fab_rich = own("fabs").map(|f| f.get(2).and_then(Value::as_i64).unwrap_or(1) as i32).collect();
         (layout.starts.len() == layout.players).then_some(layout)
     }
 }
@@ -558,19 +709,19 @@ impl GameCatalog {
     }
 
     pub fn faction(&self, id: &str) -> Option<&Value> {
-        self.raw["factions"].get(id)
+        self.entry(0, id)
     }
 
     /// What a side actually fields: its general's own roster if they have
     /// one (`forces`), what they keep of the faction's (`rosters`), otherwise
     /// the faction's entry.
     pub fn force(&self, faction: &str, general: &str) -> Option<&Value> {
-        self.raw["rosters"].get(general).or_else(|| self.whole_force(faction, general))
+        self.entry(1, general).or_else(|| self.whole_force(faction, general))
     }
 
     /// The same with nothing held back: scripted missions.
     pub fn whole_force(&self, faction: &str, general: &str) -> Option<&Value> {
-        self.raw["forces"].get(general).or_else(|| self.faction(faction))
+        self.entry(2, general).or_else(|| self.faction(faction))
     }
 
     /// The building a force (from [`Self::force`]) puts up for `role`.
@@ -582,38 +733,38 @@ impl GameCatalog {
     }
 
     pub fn general(&self, id: &str) -> Option<&Value> {
-        self.raw["generals"].get(id)
+        self.entry(3, id)
     }
 
     pub fn unit(&self, id: &str) -> Option<&Value> {
         match self.index() {
-            Some(i) => i.units.get(id).copied(),
+            Some(i) => i.units.get(id).map(|n| i.all[*n].1),
             None => self.raw["units"].get(id),
         }
     }
 
     pub fn building(&self, id: &str) -> Option<&Value> {
         match self.index() {
-            Some(i) => i.buildings.get(id).copied(),
+            Some(i) => i.buildings.get(id).map(|n| i.all[*n].1),
             None => self.raw["buildings"].get(id),
         }
     }
 
-    /// The definitions of the embedded catalog by id. A step of the
-    /// simulation looks up thousands of them.
+    /// The index, for the embedded catalog.
     fn index(&self) -> Option<&'static Index> {
-        static INDEX: OnceLock<Index> = OnceLock::new();
-        let all = Self::embedded();
-        std::ptr::eq(self, all).then(|| {
-            INDEX.get_or_init(|| {
-                let of = |kind: &str| all.raw[kind].as_object().into_iter().flatten().map(|(id, d)| (id.as_str(), d)).collect();
-                Index { units: of("units"), buildings: of("buildings") }
-            })
-        })
+        std::ptr::eq(self, Self::embedded()).then(Index::get)
+    }
+
+    /// An entry of one of [`TABLES`].
+    fn entry(&self, table: usize, id: &str) -> Option<&Value> {
+        match self.index() {
+            Some(i) => i.tables[table].get(id).copied(),
+            None => self.raw[TABLES[table]].get(id),
+        }
     }
 
     pub fn upgrade(&self, id: &str) -> Option<&Value> {
-        self.raw["upgradesById"].get(id)
+        self.entry(4, id)
     }
 
     pub fn power(&self, id: &str) -> Option<&Value> {
