@@ -46,7 +46,7 @@ const TEXTS: &[Text] = &[
         map: "panama",
         points: &[
             p(Near(&[(0.0, 0.0)]), "The bank at Gamboa", 100.0, &["The best pay on the map, on an island.", "Gold, right where the lake meets the cut."]),
-            p(Own(Lockhouse), "The canal locks", 105.0, &["Hold the pair, and no enemy ship gets by.", "Whoever has the gates decides who sails."]),
+            p(Own(Lockhouse), "The canal locks", 105.0, &["Hold both, and no enemy ship gets by.", "Whoever has the gates decides who sails."]),
             p(Own(Refinery), "The canal refineries", 100.0, &["Built in pairs. Take both.", "The second best money, on the water's edge."]),
             p(Near(&[(132.0, 85.0)]), "The Culebra Cut", 150.0, &["Ships pass in single file, right below the banks."]),
         ],
