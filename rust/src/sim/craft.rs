@@ -132,7 +132,7 @@ pub fn kind_of(faction: Faction, id: &str) -> Option<Kind> {
         Faction::Uk => (near && men || matches!(id, "b_jackal" | "b_bush")).then_some(Kind::Quiet),
         Faction::Meridian => (id == "m_command").then_some(Kind::Net),
         Faction::Russia if jams(id) > 0 => Some(Kind::Power),
-        Faction::Russia => matches!(id, "r_msta" | "r_tyulpan" | "r_ka52").then_some(Kind::Flare),
+        Faction::Russia => matches!(id, "r_msta" | "r_ka52").then_some(Kind::Flare),
         Faction::Ashfall => (near && sneaks(id) > 0 && !matches!(d["w"]["type"].as_str(), Some("charge" | "kamikaze")) && !json_truthy(&d["fly"])).then_some(Kind::Ambush),
         _ => None,
     }

@@ -828,6 +828,7 @@ pub fn ask(c: &Command) -> Option<(&'static str, Vec<EntityId>)> {
         | Command::Enter { ids, .. }
         | Command::Mission { ids, .. }
         | Command::Convert { ids, .. }
+        | Command::Craft { ids, on: true, .. }
         | Command::Aim { ids, .. } => ("move", ids),
         // Has no wordings of its own: they say what they say to a move.
         Command::Capture { ids, .. } => ("capture", ids),
