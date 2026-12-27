@@ -271,7 +271,7 @@ impl Game {
 
 /// Whom a railgun's slug goes through besides its target: enemies on the
 /// ground within a metre and a half of its way, and a little beyond it.
-pub(super) fn run_through(players: &[Player], by: &Entity, target: &Entity, all: &BTreeMap<EntityId, Entity>) -> Vec<EntityId> {
+pub(super) fn run_through(players: &[Player], by: &Entity, target: &Entity, all: &Entities) -> Vec<EntityId> {
     const PAST: i64 = 9_000;
     let (dx, dz) = (i64::from(target.x - by.x), i64::from(target.z - by.z));
     let len = powers::hypot(dx, dz).max(1);

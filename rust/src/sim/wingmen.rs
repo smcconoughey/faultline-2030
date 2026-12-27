@@ -91,7 +91,7 @@ impl Game {
     /// lead instead of where their own order took them. The lead cruises at
     /// their speed, slower while they are still on their way, and dashes the
     /// last stretch to its target.
-    pub(super) fn keep_station(&mut self, before: &BTreeMap<EntityId, Entity>) {
+    pub(super) fn keep_station(&mut self, before: &Entities) {
         let seated: Vec<(EntityId, EntityId, i8)> = self.entities.values().filter_map(|e| e.tac.seat.map(|(l, side)| (e.id, l, side))).collect();
         let mut pace: BTreeMap<EntityId, u8> = BTreeMap::new();
         for (id, lead, side) in seated {

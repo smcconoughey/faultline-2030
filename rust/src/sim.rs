@@ -64,6 +64,8 @@ mod airships;
 pub mod bridges;
 mod canal;
 mod digest;
+mod entities;
+pub use entities::Entities;
 pub mod fireat;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
@@ -89,6 +91,7 @@ fn fog_default() -> bool {
 }
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use crate::data::Look;
 use crate::terrain::Foot;
 
 /// Most units one order may move: a whole late-game army fits.
@@ -803,6 +806,8 @@ pub struct Entity {
     pub hp: i32,
     pub spec: UnitSpec,
     pub catalog_id: Option<String>,
+    #[serde(skip)]
+    pub(crate) def_at: crate::data::Place,
     pub construction: Option<Construction>,
     pub production: Vec<ProductionItem>,
     pub path: Vec<(i32, i32)>,
@@ -1464,7 +1469,7 @@ impl Rng {
 pub struct Game {
     pub tick: u64,
     pub players: Vec<Player>,
-    pub entities: BTreeMap<EntityId, Entity>,
+    pub entities: Entities,
     pub half_extent_milli: i32,
     pub rng: Rng,
     pub map: Option<crate::data::MapLayout>,
@@ -2006,7 +2011,7 @@ impl Game {
                     trucks_safe: 0,
                 })
                 .collect(),
-            entities: BTreeMap::new(),
+            entities: Entities::default(),
             half_extent_milli: cfg.half_extent_milli,
             rng: Rng::new(cfg.seed.wrapping_mul(977).wrapping_add(5)),
             map: None,
@@ -2297,6 +2302,7 @@ impl Game {
                 hp,
                 spec,
                 catalog_id,
+                def_at: Default::default(),
                 construction,
                 production: Vec::new(),
                 path: Vec::new(),
@@ -3027,6 +3033,7 @@ impl Game {
                 hp: (spec.hp / 10).max(1),
                 spec,
                 catalog_id: Some(building_id.to_owned()),
+                def_at: Default::default(),
                 construction: Some(Construction {
                     ticks_done: 0,
                     ticks_required,
@@ -3366,7 +3373,7 @@ impl Game {
     /// by id. Fog of war is not ported yet, so every enemy counts as seen.
     fn acquire_targets(
         &self,
-        snapshot: &BTreeMap<EntityId, Entity>,
+        snapshot: &Entities,
         spot: &tactics::Spot,
         blocked: &BuildingGrid,
     ) -> Vec<(EntityId, EntityId, Order, Option<(i32, i32, i32)>)> {
@@ -3433,7 +3440,7 @@ impl Game {
                 Order::Idle => {
                     let limit = (range + 14_000.0) as i32;
                     // In ambush it lets them come: driving up would give it away.
-                    let waits = arty || abilities::unit_def(e).is_some_and(|d| tactics::has(&d["ambush"]));
+                    let waits = arty || abilities::unit_def(e).is_some_and(|d| tactics::has(d.look("ambush")));
                     (
                         e.x,
                         e.z,
@@ -3450,7 +3457,7 @@ impl Game {
                     Order::Guard { x, z, radius },
                 ),
                 // Big guns stop to fire, all but those built to shoot rolling.
-                Order::Move { x, z } if e.inside.is_none() && !airborne(e) && turreted(e) && (!arty || abilities::unit_def(e).is_some_and(|d| tactics::has(&d["rolls"]))) => {
+                Order::Move { x, z } if e.inside.is_none() && !airborne(e) && turreted(e) && (!arty || abilities::unit_def(e).is_some_and(|d| tactics::has(d.look("rolls")))) => {
                     (e.x, e.z, f64::from(e.spec.range_milli), None, Order::Move { x, z })
                 }
                 _ => continue,
@@ -3461,7 +3468,7 @@ impl Game {
             let mut best: Option<(f64, EntityId)> = None;
             // Left standing it drives up to vehicles and soldiers just out of
             // its reach, and farther to whoever shoots at a neighbour.
-            let eager = matches!(e.order, Order::Idle) && leash.is_some() && !arty && !airborne(e) && !abilities::unit_def(e).is_some_and(|d| tactics::has(&d["ambush"]));
+            let eager = matches!(e.order, Order::Idle) && leash.is_some() && !arty && !airborne(e) && !abilities::unit_def(e).is_some_and(|d| tactics::has(d.look("ambush")));
             let helps = |t: &Entity| {
                 let at = match t.order {
                     Order::Attack { target } => snapshot.get(&target),
@@ -3483,7 +3490,7 @@ impl Game {
                         && self.sees(team, t)
                         && !self.blacked_out(team, t)
                         // Wire and sandbags are cleared by engineers, not shot at.
-                        && !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
+                        && !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(d.look("obst"))))
                 };
                 snapshot.values().filter(open).collect()
             });
@@ -3540,7 +3547,7 @@ impl Game {
                 // is already shooting at us (`thr` in sim.js acquire).
                 let threat = t.spec.damage > 0
                     && t.spec.can_hit(e);
-                if abilities::unit_def(t).is_some_and(|d| json_truthy(&d["bait"])) || edges::fires::is_dummy(t) {
+                if abilities::unit_def(t).is_some_and(|d| json_truthy(d.look("bait"))) || edges::fires::is_dummy(t) {
                     score *= 0.5;
                 } else if t.kind == EntityKind::Building {
                     score *= if t.spec.damage <= 0 { 2.2 } else if threat { 1.0 } else { 1.5 };
@@ -3694,7 +3701,7 @@ impl Game {
                 && e.catalog_id
                     .as_deref()
                     .and_then(|id| catalog.building(id))
-                    .and_then(|b| b["role"].as_str())
+                    .and_then(|b| b.look("role").as_str())
                     == Some(role)
         })
     }
@@ -3829,18 +3836,7 @@ impl Game {
     }
 
     fn overlapping_building(&self, foot: &footprint::Footprint) -> Option<EntityId> {
-        let catalog = crate::data::GameCatalog::embedded();
-        self.entities
-            .values()
-            .filter(|e| e.kind == EntityKind::Building)
-            .find(|e| {
-                let def = e.catalog_id.as_deref().and_then(|id| catalog.building(id));
-                foot.overlaps(&match def {
-                    Some(d) => footprint::Footprint::at(d, e.x, e.z, e.facing),
-                    None => footprint::Footprint::new(e.x, e.z, 0, e.facing),
-                })
-            })
-            .map(|e| e.id)
+        self.entities.values().filter(|e| e.kind == EntityKind::Building).find(|e| foot.overlaps(&footprint::under(e))).map(|e| e.id)
     }
 
     /// Why `owner` cannot put a building down at (x, z) facing `rot`, or
@@ -3983,7 +3979,7 @@ impl Game {
         // Where each player's haulers can unload.
         let mut drops: Vec<Vec<&Entity>> = vec![Vec::new(); self.players.len()];
         for b in snapshot.values().filter(|b| b.kind == EntityKind::Building && b.construction.is_none()) {
-            let role = abilities::unit_def(b).and_then(|d| d["role"].as_str());
+            let role = abilities::unit_def(b).and_then(|d| d.look("role").as_str());
             if role.is_some_and(|r| r == "hq" || r == "depot") {
                 drops[b.owner].push(b);
             }
@@ -4017,7 +4013,7 @@ impl Game {
             if entity.cooldown > 0
                 && tick % 5 < 2
                 && entity.hp * 100 < entity.spec.hp * 35
-                && abilities::unit_def(entity).is_some_and(|d| json_truthy(&d["last"]))
+                && abilities::unit_def(entity).is_some_and(|d| json_truthy(d.look("last")))
             {
                 entity.cooldown -= 1;
             }
@@ -4052,7 +4048,7 @@ impl Game {
                 && power_snapshot
                     .get(entity.owner)
                     .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall)
-                && !abilities::unit_def(entity).is_some_and(|d| json_truthy(&d["field"]))
+                && !abilities::unit_def(entity).is_some_and(|d| json_truthy(d.look("field")))
             {
                 entity.cooldown = entity.cooldown.max(1);
             }
@@ -4184,7 +4180,7 @@ impl Game {
                         let dz = i64::from(site.z) - i64::from(entity.z);
                         let reach = i64::from(site.radius + 4500);
                         if dx * dx + dz * dz <= reach * reach {
-                            let raid = abilities::unit_def(entity).is_some_and(|d| json_truthy(&d["raid"]));
+                            let raid = abilities::unit_def(entity).is_some_and(|d| json_truthy(d.look("raid")));
                             captures.push((objective, entity.owner, if raid { 2 } else { 1 }));
                         } else {
                             move_unit(entity, site.x, site.z, terrain, &blocked);
@@ -5038,7 +5034,7 @@ impl Game {
                 if let (Some(ms), Some(u)) = (doc.and_then(|d| autonomy::mission(d, at)), self.entities.get_mut(&id)) {
                     u.mission = Some(ms);
                 }
-                let hauls = catalog.unit(&unit_id).is_some_and(|d| d["role"] == "hauler")
+                let hauls = catalog.unit(&unit_id).is_some_and(|d| d.look("role") == "hauler")
                     && self.piles.iter().any(|p| p.amount > 0);
                 if let (true, Some(u)) = (hauls, self.entities.get_mut(&id)) {
                     u.order = Order::Haul { pile: None, phase: HaulPhase::ToPile, ticks_left: 0 };
@@ -5566,7 +5562,7 @@ impl Game {
             else {
                 continue;
             };
-            if let Some(power) = def["power"].as_i64() {
+            if let Some(power) = def.look("power").as_i64() {
                 if power >= 0 {
                     self.players[entity.owner].power += power as i32;
                 } else {
@@ -6382,7 +6378,7 @@ fn path_clearance(e: &Entity) -> i64 {
 impl BuildingGrid {
     fn new(
         terrain: Option<&crate::terrain::TerrainMap>,
-        entities: &BTreeMap<EntityId, Entity>,
+        entities: &Entities,
     ) -> std::rc::Rc<Self> {
         Self::kept(0, terrain, entities.values())
     }
@@ -6457,11 +6453,30 @@ impl BuildingGrid {
 /// searches, and nothing is allocated once the map size is known.
 #[derive(Default)]
 struct PathScratch {
-    costs: Vec<u64>,
-    parent: Vec<u32>,
-    stamp: Vec<u32>,
-    open_mask: Vec<u8>,
+    /// By cell, with a closed rim one cell wide round the map.
+    cells: Vec<Visit>,
+    open: BinaryHeap<Reverse<(u64, u32)>>,
     generation: u32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Visit {
+    stamp: u32,
+    cost: u32,
+    parent: u32,
+}
+
+impl PathScratch {
+    /// Room for `count` cells, and the stamp of the new search.
+    fn begin(&mut self, count: usize) -> u32 {
+        self.open.clear();
+        self.generation = self.generation.wrapping_add(1);
+        if self.cells.len() != count || self.generation == 0 {
+            self.cells = vec![Visit::default(); count];
+            self.generation = 1;
+        }
+        self.generation
+    }
 }
 
 thread_local! {
@@ -6552,143 +6567,81 @@ fn search_path(
     // one before it.
     let guess = |c: (i32, i32), before: u64| path_heuristic(c, goal).max(way.map_or(0, |w| w.left(c).unwrap_or(before)));
     let most = if way.is_some() { 16_000 } else { 4_000 };
-    let n = terrain.n;
-    let count = n * n;
-    let index = |x: i32, z: i32| z as usize * n + x as usize;
-    let coords = |i: usize| ((i % n) as i32, (i / n) as i32);
+    let w = terrain.n + 2;
+    let index = |x: i32, z: i32| (z as usize + 1) * w + x as usize + 1;
+    let coords = |i: usize| ((i % w) as i32 - 1, (i / w) as i32 - 1);
     let si = index(start.0, start.1);
     let gi = index(goal.0, goal.1);
     if si == gi {
         return (vec![terrain.cell_center(goal.0, goal.1)], true);
     }
+    let steps = ways::ground(terrain, entities, need, foot);
+    let near = ways::around(w);
     let (cells, found, whole) = PATH_SCRATCH.with(|scratch| {
-        let mut sc = scratch.borrow_mut();
-        let sc = &mut *sc;
-        if sc.costs.len() != count {
-            sc.costs = vec![u64::MAX; count];
-            sc.parent = vec![u32::MAX; count];
-            sc.stamp = vec![0; count];
-            sc.open_mask = vec![0; count];
-            sc.generation = 0;
-        }
-        sc.generation = sc.generation.wrapping_add(1);
-        if sc.generation == 0 {
-            sc.stamp.iter_mut().for_each(|v| *v = 0);
-            sc.generation = 1;
-        }
-        let generation = sc.generation;
-        // Lazily filled walkability: 0 unknown, 1 open, 2 blocked.
-        sc.open_mask.iter_mut().for_each(|v| *v = 0);
-        let PathScratch {
-            costs,
-            parent,
-            stamp,
-            open_mask,
-            ..
-        } = sc;
-        let mut open_at = |x: i32, z: i32| -> bool {
-            if x < 0 || z < 0 || x >= n as i32 || z >= n as i32 {
-                return false;
-            }
-            let i = index(x, z);
-            match open_mask[i] {
-                1 => true,
-                2 => false,
-                _ => {
-                    let ok = walkable_with_buildings(terrain, entities, need, x, z, foot);
-                    open_mask[i] = if ok { 1 } else { 2 };
-                    ok
-                }
-            }
-        };
-        let cost_of = |i: usize, stamp: &mut Vec<u32>, costs: &mut Vec<u64>| -> u64 {
-            if stamp[i] != generation {
-                stamp[i] = generation;
-                costs[i] = u64::MAX;
-            }
-            costs[i]
-        };
-        let mut open = BinaryHeap::new();
-        cost_of(si, stamp, costs);
-        costs[si] = 0;
-        parent[si] = u32::MAX;
+        let sc = &mut *scratch.borrow_mut();
+        let now = sc.begin(w * w);
+        let PathScratch { cells, open, .. } = sc;
+        // How far it could be in all, then the cell: ties go to the lower one.
+        let key = |f: u64, i: usize, cost: u32| Reverse((f << 32 | i as u64, cost));
+        cells[si] = Visit { stamp: now, cost: 0, parent: u32::MAX };
         let mut best = si;
         let mut best_h = guess(start, 0);
-        open.push(Reverse((best_h, si, 0)));
-        let dirs = [
-            (1, 0),
-            (-1, 0),
-            (0, 1),
-            (0, -1),
-            (1, 1),
-            (-1, 1),
-            (1, -1),
-            (-1, -1),
-        ];
+        open.push(key(best_h, si, 0));
         let mut found = false;
         let mut whole = true;
         let mut expanded = 0usize;
-        while let Some(Reverse((f, current, current_cost))) = open.pop() {
+        while let Some(Reverse((top, current_cost))) = open.pop() {
+            let current = (top & 0xffff_ffff) as usize;
             if current == gi {
                 found = true;
                 break;
             }
-            let (cx, cz) = coords(current);
             // Stale heap entry: a cheaper route here was already expanded.
-            if current_cost > costs[current] {
+            if current_cost > cells[current].cost {
                 continue;
             }
-            let to_go = f - current_cost;
+            let (cx, cz) = coords(current);
+            let to_go = (top >> 32) - u64::from(current_cost);
             expanded += 1;
             if expanded > most {
                 whole = false;
                 break;
             }
-            for (dx, dz) in dirs {
-                let nx = cx + dx;
-                let nz = cz + dz;
-                if !open_at(nx, nz) {
+            let step = steps[current];
+            for (k, &(dx, dz)) in crate::terrain::DIRS.iter().enumerate() {
+                if step >> k & 1 == 0 {
                     continue;
                 }
-                if dx != 0 && dz != 0 && (!open_at(cx + dx, cz) || !open_at(cx, cz + dz)) {
-                    continue;
-                }
-                let ni = index(nx, nz);
-                let mut step_cost = if dx != 0 && dz != 0 { 1414 } else { 1000 };
+                let ni = current.wrapping_add_signed(near[k]);
                 // Hugging walls costs extra, so routes keep room to pass.
-                for (px, pz) in dirs {
-                    if !open_at(nx + px, nz + pz) {
-                        step_cost += 700;
-                        break;
-                    }
-                }
+                let step_cost = if k < 4 { 1000 } else { 1414 } + if steps[ni] & 256 == 0 { 0 } else { 700 };
                 let next_cost = current_cost + step_cost;
-                if next_cost >= cost_of(ni, stamp, costs) {
+                let seen = &mut cells[ni];
+                if seen.stamp == now && next_cost >= seen.cost {
                     continue;
                 }
-                costs[ni] = next_cost;
-                parent[ni] = current as u32;
-                let h = guess((nx, nz), to_go + step_cost);
+                *seen = Visit { stamp: now, cost: next_cost, parent: current as u32 };
+                let h = guess((cx + dx, cz + dz), to_go + u64::from(step_cost));
                 if h < best_h {
                     best = ni;
                     best_h = h;
                 }
-                open.push(Reverse((next_cost + h, ni, next_cost)));
+                open.push(key(u64::from(next_cost) + h, ni, next_cost));
             }
         }
         SEARCH_LEFT.set(SEARCH_LEFT.get() - expanded as i64 - 300);
         let mut cursor = if found { gi } else { best };
-        let mut cells = vec![cursor];
+        let mut out = vec![cursor];
         while cursor != si {
-            let prev = parent[cursor];
+            let prev = cells[cursor].parent;
             if prev == u32::MAX {
                 break;
             }
             cursor = prev as usize;
-            cells.push(cursor);
+            out.push(cursor);
         }
-        cells.reverse();
-        (cells, found, whole)
+        out.reverse();
+        (out, found, whole)
     });
     let mut points: Vec<(i32, i32)> = cells
         .into_iter()

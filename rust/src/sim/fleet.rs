@@ -1200,7 +1200,7 @@ impl Game {
     }
 
     /// Damage already on its way to each target from `owner`'s robots.
-    pub(crate) fn spoken_for(&self, snapshot: &BTreeMap<EntityId, Entity>) -> BTreeMap<(usize, EntityId), i64> {
+    pub(crate) fn spoken_for(&self, snapshot: &Entities) -> BTreeMap<(usize, EntityId), i64> {
         let smart: Vec<bool> = (0..self.players.len()).map(|p| self.smart(p)).collect();
         let mut out = BTreeMap::new();
         if !smart.contains(&true) {
