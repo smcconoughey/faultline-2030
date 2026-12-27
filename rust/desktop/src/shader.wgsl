@@ -799,7 +799,6 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
   var k = 0.0;
   var rim = 0.0;
   var marks = 0.0;
-  var pip = 0.0;
   let px = max(fwidth_at(wp), 0.02);
   for (var i = 0u; i < u32(g.sensed.x); i++) {
     let a = g.cones[i];
@@ -813,33 +812,23 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     // Its two edges, a hair wide whatever the zoom.
     let off = abs(acos(clamp(side, -1.0, 1.0)) - 0.476) * l / px;
     rim = max(rim, (1.0 - smoothstep(0.6, 1.8, off)) * smoothstep(1.0, 0.35, out) * smoothstep(1.0, 6.0, l) * a.w);
-    // A compass on the far rim of whoever is selected: a stroke every 5 degrees,
-    // a long one every 15, and a red pip in the direction of what it has found.
-    let own = smoothstep(0.36, 0.5, a.w);
-    if (own > 0.0 && l > a.z - 2.2 && side > 0.889) {
-      let b = atan2(d.x, -d.y) * 11.459156;
-      let long = 1.0 - step(0.5, abs(fract(b / 3.0 + 0.5) - 0.5) * 3.0);
-      let stroke = 1.0 - smoothstep(0.5, 1.5, abs(fract(b + 0.5) - 0.5) * 0.0872665 * l / px);
-      let arc = 0.45 * (1.0 - smoothstep(0.5, 1.5, abs(l - a.z) / px));
-      marks = max(marks, max(arc, stroke * step(a.z - mix(0.8, 1.7, long), l) * step(l, a.z)) * own);
-      let at = abs(d - vec2(sin(g.ways[i].z), -cos(g.ways[i].z)) * (a.z - 0.9));
-      pip = max(pip, (1.0 - smoothstep(0.75, 0.75 + px, at.x + at.y)) * own * g.ways[i].w);
+    // A few strokes of a compass on the far rim of whoever is selected.
+    let own = smoothstep(0.36, 0.5, a.w) * g.sensed.z;
+    if (own > 0.0 && l > a.z - 1.2 && l < a.z && side > 0.889) {
+      let b = atan2(d.x, -d.y) * 3.8197186;
+      marks = max(marks, (1.0 - smoothstep(0.5, 1.5, abs(fract(b + 0.5) - 0.5) * 0.2617994 * l / px)) * own);
     }
   }
   o = storm(o, wp, k);
   if (k > 0.0 || rim > 0.0) {
     // Heat and gathered light in one picture: the cold in teal, what stands out
-    // in amber. Strong by night, a breath of it by day.
+    // in amber. For the night; by day there is next to nothing of it.
     let y = lumi(o);
     let seen = mix(vec3(0.10, 1.10, 1.24), vec3(1.72, 1.02, 0.16), p_edge) * (y * mix(1.05, 1.75, g.sensed.z) + 0.008 * g.sensed.z);
-    o = mix(o, seen, k * mix(0.30, 0.64, g.sensed.z) * p_false);
-    o += vec3(0.30, 0.92, 1.0) * rim * mix(0.10, 0.05, g.sensed.z);
+    o = mix(o, seen, k * mix(0.05, 0.54, g.sensed.z) * p_false);
+    o += vec3(0.30, 0.92, 1.0) * rim * mix(0.012, 0.035, g.sensed.z);
   }
-  if (marks + pip > 0.0) {
-    let glow = mix(0.62, 0.20, g.sensed.z);
-    o = mix(o, vec3(0.78, 0.96, 1.0) * glow, marks * 0.55);
-    o = mix(o, vec3(1.0, 0.17, 0.07) * glow * 1.5, pip * 0.92);
-  }
+  o += vec3(0.62, 0.92, 1.0) * marks * 0.06;
   for (var i = 0u; i < u32(g.sensed.y); i++) {
     let b = g.beams[i];
     let d = wp.xz - b.xy;
@@ -848,7 +837,7 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let behind = fract((g.turns[i].x - atan2(d.x, d.y)) / 6.2831853);
     let beam = exp(-behind * 16.0) * 0.55 + (1.0 - smoothstep(0.0, 0.004, behind)) * 0.5;
     let edge = 1.0 - smoothstep(0.6, 1.8, abs(l - b.z) / max(fwidth_at(wp), 0.02));
-    o += vec3(0.10, 0.62, 0.66) * (beam * smoothstep(1.0, 0.7, l / b.z) * 0.10 + edge * 0.08) * b.w * mix(1.0, 0.45, g.sensed.z);
+    o += vec3(0.10, 0.62, 0.66) * (beam * smoothstep(1.0, 0.7, l / b.z) * 0.10 + edge * 0.08) * b.w * mix(0.3, 0.45, g.sensed.z);
   }
   return o;
 }

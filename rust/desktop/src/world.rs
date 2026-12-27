@@ -1828,7 +1828,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hid = if camera.sees(at, 8.0) { m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), at, rot, size) } else { 0.0 };
             v.shade.ease(hid, dt);
             // A warm body gets its line in the open too.
-            inst.team[3] += if v.heat > 0.05 { 1000.0 + v.heat.min(0.95) * 1000.0 } else { v.shade.k * 1000.0 };
+            // Red once it is dark: by day everybody sees him anyway.
+            let hot = v.heat.min(0.95) * m.world.sense.need;
+            inst.team[3] += if hot > v.shade.k.max(0.05) { 1000.0 + hot * 1000.0 } else { v.shade.k * 1000.0 };
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
@@ -1956,9 +1958,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         });
         let warm = !building && fogged && g.players[e.owner].team != team && g.theater.warm(team, e.id) && g.sees(team, e);
         v.heat += (f32::from(u8::from(warm)) - v.heat) * (dt * if warm { 6.0 } else { 1.5 }).min(1.0);
-        if v.heat > 0.03 && (!fogged || g.sees(team, e)) {
+        if v.heat * m.world.sense.need > 0.03 && (!fogged || g.sees(team, e)) {
             let list = if xray || airborne { &units } else { &draws };
-            crate::sense::heat(&list[first..], v.heat * (0.3 + 0.7 * m.world.sense.need), &mut ghosts);
+            crate::sense::heat(&list[first..], v.heat * m.world.sense.need, &mut ghosts);
         }
         if spin.k > 0.0 {
             let list = if xray || airborne { &mut units } else { &mut draws };
@@ -2729,21 +2731,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // of any ground, a saturated core carries the side's colour, a light
     // inner rim catches the eye (no fill: rings draw over the models).
     // Hostile rings add four outward ticks, so they read by shape too.
-    // What the thermal sights of the selected have found.
-    let mut framed: Vec<Rect> = Vec::new();
-    for (i, (id, far)) in m.world.sense.found.iter().enumerate() {
-        let (size, k) = m.world.sense.lock(*id);
-        if k < 0.02 || framed.len() == 6 {
-            continue;
-        }
-        if let Some(mk) = marks.iter().find(|mk| mk.id == *id).filter(|mk| !framed.iter().any(|f| f.contains(mk.at))) {
-            let what = g.entities.get(id).and_then(|e| e.catalog_id.as_deref()).and_then(|c| cat::cat().unit(c));
-            let tag = what.filter(|_| i == 0).map(|d| format!("{}  {far:.0} m", cat::s(d, "name")));
-            let half = Vec2::new((mk.r * 0.78).max(8.0), (mk.r * 0.6).max(10.0)) * size;
-            framed.push(Rect::from_center_size(mk.at, half * 2.0));
-            crate::sense::frame(&painter, mk.at, half, tag.as_deref(), k * (0.55 + 0.45 * m.world.sense.need));
-        }
-    }
     // A big group gets lighter rings, and health bars only where one is hurt.
     let crowd = sel.len() > 6;
     // A scratch is not worth a bar over the battle; pointing at it shows it.

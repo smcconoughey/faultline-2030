@@ -31,12 +31,6 @@ pub struct Sensed {
 #[derive(Default)]
 pub struct Sense {
     cones: HashMap<EntityId, (Vec2, f32)>,
-    /// Enemies in the cones of whoever is selected, the nearest first: how far.
-    pub found: Vec<(EntityId, f32)>,
-    /// How long ago each of them was found, seconds.
-    since: HashMap<EntityId, f32>,
-    /// The one with the name tag.
-    lead: Option<EntityId>,
     /// How dark or thick it is, 0 to 1.
     pub need: f32,
 }
@@ -54,7 +48,6 @@ impl Sense {
         let g = m.g;
         self.need += (need(g) - self.need) * (dt * 2.0).min(1.0);
         let mut out = Sensed::default();
-        self.found.clear();
         if !g.theater.on || m.team == u8::MAX {
             return out;
         }
@@ -83,45 +76,7 @@ impl Sense {
             let at = views[id].spot();
             out.cones[i] = [at.x, at.y, gaze.reach as f32 / 1000.0, c.1];
             out.ways[i] = [c.0.x, c.0.y, 0.0, 0.0];
-            if !m.sel.contains(id) {
-                continue;
-            }
-            // What it has found, the nearest marked on its compass.
-            let look = c.0;
-            let mut near = f32::MAX;
-            for (_, foe) in g.theater.heat.iter().filter(|h| h.0 == m.team) {
-                let Some(v) = views.get(foe).filter(|_| g.entities.get(foe).is_some_and(|e| g.sees(m.team, e))) else { continue };
-                let d = v.spot() - at;
-                let far = d.length();
-                if far > out.cones[i][2] || d.dot(look) < 0.86 * far {
-                    continue;
-                }
-                if far < near {
-                    near = far;
-                    (out.ways[i][2], out.ways[i][3]) = (d.x.atan2(-d.y), 1.0);
-                }
-                match self.found.iter_mut().find(|f| f.0 == *foe) {
-                    Some(f) => f.1 = f.1.min(far),
-                    None => self.found.push((*foe, far)),
-                }
-            }
         }
-        self.found.sort_by(|a, b| a.1.total_cmp(&b.1));
-        self.since.retain(|id, _| self.found.iter().any(|f| f.0 == *id));
-        for f in &self.found {
-            *self.since.entry(f.0).or_insert(0.0) += dt;
-        }
-        // The tag stays with its target until another is clearly nearer.
-        let held = self.lead.and_then(|id| self.found.iter().position(|f| f.0 == id));
-        let lead = match held {
-            Some(i) if self.found[i].1 < self.found[0].1 * 1.35 + 2.0 => i,
-            _ => 0,
-        };
-        if lead > 0 {
-            let f = self.found.remove(lead);
-            self.found.insert(0, f);
-        }
-        self.lead = self.found.first().map(|f| f.0);
         let mut b = 0;
         for id in m.sel {
             let Some(e) = ours(id).filter(|e| g.radiates(e)) else { continue };
@@ -180,33 +135,12 @@ pub fn heat(parts: &[Draw], k: f32, out: &mut Vec<Draw>) {
     }));
 }
 
-impl Sense {
-    /// A frame closes on what was just found, then leaves it to its outline:
-    /// (size, strength).
-    pub fn lock(&self, id: EntityId) -> (f32, f32) {
-        let t = self.since.get(&id).copied().unwrap_or(0.0);
-        let shut = 1.0 - (t / 0.3).min(1.0);
-        let stays = if self.lead == Some(id) { 0.8 } else { 0.0 };
-        (1.0 + 0.7 * shut * shut, (1.0 - ((t - 1.8) / 0.7).clamp(0.0, 1.0)).max(stays) * (t / 0.12).min(1.0))
-    }
-}
-
-/// The frame round what a sight has found, one corner cut, and for the nearest
-/// what it is and how far.
-pub fn frame(p: &egui::Painter, mid: egui::Pos2, half: egui::Vec2, tag: Option<&str>, k: f32) {
-    let (l, r, t, b) = (mid.x - half.x, mid.x + half.x, mid.y - half.y, mid.y + half.y);
-    let cut = (half.x.min(half.y) * 0.45).clamp(3.0, 9.0);
-    let red = theme::alpha(egui::Color32::from_rgb(255, 82, 62), 0.85 * k);
-    let at = [(l + cut, t), (r, t), (r, b), (l, b), (l, t + cut)].map(|(x, y)| egui::pos2(x, y)).to_vec();
-    p.add(egui::Shape::closed_line(at.clone(), egui::Stroke::new(2.6, theme::alpha(egui::Color32::BLACK, 0.35 * k))));
-    p.add(egui::Shape::closed_line(at, egui::Stroke::new(1.2, red)));
-    if let Some(tag) = tag {
-        theme::paint_shadowed(p, &theme::txt(tag, theme::font(theme::W::Semi, 10.0), theme::alpha(egui::Color32::from_rgb(255, 214, 204), k)), egui::pos2(r + 5.0, t - 1.0), egui::Align2::LEFT_TOP);
-    }
-}
-
-/// The cones of the selected on the minimap: `to` puts a place on it.
+/// The cones of the selected on the minimap, once it is dark: `to` puts a place on it.
 pub fn wedges(g: &Game, team: u8, sel: &[EntityId], p: &egui::Painter, to: impl Fn(i32, i32) -> egui::Pos2) {
+    let k = need(g);
+    if k < 0.1 {
+        return;
+    }
     for id in sel.iter().take(CONES) {
         let Some(gaze) = g.theater.gaze.get(id) else { continue };
         let Some(e) = g.entities.get(id).filter(|e| g.players[e.owner].team == team) else { continue };
@@ -216,7 +150,7 @@ pub fn wedges(g: &Game, team: u8, sel: &[EntityId], p: &egui::Painter, to: impl 
             to(e.x + (a.sin() * gaze.reach as f32) as i32, e.z + (a.cos() * gaze.reach as f32) as i32)
         });
         let pts: Vec<egui::Pos2> = std::iter::once(to(e.x, e.z)).chain(edge).collect();
-        p.add(egui::Shape::convex_polygon(pts, egui::Color32::from_rgba_unmultiplied(150, 236, 244, 52), egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(190, 246, 250, 120))));
+        p.add(egui::Shape::convex_polygon(pts, egui::Color32::from_rgba_unmultiplied(150, 236, 244, (44.0 * k) as u8), egui::Stroke::NONE));
     }
 }
 
