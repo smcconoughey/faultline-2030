@@ -1022,9 +1022,12 @@ fn foliage(i: MV) -> vec4<f32> {
     discard;
   }
   let leafy = card || i.mat.w > 0.01;
+  let tuft = i.dust.w > 2.5;
   if (leafy && !snowy) {
     if (i.dust.w > 1.5) {
       albedo = albedo * i.dust.rgb;
+      // From high up a tuft is a stir in the grass, not an outline on it.
+      albedo = mix(albedo, i.dust.rgb * vec3(0.15, 0.2, 0.034), select(0.0, 0.75 * smoothstep(45.0, 130.0, i.w.w), tuft));
     } else {
       albedo = mix(albedo, i.dust.rgb * (lumi(albedo) / max(lumi(i.dust.rgb), 0.01)), i.dust.w);
     }
@@ -1033,10 +1036,11 @@ fn foliage(i: MV) -> vec4<f32> {
   }
   albedo = dusk(albedo * i.tint.rgb);
   let v = normalize(g.eye.xyz - i.w.xyz);
-  let n = normalize(i.n);
   let l = g.sun.xyz;
+  let n = select(normalize(i.n), vec3(0.0, 1.0, 0.0), tuft);
   let lamps = point_lights(i.w.xyz, n, v, albedo, 0.82, 0.0);
-  let sh = by_lamp(sunlit(i.w.xyz, n, i.p.xy), lamps, albedo);
+  // Its own blades don't shade it black.
+  let sh = by_lamp(sunlit(i.w.xyz + select(vec3(0.0), l * 1.3, tuft), n, i.p.xy), lamps, albedo);
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, 0.55);
   var c = shade(albedo, n, v, 0.82, 0.0, 0.66, sh);
@@ -1484,9 +1488,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * i.mat.x));
   // Tan paint on sand: a deeper drab, so a hull stands out from the ground.
-  // Whose it is keeps its colour.
+  // Whose it is keeps its colour, and so do the light Chinese squares.
   if (mode < 0.5 && g.cover.x > 2.5 && g.cover.x < 3.5) {
-    let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - i.mat.x);
+    let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - i.mat.x) * f32(floor(i.pa.w / 10.0) != 1.0);
     albedo = mix(albedo, vec3(lumi(albedo)) * vec3(0.78, 0.68, 0.47), 0.75 * tan);
   }
   // From high up a hull shows its paint, not the dark of its seams: whose
@@ -1496,7 +1500,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let l = lumi(albedo);
     let coat = smoothstep(0.1, 0.6, i.mat.y);
     let away = smoothstep(35.0, 120.0, i.w.w) * (1.0 - i.mat.x) * max(coat, mix(0.3, 0.9, smoothstep(0.018, 0.045, l)));
-    albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(3.1, mix(1.15, 1.5, coat), smoothstep(0.02, 0.16, l)), away);
+    albedo = mix(albedo, max(mix(vec3(l), albedo, 1.2), vec3(0.0)) * mix(3.4, mix(1.2, 1.7, coat), smoothstep(0.02, 0.2, l)), away);
   } else if (mode > 2.5 && mode < 3.03 && i.mat.w < 0.01) {
     let l = lumi(albedo);
     let away = 0.85 * smoothstep(50.0, 140.0, i.w.w) * (1.0 - i.mat.x) * smoothstep(0.006, 0.03, l);
