@@ -40,13 +40,14 @@ pub struct Depot {
 static NEXT: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 static JOB: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 
-/// A match of these nations is about to start: get their models ready.
-pub fn expect(nations: &[&str]) {
+/// A match of these nations on this map is about to start: get their models ready.
+pub fn expect(nations: &[&str], map: &str) {
     let nations: Vec<String> = nations.iter().map(|n| (*n).to_owned()).collect();
-    *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::spawn(move || unpack(&nations)));
+    let crashed = !crate::scars::of(map).is_empty();
+    *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::spawn(move || unpack(&nations, crashed)));
 }
 
-fn unpack(nations: &[String]) {
+fn unpack(nations: &[String], crashed: bool) {
     let m = models();
     let c = crate::cat::cat();
     let of = |id: &str| {
@@ -58,6 +59,9 @@ fn unpack(nations: &[String]) {
         d.is_some_and(|d| d["f"].as_str().is_none_or(|f| nations.iter().any(|n| n == f)))
     };
     let mut need: Vec<u16> = m.by_id.iter().filter(|(id, _)| of(id)).map(|(_, &k)| m.unit(k)).collect();
+    if crashed {
+        need.extend(m.get("scar:iron0").map(|k| m.unit(k)));
+    }
     need.sort_unstable();
     need.dedup();
     *NEXT.lock().unwrap_or_else(|e| e.into_inner()) = need.clone();
