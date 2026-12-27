@@ -3,7 +3,7 @@
 use crate::assets3d::World;
 use crate::looks::{lin, Look, Weather};
 use crate::{Match, MsgKind};
-use faultline_core::theater::Sky;
+use faultline_core::theater::{Front, Sky, Theater};
 use faultline_core::Game;
 
 fn mix(a: f32, b: f32, k: f32) -> f32 {
@@ -77,10 +77,26 @@ pub fn stirs(m: &Match) -> bool {
     spells(m).any(|s| s.past < DRY.max(MELT).max(SWEPT))
 }
 
-/// Seconds until the ground is dry, the snow melted, the roads swept.
-const DRY: f32 = 190.0;
-const MELT: f32 = 210.0;
+/// Seconds until the roads are swept, and until nothing is left to see of rain
+/// (the mud its water left goes last) and of snow.
 const SWEPT: f32 = 260.0;
+const DRY: f32 = 440.0;
+const MELT: f32 = 430.0;
+
+/// What lies on the ground by the match's own account, 0 to 1: how wet it is,
+/// how full its hollows are, how deep the snow.
+fn lying(m: &Match) -> [f32; 3] {
+    let g = m.game();
+    let told = |t: &Theater, tick: u64| { let l = t.lying(tick); [l.soak, l.full, l.snow].map(|v| v as f32 / 1000.0) };
+    let shown = *SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((since, sky)) = shown else { return told(&g.theater, g.tick) };
+    let Some(sky) = sky.or(g.theater.fronts.first().map(|f| f.sky)) else { return [0.0; 3] };
+    let tps = f64::from(faultline_core::TICKS_PER_SECOND);
+    let (from, long) = ((1000.0 * tps) as u64, (180.0 * tps) as u64);
+    let mut t = Theater::default();
+    t.fronts = vec![Front { sky, from, until: from + long }];
+    told(&t, (from as f64 + f64::from(since) * tps).max(0.0) as u64)
+}
 
 /// How high mist and fog stand on this map: hollows fill, hills stand out.
 fn levels(id: &str, w: &World) -> (f32, f32) {
@@ -149,7 +165,10 @@ pub fn over(m: &Match, look: &Look) -> Look {
     l.own_k = l.weather_k;
     // Metres along the wind from the middle of the map until all of it is past.
     let reach = w.half * 1.362 + 60.0;
-    let cold = w.info["biome"] == "winter";
+    let [soak, full, snow] = lying(m);
+    // Fog leaves no more than dew.
+    let dew = if spells(m).all(|s| s.sky == Sky::Fog) { 0.5 } else { 1.0 };
+    (l.air[0], l.air[2], l.flood) = (soak * dew, snow, [full, full, 0.0]);
     for s in spells(m) {
         let o = omen(&s);
         let k = sstep(0.0, EDGE, s.since) * sstep(0.0, EDGE, -s.past);
@@ -191,31 +210,29 @@ pub fn over(m: &Match, look: &Look) -> Look {
                 l.clouds = mix(l.clouds, 0.8, o);
                 l.own_k = if look.weather == Weather::Snow { look.weather_k } else { 0.0 };
                 (l.weather, l.weather_k) = (Weather::Snow, l.own_k + 1.1 * k.max(0.5 * sstep(-6.0, 0.0, s.since) * sstep(4.0, 0.0, s.past)));
-                l.air[2] = l.air[2].max(s.left(75.0, MELT));
-                if !cold {
-                    // It leaves the ground wet.
-                    l.air[0] = l.air[0].max(s.left(90.0, MELT + 90.0) * 0.8);
-                }
             }
             Sky::Fog => {
                 l.sun_i *= 1.0 - 0.12 * o - 0.26 * k;
                 l.amb_i *= 1.0 + 0.12 * k;
                 l.sat *= 1.0 - 0.10 * k;
-                l.mist = [mix(dawn, fog, k), 3.2 + 1.8 * k, l.mist[2].max(0.125 * k)];
+                l.mist = [mix(dawn, fog, k), 3.2 + 1.8 * k, l.mist[2].max(0.1 * k)];
             }
             Sky::Rain => {
-                l.sun_i *= 1.0 - 0.18 * o - 0.26 * k;
-                l.amb_i *= 1.0 + 0.18 * k;
+                l.sun_i *= 1.0 - 0.14 * o - 0.18 * k;
+                l.amb_i *= 1.0 + 0.36 * k;
                 l.env_top = blend(l.env_top, 0x7f8c9a, 0.6 * k * (1.0 - l.night));
                 l.env_hor = blend(l.env_hor, 0xa8b0b8, 0.6 * k * (1.0 - l.night));
                 l.hemi_sky = blend(l.hemi_sky, 0xa8b6c6, 0.25 * o + 0.3 * k);
                 l.clouds = mix(l.clouds, 0.82, o);
-                l.cloud_dark = mix(l.cloud_dark, 0.42, o);
+                l.cloud_dark = mix(l.cloud_dark, 0.52, o);
                 l.sat *= 1.0 - 0.08 * k;
                 l.own_k = 0.0;
                 (l.weather, l.weather_k) = (Weather::Rain, k.max(0.5 * sstep(-6.0, 0.0, s.since) * sstep(4.0, 0.0, s.past)));
-                l.air[0] = l.air[0].max(s.left(50.0, DRY));
                 l.air[1] = k;
+                if s.past > 0.0 {
+                    l.flood[1] = 1.0;
+                    l.flood[2] = l.flood[2].max(sstep(0.0, 60.0, s.past) * sstep(DRY, 190.0, s.past));
+                }
             }
         }
     }

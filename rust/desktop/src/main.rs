@@ -40,6 +40,7 @@ mod land;
 mod landing;
 mod lawn;
 mod life;
+mod lying;
 mod hands;
 mod herds;
 mod roadside;
@@ -117,6 +118,8 @@ fn main() -> eframe::Result {
             d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
             // All models lie in one buffer, past the 256 MB asked for by default.
             d.required_limits.max_buffer_size = d.required_limits.max_buffer_size.max(adapter.limits().max_buffer_size);
+            // One picture more than the 16 of the default: the map from above (lying.rs).
+            d.required_limits.max_sampled_textures_per_shader_stage = d.required_limits.max_sampled_textures_per_shader_stage.max(adapter.limits().max_sampled_textures_per_shader_stage.min(32));
             d
         });
         #[cfg(target_os = "windows")]

@@ -388,6 +388,14 @@ pub struct Patch {
     leaf: bool,
 }
 
+impl Patch {
+    /// All of it, at one level of detail.
+    pub fn whole(&self, models: &Models, level: u8) -> Run {
+        let (first, count, base) = models.mesh(self.part, level);
+        Run { first, count, base, start: self.start, n: self.n }
+    }
+}
+
 /// Side of a patch, metres.
 const PATCH: f32 = 32.0;
 /// Room for scenery that moves: trees falling, ground graded under it.
