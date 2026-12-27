@@ -192,7 +192,7 @@ pub(super) fn move_ship(e: &mut Entity, x: i32, z: i32, t: &TerrainMap) {
         return;
     }
     let req = t.world_cell(x, z);
-    if e.path_target != Some(req) {
+    if !still_leads(e.path_target, req, (scx, scz)) {
         // A fleet sent off at once finds its ways over a few ticks.
         if SEARCH_LEFT.get() <= 0 {
             return;
@@ -256,17 +256,22 @@ fn water_path(t: &TerrainMap, from: (i32, i32), to: (i32, i32), body: u16) -> Ve
     let (si, gi) = (idx(scx, scz), idx(goal.0, goal.1));
     let lanes = t.lanes();
     let near = ways::around(w);
+    // A touch more than it is, or a long way looks at half the sea.
+    let to_go = |c: (i32, i32)| {
+        let h = path_heuristic(c, goal);
+        h + h / 8
+    };
     let cells = PATH_SCRATCH.with(|scratch| {
         let sc = &mut *scratch.borrow_mut();
         let now = sc.begin(w * w);
-        let PathScratch { cells, open, .. } = sc;
+        let PathScratch { cells, sea: open, .. } = sc;
         cells[si] = Visit { stamp: now, cost: 0, parent: u32::MAX };
         // How far it could be in all, then the cell: ties go to the lower one.
-        let key = |f: u64, i: usize| Reverse((f << 32 | i as u64, 0));
-        open.push(key(path_heuristic((scx, scz), goal), si));
+        let key = |f: u64, i: usize| Reverse(f << 32 | i as u64);
+        open.push(key(to_go((scx, scz)), si));
         let mut found = si == gi;
         let mut expanded = 0;
-        while let Some(Reverse((top, _))) = open.pop() {
+        while let Some(Reverse(top)) = open.pop() {
             let cur = (top & 0xffff_ffff) as usize;
             if cur == gi {
                 found = true;
@@ -279,7 +284,7 @@ fn water_path(t: &TerrainMap, from: (i32, i32), to: (i32, i32), body: u16) -> Ve
             let (cx, cz) = coords(cur);
             let cost = cells[cur].cost;
             // Has been here before, and cheaper.
-            if u64::from(cost) + path_heuristic((cx, cz), goal) < top >> 32 {
+            if u64::from(cost) + to_go((cx, cz)) < top >> 32 {
                 continue;
             }
             let lane = lanes[cur];
@@ -292,7 +297,7 @@ fn water_path(t: &TerrainMap, from: (i32, i32), to: (i32, i32), body: u16) -> Ve
                 let seen = &mut cells[ni];
                 if seen.stamp != now || c < seen.cost {
                     *seen = Visit { stamp: now, cost: c, parent: cur as u32 };
-                    open.push(key(u64::from(c) + path_heuristic((cx + dx, cz + dz), goal), ni));
+                    open.push(key(u64::from(c) + to_go((cx + dx, cz + dz)), ni));
                 }
             }
         }

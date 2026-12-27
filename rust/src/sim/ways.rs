@@ -16,6 +16,38 @@ pub(super) const FAR: u64 = 120_000;
 const BLOCK: i32 = 8;
 const KEEP: usize = 16;
 
+thread_local! {
+    /// Where ways were asked for this tick: on which grid, how, and to which block.
+    static ASKED: RefCell<Vec<(usize, Foot, i32, i32)>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(super) fn new_tick() {
+    ASKED.with(|a| a.borrow_mut().clear());
+}
+
+/// What it costs of a tick's searches to measure the way to `goal`: only the
+/// first who asks this tick pays. Whether it is known from before must not
+/// count, or machines would differ.
+pub(super) fn price(buildings: &BuildingGrid, foot: Foot, from: (i32, i32), goal: (i32, i32), way: Option<&Lead>) -> i64 {
+    let block = (buildings.slot, foot, goal.0.div_euclid(BLOCK), goal.1.div_euclid(BLOCK));
+    let known = ASKED.with(|a| {
+        let mut a = a.borrow_mut();
+        let known = a.contains(&block);
+        if !known {
+            a.push(block);
+        }
+        known
+    });
+    if known {
+        return 0;
+    }
+    // By its length in cells; the whole map for each kind of road that did
+    // not lead there.
+    const WHOLE: i64 = 14_000;
+    let Some(way) = way else { return WHOLE };
+    let far = way.left(from).map_or(i64::from((from.0 - goal.0).abs().max((from.1 - goal.1).abs())), |k| k as i64 / 1000);
+    way.failed * WHOLE + (2 * far * far).min(WHOLE)
+}
 /// Clearance that lets every vehicle but the very biggest through.
 const ROOMY: i64 = 2200;
 const NEVER: u32 = u32::MAX;
@@ -326,6 +358,8 @@ pub(super) fn around(w: usize) -> [isize; 8] {
 pub(super) struct Lead {
     way: Rc<Way>,
     past: u64,
+    /// How many wider roads did not lead there.
+    failed: i64,
 }
 
 impl Lead {
@@ -345,7 +379,7 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32
         Foot::Boots => &[500],
         Foot::Fins => &[500],
     };
-    needs.iter().find_map(|&need| {
+    needs.iter().zip(0..).find_map(|(&need, failed)| {
         let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, foot);
         let near = |c: (i32, i32), reach: i32| {
             (0..=reach).find_map(|r| {
@@ -366,7 +400,7 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32
             shared.unwrap_or_else(|| ground.way(n, goal))
         });
         let past = way.at(goal)?;
-        way.reaches(from).then_some(Lead { way, past })
+        way.reaches(from).then_some(Lead { way, past, failed })
     })
 }
 

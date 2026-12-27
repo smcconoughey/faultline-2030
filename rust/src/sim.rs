@@ -1454,6 +1454,10 @@ pub struct Game {
     pub objectives: Vec<Objective>,
     pub piles: Vec<ResourcePile>,
     pub events: Vec<GameEvent>,
+    /// What the bots spent of the coming tick's searches. Always nought
+    /// between ticks, so it is not kept.
+    #[serde(skip)]
+    searched: i64,
     /// Set once at most one team is left; the simulation stops advancing.
     #[serde(default)]
     pub over: bool,
@@ -1993,6 +1997,7 @@ impl Game {
             objectives: Vec::new(),
             piles: Vec::new(),
             events: Vec::new(),
+            searched: 0,
             over: false,
             win_team: None,
             bots: BTreeMap::new(),
@@ -3825,7 +3830,8 @@ impl Game {
             return;
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
-        SEARCH_LEFT.set(SEARCH_BUDGET);
+        SEARCH_LEFT.set(SEARCH_BUDGET - std::mem::take(&mut self.searched));
+        ways::new_tick();
         // Last player to hit each entity this tick, for kill experience.
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
@@ -5503,7 +5509,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 21;
+        const EDITION: u64 = 22;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -6155,7 +6161,8 @@ fn move_unit(
     if spent && (next_blocked || entity.path.is_empty()) {
         return;
     }
-    if (entity.path_target != Some(goal_cell) && !spent) || next_blocked {
+    let here = terrain.world_cell(entity.x, entity.z);
+    if (!still_leads(entity.path_target, goal_cell, here) && !spent) || next_blocked {
         entity.path = find_path(
             terrain,
             snapshot,
@@ -6201,6 +6208,13 @@ fn move_unit(
         entity.path_index = 0;
         entity.path_retry = 30;
     }
+}
+
+/// Whether a way found to `aim` still does although the goal is elsewhere now:
+/// it moved by little for how far there is to go. Whoever chases something
+/// that moves would look for a new way every other tick otherwise.
+fn still_leads(aim: Option<(i32, i32)>, goal: (i32, i32), here: (i32, i32)) -> bool {
+    aim.is_some_and(|a| a == goal || path_heuristic(a, goal) * 10 < path_heuristic(here, goal))
 }
 
 /// [`elevation::approach`] over ground this unit can walk.
@@ -6411,6 +6425,8 @@ struct PathScratch {
     /// By cell, with a closed rim one cell wide round the map.
     cells: Vec<Visit>,
     open: BinaryHeap<Reverse<(u64, u32)>>,
+    /// The same for ships.
+    sea: BinaryHeap<Reverse<u64>>,
     generation: u32,
 }
 
@@ -6425,6 +6441,7 @@ impl PathScratch {
     /// Room for `count` cells, and the stamp of the new search.
     fn begin(&mut self, count: usize) -> u32 {
         self.open.clear();
+        self.sea.clear();
         self.generation = self.generation.wrapping_add(1);
         if self.cells.len() != count || self.generation == 0 {
             self.cells = vec![Visit::default(); count];
@@ -6469,6 +6486,7 @@ fn find_path(
     }
     // A long way round water or through a city: let the lie of the land lead.
     let way = ways::to(terrain, entities, a, b, foot);
+    SEARCH_LEFT.set(SEARCH_LEFT.get() - ways::price(entities, foot, a, b, way.as_ref()));
     search_path(terrain, entities, need, start, target, foot, way.as_ref()).0
 }
 
