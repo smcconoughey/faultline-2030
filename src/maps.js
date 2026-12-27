@@ -12,6 +12,7 @@ import { TWINFRONTS } from './heights/twinfronts.js';
 import { ATOLL } from './heights/atoll.js';
 import { BREAKWATER } from './heights/breakwater.js';
 import { FALKENJOCH, inPlot } from './heights/falkenjoch.js';
+import { PANAMA } from './heights/panama.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, hash2, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
 export const BIOMES = {
@@ -320,7 +321,7 @@ MAPS.sort((a, b) => a.players - b.players);
 function mapOld(id) { return MAPS.find(m => m.id === id); }
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
-MAPS.push(SF);
+MAPS.push(SF, PANAMA);
 
 /* places troops can take, besides oil and strongpoints */
 /* `marks` ([x, z, way it faces, kind]): what a map is known by, drawn by marks.rs. How much of it stands on the ground:
@@ -328,7 +329,7 @@ MAPS.push(SF);
 const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]], 17], meteor: [[[7, 6, 0]], 14], ship: [[[50, 10, 0]], 5],
   dish: [[[6, 6, 0]], 10], headframe: [[[6, 6, 0], [8, 9, -16.5], [15, 11, 14]], 13], memorial: [[[9, 15, 0]], 10], wreck: [[[52, 12, 0]], 3], cooler: [[[12, 12, 0]], 9],
   radome: [[[8, 20, 0]], 12], home: [[[13, 13, 0]], 10] };
-const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads'];
+const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads', 'lockhouses'];
 function expand(def) {
   const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], craters: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], yards: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
   const s = def.sector || {}, c = def.center || {};
@@ -489,8 +490,8 @@ function coastFields(def, X, N, HALF) {
     for (let k = i; ; k = (k + n - 1) % n) { back.push(r[k]); if (k === j) break; }
     X.reefs.push({ pts: [C.crest.from, ...(len(fwd) < len(back) ? fwd : back), C.crest.to], w: C.crest.w });
   }
-  /* where the shore is a quay wall and not a beach (`quays`, boxes): 1 inside, 0 from 8 m out */
-  const quay = (x, z) => (C.quays || []).reduce((m, q) => Math.max(m, 1 - sstep(0, 8, Math.max(q[0] - x, x - q[2], q[1] - z, z - q[3]))), 0);
+  /* where the shore is a quay wall and not a beach (`quays`, boxes, along the diagonals with `slant`): 1 inside, 0 from 8 m out */
+  const quay = (px, pz) => { const [x, z] = C.slant ? [(px + pz) * Math.SQRT1_2, (px - pz) * Math.SQRT1_2] : [px, pz]; return (C.quays || []).reduce((m, q) => Math.max(m, 1 - sstep(0, 8, Math.max(q[0] - x, x - q[2], q[1] - z, z - q[3]))), 0); };
   return { shore, shelf, quay };
 }
 /* metres inside a closed ring (negative outside) */
@@ -567,7 +568,8 @@ export function buildMap(def, opts = {}) {
     const r = hyp(x, z); let a = Math.atan2(z, x); a = ((a % sec) + sec) % sec; if (a > sec / 2) a = sec - a;
     return fbm(r * Math.cos(a) * f + so, r * Math.sin(a) * f + so * .7, 4);
   };
-  const lift = levels(def, X, kal), LT = lift && new Float32Array(V * V);
+  /* `relief` (x, z): a map's own lift, and `wet` its inland water: [metres from the edge, 1 for a wall] */
+  const lift = def.relief || levels(def, X, kal), LT = lift && new Float32Array(V * V);
   if (lift) for (let i = 0; i < V * V; i++) LT[i] = lift((i % V) * CS - HALF, Math.floor(i / V) * CS - HALF);
   if (def.joints && lift) fillPits(LT, lift, V, HALF, def.sym);
   const roadSegs = [];
@@ -580,7 +582,8 @@ export function buildMap(def, opts = {}) {
     }
     return m;
   };
-  const waterLevel = 0;
+  /* `pools`: water that stands above the sea, boxes along the canal (panama.js) */
+  const waterAt = (x, z) => { const a = (x + z) * Math.SQRT1_2, c = Math.abs(x - z) * Math.SQRT1_2; for (const [p, q, r, u, v] of def.pools || []) if (a >= p && a < q && c <= r) return u + (v - u) * (a - p) / (q - p); return 0; };
   /* each bridge end: [x, z, unit vector pointing off the span, half width]; bridgeRuns are the spans run on 20 m
      past both ends, kept clear of trees, rocks and buildings */
   let bridgeEnds = [], bridgeRuns = [];
@@ -607,7 +610,7 @@ export function buildMap(def, opts = {}) {
   /* level at the height of the hill they stand on */
   const siteRise = s => [...s, coast ? riseAt(s[0], s[1], Math.round((s[1] + HALF) / CS) * V + Math.round((s[0] + HALF) / CS)) : 0];
   const sites = [...X.ports.map(p => [p[0], p[1], 13, def.paved ? 30 : 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8]), ...X.heavyguns.map(p => [p[0], p[1], 12, -9]), ...X.pads.map(p => [p[0], p[1], 13, 12]),
-    ...X.airheads.map(p => [p[0], p[1], 17, 15]), ...X.armsworks.map(p => [p[0], p[1], 13, 11]), ...[...X.batteries, ...X.radars, ...X.hospitals, ...X.bunkers, ...X.banks].map(p => [p[0], p[1], 11, 9]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
+    ...X.airheads.map(p => [p[0], p[1], 17, 15]), ...X.armsworks.map(p => [p[0], p[1], 13, 11]), ...X.lockhouses.map(p => [p[0], p[1], 7, 6]), ...[...X.batteries, ...X.radars, ...X.hospitals, ...X.bunkers, ...X.banks].map(p => [p[0], p[1], 11, 9]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
   const banks = def.banks || 4;
   const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
@@ -656,6 +659,7 @@ export function buildMap(def, opts = {}) {
       for (const s of X.reefs) { const d = polyDist(x, z, s.pts) - s.w / 2 + wob * 4; if (d < 5 && h < .9) { const k = 1 - sstep(-1, 5, d); h = lerp(h, .8 + n2 * .5, k); reef = Math.max(reef, k); rock = Math.max(rock, k); } }
     }
     if (def.strait) { const S = def.strait, d = Math.abs(z) + (kal(x, z, .016) - .5) * S.wob; h = lerp(-4, h, sstep(S.w, S.w + 18, d)); }
+    if (def.wet) { const [d, wall] = def.wet(x, z); if (d < 0) h = Math.min(h, lerp(wall ? -1 : .3, -4, Math.min(-d / (wall ? 1.5 : 8), 1))); else if (d < 9 && !wall && h > .3) h = lerp(.3, h, sstep(0, 9, d)); }
     const rd = roadSegs.length ? roadDist(x, z) : 99, hSea = h;
     fRoad[i] = rd;
     if (HS) HS[i] = h;
@@ -732,7 +736,7 @@ export function buildMap(def, opts = {}) {
     const i = cz * N + cx, a = HT[cz * V + cx], b = HT[cz * V + cx + 1], c = HT[(cz + 1) * V + cx], d = HT[(cz + 1) * V + cx + 1];
     const mn = Math.min(a, b, c, d), mx = Math.max(a, b, c, d); slope[i] = mx - mn;
     if (cx < 3 || cz < 3 || cx > N - 4 || cz > N - 4) blk[i] = 2;
-    else if ((a + b + c + d) / 4 < waterLevel + .42) blk[i] = 1;
+    else if ((a + b + c + d) / 4 < waterAt((cx + .5) * CS - HALF, (cz + .5) * CS - HALF) + .42) blk[i] = 1;
     else if (mx - mn > 1.55) blk[i] = 2;
     else if (fReef && Math.max(fReef[cz * V + cx], fReef[cz * V + cx + 1], fReef[(cz + 1) * V + cx], fReef[(cz + 1) * V + cx + 1]) > .35) blk[i] = 2;
   }
@@ -751,7 +755,7 @@ export function buildMap(def, opts = {}) {
     const i = cz * N + cx; if ((blk[i] === 1 || blk[i] === 2) && polyDist(cwx(cx), cwx(cz), b.pts) < b.w / 2) blk[i] = 5;
   }
 
-  const M = { def, bio, N, HALF, V, FN: N >> 1, HT, blk, slope, getH, cwx, cellC, cellOf, waterLevel, X, starts: X.starts.map(s => ({ x: s[0], z: s[1] })), fRoad, fRock, fPad, fieldAt, fShore: coast && coast.shore };
+  const M = { def, bio, N, HALF, V, FN: N >> 1, HT, blk, slope, getH, cwx, cellC, cellOf, waterAt, X, starts: X.starts.map(s => ({ x: s[0], z: s[1] })), fRoad, fRock, fPad, fieldAt, fShore: coast && coast.shore };
   M.piles = X.piles.map(p => ({ x: p[0], z: p[1], amt: 16000 }));
   M.derricks = X.derricks.map(p => ({ x: p[0], z: p[1] }));
   M.refineries = X.refineries.map(p => ({ x: p[0], z: p[1] }));
@@ -1044,7 +1048,7 @@ export function buildMap(def, opts = {}) {
         if (v.every(k => HT[k] === was[k])) continue;
         const i = cz * N + cx, h = v.map(k => HT[k]), mn = Math.min(...h), mx = Math.max(...h);
         moved[i] = 1; slope[i] = mx - mn;
-        if ((h[0] + h[1] + h[2] + h[3]) / 4 < waterLevel + .42) blk[i] = 1;
+        if ((h[0] + h[1] + h[2] + h[3]) / 4 < waterAt((cx + .5) * CS - HALF, (cz + .5) * CS - HALF) + .42) blk[i] = 1;
         else if (mx - mn > 1.55) blk[i] = 2;
         else if (blk[i] === 1 || blk[i] === 2) blk[i] = 0;
       }
@@ -1146,7 +1150,7 @@ function miniColors(M) {
   const dirt = X.roads.filter(r => r.w < 5.6), streets = X.roads.filter(r => r.w >= 5.6), on = (l, x, z) => l.reduce((d, r) => Math.max(d, r.w / 2 - polyDist(x, z, r.pts)), -9);
   const within = (l, x, z) => (l || []).reduce((k, w) => Math.max(k, 1 - sstep(w[2] - 2, w[2] + 9, hyp(x - w[0], z - w[1]))), 0);
   for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
-    const x = cwx(cx), z = cwx(cz), h = getH(x, z), i = (cz * N + cx) * 4;
+    const x = cwx(cx), z = cwx(cz), h = getH(x, z) - M.waterAt(x, z), i = (cz * N + cx) * 4;
     let c = mix(bio.base, bio.alt, sstep(.45, .65, fbm(x * .035 + 3, z * .035 + 7, 3)));
     if (fShore) c = mix(bio.base, [238, 226, 190], clamp(sstep(-15, -9, fieldAt(fShore, x, z)) + sstep(.6, .72, fbm(x * .035 + 3, z * .035 + 7, 3)) * .4, 0, 1));
     for (const f of def.sector?.farms || []) if (inPlot(f, x, z) > 0) c = [[196, 166, 92], [92, 118, 58], [188, 168, 110], [104, 80, 58], [206, 186, 60], [84, 124, 48], [112, 134, 156]][f[5]];

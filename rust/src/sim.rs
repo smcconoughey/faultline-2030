@@ -58,6 +58,7 @@ mod wingmen;
 pub mod covert;
 mod airships;
 pub mod bridges;
+mod canal;
 pub mod fireat;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
@@ -650,6 +651,7 @@ pub enum ObjectiveKind {
     Armsworks,
     Bunker,
     Bank,
+    Lockhouse,
 }
 
 impl ObjectiveKind {
@@ -670,6 +672,7 @@ impl ObjectiveKind {
             Self::Armsworks => "armsworks",
             Self::Bunker => "bunker",
             Self::Bank => "bank",
+            Self::Lockhouse => "lockhouse",
         }
     }
     /// Kept clear of buildings round the middle, in milli-units.
@@ -678,7 +681,7 @@ impl ObjectiveKind {
             Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad => 7000,
             Self::Airhead => 11_000,
             Self::Armsworks => 9000,
-            Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank => 6000,
+            Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank | Self::Lockhouse => 6000,
             _ => 4000,
         }
     }
@@ -697,6 +700,7 @@ impl ObjectiveKind {
             Self::Battery | Self::Bunker => (4500, 8, 0),
             Self::Radar | Self::Hospital => (4500, 6, 0),
             Self::Bank => (4500, 10, 150),
+            Self::Lockhouse => (5200, 8, 75),
         }
     }
     /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
@@ -2036,9 +2040,11 @@ impl Game {
             (ObjectiveKind::Armsworks, map.armsworks.iter()),
             (ObjectiveKind::Bunker, map.bunkers.iter()),
             (ObjectiveKind::Bank, map.banks.iter()),
+            (ObjectiveKind::Lockhouse, map.lockhouses.iter()),
         ] {
             for point in points {
                 let (radius, secs, income) = kind.terms();
+                let income = map.pays.get(kind.id()).copied().unwrap_or(income);
                 let id = game.objectives.len() as u32;
                 game.objectives.push(Objective {
                     id,
@@ -3770,6 +3776,7 @@ impl Game {
         if self.map.is_some() {
             self.update_clearing();
             self.update_bridges();
+            self.update_canal();
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
@@ -5402,7 +5409,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 17;
+        const EDITION: u64 = 18;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);

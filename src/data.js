@@ -670,6 +670,7 @@ hold('hospital', 'Alpine Hospital', 'Heals its holder\'s infantry within 45 by 2
 hold('armsworks', 'Tank Works', 'Rolls out a battle tank for its holder every two and a half minutes, free of charge.', 6, 6, 6000, 0, 10, 24);
 hold('bunker', 'Command Bunker', 'The powers of its holder\'s general recharge half again as fast.', 5, 4.5, 6000, 0, 8, 24);
 hold('bank', 'Gold Reserve', 'Pays $150 every 2 seconds, more than any other site.', 5, 4.5, 5000, 150, 10, 24);
+hold('lockhouse', 'Lock House', 'Collects the toll of one side of the locks. A team that holds the houses on both banks shuts the locks to enemy ships.', 5, 4.5, 5000, 75, 8, 46);
 
 /* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.
    tall ones (two storeys or more) give their garrison extra sight and range */

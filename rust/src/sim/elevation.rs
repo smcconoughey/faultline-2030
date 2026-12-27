@@ -63,7 +63,7 @@ fn aloft(e: &Entity) -> bool {
 
 /// Ground level under a point: terrain height, never below the water line.
 pub fn ground(terrain: &crate::terrain::TerrainMap, x: i32, z: i32) -> f64 {
-    terrain.height_at(x, z).max(0.0)
+    terrain.surface_at(x, z)
 }
 
 /// Height of the weapon or the aim point above the ground: infantry are
@@ -336,7 +336,7 @@ pub fn grade_milli(terrain: &crate::terrain::TerrainMap, x: i32, z: i32, tx: i32
     }
     let ahead = 2000.0;
     let (ax, az) = (x as f64 + dx / len * ahead, z as f64 + dz / len * ahead);
-    let rise = terrain.height_at(ax as i32, az as i32).max(0.0) - terrain.height_at(x, z).max(0.0);
+    let rise = terrain.surface_at(ax as i32, az as i32) - terrain.surface_at(x, z);
     (rise / (ahead / 1000.0) * 1000.0).round() as i32
 }
 

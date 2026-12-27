@@ -25,7 +25,8 @@ impl From<bool> for Foot {
 const WATER: u8 = 1;
 /// Blocker code of a bridge deck cell.
 pub const BRIDGE: u8 = 5;
-/// Height of a bridge deck above the water, metres.
+/// Height of a bridge deck above the water, metres, where the map gives none
+/// (`TerrainMap::spans`).
 pub const DECK_HEIGHT: f64 = 1.8;
 /// Blocker code of a fallen bridge's deck cell: open water (ground units
 /// can't cross, boats still pass) until builders put the bridge back.
@@ -47,6 +48,42 @@ pub struct Fall {
     /// Tick it fell (or was cleared away, once `gone`).
     pub tick: u64,
     pub gone: bool,
+}
+
+/// Water that stands above the sea: a stretch of a canal, which runs corner
+/// to corner across the map. Metres along and to either side of it, and the
+/// level of the water at both ends.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Pool {
+    pub from: f64,
+    pub to: f64,
+    pub reach: f64,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// A bridge with a height of its own: both ends, half its width, its deck.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    pub a: (f64, f64),
+    pub b: (f64, f64),
+    pub half: f64,
+    pub top: f64,
+}
+
+/// A set of locks, metres along the canal, and the players (bits) who may
+/// not pass (`sim/canal.rs`).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Flight {
+    pub from: f64,
+    pub to: f64,
+    pub shut: u32,
+}
+
+/// Metres along the canal and to its side.
+pub(crate) fn along(x: i32, z: i32) -> (f64, f64) {
+    let k = std::f64::consts::FRAC_1_SQRT_2 / 1000.0;
+    ((f64::from(x) + f64::from(z)) * k, (f64::from(x) - f64::from(z)) * k)
 }
 
 /// What a dozer can clear from a cell.
@@ -83,6 +120,12 @@ pub struct TerrainMap {
     /// Trees that came down, by cell index (`cz * n + cx`).
     #[serde(default)]
     pub fallen: std::collections::BTreeMap<u32, Fall>,
+    #[serde(default)]
+    pub pools: Vec<Pool>,
+    #[serde(default)]
+    pub spans: Vec<Span>,
+    #[serde(default)]
+    pub flights: Vec<Flight>,
 }
 
 /// Water cells grouped into connected bodies (8-way), for ship pathing.
@@ -134,7 +177,52 @@ impl TerrainMap {
     pub fn embedded(map_id: &str) -> Result<Self, String> {
         let bytes =
             generated::bytes(map_id).ok_or_else(|| format!("unknown map terrain: {map_id}"))?;
-        Self::from_bytes(bytes)
+        let mut t = Self::from_bytes(bytes)?;
+        if let Some(m) = crate::data::GameCatalog::embedded().map(map_id) {
+            t.read_canal(m);
+        }
+        Ok(t)
+    }
+
+    /// `pools`, `flights` and the bridges with a `top`, from the map's data.
+    fn read_canal(&mut self, m: &serde_json::Value) {
+        let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
+        let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0);
+        self.pools = list(&m["pools"]).iter().map(|p| Pool { from: f(&p[0]), to: f(&p[1]), reach: f(&p[2]), start: f(&p[3]), end: f(&p[4]) }).collect();
+        self.flights = list(&m["flights"]).iter().map(|p| Flight { from: f(&p[0]), to: f(&p[1]), shut: 0 }).collect();
+        for b in list(&m["sector"]["bridges"]) {
+            if let Some(top) = b["top"].as_f64() {
+                let at = |i: usize| (f(&b["pts"][i][0]), f(&b["pts"][i][1]));
+                self.spans.push(Span { a: at(0), b: at(1), half: f(&b["w"]) / 2.0, top });
+            }
+        }
+    }
+
+    /// Level of the water at a point, metres, if there is any: 0 but in a canal.
+    pub fn water_level(&self, x: i32, z: i32) -> f64 {
+        if self.pools.is_empty() {
+            return 0.0;
+        }
+        let (a, c) = along(x, z);
+        self.pools.iter().find(|p| a >= p.from && a < p.to && c.abs() <= p.reach).map_or(0.0, |p| lerp(p.start, p.end, (a - p.from) / (p.to - p.from)))
+    }
+
+    /// Height of the bridge over a point.
+    pub fn deck_level(&self, x: i32, z: i32) -> f64 {
+        let (x, z) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
+        let near = |s: &&Span| {
+            let (dx, dz) = (s.b.0 - s.a.0, s.b.1 - s.a.1);
+            let len = (dx * dx + dz * dz).sqrt();
+            let (px, pz) = (x - s.a.0, z - s.a.1);
+            let (on, off) = ((px * dx + pz * dz) / len, (pz * dx - px * dz) / len);
+            on > -4.0 && on < len + 4.0 && off.abs() < s.half + 3.0
+        };
+        self.spans.iter().find(near).map_or(DECK_HEIGHT, |s| s.top)
+    }
+
+    /// Ground, bridge or water, whichever is on top.
+    pub fn surface_at(&self, x: i32, z: i32) -> f64 {
+        self.height_at(x, z).max(self.water_level(x, z))
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
@@ -168,6 +256,9 @@ impl TerrainMap {
             water: std::sync::OnceLock::new(),
             revision: 0,
             fallen: std::collections::BTreeMap::new(),
+            pools: Vec::new(),
+            spans: Vec::new(),
+            flights: Vec::new(),
         })
     }
 
@@ -473,7 +564,7 @@ impl TerrainMap {
         let u = fx - ix as f64;
         let v = fz - iz as f64;
         if self.blockers[iz * self.n + ix] == BRIDGE {
-            return DECK_HEIGHT;
+            return self.deck_level(x, z);
         }
         let stride = self.n + 1;
         let i = iz * stride + ix;

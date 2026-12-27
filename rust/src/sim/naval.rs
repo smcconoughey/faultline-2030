@@ -221,13 +221,22 @@ pub(super) fn move_ship(e: &mut Entity, x: i32, z: i32, t: &TerrainMap) {
         }
     }
     let (gx, gz) = e.sea.goal;
+    let was = (e.x, e.z);
     if let Some(&(wx, wz)) = e.path.get(e.path_index) {
         if advance_step(e, wx, wz) {
             e.path_index += 1;
         }
+        // Locks an enemy keeps shut: wait at the gate.
+        if t.gate_shut(e.owner, was, (e.x, e.z)) {
+            (e.x, e.z) = was;
+            e.path_index = e.path_index.saturating_sub(1);
+        }
         return;
     }
     move_toward(e, gx, gz);
+    if t.gate_shut(e.owner, was, (e.x, e.z)) {
+        (e.x, e.z) = was;
+    }
 }
 
 /// A* over the cells of one body of water from `from` to `to`, keeping off

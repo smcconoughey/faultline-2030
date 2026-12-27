@@ -109,6 +109,12 @@ pub struct MapLayout {
     pub bunkers: Vec<MapPoint>,
     #[serde(default)]
     pub banks: Vec<MapPoint>,
+    #[serde(default)]
+    pub lockhouses: Vec<MapPoint>,
+    /// Credits every two seconds from a kind of site, where this map pays
+    /// something else than the others.
+    #[serde(default)]
+    pub pays: std::collections::BTreeMap<String, i32>,
 }
 
 impl MapLayout {
@@ -144,6 +150,8 @@ impl MapLayout {
             armsworks: Vec::new(),
             bunkers: Vec::new(),
             banks: Vec::new(),
+            lockhouses: Vec::new(),
+            pays: value["pays"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_i64()? as i32))).collect(),
         };
         layout.starts = expand_points(sector, center, "starts", symmetry, false);
         layout.supply_piles = expand_points(sector, center, "piles", symmetry, true);
@@ -162,6 +170,7 @@ impl MapLayout {
         layout.armsworks = expand_points(sector, center, "armsworks", symmetry, true);
         layout.bunkers = expand_points(sector, center, "bunkers", symmetry, true);
         layout.banks = expand_points(sector, center, "banks", symmetry, true);
+        layout.lockhouses = expand_points(sector, center, "lockhouses", symmetry, true);
         (layout.starts.len() == layout.players).then_some(layout)
     }
 }

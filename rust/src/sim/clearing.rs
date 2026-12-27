@@ -271,7 +271,8 @@ impl Game {
                 .sum::<f64>()
                 / inner.len() as f64) as f32
         };
-        let pad = if yard { pad.clamp(0.15, 0.5) } else { pad };
+        let sea = t.water_level(e.x, e.z) as f32;
+        let pad = if yard { pad.clamp(sea + 0.15, sea + 0.5) } else { pad };
         for (ix, iz) in verts {
             if !pinned(t, ix, iz) {
                 t.set_vertex(ix as usize, iz as usize, pad);
