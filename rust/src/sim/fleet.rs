@@ -1092,7 +1092,7 @@ impl Game {
         let site = self
             .objectives
             .iter()
-            .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team) && quiet((o.x, o.z)))
+            .filter(|o| o.kind.flagged() && o.owner.is_none_or(|p| self.players[p].team != team) && quiet((o.x, o.z)))
             .filter(|o| !self.entities.values().any(|u| u.id != id && u.owner == owner && matches!(u.order, Order::Capture { objective } if objective == o.id)))
             .map(|o| (gap((o.x, o.z), here), o.id))
             .min_by(|a, b| a.0.total_cmp(&b.0));

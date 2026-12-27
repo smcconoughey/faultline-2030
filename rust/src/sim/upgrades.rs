@@ -44,6 +44,16 @@ pub struct Perks {
     pub regen: bool,
     #[serde(default)]
     pub spy: u8,
+    /// Lives through one killing hit, fights better in a pack, picks targets
+    /// of its own, steers past air defences (`national.rs`).
+    #[serde(default)]
+    pub spare: bool,
+    #[serde(default)]
+    pub pack: bool,
+    #[serde(default)]
+    pub hunt: bool,
+    #[serde(default)]
+    pub steer: bool,
 }
 
 impl Perks {
@@ -96,6 +106,10 @@ impl Perks {
         self.era |= json_truthy(&u["era"]);
         self.aps |= json_truthy(&u["aps"]);
         self.regen |= json_truthy(&u["regen"]);
+        self.spare |= json_truthy(&u["spare"]);
+        self.pack |= json_truthy(&u["pack"]);
+        self.hunt |= json_truthy(&u["hunt"]);
+        self.steer |= json_truthy(&u["steer"]);
         if let Some(l) = u["spy"].as_u64() {
             self.spy = self.spy.max(l.min(9) as u8);
         }

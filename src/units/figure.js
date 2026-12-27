@@ -162,15 +162,15 @@ export function skeleton(q) {
 
 /* Figures that move are split so they can bend: body, thighs (legL/R) and shins with the boots (shinL/R), then either one
    piece for both arms and the weapon they hold plus a loose head (`arms`, 'both'), or an arm each side with the head left on
-   the body (`armL/R`, 'pair'). Neighbouring pieces share a ball at the joint, so nothing opens up when they turn about it.
+   the body (`armL/R`, 'pair'; with `fore` they bend at the elbow too, `foreL/R`). Neighbouring pieces share a ball at the joint, so nothing opens up when they turn about it.
    Crews on vehicles have no rig and stay in one piece. meta.rig tells the client how the figure was standing. */
 export function rig(b, J, kind, o = {}) {
   const q = J.q, sh = mixv(J.L.sh, J.R.sh, .5), r1 = v => v.map(x => +x.toFixed(4)), turn = f => { const k = f.knee || [0, 0, 1]; return +Math.atan2(k[0], k[2]).toFixed(4); };
   J.parts = { body: ['body'] };
-  for (const [n, s] of [['L', 1], ['R', -1]]) { const S = J[n]; J.parts['leg' + n] = ['leg' + n, S.hip]; J.parts['shin' + n] = ['shin' + n, S.knee, 'leg' + n]; J.parts['arm' + n] = kind === 'both' ? ['arms', sh, 'body'] : ['arm' + n, S.sh, 'body']; q.feet[n] = { ...q.feet[n], knee: q.feet[n].knee || [s * .15 + Math.sin(q.feet[n].yaw || 0) * .6, 0, 1] }; }
+  for (const [n, s] of [['L', 1], ['R', -1]]) { const S = J[n]; J.parts['leg' + n] = ['leg' + n, S.hip]; J.parts['shin' + n] = ['shin' + n, S.knee, 'leg' + n]; J.parts['arm' + n] = kind === 'both' ? ['arms', sh, 'body'] : ['arm' + n, S.sh, 'body']; J.parts['fore' + n] = o.fore ? ['fore' + n, S.elbow, 'arm' + n] : J.parts['arm' + n]; q.feet[n] = { ...q.feet[n], knee: q.feet[n].knee || [s * .15 + Math.sin(q.feet[n].yaw || 0) * .6, 0, 1] }; }
   J.parts.head = kind === 'both' ? ['head', J.neck, 'body'] : ['body'];
-  for (const k of ['legL', 'shinL', 'legR', 'shinR', 'armL', 'armR', 'head', 'body']) on(b, J, k);
-  b.meta.rig = { hip: r1(q.hip || [0, .955, 0]), lean: +((q.lean || 0) + (q.bend || 0)).toFixed(4), turn: +((q.yaw || 0) + (q.twist || 0)).toFixed(4), ankle: [r1(J.L.ankle), r1(J.R.ankle)], foot: ['L', 'R'].map(n => [+(q.feet[n].yaw || 0).toFixed(4), +(q.feet[n].pitch || 0).toFixed(4)]), knee: ['L', 'R'].map(n => turn(q.feet[n])), ...o };
+  for (const k of ['legL', 'shinL', 'legR', 'shinR', 'armL', 'armR', ...(o.fore ? ['foreL', 'foreR'] : []), 'head', 'body']) on(b, J, k);
+  b.meta.rig = { hip: r1(q.hip || [0, .955, 0]), lean: +((q.lean || 0) + (q.bend || 0)).toFixed(4), turn: +((q.yaw || 0) + (q.twist || 0)).toFixed(4), ankle: [r1(J.L.ankle), r1(J.R.ankle)], foot: ['L', 'R'].map(n => [+(q.feet[n].yaw || 0).toFixed(4), +(q.feet[n].pitch || 0).toFixed(4)]), knee: ['L', 'R'].map(n => turn(q.feet[n])), ...o, ...(o.fore ? { fore: [r1(J.L.wrist), r1(J.R.wrist)] } : {}) };
 }
 /* switch to the part that carries this piece of the body */
 export function on(b, J, k) { const r = J.parts && J.parts[k]; if (r) b.part(r[0], r[1] && r[1].slice(), r[2] || null); else if (k.startsWith('leg') || k.startsWith('shin')) { const n = k.slice(-1); b.part('leg' + n, J[n].hip.slice()); } else b.part('body'); }
@@ -234,7 +234,8 @@ export function body(b, J, o) {
   for (const n of ['L', 'R']) {
     const S = J[n], bends = [[...S.knee, .13, .009], [...S.hip, .15, .005], [...add(S.ankle, unit(sub(S.knee, S.ankle)), .14), .1, .008]], cloth = f => put(b, mesh(creased(f, bends, o.crease ?? .0045, 7), h), (p, q) => shade(legC, p, q), { tile: () => o.legTile || o.tile, rough: o.rough });
     if (J.parts) {
-      on(b, J, 'arm' + n); put(b, mesh(creased(sl[n], bunch(J), o.crease ?? .0045, o.seed || 0), h), (p, q) => shade(topC, p, q), { tile: () => o.tile, rough: o.rough });
+      const cut = J.parts['fore' + n][0] !== J.parts['arm' + n][0] && !o.jacket.short, sew = f => put(b, mesh(creased(f, bunch(J), o.crease ?? .0045, o.seed || 0), h), (p, q) => shade(topC, p, q), { tile: () => o.tile, rough: o.rough });
+      on(b, J, 'arm' + n); if (!cut) sew(sl[n]); else { const [hi, lo] = sleeve(S, o.jacket, J.q.fem ? .06 : .066); sew(blend([hi], .03)); on(b, J, 'fore' + n); sew(blend([lo], .03)); }
       on(b, J, 'leg' + n); cloth(legField(J, n, { ...o.leg, seg: 'thigh' })); if (o.jacket.hem > .15 && !(o.leg && o.leg.robe)) put(b, mesh(creased(flapField(J, n, o.jacket), bends, o.crease ?? .0045, 3), h), (p, q) => shade(topC, p, q), { tile: () => o.tile, rough: o.rough });
       on(b, J, 'shin' + n); cloth(legField(J, n, { ...o.leg, seg: 'shin' }));
     } else { on(b, J, 'leg' + n); cloth(lf[n]); }

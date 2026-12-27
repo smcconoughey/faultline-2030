@@ -5,6 +5,7 @@
 use crate::assets3d::{Models, World};
 use crate::fx::{Fx, Sprite};
 use crate::near::{Glow, Hull, Scene as Night, LAMP};
+use crate::motors::{self, Drive, Make, Rolling, MAKES};
 use crate::props::{hull, Mesh};
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::VecDeque;
@@ -37,16 +38,21 @@ const FERRY: f32 = 5.2;
 const STAGE: (Vec2, Vec2) = (Vec2::new(268.6, -189.6), Vec2::new(0.985, -0.17));
 /// A warship this near, and the ferry goes no farther.
 const WARY: f32 = 50.0;
-/// What drives about: saloons only, pale or dark, never in the colour of a
-/// side; a pickup could be somebody's.
-const CAR: &str = "env:car_white";
-/// By day and out of town: model, half its length, its pace, and how often one
-/// comes by in town and on the land.
-const KINDS: [(&str, f32, f32, f32, f32); 6] = [(CAR, 2.1, 1.0, 5.0, 2.0), ("env:pickup_plain", 2.3, 0.95, 1.5, 3.0), ("env:van", 2.45, 0.92, 3.0, 1.5), ("env:lorry", 3.3, 0.78, 1.5, 2.0), ("env:bus", 3.7, 0.76, 1.0, 0.2), ("env:tractor", 2.9, 0.42, 0.0, 2.5)];
+/// What drives about in each kind of country: how often one comes by in town
+/// and on the land. Never in the colour of a side.
+#[rustfmt::skip]
+const LOT: [(&str, &[(&str, f32, f32)]); 6] = [
+    ("night", &[("saloon", 4.0, 4.0), ("hatch", 3.0, 3.0), ("wagon", 1.0, 1.0), ("van", 1.5, 1.5)]),
+    ("temperate", &[("saloon", 4.0, 1.6), ("hatch", 4.0, 1.6), ("wagon", 1.0, 1.0), ("van", 2.5, 1.4), ("pickup", 0.5, 1.4), ("bus", 1.6, 0.0), ("coach", 0.3, 0.9), ("lorry", 1.0, 1.5), ("tanker", 0.4, 1.0), ("timber", 0.0, 1.0), ("tractor", 0.0, 2.0), ("moto", 0.6, 0.6)]),
+    ("winter", &[("boxy", 1.8, 1.0), ("saloon", 1.0, 0.4), ("wagon", 3.0, 2.0), ("loaf", 1.6, 1.4), ("van", 1.0, 0.6), ("bus", 1.2, 0.0), ("lorry", 0.8, 1.4), ("timber", 0.2, 2.0), ("plough", 1.0, 1.8), ("tanker", 0.4, 0.9)]),
+    ("steppe", &[("boxy", 3.0, 1.6), ("loaf", 2.0, 2.0), ("lorry", 1.0, 1.8), ("tractor", 0.2, 2.0), ("farm", 1.0, 1.8), ("mini", 1.4, 0.7), ("bus", 0.9, 0.0), ("moto", 0.8, 0.8), ("tanker", 0.4, 0.9), ("carrier", 0.3, 0.8)]),
+    ("desert", &[("pickup", 2.0, 2.4), ("water", 1.0, 1.5), ("wagon", 2.5, 2.0), ("boxy", 2.0, 1.0), ("mini", 2.0, 1.0), ("carrier", 1.4, 2.4), ("tanker", 0.4, 1.3), ("moto", 1.2, 0.7), ("tuk", 1.0, 0.0), ("coach", 0.3, 0.9)]),
+    ("tropical", &[("painted", 2.0, 2.0), ("tuk", 3.0, 0.4), ("moto", 3.0, 1.4), ("mini", 1.6, 1.0), ("farm", 1.0, 2.0), ("cane", 0.0, 2.0), ("crates", 0.0, 1.5), ("lorry", 0.8, 1.0), ("hatch", 1.6, 0.5), ("saloon", 1.0, 0.4)]),
+];
 /// Shots nearer than this stop a car outside the city; farther off its driver
 /// puts his foot down.
 const NEAR_MISS: f32 = 20.0;
-const PAINTS: [[f32; 3]; 5] = [[0.95, 0.95, 0.93], [0.42, 0.43, 0.44], [0.16, 0.165, 0.175], [0.62, 0.58, 0.5], [0.26, 0.255, 0.24]];
+const PAINTS: [u32; 9] = [0xe6e4dc, 0xe0ddd2, 0xaeb2b4, 0x6c7074, 0x2f3235, 0xc2b392, 0x6b5744, 0x5d2f2a, 0x46555a];
 
 /// What the viewer knows of the match this frame.
 pub struct Scene<'a> {
@@ -109,7 +115,7 @@ struct Net {
 struct Car {
     id: u64,
     paint: usize,
-    kind: usize,
+    make: &'static Make,
     /// Seconds a fright still lasts, and until a driver who ran comes back.
     fear: f32,
     back: f32,
@@ -132,6 +138,10 @@ struct Car {
     flat: f32,
     gone: bool,
     turns: u32,
+    /// Its speed a moment ago, how it leans and steers, and its heading.
+    was: f32,
+    pose: Drive,
+    yaw: f32,
 }
 
 /// Something that goes to and fro on one line for as long as it is let.
@@ -464,7 +474,27 @@ impl Car {
     }
     /// Which way it points: from its back wheels to its front ones.
     fn way(&self) -> Vec2 {
-        (self.point(self.at + 1.3) - self.point(self.at - 1.3)).normalize_or(Vec2::Y)
+        let l = self.make.half * 0.62;
+        (self.point(self.at + l) - self.point(self.at - l)).normalize_or(Vec2::Y)
+    }
+    /// Wheels roll, front ones turn into the bend, and the body sits back on
+    /// its springs, dips when it brakes and leans out of a turn.
+    fn ride(&mut self, was: f32, dt: f32) {
+        let d = self.way();
+        let yaw = d.x.atan2(d.y);
+        let turn = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        let round = turn(yaw - std::mem::replace(&mut self.yaw, yaw));
+        let l = self.make.half;
+        let on = (self.point(self.at + l * 1.9) - self.point(self.at + l * 0.4)).normalize_or(d);
+        let k = |s: f32| (dt * s).min(1.0);
+        let p = &mut self.pose;
+        p.run += self.speed * dt;
+        p.steer += (turn(on.x.atan2(on.y) - yaw).clamp(-0.6, 0.6) - p.steer) * k(5.0);
+        let push = (self.speed - was) / dt;
+        p.dip += ((-push * 0.011).clamp(-0.03, 0.035) + 0.004 * (p.run * 1.7).sin() * (self.speed / 4.0).min(1.0) - p.dip) * k(4.0);
+        p.lean += ((round / dt * self.speed * 0.006).clamp(-0.035, 0.035) - p.lean) * k(3.0);
+        // The trailer comes after.
+        p.hitch = (p.hitch - round - self.speed / 2.9 * p.hitch.sin() * dt).clamp(-1.1, 1.1);
     }
     fn length(&self) -> f32 {
         self.way.len().saturating_sub(1) as f32 * STEP
@@ -516,6 +546,8 @@ impl City {
         let salt = (w.civ.len() as u32) % 997;
         let len: f32 = self.net.streets.iter().map(|s| s.pts.len() as f32).sum();
         let (most, gap) = if self.town { (CARS, 70.0) } else { (((len / 60.0) as usize).min(24), 26.0) };
+        let land = if self.town { "night" } else { w.info["biome"].as_str().unwrap_or("temperate") };
+        let lot = LOT.iter().find(|l| l.0 == land).unwrap_or(&LOT[1]).1;
         for i in 0..400u32 {
             if self.cars.len() >= most || self.net.streets.is_empty() {
                 break;
@@ -528,16 +560,13 @@ impl City {
             }
             let at = 3.0 + hash(i, salt + 2) * (way.len() as f32 * STEP - 8.0);
             let mid = way[(at / STEP) as usize % way.len()];
-            let kind = if self.town {
-                0
-            } else {
-                // Tractors stay out of town, buses in it.
-                let houses = w.civ.iter().filter(|c| mid.distance(Vec2::new(c.x, c.z)) < 45.0).count();
-                let much = |k: &(&str, f32, f32, f32, f32)| if houses > 5 { k.3 } else { k.4 };
-                let mut left = hash(i, salt + 4) * KINDS.iter().map(much).sum::<f32>();
-                KINDS.iter().position(|k| { left -= much(k); left < 0.0 }).unwrap_or(0)
-            };
-            let car = Car { id: u64::from(i), paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), kind, fear: 0.0, back: 0.0, way: way.into(), at, speed: SPEED * 0.8 * KINDS[kind].2, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0 };
+            // Tractors stay out of town, buses in it.
+            let houses = w.civ.iter().filter(|c| mid.distance(Vec2::new(c.x, c.z)) < 45.0).count();
+            let much = |k: &(&str, f32, f32)| if houses > 5 { k.1 } else { k.2 };
+            let mut left = hash(i, salt + 4) * lot.iter().map(much).sum::<f32>();
+            let name = lot.iter().find(|k| { left -= much(k); left < 0.0 }).map_or(lot[0].0, |k| k.0);
+            let make = MAKES.iter().find(|m| m.id.strip_prefix("car:") == Some(name)).unwrap_or(&MAKES[0]);
+            let car = Car { id: u64::from(i), paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), make, fear: 0.0, back: 0.0, way: way.into(), at, speed: SPEED * 0.8 * make.pace, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0, was: 0.0, pose: Drive::default(), yaw: 0.0 };
             if self.cars.iter().all(|c| c.middle().distance(car.middle()) > gap) {
                 self.cars.push(car);
             }
@@ -575,11 +604,13 @@ impl City {
                 self.look_ahead(i, c, dt);
             }
             let car = &mut self.cars[i];
+            let was = std::mem::replace(&mut car.was, car.speed);
             if car.left {
                 car.speed = (car.speed - BRAKE * 1.2 * dt).max(0.0);
                 car.lamps = (car.lamps - dt * 0.8).max(0.0);
             }
             car.at = (car.at + car.speed * dt).min(car.length());
+            car.ride(was, dt);
             while car.at > 24.0 && car.gates.front().is_none_or(|g| g.0 > 12.0) {
                 car.way.drain(..20);
                 car.at -= 20.0 * STEP;
@@ -653,7 +684,7 @@ impl City {
             }
         }
         let car = &self.cars[i];
-        let nose = KINDS[car.kind].1;
+        let nose = car.make.half;
         let mut room = car.length() - car.at - nose - 0.1;
         if room < 0.5 {
             // The road is closed ahead.
@@ -682,7 +713,7 @@ impl City {
             .army
             .iter()
             .map(|a| (a.0, a.1 * WIDE))
-            .chain(self.cars.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, o)| [-1.0, 0.0, 1.0].map(|k| (o.middle() + o.way() * k * (KINDS[o.kind].1 - 0.9), 0.85))))
+            .chain(self.cars.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, o)| [-1.0, 0.0, 1.0].map(|k| (o.middle() + o.way() * k * (o.make.half - 0.9), 0.85))))
             .chain(self.tram.iter().flat_map(|t| [-3.2, -1.1, 1.1, 3.2].map(|k| (t.middle() + t.lies(2.6) * k, 1.2))))
             .chain(c.dug.iter().map(|p| (*p, 1.4)))
             .chain(c.built.iter().map(|p| (*p, 5.0)))
@@ -699,7 +730,7 @@ impl City {
         }
         // Slower into a bend.
         let bend = car.way().angle_to((car.point(mine + 7.0) - car.point(mine + 5.5)).normalize_or(car.way())).abs();
-        let pace = (SPEED * KINDS[car.kind].2 * (0.88 + 0.2 * hash(i as u32, 5)) * (1.0 + 0.09 * car.fear.min(5.0)) / (1.0 + 1.1 * bend)).min((2.0 * BRAKE * 0.7 * room.max(0.0)).sqrt());
+        let pace = (SPEED * car.make.pace * (0.88 + 0.2 * hash(i as u32, 5)) * (1.0 + 0.09 * car.fear.min(5.0)) / (1.0 + 1.1 * bend)).min((2.0 * BRAKE * 0.7 * room.max(0.0)).sqrt());
         let car = &mut self.cars[i];
         if let Some(k) = take {
             car.gates[k].3 = true;
@@ -716,7 +747,7 @@ impl City {
     }
 
     /// The cars as they stand on the ground, and their lights.
-    pub fn pieces(&self, c: &Scene, fx: &mut Fx, night: &mut Night) -> Vec<Piece> {
+    pub fn pieces(&self, c: &Scene, fx: &mut Fx, night: &mut Night, roll: &mut Vec<Rolling>) -> Vec<Piece> {
         let mut out = Vec::new();
         self.lines(c, fx, night, &mut out);
         // What moves is seen as units are, or it would look like an enemy in
@@ -731,15 +762,21 @@ impl City {
             let y = z.cross(x).normalize();
             let x = y.cross(z);
             let at = Vec3::new(mid.x, (front + back) * 0.5, mid.y);
-            out.push(Piece { model: KINDS[car.kind].0, base: Mat4::from_cols(x.extend(0.0), (y * (1.0 - 0.55 * car.flat)).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: PAINTS[car.paint], moving: (car.speed / 3.0).min(1.0) });
-            let half = KINDS[car.kind].1;
-            fx.contact(at, dir.x.atan2(dir.y), [0.85, -half, half], 0.0, 0.5);
-            night.hulls.push(Hull { x: mid.x, z: mid.y, fwd: Vec3::new(dir.x, 0.0, dir.y), wide: 0.85, ends: [-half, half], top: if half > 2.4 { 2.6 } else { 1.4 } });
+            let (make, half) = (car.make, car.make.half);
+            let base = Mat4::from_cols(x.extend(0.0), (y * (1.0 - 0.55 * car.flat)).extend(0.0), z.extend(0.0), at.extend(1.0));
+            // Nobody stays in a car left standing.
+            let rider = (make.seat.is_some() && !(car.left && car.speed <= 0.0)).then_some(car.id as u32 * 7 + 3);
+            roll.push(Rolling { make, base, drive: car.pose, coat: motors::coat(if make.id == "car:tuk" { [0xb8902c, 0x3f6a4c, 0x2f5f68][car.paint % 3] } else { PAINTS[car.paint] }), moving: (car.speed / 3.0).min(1.0), owner: usize::MAX, rider });
+            fx.contact(at, dir.x.atan2(dir.y), [make.wide * 0.96, -half, half], 0.0, 0.5);
+            night.hulls.push(Hull { x: mid.x, z: mid.y, fwd: Vec3::new(dir.x, 0.0, dir.y), wide: make.wide, ends: [-half, half], top: make.top });
             let k = car.lamps * c.lit;
             if k > 0.0 {
-                for s in [-0.58, 0.58] {
-                    fx.dot(at + z * (half + 0.1) + y * 0.62 + x * s, [0.95 * k, 0.88 * k, 0.68 * k], 0.34);
-                    fx.dot(at - z * (half + 0.1) + y * 0.68 + x * s, [0.5 * k, 0.03 * k, 0.015 * k], 0.3);
+                let [out, up] = make.eyes;
+                // Brake lights burn brighter.
+                let stop = if car.pose.dip > 0.008 || car.speed < 0.3 { 1.7 } else { 0.8 };
+                for s in if out > 0.0 { &[-1.0f32, 1.0][..] } else { &[0.0] } {
+                    fx.dot(at + z * (half + 0.06) + y * up + x * (s * out), [0.95 * k, 0.88 * k, 0.68 * k], 0.34);
+                    fx.dot(at - z * (half + 0.06) + y * (up + 0.06) + x * (s * make.wide * 0.76), [0.5 * k * stop, 0.03 * k, 0.015 * k], 0.24 + 0.05 * stop);
                 }
                 // Dipped, and well short of an army lorry's.
                 let nose = at + z * (half + 0.3);
@@ -942,128 +979,7 @@ fn stage() -> Mesh {
     m
 }
 
-/// Doors, sills and corners of something square on wheels, nose to +z: a box
-/// with a raked front, dark glass round it at window height.
-fn body(m: &mut Mesh, half: f32, low: f32, top: f32, back: f32, front: f32, col: u32) {
-    m.cube(Vec3::new(0.0, (low + top) * 0.5, (back + front) * 0.5), Vec3::new(half * 2.0, top - low, front - back), 0.0, 0.0, col, 110, 40, 0, PLAIN);
-}
-const GLASS: u32 = 0x1c242a;
-const TRIM: u32 = 0x34373a;
-
-fn axles(m: &mut Mesh, half: f32, r: f32, at: &[f32]) {
-    for z in at {
-        for s in [-1.0f32, 1.0] {
-            crate::props::wheel(m, s * half, *z, r, 0x202022);
-        }
-    }
-}
-fn eyes(m: &mut Mesh, half: f32, front: f32, back: f32, y: f32) {
-    for s in [-1.0f32, 1.0] {
-        m.cube(Vec3::new(s * half, y, front), Vec3::new(0.26, 0.16, 0.05), 0.0, 0.0, 0xe8e4d4, 50, 60, 30, PLAIN);
-        m.cube(Vec3::new(s * half, y + 0.06, back), Vec3::new(0.18, 0.2, 0.05), 0.0, 0.0, 0xa02c20, 70, 20, 20, PLAIN);
-    }
-}
-
-fn van() -> Mesh {
-    let mut m = Mesh::default();
-    body(&mut m, 0.92, 0.36, 2.05, -2.4, 1.15, 0xe2e0d8);
-    body(&mut m, 0.9, 0.36, 1.08, 1.15, 2.4, 0xdcdad2);
-    // The windscreen slopes from the roof to the short bonnet.
-    let p = Vec3::new;
-    m.quad(p(-0.84, 1.08, 1.95), p(0.84, 1.08, 1.95), p(0.8, 2.03, 1.15), p(-0.8, 2.03, 1.15), GLASS, 35, 40, 0, PLAIN);
-    for s in [-1.0f32, 1.0] {
-        m.cube(p(s * 0.925, 1.55, 0.72), p(0.02, 0.52, 0.75), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
-        m.cube(p(s * 0.93, 0.72, -0.6), p(0.02, 0.05, 3.2), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
-        m.cube(p(s * 1.04, 1.32, 1.3), p(0.16, 0.24, 0.1), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
-    }
-    m.cube(p(0.0, 1.5, -2.41), p(1.4, 0.55, 0.03), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
-    m.cube(p(0.0, 0.42, 2.42), p(1.7, 0.2, 0.1), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
-    // Ladder and roof bars.
-    for z in [-1.8f32, -0.6, 0.6] {
-        m.cube(p(0.0, 2.12, z), p(1.7, 0.05, 0.07), 0.0, 0.0, TRIM, 160, 90, 0, STEEL);
-    }
-    for x in [0.25f32, 0.6] {
-        m.cube(p(x, 2.18, -0.6), p(0.06, 0.06, 3.0), 0.0, 0.0, 0xb0b2b0, 140, 120, 0, STEEL);
-    }
-    eyes(&mut m, 0.66, 2.41, -2.41, 0.76);
-    axles(&mut m, 0.8, 0.36, &[-1.5, 1.5]);
-    m
-}
-
-fn lorry() -> Mesh {
-    let mut m = Mesh::default();
-    let p = Vec3::new;
-    m.cube(p(0.0, 0.72, -0.4), p(0.9, 0.2, 5.6), 0.0, 0.0, 0x2a2c2e, 170, 80, 0, STEEL);
-    body(&mut m, 1.02, 0.55, 2.35, 1.75, 3.25, 0xdedcd4);
-    m.cube(p(0.0, 1.82, 3.26), p(1.8, 0.72, 0.04), 0.0, 0.0, GLASS, 35, 40, 0, PLAIN);
-    m.cube(p(0.0, 1.05, 3.27), p(1.5, 0.45, 0.04), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
-    for s in [-1.0f32, 1.0] {
-        m.cube(p(s * 1.03, 1.75, 2.62), p(0.02, 0.6, 0.85), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
-        m.cube(p(s * 1.18, 1.8, 3.2), p(0.2, 0.42, 0.1), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
-        // Drop sides under a tarpaulin.
-        m.cube(p(s * 1.08, 1.18, -0.9), p(0.07, 0.6, 4.6), 0.0, 0.0, 0x7d6a4e, 220, 0, 0, WOOD);
-    }
-    m.cube(p(0.0, 0.92, -0.9), p(2.1, 0.1, 4.6), 0.0, 0.0, 0x6d573f, 230, 0, 0, WOOD);
-    m.cube(p(0.0, 2.0, -0.9), p(2.02, 1.15, 4.5), 0.0, 0.0, 0xa39c82, 240, 0, 0, 11);
-    for z in [-2.9f32, -1.9, -0.9, 0.1, 1.1] {
-        m.cube(p(0.0, 2.02, z), p(2.08, 1.2, 0.06), 0.0, 0.0, 0x8c866e, 240, 0, 0, 11);
-    }
-    eyes(&mut m, 0.8, 3.28, -3.2, 0.78);
-    axles(&mut m, 0.86, 0.44, &[-2.3, -1.35, 2.45]);
-    m
-}
-
-fn bus() -> Mesh {
-    let mut m = Mesh::default();
-    let p = Vec3::new;
-    body(&mut m, 1.05, 0.4, 2.7, -3.65, 3.65, 0xdcd9ce);
-    m.cube(p(0.0, 0.72, 0.0), p(2.13, 0.3, 7.32), 0.0, 0.0, 0x9a9890, 130, 40, 0, PLAIN);
-    for s in [-1.0f32, 1.0] {
-        for i in 0..6 {
-            m.cube(p(s * 1.055, 1.75, -2.85 + i as f32 * 1.12), p(0.02, 0.8, 1.0), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
-        }
-    }
-    m.cube(p(0.0, 1.7, 3.66), p(1.9, 1.15, 0.04), 0.0, 0.0, GLASS, 35, 40, 0, PLAIN);
-    m.cube(p(0.0, 2.45, 3.67), p(1.3, 0.24, 0.04), 0.0, 0.0, 0xd8a040, 60, 0, 30, PLAIN);
-    m.cube(p(0.0, 1.85, -3.66), p(1.7, 0.7, 0.04), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
-    m.cube(p(0.0, 2.82, -1.4), p(1.3, 0.22, 1.7), 0.0, 0.0, 0xb8b6ae, 170, 40, 0, PLAIN);
-    eyes(&mut m, 0.82, 3.67, -3.67, 0.72);
-    axles(&mut m, 0.92, 0.46, &[-2.2, 2.4]);
-    m
-}
-
-/// A tractor with a trailer of straw behind it.
-fn tractor() -> Mesh {
-    let mut m = Mesh::default();
-    let p = Vec3::new;
-    m.cube(p(0.0, 0.98, 2.0), p(0.72, 0.58, 1.5), 0.0, 0.0, 0xd8d4c8, 130, 30, 0, PLAIN);
-    m.cube(p(0.0, 0.92, 2.78), p(0.66, 0.5, 0.06), 0.0, 0.0, TRIM, 180, 20, 0, PLAIN);
-    m.cube(p(0.0, 1.62, 0.85), p(1.1, 0.95, 1.0), 0.0, 0.0, GLASS, 40, 40, 0, PLAIN);
-    m.cube(p(0.0, 2.14, 0.85), p(1.25, 0.1, 1.2), 0.0, 0.0, 0xd8d4c8, 130, 30, 0, PLAIN);
-    m.cyl(0.3, 1.9, 1.2, 1.95, 0.05, 0.05, 6, 0x2c2a28, 160, 100, STEEL);
-    axles(&mut m, 0.66, 0.34, &[2.3]);
-    for s in [-1.0f32, 1.0] {
-        let mut w = Mesh::default();
-        w.cyl(0.0, 0.0, -0.17, 0.17, 0.7, 0.7, 14, 0x222222, 235, 0, PLAIN);
-        w.cyl(0.0, 0.0, -0.2, 0.2, 0.34, 0.34, 10, 0xc0a24a, 170, 30, PLAIN);
-        m.put(w, glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), p(s * 0.78, 0.7, 0.65));
-        m.cube(p(s * 0.72, 1.42, 0.65), p(0.4, 0.06, 1.0), 0.0, 0.0, 0xd8d4c8, 130, 30, 0, PLAIN);
-    }
-    m.cube(p(0.0, 0.62, -0.15), p(0.1, 0.1, 0.9), 0.0, 0.0, TRIM, 160, 90, 0, STEEL);
-    m.cube(p(0.0, 0.85, -1.7), p(1.8, 0.14, 2.5), 0.0, 0.0, 0x7d6a4e, 230, 0, 0, WOOD);
-    for (x, y, z) in [(-0.45f32, 1.25f32, -1.1f32), (0.45, 1.25, -1.1), (-0.45, 1.25, -2.2), (0.45, 1.25, -2.2), (0.0, 1.92, -1.65)] {
-        m.cube(p(x, y, z), p(0.86, 0.68, 1.04), 0.0, 0.0, if x > 0.0 { 0xc8ab70 } else { 0xb99a60 }, 245, 0, 0, PLAIN);
-    }
-    axles(&mut m, 0.84, 0.34, &[-1.9]);
-    m
-}
-
 pub fn add_models(out: &mut Models) {
-    crate::props::car(0xd8d6cc, true).into_model(out, "env:pickup_plain");
-    van().into_model(out, "env:van");
-    lorry().into_model(out, "env:lorry");
-    bus().into_model(out, "env:bus");
-    tractor().into_model(out, "env:tractor");
     cablecar(true).into_model(out, "env:cablecar");
     cablecar(false).into_model(out, "env:cablecar_dark");
     ferry(true).into_model(out, "env:ferry");

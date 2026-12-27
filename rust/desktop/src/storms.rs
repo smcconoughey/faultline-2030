@@ -3,6 +3,7 @@
 use crate::looks::{lin, Look, Weather};
 use crate::{Match, MsgKind};
 use faultline_core::theater::Sky;
+use faultline_core::Game;
 
 fn mix(a: f32, b: f32, k: f32) -> f32 {
     a + (b - a) * k
@@ -13,10 +14,12 @@ fn blend(a: u32, b: u32, k: f32) -> u32 {
     c(16) << 16 | c(8) << 8 | c(0)
 }
 
-/// The front overhead: what it is and how strong, 0 to 1.
+/// The front overhead: what it is and how strong, 0 to 1. The flight over the
+/// map sees through most of it.
 pub fn now(m: &Match) -> Option<(Sky, f32)> {
     let g = m.game();
-    g.theater.sky(g.tick).map(|(s, k)| (s, k as f32 / 100.0))
+    let thin = m.intro.as_ref().map_or(1.0, |i| 1.0 - 0.7 * i.clear());
+    g.theater.sky(g.tick).map(|(s, k)| (s, k as f32 / 100.0 * thin))
 }
 
 /// `look` under a front of strength `k`.
@@ -74,10 +77,33 @@ pub fn lamps(sky: Sky, k: f32) -> f32 {
 /// What it takes from whom, in a few words.
 pub fn means(sky: Sky) -> &'static str {
     match sky {
-        Sky::Sandstorm => "Eyes and drones lose half their reach. Radar sees through it.",
+        Sky::Sandstorm => "Eyes and drones lose almost half their reach. Radar sees through it.",
         Sky::Blizzard => "Eyes and drones lose reach. Thermal sights and radar hardly do.",
         Sky::Fog => "Eyes lose reach. Thermal sights and radar hardly do.",
         Sky::Rain => "Everything sees a little less, thermal sights most.",
+    }
+}
+
+/// Flares on their parachutes, and the pools of searchlights going round.
+pub fn lit(g: &Game, night: f32, y: impl Fn(f32, f32) -> f32, seen: &dyn Fn(i32, i32) -> bool, out: &mut Vec<([f32; 4], [f32; 4])>) {
+    let mut add = |p: [f32; 4], c: [f32; 3], k: f32| out.insert(0, (p, [c[0] * k, c[1] * k, c[2] * k, k]));
+    for l in g.craft.lights.iter().filter(|l| l.from <= g.tick) {
+        let (x, z) = (l.x as f32 / 1000.0, l.z as f32 / 1000.0);
+        let t: f32 = (g.tick - l.from) as f32 / (l.until - l.from).max(1) as f32;
+        let k = f32::min(t * 12.0, 1.0) * f32::min((1.0 - t) * 8.0, 1.0);
+        add([x, y(x, z) + 24.0 - 14.0 * t, z, 40.0], [1.0, 0.9, 0.7], (4.0 + 10.0 * night) * k);
+    }
+    if night < 0.2 {
+        return;
+    }
+    for (id, gaze) in &g.theater.gaze {
+        let Some(e) = g.entities.get(id).filter(|e| e.catalog_id.as_deref() == Some("korea_tower")) else { continue };
+        let a = (g.tick as f32 / 16.0 + *id as f32 * 5.0) * std::f32::consts::PI / 16.0;
+        let far = gaze.reach as f32 / 1000.0 * 0.5;
+        let (x, z) = (e.x as f32 / 1000.0 + a.cos() * far, e.z as f32 / 1000.0 + a.sin() * far);
+        if seen(e.x, e.z) {
+            add([x, y(x, z) + 5.0, z, 15.0], [0.9, 0.95, 1.0], 5.0 * night);
+        }
     }
 }
 
@@ -88,6 +114,8 @@ pub fn tell(m: &mut Match, was: u64) {
     if !t.on {
         return;
     }
+    let span = 15 * u64::from(faultline_core::TICKS_PER_SECOND);
+    let cut = g.craft.cut.iter().any(|c| c.0 == m.me && was + span < c.1 && c.1 <= tick + span);
     let due = t.fronts.iter().find(|f| {
         let at = f.from.saturating_sub(faultline_core::theater::NOTICE).max(1);
         was < at && at <= tick
@@ -96,7 +124,11 @@ pub fn tell(m: &mut Match, was: u64) {
     let (a, b) = (t.dark(was), t.dark(tick));
     let (due, falls, breaks) = (due.map(|f| f.sky), a < 50 && b >= 50, a >= 50 && b < 50);
     if let Some(s) = due {
-        m.msg(&format!("{} coming in. {}", s.name(), means(s)), MsgKind::Warn, None);
+        let secs = faultline_core::theater::NOTICE / u64::from(faultline_core::TICKS_PER_SECOND);
+        m.msg(&format!("{} in {secs} s. {}", s.name(), means(s)), MsgKind::Warn, None);
+    }
+    if cut {
+        m.msg("Data net cut: your radars and thermal sights are dark for 15 s.", MsgKind::Warn, None);
     }
     if let Some(s) = over {
         m.msg(&format!("{} has passed.", s.name()), MsgKind::Info, None);

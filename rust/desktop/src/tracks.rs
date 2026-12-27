@@ -113,12 +113,8 @@ impl Gear {
         if model.parts.iter().any(|p| p.name.starts_with("leg")) {
             return None;
         }
-        let corners = || {
-            model.parts.iter().flat_map(|p| {
-                let part = &models.indices[p.first as usize..(p.first + p.count) as usize];
-                part.chunks_exact(3).map(move |t| [t[0], t[1], t[2]].map(|i| Vec3::from(models.vertices[(p.base + i as i32) as usize].pos) + p.pivot))
-            })
-        };
+        let all: Vec<[Vec3; 3]> = model.parts.iter().enumerate().flat_map(|(k, p)| models.tris(model, k).into_iter().map(move |t| t.map(|v| v.pos + p.pivot))).collect();
+        let corners = || all.iter().copied();
         let low = corners().flatten().map(|v| v.y).fold(f32::MAX, f32::min);
         let mut on = vec![[false; 160]; 90];
         for t in corners().filter(|t| t.iter().all(|v| v.y < low + 0.14) && t.iter().map(|v| v.x).sum::<f32>() >= 0.0) {

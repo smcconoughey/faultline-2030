@@ -55,7 +55,7 @@ fn posed(v: VIn) -> Bent {
   let at2 = vec2(m.x, m.y - 100.0) * JOINT;
   let at3 = vec2(m.z, m.w - 100.0) * JOINT;
   let chain = v.kind.y;
-  let w = clamp(vec4(f32(v.kind.z) / 50.0) - vec4(0.0, 1.0, 2.0, 3.0), vec4(0.0), vec4(1.0));
+  let w = clamp(vec4(f32(v.kind.z) / 31.0) - vec4(0.0, 1.0, 2.0, 3.0), vec4(0.0), vec4(1.0));
   let back = turned2(v.team.yz);
   if (chain >= 1u && chain <= 4u) {
     // A leg: four joints one below the other, and how far it is put out.
@@ -224,7 +224,7 @@ fn hide(i: MV) -> ModelOut {
   if (i.kind == HAIR || wool || i.kind == FEATHER) {
     let deep = select(0.22, 0.5, wool);
     albedo *= 1.0 + deep * (grain - 0.5) * mix(0.35, 1.0, near);
-    if (near > 0.01) {
+    if (near > 0.01 && !LITE) {
       let f = select(vec3(22.0, 9.0, 8.0), vec3(13.0), wool);
       let c = p * f;
       let h = vn3(c);

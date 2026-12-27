@@ -725,11 +725,12 @@ impl Skin<'_> {
                 let b = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
                 ModelVertex {
                     pos: c.p.to_array(),
-                    nrm: [q(n.x), q(n.y), q(n.z), 0],
+                    // Below zero: these are joints (`Packed`).
+                    nrm: [q(n.x), q(n.y), q(n.z), -1],
                     col: c.col.map(b),
                     mat: [j[2][0], j[2][1], j[3][0], j[3][1]],
                     uv: [u16::from_le_bytes(j[0]), u16::from_le_bytes(j[1])],
-                    kind: [c.kind, c.chain, (c.t * 50.0).round().clamp(0.0, 250.0) as u8, c.only],
+                    kind: [c.kind, c.chain, (c.t * 31.0).round().clamp(0.0, 127.0) as u8, c.only],
                 }
             })
             .collect()

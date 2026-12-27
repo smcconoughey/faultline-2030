@@ -332,6 +332,9 @@ pub struct BotMemory {
     pub claims: BTreeMap<u32, super::holdings::Claim>,
     #[serde(default)]
     pub men_short: bool,
+    /// Dozers off to set up a mine, and at which crash site.
+    #[serde(default)]
+    pub digs: BTreeMap<EntityId, u32>,
     /// Places a night raid could go to, as they were when last in sight.
     #[serde(default)]
     pub looks: Vec<super::sorties::Look>,
@@ -1159,7 +1162,11 @@ impl Game {
                     .is_some_and(|u| json_truthy(&u["fly"]) && u["w"].is_object())
         });
         let uses_power = json_truthy(&f["usesPower"]);
-        if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
+        // A dozer for a crash site leaves the base building to the others.
+        let settled = has("depot") > 0 && has("barracks") + has("factory") > 0;
+        let gone = if settled { self.bot_mines(owner, level, a, &army, &idle, base, gather, t) } else { None };
+        let idle: Vec<&Seen> = idle.into_iter().filter(|b| Some(b.id) != gone).collect();
+        if !idle.is_empty() && sites.iter().filter(|s| s.role != "starmine").count() < if d.prod > 1.0 { 2 } else { 1 } {
             let p = &self.players[owner];
             let spare = p.power - p.power_use;
             a.no_room.retain(|_, until| *until > t);
@@ -1247,6 +1254,11 @@ impl Game {
             let guns = if sharp { (1 + (t / if level > 2 { 150.0 } else { 190.0 }) as usize + usize::from(t - a.danger_at < 90.0) + if credits > FLUSH { 3 } else { 0 }).min(11) } else { 0 };
             if want.is_none() && has("factory") > 0 && has("turret") < guns && fits("turret") && t > 150.0 && !sites.iter().any(|s| s.role == "turret") {
                 want = Some("turret".into());
+            }
+            // A gun at its mine: that is where somebody comes first.
+            if want.is_none() && smart && credits > 1_400 && has("turret") < 16 && fits("turret") && !sites.iter().any(|s| s.role == "turret") {
+                post = self.bare_mine(owner, credits);
+                want = post.map(|_| "turret".into());
             }
             // Whoever has nothing on wheels against aircraft digs it in.
             if want.is_none() && enemy_air && !robots && can_build_role(f, "aa") && has("factory") > 0 && has("aa") < 3.min(1 + (t / 240.0) as usize) && fits("aa") && !sites.iter().any(|s| s.role == "aa") && !self.bot_flak(owner) {
@@ -1565,7 +1577,8 @@ impl Game {
             } else {
                 170.0
             };
-            let builders_wanted = if d.prod > 0.7 && t > second_at { 2 } else { 1 };
+            let mines = self.material() == Some(materials::Material::Metal) && d.prod > 0.7;
+            let builders_wanted = if d.prod > 0.7 && t > second_at { 2 } else { 1 } + usize::from(mines && t > second_at + 60.0);
             if builders.len() + queued(builder_id) < builders_wanted && !self.left_alone(owner, builder_id) {
                 let _ = self.command(
                     owner,
@@ -1713,9 +1726,16 @@ impl Game {
                 let better = general_edge(&general, def);
                 Some(weight * (better * better).clamp(1.0, 2.2))
             };
+            // With a few machines of star metal or chips out, enough for the next upgrade is put by.
+            let put_by = {
+                let made = self.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Unit && abilities::unit_def(e).is_some_and(|d| d["mat"].is_string())).count();
+                let ups = crate::data::GameCatalog::embedded().raw()["upgrades"][self.players[owner].faction.key()].as_array();
+                let open = |u: &&Value| super::materials::ore(u) > 0 && !self.players[owner].upgrades.contains(u["id"].as_str().unwrap_or("")) && self.upgrade_open(owner, u);
+                if made < 4 || self.material().is_none() { 0 } else { ups.into_iter().flatten().filter(open).map(super::materials::ore).min().unwrap_or(0) }
+            };
             // Whether it wants another of these from that building at all.
             let open = |g: &Game, b: &Seen, def: &Value| {
-                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) || g.players[owner].stock < super::materials::ore(def) {
+                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) || def["mat"].is_string() && g.players[owner].stock < super::materials::ore(def) + put_by {
                     return false;
                 }
                 let n = count(def["id"].as_str().unwrap_or(""));
@@ -2160,8 +2180,10 @@ impl Game {
         // Well ahead late in the match: go and end it.
         let ahead = press || sharp && t > 840.0 && a.rivals.get(&foe).is_some_and(|r| worth > (r.army + r.guns) * 1.5);
         let waited = if ahead { waited + gap * 0.5 } else { waited };
-        // Those who go unseen in the dark come by night and in thick weather.
-        let lurks = smart && self.theater.on && matches!(self.players[owner].faction, Faction::Ashfall | Faction::Korea);
+        // Those who go unseen in the dark, or see through it better than the
+        // other side does, come by night and in thick weather.
+        let night = if smart && self.theater.live() { self.night_edge(owner, foe) } else { 0 };
+        let lurks = smart && self.theater.live() && matches!(self.players[owner].faction, Faction::Ashfall | Faction::Korea) || drilled && night >= 20;
         let waited = if lurks && self.theater.cover(self.tick) { waited + gap * 0.4 } else { waited };
         let edge = drilled && (phase < Phase::Real || call.is_some() || a.call.is_some());
         let mut strike: Vec<&Seen> = defenders.iter().copied().filter(|e| e.hp * 10 > e.max_hp * 6 || e.cost() < 400.0).collect();
@@ -2295,6 +2317,8 @@ impl Game {
         };
         // One wave follows another, not three at a time.
         let mut go = go && a.follow.is_empty() && (ahead || !lurks || !self.theater.cover_soon(self.tick));
+        // Whoever sees worse in it sits out the end of a front or of the night.
+        go &= ahead || !drilled || night > -20 || !self.theater.clears_soon(self.tick);
         // What has gone for a person already counts, whoever sent it.
         if let Some(most) = self.visit_most(foe, level, t).filter(|_| go && call.is_none()) {
             let mine: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
@@ -2328,6 +2352,13 @@ impl Game {
         if go && a.muster > 0.0 {
             a.goal = aim;
             self.players[foe].called_at = self.tick;
+        }
+        // Nobody walks into the dark blind: the best sight or radar there is goes along.
+        if go && smart && self.theater.live() && self.theater.cover(self.tick) {
+            let eyes = |e: &Seen| e.def["id"].as_str().map_or(0, |id| super::theater::thermal(id).max(super::theater::radar(id).0));
+            if !strike.iter().any(|e| eyes(e) > 0) {
+                strike.extend(defenders.iter().copied().filter(|e| eyes(e) > 0 && !e.flag("fly")).max_by_key(|e| (eyes(e), e.id)));
+            }
         }
         // Who is still closing up takes them in.
         let joined = go && late && !attackers.is_empty() && a.stage.is_none();
@@ -2817,19 +2848,38 @@ impl Game {
             .copied()
             .filter(|e| stance(a, e.id) == Some(Stance::Attack) && !e.flag("fly"))
             .collect();
-        let group: Vec<&Seen> = if lead.len() >= 3 {
+        let out = lead.len() >= 3;
+        let group: Vec<&Seen> = if out {
             lead
         } else {
             army.iter().copied().filter(|e| !e.flag("fly")).collect()
         };
+        // What its nation makes of the night.
+        if level > 0 {
+            let n = group.len().max(1) as f64;
+            let mid = (milli(group.iter().map(|e| e.x).sum::<f64>() / n), milli(group.iter().map(|e| e.z).sum::<f64>() / n));
+            self.bot_craft(owner, a.target.filter(|_| out).map(|(x, z)| (mid, (milli(x), milli(z)))));
+        }
         if !inv.support.is_empty() && !group.is_empty() {
             let n = group.len() as f64;
             let cx = group.iter().map(|e| e.x).sum::<f64>() / n;
             let cz = group.iter().map(|e| e.z).sum::<f64>() / n;
+            // Whoever blinds radar goes in front, under cover of the dark or the weather.
+            let front = a.target.filter(|_| out && level > 0 && self.theater.live() && self.theater.cover(self.tick)).map(|(tx, tz)| {
+                let d = dist(cx, cz, tx, tz).max(1.0);
+                (cx + (tx - cx) / d * 5.0, cz + (tz - cz) / d * 5.0)
+            });
+            let jams = |e: &Seen| e.def["id"].as_str().is_some_and(|id| super::theater::jams(id) > 0);
+            if let Some((x, z)) = front {
+                let ids: Vec<EntityId> = inv.support.iter().filter(|e| jams(e) && !e.towing && dist(e.x, e.z, x, z) > 6.0).map(|e| e.id).collect();
+                if !ids.is_empty() {
+                    let _ = self.command(owner, Command::Move { ids, x: milli(x), z: milli(z) });
+                }
+            }
             let ids: Vec<EntityId> = inv
                 .support
                 .iter()
-                .filter(|e| !e.towing && dist(e.x, e.z, cx, cz) > 9.0)
+                .filter(|e| !e.towing && dist(e.x, e.z, cx, cz) > 9.0 && !(front.is_some() && jams(e)))
                 .map(|e| e.id)
                 .collect();
             if !ids.is_empty() {
@@ -3586,7 +3636,9 @@ impl Game {
                         a.unit_upgrade_at = t + if self.players[owner].credits > FLUSH { 25.0 } else { 75.0 };
                     }
                 } else if !options.is_empty() {
-                    let i = (self.bot_random() * options.len() as f64) as usize;
+                    // What the map's own material buys goes first, the nation's own last on that list.
+                    let own = options.iter().rposition(|o| catalog.upgrade(&o.0).is_some_and(|u| super::materials::ore(u) > 0));
+                    let i = own.unwrap_or((self.bot_random() * options.len() as f64) as usize);
                     let (id, building) = options[i.min(options.len() - 1)].clone();
                     let _ = self.command(
                         owner,
