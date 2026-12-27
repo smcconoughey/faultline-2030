@@ -1726,9 +1726,16 @@ impl Game {
                 let better = general_edge(&general, def);
                 Some(weight * (better * better).clamp(1.0, 2.2))
             };
+            // With a few machines of star metal or chips out, enough for the next upgrade is put by.
+            let put_by = {
+                let made = self.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Unit && abilities::unit_def(e).is_some_and(|d| d["mat"].is_string())).count();
+                let ups = crate::data::GameCatalog::embedded().raw()["upgrades"][self.players[owner].faction.key()].as_array();
+                let open = |u: &&Value| super::materials::ore(u) > 0 && !self.players[owner].upgrades.contains(u["id"].as_str().unwrap_or("")) && self.upgrade_open(owner, u);
+                if made < 4 || self.material().is_none() { 0 } else { ups.into_iter().flatten().filter(open).map(super::materials::ore).min().unwrap_or(0) }
+            };
             // Whether it wants another of these from that building at all.
             let open = |g: &Game, b: &Seen, def: &Value| {
-                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) || g.players[owner].stock < super::materials::ore(def) {
+                if !g.may_field(owner, def) || !g.requirements_met(owner, def.get("req")) || sharp && !stands(g, b.id, def) || def["mat"].is_string() && g.players[owner].stock < super::materials::ore(def) + put_by {
                     return false;
                 }
                 let n = count(def["id"].as_str().unwrap_or(""));

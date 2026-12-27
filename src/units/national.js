@@ -8,7 +8,7 @@ import { blk, bx, rod, grow, raise, trk, S2, PD, PDD, IRON } from './east_kit.js
 import { quad } from './near2030_east.js';
 import { taian } from './east_cn.js';
 
-const K = .79, KL = .7, STAR = [0x66737f, 0, 0, .8, 0, .36], STAR2 = [0x4b555f, 0, 0, .75, 0, .5], COPPER = [0xa9784e, 0, 0, .75, 0, .36], OLIVE = [0x4c5236, 0, 0, .1, 0, .7];
+const K = .79, KL = .7, STAR = [0x6b645b, 0, 0, .25, 0, .62], STAR2 = [0x55483d, 0, 0, .2, 0, .75], COPPER = [0xa9784e, 0, 0, .75, 0, .36], OLIVE = [0x4c5236, 0, 0, .1, 0, .7];
 /* on top of a finished model, still in real metres */
 const rework = (base, k, fn) => b => { base(b); const m = b.meta; grow(b, 1 / k); if (m.recoil) m.recoil /= k; fn(b, m); grow(b, k); if (m.recoil) m.recoil *= k; };
 /* a rough slab, its corners cut unevenly, with four bolts */

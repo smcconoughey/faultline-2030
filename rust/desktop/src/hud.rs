@@ -1015,6 +1015,14 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let metal = k == faultline_core::sim::Material::Metal;
         let site = if metal { "mines" } else { "chip plants" };
         let how = if n > 0 { format!("Your side has {n}, they bring everyone on it {a} a minute.") } else if metal { "Build a mine beside a crash site with a dozer to get some.".into() } else { "Capture a chip plant to get some.".into() };
+        // What this nation makes of it.
+        let made: Vec<&str> = {
+            let g = m.game();
+            let of = |d: &&serde_json::Value| d["mat"] == k.key();
+            let units = cat::cat().raw()["units"].as_object().into_iter().flat_map(|o| o.values()).filter(of).filter(|d| d["f"] == pl.faction.key());
+            let ups = cat::cat().raw()["upgrades"][pl.faction.key()].as_array().into_iter().flatten().filter(of).filter(|u| g.upgrade_open(m.me, u));
+            units.chain(ups).filter_map(|d| d["name"].as_str()).collect()
+        };
         all.push(Gauge {
             id: "material",
             keep: 9,
@@ -1024,7 +1032,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             tip: Tip {
                 title: k.name().into(),
                 cls: format!("{} in store, {STORE} at most", pl.stock),
-                desc: format!("{how} Your factory turns it into machines and upgrades that no other map has. Your headquarters and the {site} sell it for ${PRICE} each."),
+                desc: format!("{how} Your factory makes these of it: {}. Your headquarters and the {site} sell it for ${PRICE} each.", made.join(", ")),
                 ..Default::default()
             },
         });
