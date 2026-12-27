@@ -41,6 +41,10 @@ pub struct WorldCache {
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
     fow: Vec<f32>,
+    /// The sight `fow` fades to, whose it is, and whether it is there.
+    fow_of: Option<(u8, faultline_core::sim::TeamVision)>,
+    fow_aim: Vec<f32>,
+    fow_still: bool,
     fow_out: Arc<Vec<u8>>,
     fow_ver: u64,
     /// Wear and soot on the ground, and the tracks vehicles press into it.
@@ -4994,33 +4998,42 @@ fn fow_grid(g: &Game, w: &mut WorldCache, team: u8, fogged: bool, dt: f32) -> (u
     let first = w.fow.len() != n * n;
     if first {
         w.fow = vec![0.0; n * n];
+        w.fow_of = None;
     }
-    let mut a = vec![0f32; n * n];
-    for z in 0..n {
-        for x in 0..n {
-            let (now, seen) = g.vision.cell_state(team, x, z);
-            a[z * n + x] = if now { 255.0 } else if seen { 105.0 } else { 0.0 };
+    // Where it fades to changes only when the rules look round again.
+    let seen = g.vision.teams.get(&team);
+    if w.fow_of.as_ref().map(|o| (o.0, &o.1)) != seen.map(|s| (team, s)) || seen.is_none() {
+        w.fow_of = seen.map(|s| (team, s.clone()));
+        w.fow_still = false;
+        let bit = |of: &[u64], i: usize| of.get(i / 64).is_some_and(|w| w >> (i % 64) & 1 == 1);
+        let a: Vec<f32> = match seen {
+            Some(s) => (0..n * n).map(|i| if bit(&s.now, i) { 255.0 } else if bit(&s.seen, i) { 105.0 } else { 0.0 }).collect(),
+            None => vec![0.0; n * n],
+        };
+        let mut b = vec![0f32; n * n];
+        for z in 0..n {
+            for x in 0..n {
+                let i = z * n + x;
+                b[i] = (a[i - (x > 0) as usize] + a[i] * 2.0 + a[i + (x < n - 1) as usize]) * 0.25;
+            }
         }
-    }
-    let mut b = vec![0f32; n * n];
-    for z in 0..n {
-        for x in 0..n {
-            let i = z * n + x;
-            b[i] = (a[i - (x > 0) as usize] + a[i] * 2.0 + a[i + (x < n - 1) as usize]) * 0.25;
-        }
+        w.fow_aim = (0..n * n).map(|i| (b[if i >= n { i - n } else { i }] + b[i] * 2.0 + b[if i + n < n * n { i + n } else { i }]) * 0.25).collect();
     }
     let k = if first { 1.0 } else { (dt * 6.0).min(1.0) };
     let mut changed = false;
-    for z in 0..n {
-        for x in 0..n {
-            let i = z * n + x;
-            let t = (b[if z > 0 { i - n } else { i }] + b[i] * 2.0 + b[if z < n - 1 { i + n } else { i }]) * 0.25;
-            let c = w.fow[i];
-            let v = c + (t - c) * k;
-            if (v - c).abs() > 0.2 {
-                changed = true;
-            }
-            w.fow[i] = v;
+    if !w.fow_still {
+        let mut off = 0f32;
+        for (c, t) in w.fow.iter_mut().zip(&w.fow_aim) {
+            let step = (t - *c) * k;
+            changed |= step.abs() > 0.2;
+            off = off.max((t - *c).abs());
+            *c += step;
+        }
+        // As good as there.
+        if off < 1.5 {
+            w.fow_still = true;
+            w.fow.clone_from(&w.fow_aim);
+            changed = true;
         }
     }
     if std::env::var("FL_DEBUG_FOW").is_ok() {

@@ -12,6 +12,7 @@ use faultline_core::{
 };
 use std::time::{Duration, Instant};
 
+mod ahead;
 mod art;
 mod audio;
 mod books;
@@ -338,6 +339,9 @@ pub struct Match {
     pub paused: bool,
     pub speed: f32,
     pub acc: f32,
+    /// Seconds a tick was not ready in time, made up for little by little.
+    behind: f32,
+    ahead: ahead::Ahead,
     pub last: Instant,
     /// In the middle of `step`: an error now leaves the match half moved.
     pub stepping: bool,
@@ -474,7 +478,10 @@ impl Match {
         }
         let me = self.me;
         match &mut self.src {
-            Source::Local(g) => g.players[me].inputs += 1,
+            Source::Local(g) => {
+                g.players[me].inputs += 1;
+                self.ahead.clicked();
+            }
             Source::Client(c) => c.clicked(),
             Source::Host(h) => h.clicked(),
             Source::Replay(_) => {}
@@ -524,6 +531,7 @@ impl Match {
             Source::Local(g) => {
                 let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
                 rec.order(g.tick, me, &c);
+                self.ahead.touch();
                 g.command(me, c)
             }
             Source::Host(h) => h.lock().submit_local(c).map(|_| ()),
@@ -828,8 +836,10 @@ impl Match {
             self.acc = 0.0;
             return;
         }
-        self.acc += dt * self.speed;
         let tick = 1.0 / faultline_core::TICKS_PER_SECOND as f32;
+        let more = self.behind.min(dt * 0.08);
+        self.behind -= more;
+        self.acc += dt * self.speed + more;
         let mut n = 0;
         let sim_start = Instant::now();
         // An online match runs on a clock of its own (see hosting.rs).
@@ -843,19 +853,23 @@ impl Match {
             n = at.saturating_sub(before) as u32;
             hosted = busy;
         }
+        let ai: ahead::Bots = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
         while self.acc >= tick && n < 8 {
             self.acc -= tick;
             n += 1;
             match &mut self.src {
                 Source::Local(g) => {
-                    let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
                     if !self.quiet && self.camp.is_none() {
                         self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false)).ai(g.tick, &ai);
                     }
-                    for &(i, _, level) in &ai {
-                        g.ai_step(i, level).ok();
-                    }
-                    g.step();
+                    let Some(busy) = self.ahead.step(g, &ai, self.me, n > 1 || self.acc > tick) else {
+                        // Draw on; it is shown as soon as it is there.
+                        self.behind = (self.behind + self.acc + tick * 0.001).min(tick * 2.0);
+                        self.acc = tick * 0.999;
+                        n -= 1;
+                        break;
+                    };
+                    hosted += busy;
                     if let Some(rec) = &mut self.rec {
                         rec.stepped(g);
                     }
@@ -874,6 +888,9 @@ impl Match {
         }
         if n > 0 && self.camp.is_some() {
             campaign::sync(self);
+        }
+        if let Source::Local(g) = &self.src {
+            self.ahead.start(g, &ai);
         }
         let units = self.src.game().entities.len();
         meter::since(meter::Stage::Sim, sim_start);
@@ -944,6 +961,7 @@ impl Match {
     }
     /// Run `ticks` simulation steps at once (developer hook).
     pub fn fast_forward(&mut self, ticks: u32) {
+        self.ahead.touch();
         for _ in 0..ticks {
             if let Source::Local(g) = &mut self.src {
                 let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
@@ -2183,6 +2201,8 @@ impl Match {
             paused: false,
             speed: 1.0,
             acc: 0.0,
+            behind: 0.0,
+            ahead: Default::default(),
             last: Instant::now(),
             stepping: false,
             overlay: Overlay::None,
