@@ -185,6 +185,7 @@ impl Hands {
         if self.known == (plan.log.len(), c.built.len()) {
             return;
         }
+        let first = self.known == (0, 0);
         self.known = (plan.log.len(), c.built.len());
         self.yards = plan
             .staffed()
@@ -209,7 +210,12 @@ impl Hands {
             let key = (at.x * 7.0 + 4096.0) as u32 * 53 + (at.y * 7.0 + 4096.0) as u32;
             for k in 0..1 + u32::from(hash(key, 1) < 0.6) + u32::from(s.hx > 6.0) {
                 let p = s.beside(0.0, 1.2);
-                self.hands.push(Hand { home: *at, p, to: p, yaw: s.yaw, speed: 0.0, rest: 1.0 + 7.0 * hash(key, k + 5), fear: 0.0, inside: true, door: s.beside(0.0, 0.7), act: Act::Idle, hold: Hold::None, face: None, nation: nation(s.owner), still: 0.0, n: key.wrapping_mul(3) + k, gait: Gait::default() });
+                // A base that stood before anybody looked is at work already.
+                let there = self.yards.iter().find(|y| first && y.owner == s.owner).and_then(|y| (0..5).map(|j| s.beside(hash(key, k * 7 + j + 30), 0.62)).find(|q| y.clear(c, *q, *q)));
+                let (act, hold) = if hash(key, k + 60) < 0.6 { (Act::Mend, Hold::None) } else { (Act::Tally, Hold::Board) };
+                let (act, hold) = there.map_or((Act::Idle, Hold::None), |_| (act, hold));
+                let p = there.unwrap_or(p);
+                self.hands.push(Hand { home: *at, p, to: p, yaw: s.yaw, speed: 0.0, rest: 1.0 + 7.0 * hash(key, k + 5), fear: 0.0, inside: there.is_none(), door: s.beside(0.0, 0.7), act, hold, face: None, nation: nation(s.owner), still: 0.0, n: key.wrapping_mul(3) + k, gait: Gait::default() });
             }
         }
         // One cart to every four buildings with streets between them.

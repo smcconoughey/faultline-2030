@@ -259,8 +259,21 @@ pub fn lamps(sky: Sky, k: f32) -> f32 {
     k * if sky == Sky::Rain { 0.5 } else { 1.0 }
 }
 
-/// What it takes from whom, in a few words.
-pub fn means(sky: Sky) -> &'static str {
+/// What it does here, in a few words: to the ground, and to whose sight.
+pub fn means(g: &Game, sky: Sky) -> String {
+    let id = g.map.as_ref().map_or("", |m| m.id.as_str());
+    let floods = || g.terrain.as_ref().is_some_and(|t| t.lay.hollows.iter().any(|h| !h.ford));
+    match crate::cat::map(id).and_then(|d| d["flood"].as_str()) {
+        Some(what) if sky == Sky::Rain && floods() => {
+            let (first, rest) = what.split_at(1);
+            format!("{}{rest}; tracks and swimmers still pass. {}", first.to_uppercase(), sight(sky))
+        }
+        _ if sky == Sky::Blizzard => format!("Drifts slow wheels. {}", sight(sky)),
+        _ => sight(sky).into(),
+    }
+}
+
+fn sight(sky: Sky) -> &'static str {
     match sky {
         Sky::Sandstorm => "Eyes and drones lose almost half their reach. Radar sees through it.",
         Sky::Blizzard => "Eyes and drones lose reach. Thermal sights and radar hardly do.",
@@ -310,7 +323,8 @@ pub fn tell(m: &mut Match, was: u64) {
     let (due, falls, breaks) = (due.map(|f| f.sky), a < 50 && b >= 50, a >= 50 && b < 50);
     if let Some(s) = due {
         let secs = faultline_core::theater::NOTICE / u64::from(faultline_core::TICKS_PER_SECOND);
-        m.msg(&format!("{} in {secs} s. {}", s.name(), means(s)), MsgKind::Warn, None);
+        let what = means(m.game(), s);
+        m.msg(&format!("{} in {secs} s. {what}", s.name()), MsgKind::Warn, None);
     }
     if cut {
         m.msg("Data net cut: your radars and thermal sights are dark for 15 s.", MsgKind::Warn, None);

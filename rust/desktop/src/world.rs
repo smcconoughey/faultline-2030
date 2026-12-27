@@ -1373,7 +1373,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.herds.begin(&m.map_id, w);
         m.world.hands.begin(&m.map_id);
         m.world.crew.begin(&m.map_id);
-        m.world.folk.begin(&m.map_id);
+        m.world.folk.begin(&m.map_id, w);
         let (houses, craft) = std::mem::take(&mut m.world.houses);
         if !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
@@ -1388,7 +1388,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let dug: Vec<glam::Vec2> = m.world.digs.list.iter().filter(|d| d.what == crate::digs::What::Trench).flat_map(|d| d.at.iter().map(|p| glam::Vec2::from(*p))).collect();
             let mut shots = m.world.shots.clone();
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
-            let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
+            let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), view: (glam::Vec2::new(m.cam.x, m.cam.z), m.cam.dist * 1.25 + 14.0), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
             m.world.herds.graze(&view, &shown);
             let nation = |owner: usize| g.players.get(owner).and_then(|p| flag_no(p.faction.key())).unwrap_or(0);
@@ -1411,7 +1411,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let mut people = Vec::new();
             let eye = (glam::Vec2::new(m.cam.x, m.cam.z), if near { m.cam.dist * 1.1 + 20.0 } else { 0.0 });
             if near {
-                m.world.folk.work(&view, eye);
+                let down: Vec<usize> = g.civ.iter().filter(|c| c.ruined).map(|c| c.site as usize).collect();
+                m.world.folk.work(&view, eye, &down);
             }
             m.world.folk.pieces(&view, &mut m.world.fx, &mut scene, eye, &mut alive);
             if near {
@@ -1839,8 +1840,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // What it is at, for its own people and to look at.
         let mut open = 0.0;
         if let (true, true, Some(d)) = (building, e.construction.is_none(), def) {
-            use crate::crew::{Craft, House, Role};
+            use crate::crew::{House, Role};
             let role = match cat::s(d, "role") {
+                "hq" => Role::Hq,
                 "barracks" => Role::Barracks,
                 "factory" => Role::Factory,
                 "airfield" => Role::Airfield,
@@ -1858,7 +1860,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     aim: building_yaw(e) + turret, fired: time - v.recoil_at,
                     door: door.is_array().then(|| std::array::from_fn(|k| f(door, k))), hoist: staff.is_array().then(|| std::array::from_fn(|k| f(staff, k))),
                 };
-                if role != Role::Other && role != Role::Gun {
+                if matches!(role, Role::Barracks | Role::Factory | Role::Airfield) {
                     open = m.world.shops.tend(house.id, house.busy, if m.paused { 0.0 } else { dt });
                     crate::works::Works::glow(&house, &model.meta["works"]["vents"], &base, open, dark, time, &mut m.world.fx, &mut scene);
                 }
@@ -2538,7 +2540,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
             let ok = facing.is_some() && seen && paid && !g.hq_too_near(m.me, d, mx, mz);
             hint = if ok {
-                wild.map(|w| format!("Clears the ground first: +{} s", w.1.div_ceil(faultline_core::TICKS_PER_SECOND)))
+                let floods = g.floods(d, mx, mz, facing.unwrap_or(0)).then(|| "This ground floods in the rain.".to_owned());
+                floods.or(wild.map(|w| format!("Clears the ground first: +{} s", w.1.div_ceil(faultline_core::TICKS_PER_SECOND))))
             } else if let Some(b) = g.placement_blocker(m.me, d, mx, mz, m.world.place_rot) {
                 Some(block_text(g, team, b))
             } else if !seen {
@@ -2823,6 +2826,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 digs: m.world.digs.clone(),
                 basins: g.terrain.as_ref().filter(|_| moves).map(faultline_core::basins::Basins::of),
                 night: scene,
+                trod: m.world.herds.trod(),
                 look: light.unwrap_or_else(|| crate::looks::Look::biome("temperate")),
                 moves,
             },
@@ -4032,7 +4036,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     } else if (hover_id.is_some() || site_at.is_some()) && !over_hud {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    } else if !over_hud && m.world.ground.is_some_and(|(x, z)| under_water(m, milli(x), milli(z))) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
     }
+}
+
+/// Rain has closed that place to everyone selected.
+fn under_water(m: &Match, x: i32, z: i32) -> bool {
+    let g = m.game();
+    let ids = own_units(m);
+    g.under_water(x, z) && !ids.is_empty() && !ids.iter().any(|id| faultline_core::Game::wades(&g.entities[id]))
 }
 
 /// Middle drag pans (the ground follows the pointer, 4 px of slop);

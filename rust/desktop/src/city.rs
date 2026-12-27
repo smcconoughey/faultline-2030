@@ -70,6 +70,8 @@ pub struct Scene<'a> {
     pub built: &'a [Vec2],
     pub dug: &'a [Vec2],
     pub ground: &'a dyn Fn(f32, f32) -> f32,
+    /// Where the camera looks, and how far from there anything can be on the screen.
+    pub view: (Vec2, f32),
     /// Whether the viewer has eyes on a place.
     pub sees: &'a dyn Fn(f32, f32) -> bool,
 }
@@ -237,6 +239,9 @@ pub struct City {
     cars: Vec<Car>,
     tram: Option<Shuttle>,
     ferry: Option<Shuttle>,
+    /// How many cars belong here, and seconds until another may turn up.
+    most: usize,
+    due: f32,
     /// Shots up to here have been heard.
     heard: f32,
     /// Where big strikes have come down; the streets there stay dark.
@@ -267,7 +272,7 @@ fn even(pts: &[Vec2], step: f32) -> Vec<Vec2> {
 }
 
 /// Whether a building of the city stands within `by` metres of `p`.
-fn walled(w: &World, p: Vec2, by: f32) -> bool {
+pub fn walled(w: &World, p: Vec2, by: f32) -> bool {
     w.civ.iter().any(|b| {
         let d = p - Vec2::new(b.x, b.z);
         if d.x.abs().max(d.y.abs()) > (b.w + b.d) * 0.5 + by {
@@ -543,34 +548,63 @@ impl City {
             self.ferry = Some(Shuttle::new(&LANE, 0.0));
         }
         // Spread over the whole map, each in its lane somewhere along a street.
-        let salt = (w.civ.len() as u32) % 997;
         let len: f32 = self.net.streets.iter().map(|s| s.pts.len() as f32).sum();
-        let (most, gap) = if self.town { (CARS, 70.0) } else { (((len / 60.0) as usize).min(24), 26.0) };
-        let land = if self.town { "night" } else { w.info["biome"].as_str().unwrap_or("temperate") };
-        let lot = LOT.iter().find(|l| l.0 == land).unwrap_or(&LOT[1]).1;
+        self.most = if self.town { CARS } else { ((len / 45.0) as usize).min(26) };
+        let gap = if self.town { 70.0 } else { 24.0 };
         for i in 0..400u32 {
-            if self.cars.len() >= most || self.net.streets.is_empty() {
+            if self.cars.len() >= self.most {
                 break;
             }
-            let street = (hash(i, salt) * self.net.streets.len() as f32) as usize % self.net.streets.len();
-            let along = hash(i, salt + 1) < 0.5;
-            let way = even(&self.net.lane(street, along), STEP);
-            if !self.net.streets[street].open || way.len() < 24 {
-                continue;
-            }
-            let at = 3.0 + hash(i, salt + 2) * (way.len() as f32 * STEP - 8.0);
-            let mid = way[(at / STEP) as usize % way.len()];
-            // Tractors stay out of town, buses in it.
-            let houses = w.civ.iter().filter(|c| mid.distance(Vec2::new(c.x, c.z)) < 45.0).count();
-            let much = |k: &(&str, f32, f32)| if houses > 5 { k.1 } else { k.2 };
-            let mut left = hash(i, salt + 4) * lot.iter().map(much).sum::<f32>();
-            let name = lot.iter().find(|k| { left -= much(k); left < 0.0 }).map_or(lot[0].0, |k| k.0);
-            let make = MAKES.iter().find(|m| m.id.strip_prefix("car:") == Some(name)).unwrap_or(&MAKES[0]);
-            let car = Car { id: u64::from(i), paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), make, fear: 0.0, back: 0.0, way: way.into(), at, speed: SPEED * 0.8 * make.pace, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0, was: 0.0, pose: Drive::default(), yaw: 0.0 };
-            if self.cars.iter().all(|c| c.middle().distance(car.middle()) > gap) {
+            if let Some(car) = self.another(w, i).filter(|n| self.cars.iter().all(|c| c.middle().distance(n.middle()) > gap)) {
                 self.cars.push(car);
             }
         }
+    }
+
+    /// Car `i` somewhere on an open street, already on its way.
+    fn another(&self, w: &World, i: u32) -> Option<Car> {
+        let salt = (w.civ.len() as u32) % 997;
+        let land = if self.town { "night" } else { w.info["biome"].as_str().unwrap_or("temperate") };
+        let lot = LOT.iter().find(|l| l.0 == land).unwrap_or(&LOT[1]).1;
+        let street = (hash(i, salt) * self.net.streets.len() as f32) as usize % self.net.streets.len().max(1);
+        let along = hash(i, salt + 1) < 0.5;
+        if !self.net.streets.get(street)?.open {
+            return None;
+        }
+        let way = even(&self.net.lane(street, along), STEP);
+        if way.len() < 24 {
+            return None;
+        }
+        let at = 3.0 + hash(i, salt + 2) * (way.len() as f32 * STEP - 8.0);
+        let mid = way[(at / STEP) as usize % way.len()];
+        // Tractors stay out of town, buses in it.
+        let houses = w.civ.iter().filter(|c| mid.distance(Vec2::new(c.x, c.z)) < 45.0).count();
+        let much = |k: &(&str, f32, f32)| if houses > 5 { k.1 } else { k.2 };
+        let mut left = hash(i, salt + 4) * lot.iter().map(much).sum::<f32>();
+        let name = lot.iter().find(|k| { left -= much(k); left < 0.0 }).map_or(lot[0].0, |k| k.0);
+        let make = MAKES.iter().find(|m| m.id.strip_prefix("car:") == Some(name)).unwrap_or(&MAKES[0]);
+        Some(Car { id: u64::from(i), paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), make, fear: 0.0, back: 0.0, way: way.into(), at, speed: SPEED * 0.8 * make.pace, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0, was: 0.0, pose: Drive::default(), yaw: 0.0 })
+    }
+
+    /// Life goes on after a fight: out of everybody's sight what was run over is
+    /// towed off, and somebody else comes along the road.
+    fn refill(&mut self, c: &Scene, dt: f32) {
+        let hid = |p: Vec2| p.distance(c.view.0) > c.view.1;
+        self.due -= dt;
+        if self.due > 0.0 || self.net.streets.is_empty() {
+            return;
+        }
+        self.due = 2.5;
+        if let Some(k) = self.cars.iter().position(|a| a.left && a.speed <= 0.0 && (a.flat > 0.0 || a.off.length() > 0.3 || a.held > PATIENCE) && hid(a.middle())) {
+            self.cars.swap_remove(k);
+        }
+        if self.cars.iter().filter(|a| !a.left).count() >= self.most || self.cars.len() >= self.most + 10 {
+            return;
+        }
+        let quiet = |p: Vec2| c.shots.iter().all(|s| Vec2::new(s.0, s.1).distance(p) > FRIGHT) && c.army.iter().all(|a| a.0.distance(p) > 12.0 + a.1) && self.cars.iter().all(|a| a.middle().distance(p) > 20.0);
+        let salt = 1000 + (c.time * 7.0) as u32 * 8;
+        let new = (0..8).filter_map(|k| self.another(c.w, salt + k)).find(|n| hid(n.middle()) && quiet(n.middle()));
+        self.cars.extend(new);
     }
 
     /// Everybody drives on: in lane, one at a time over a crossing, and no
@@ -636,6 +670,9 @@ impl City {
             car.gone |= c.built.iter().any(|b| b.distance(mid) < 4.5) || !self.town && (c.ground)(mid.x, mid.y) < 0.1;
         }
         self.cars.retain(|c| !c.gone);
+        if !self.town {
+            self.refill(c, dt);
+        }
     }
 
     fn shuttles(&mut self, c: &Scene, dt: f32, bangs: &[Vec2]) {
@@ -780,7 +817,7 @@ impl City {
                 }
                 // Dipped, and well short of an army lorry's.
                 let nose = at + z * (half + 0.3);
-                night.glows.push(Glow { key: KEY | 1 << 8 | car.id, p: Vec3::new(nose.x, 0.8, nose.z), way: Vec3::new(dir.x, 0.0, dir.y), hue: LAMP, k: 1.1 * k, r: 10.0 });
+                night.glows.push(Glow { key: KEY | 1 << 32 | car.id, p: Vec3::new(nose.x, 0.8, nose.z), way: Vec3::new(dir.x, 0.0, dir.y), hue: LAMP, k: 1.1 * k, r: 10.0 });
             }
         }
         out

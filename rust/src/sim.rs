@@ -1570,6 +1570,9 @@ pub struct Game {
     /// Day, night, weather and sensors (see `theater.rs`).
     #[serde(default)]
     pub theater: theater::Theater,
+    /// Rain water and who is in its way (see `waters.rs`).
+    #[serde(default)]
+    pub waters: waters::Waters,
     /// What the nations make of it (see `craft.rs`).
     #[serde(default)]
     pub craft: craft::State,
@@ -1608,6 +1611,8 @@ pub enum GameEvent {
         #[serde(default)]
         damage: i32,
     },
+    /// Water stands in a building (see `waters.rs`).
+    Flooding { id: EntityId, owner: usize, at: (i32, i32) },
     /// A bridge fell (see `bridges.rs`).
     BridgeDown { bridge: u32, at: (i32, i32) },
     /// A bridge was rebuilt, by builders of `owner`'s.
@@ -2051,6 +2056,7 @@ impl Game {
             patrols: Vec::new(),
             edges: edges::Edges::default(),
             theater: theater::Theater::default(),
+            waters: waters::Waters::default(),
             craft: craft::State::default(),
             next_id: 1,
         })
@@ -3913,6 +3919,7 @@ impl Game {
             self.cut_ways();
             self.update_bridges();
             self.update_canal();
+            self.update_waters();
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
@@ -5752,6 +5759,9 @@ impl Game {
         if let Some(t) = &self.terrain {
             mix(&mut h, u64::from(t.revision));
             mix(&mut h, t.fallen.len() as u64);
+            if !t.lay.hollows.is_empty() {
+                digest::add(&mut h, &t.lay.hollows);
+            }
         }
         if !self.fleets.is_empty() {
             digest::add(&mut h, &self.fleets);
@@ -5767,6 +5777,9 @@ impl Game {
         }
         if self.theater.on {
             digest::add(&mut h, &self.theater);
+        }
+        if self.waters != waters::Waters::default() {
+            digest::add(&mut h, &self.waters);
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);
@@ -6167,6 +6180,8 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     }
     if e.tac.swimming {
         speed = speed * 13 / 20;
+    } else if e.tac.mire > 0 {
+        speed = speed * i32::from(e.tac.mire) / 100;
     }
     if e.tac.covert.disguised {
         speed = speed.min(covert::disguise_speed());
@@ -6238,6 +6253,7 @@ fn move_unit(
         let (cx, cz) = terrain.world_cell(entity.x, entity.z);
         entity.tac.swimming = terrain.water_cell(cx, cz);
     }
+    entity.tac.mire = waters::mire(entity, terrain, foot);
     let need = path_clearance(entity);
     if ground_line_clear(
         terrain, snapshot, need, entity.x, entity.z, x, z, foot,

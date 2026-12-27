@@ -556,7 +556,9 @@ impl Skin<'_> {
 
     fn drape(&mut self, d: &Drape) {
         let first = self.v.len() as u32;
-        let [rows, cols] = [self.n(d.cells[0], 2), self.n(d.cells[1], 3)];
+        // The stripes of a cloth stay the same from far off.
+        let rows = if d.part == Bit::Cloth { d.cells[0] } else { self.n(d.cells[0], 2) };
+        let cols = self.n(d.cells[1], 3);
         let whole = (d.round[1] - d.round[0]).abs() > TAU - 0.01;
         for r in 0..rows {
             let s = d.along[0] + (d.along[1] - d.along[0]) * r as f32 / (rows - 1) as f32;
