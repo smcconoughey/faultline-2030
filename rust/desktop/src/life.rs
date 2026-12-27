@@ -118,7 +118,7 @@ impl Life {
         let mut shores: Vec<Vec2> = Vec::new();
         for i in 0..400 {
             let p = spot(i, 1);
-            if w.height(p.x, p.y) < -0.2 && (0..6).any(|k| { let q = p + heading(k as f32 * TAU / 6.0) * 14.0; w.height(q.x, q.y) > 0.6 }) && shores.iter().all(|s| s.distance(p) > 60.0) {
+            if w.above(p.x, p.y) < -0.2 && (0..6).any(|k| { let q = p + heading(k as f32 * TAU / 6.0) * 14.0; w.above(q.x, q.y) > 0.6 }) && shores.iter().all(|s| s.distance(p) > 60.0) {
                 shores.push(p);
             }
         }
@@ -150,7 +150,7 @@ impl Life {
         if self.map != id {
             self.settle(id, w, ash);
         }
-        let land = |p: Vec2| [(0.0, 0.0), (9.0, 0.0), (-9.0, 0.0), (0.0, 9.0), (0.0, -9.0)].iter().map(|o| w.height(p.x + o.0, p.y + o.1).max(0.0)).sum::<f32>() / 5.0;
+        let land = |p: Vec2| [(0.0, 0.0), (9.0, 0.0), (-9.0, 0.0), (0.0, 9.0), (0.0, -9.0)].iter().map(|o| w.height(p.x + o.0, p.y + o.1).max(w.still(p.x, p.y))).sum::<f32>() / 5.0;
         let mut out = Vec::new();
         for f in &mut self.flocks {
             f.fright = (f.fright - dt * 0.07).max(0.0);

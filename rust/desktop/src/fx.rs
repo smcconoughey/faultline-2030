@@ -602,9 +602,10 @@ impl Fx {
         let soil = self.soil.unwrap_or([0.55, 0.47, 0.36]);
         let Some(w) = &self.world else { return (Land::Soil, soil) };
         let h = w.height(p.x, p.z);
-        if h <= 0.0 && p.y < 1.0 && !self.iced() {
+        let sea = w.level(p.x, p.z);
+        if h <= sea && p.y < sea + 1.0 && !self.iced() {
             (Land::Water, self.spray())
-        } else if p.y > h.max(0.0) + 1.3 || crate::dressing::paved(w, p.x, p.z) {
+        } else if p.y > h.max(sea) + 1.3 || crate::dressing::paved(w, p.x, p.z) {
             (Land::Paved, [0.68, 0.655, 0.615])
         } else {
             match self.cover {
@@ -614,6 +615,11 @@ impl Fx {
                 _ => (Land::Soil, soil),
             }
         }
+    }
+
+    /// Height of the water about `p`.
+    pub(crate) fn level(&self, p: Vec3) -> f32 {
+        self.world.as_ref().map_or(0.0, |w| w.level(p.x, p.z))
     }
 
     /// Lakes on this map are frozen over.
@@ -1831,7 +1837,7 @@ impl Fx {
                             p.v = Vec3::ZERO;
                             p.lift = 0.0;
                         }
-                        Kind::Chunk if gy < 0.1 && sea.as_ref().is_some_and(|w| w.height(p.p.x, p.p.z) < 0.0) => {
+                        Kind::Chunk if sea.as_ref().is_some_and(|w| { let l = w.level(p.p.x, p.p.z); gy < l + 0.1 && w.height(p.p.x, p.p.z) < l }) => {
                             p.age = p.life;
                             fell.push((p.p, p.s0));
                         }

@@ -1360,7 +1360,7 @@ impl Strikes {
                 let far = if size > 0.0 { big * 1.3 + r * 0.42 * chance(i + 4) } else { r * 0.3 };
                 let o = if i == 0 { main } else { main + Vec2::from_angle(chance(i) * TAU) * far };
                 let (at, seed) = (on(o), chance(i + 12));
-                if at.y <= 0.1 {
+                if at.y <= 0.1 + fx.level(at) {
                     continue; // open water
                 }
                 let wide = big * if size > 0.0 { size * (0.85 + 0.3 * seed) } else { 0.6 };
@@ -1835,7 +1835,7 @@ impl Fx {
 
 impl Strikes {
     fn kit<'a>(&self, fx: &'a mut Fx, p: Vec3) -> Kit<'a> {
-        let wet = p.y <= 0.0 && !fx.iced();
+        let wet = p.y <= fx.level(p) && !fx.iced();
         let low = if crate::prefs::get().low() { 0.6 } else { 1.0 };
         let k = low * (1.25 - fx.load() * 1.4).clamp(0.25, 1.0);
         let dim = 1.0 - 0.72 * self.night;

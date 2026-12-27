@@ -492,6 +492,8 @@ pub struct World {
     pub civ: Vec<Civ>,
     /// Bridge decks.
     pub decks: Vec<Deck>,
+    /// Water standing above the sea (`canal.rs`).
+    pub pools: Vec<crate::canal::Pool>,
     /// Start positions (x, z), where bases grow: ground cover keeps off them.
     pub starts: Vec<(f32, f32)>,
     /// Neutral map objectives & supply piles (x, z, clear_radius): props keep off them.
@@ -511,12 +513,14 @@ pub struct Deck {
     pub len: f32,
     /// Half the deck's width.
     pub half: f32,
+    /// Height of the span.
+    pub top: f32,
     /// Height at the foot of the ramp before the first end and after the last.
     pub feet: [f32; 2],
 }
 
 impl Deck {
-    fn new(w: &World, b: &[f32; 5]) -> Self {
+    fn new(w: &World, b: &[f32; 5], top: f32) -> Self {
         let (dx, dz) = (b[2] - b[0], b[3] - b[1]);
         let len = dx.hypot(dz).max(1.0);
         let (dir, half) = ((dx / len, dz / len), b[4] / 2.0);
@@ -527,14 +531,14 @@ impl Deck {
                 .iter()
                 .map(|k| w.height(b[0] + dir.0 * s - dir.1 * k * half, b[1] + dir.1 * s + dir.0 * k * half))
                 .fold(f32::MAX, f32::min);
-            (low - 0.05).clamp(0.0, DECK_TOP)
+            (low - 0.05).clamp(0.0, top)
         };
-        Self { a: (b[0], b[1]), dir, len, half, feet: [foot(-RAMP), foot(len + RAMP)] }
+        Self { a: (b[0], b[1]), dir, len, half, top, feet: [foot(-RAMP), foot(len + RAMP)] }
     }
     /// Deck height `s` metres along from the first end (ramps lie outside the span).
     pub fn level(&self, s: f32) -> f32 {
         let (foot, k) = if s < 0.0 { (self.feet[0], -s / RAMP) } else { (self.feet[1], (s - self.len) / RAMP) };
-        DECK_TOP + (foot - DECK_TOP) * k.clamp(0.0, 1.0)
+        self.top + (foot - self.top) * k.clamp(0.0, 1.0)
     }
     /// Deck height over a point, if the span or one of its ramps is there.
     pub fn at(&self, x: f32, z: f32) -> Option<f32> {
@@ -589,6 +593,15 @@ impl World {
     pub fn bio_f(&self, key: &str) -> f32 {
         self.info["bio"][key].as_f64().unwrap_or(1.0) as f32
     }
+    /// Height of the bridge at a point, or of the nearest one.
+    pub fn deck_top(&self, x: f32, z: f32) -> f32 {
+        let off = |d: &Deck| {
+            let (px, pz) = (x - d.a.0, z - d.a.1);
+            let s = (px * d.dir.0 + pz * d.dir.1).clamp(0.0, d.len);
+            (px - d.dir.0 * s).hypot(pz - d.dir.1 * s)
+        };
+        self.decks.iter().min_by(|a, b| off(a).total_cmp(&off(b))).map_or(DECK_TOP, |d| d.top)
+    }
     /// Smooth ground height, like `M.getH`.
     pub fn height(&self, x: f32, z: f32) -> f32 {
         let cs = 2.0;
@@ -631,7 +644,7 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
         "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake",
-        "frozenisles", "falkenjoch", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley"
+        "frozenisles", "falkenjoch", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley", "panama"
     )
 }
 
@@ -646,6 +659,8 @@ pub fn world(id: &str) -> Option<World> {
     let splat_size = r.u32();
     let mut splat = r.take((splat_size * splat_size * 4) as usize).to_vec();
     crate::land::bare_yards(id, &mut splat, splat_size as usize, half);
+    let pools = crate::canal::pools(id);
+    crate::canal::pave(&pools, &mut splat, splat_size as usize, half);
     let place = |r: &mut Rd| Place { x: r.f32(), y: r.f32(), z: r.f32(), s: r.f32(), rot: r.f32() };
     let nt = r.u32() as usize;
     let trees = (0..nt).map(|_| (r.u8(), place(&mut r))).collect();
@@ -675,7 +690,8 @@ pub fn world(id: &str) -> Option<World> {
     let tree_types = info["trees"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let sea = info["sea"].as_bool().unwrap_or(false);
     let ice = info["bio"]["ice"].as_bool().unwrap_or(false);
-    let mut w = World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, decks: Vec::new(), starts: Vec::new(), keepouts: Vec::new() };
-    w.decks = bridges.iter().map(|b| Deck::new(&w, b)).collect();
+    let mut w = World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, decks: Vec::new(), pools, starts: Vec::new(), keepouts: Vec::new() };
+    let tops = crate::cat::map(id).map(|m| m["sector"]["bridges"].as_array().cloned().unwrap_or_default()).unwrap_or_default();
+    w.decks = bridges.iter().enumerate().map(|(i, b)| Deck::new(&w, b, tops.get(i).and_then(|t| t["top"].as_f64()).map_or(DECK_TOP, |t| t as f32))).collect();
     Some(w)
 }

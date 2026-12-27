@@ -18,6 +18,7 @@ mod books;
 mod boulders;
 mod assets3d;
 mod campaign;
+mod canal;
 mod career;
 mod cat;
 mod city;

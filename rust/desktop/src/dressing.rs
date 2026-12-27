@@ -479,7 +479,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                             && !near_road(w, pos.x, pos.z, 1.6, 0.16)
                             && !near_tree(pos.x, pos.z, 1.9)
                             && !placed.iter().any(|q| (pos.x - q.0).hypot(pos.z - q.1) < q.2 + 1.1)
-                            && w.height(pos.x, pos.z) > 0.55
+                            && w.above(pos.x, pos.z) > 0.55
                             && slope(pos.x, pos.z) < 0.6;
                         if clear {
                             run.push((pos, seg_yaw, len / segs / seg_step));
@@ -685,7 +685,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                                 || in_keepout(x, z, 0.5)
                                 || on_deck(x, z)
                                 || hits_civ(w, x, z, 0.7)
-                                || w.height(x, z) < 0.5
+                                || w.above(x, z) < 0.5
                                 || roads.iter().any(|q| q.edge(x, z) > -0.4)
                                 || near_fixture(&road_fixtures, x, z, 0, 13.0)
                                 || placed.iter().any(|&(qx, qz, qr)| (x - qx).hypot(z - qz) < qr + 0.5)
@@ -706,7 +706,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         let (tx, tz) = (s[0][0] + ux * run + uz * side * off, s[0][1] + uz * run - ux * side * off);
                         let pit = splat(w, tx, tz)[3] > 0.6;
                         if !low && (!busy || pit) && hash(tx, tz, 541) < 0.7 && in_bounds(tx, tz, 6.0) && !in_start(tx, tz, 48.0) && !hits_civ(w, tx, tz, 1.5) && !roads.iter().any(|q| q.edge(tx, tz) > -1.0)
-                            && !in_keepout(tx, tz, 2.0) && !on_deck(tx, tz) && !near_tree(tx, tz, 2.0) && w.height(tx, tz) > 0.8 && !placed.iter().any(|&(qx, qz, qr)| (tx - qx).hypot(tz - qz) < qr + 1.2) {
+                            && !in_keepout(tx, tz, 2.0) && !on_deck(tx, tz) && !near_tree(tx, tz, 2.0) && w.above(tx, tz) > 0.8 && !placed.iter().any(|&(qx, qz, qr)| (tx - qx).hypot(tz - qz) < qr + 1.2) {
                             if let Some(tid) = pick_tree(hash(tx, tz, 542), tx, tz) {
                                 let y = w.height(tx, tz);
                                 placed.push((tx, tz, 1.2));
@@ -776,7 +776,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 let yaw_to_road = tx.atan2(tz);
                 let near_town = w.civ.iter().any(|c| (fx - c.x).hypot(fz - c.z) < 42.0);
                 let drop_behind = slope(fx - tx * 2.4, fz - tz * 2.4) > 0.58
-                    || (w.sea && w.height(fx - tx * 3.5, fz - tz * 3.5) < 0.65);
+                    || (w.sea && w.above(fx - tx * 3.5, fz - tz * 3.5) < 0.65);
 
                 if look.night > 0.0 {
                     continue;
@@ -804,7 +804,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         // All of it on level ground beside the road, or none.
                         let level = |x: f32, z: f32| (w.height(x + px * 1.8, z + pz * 1.8) - w.height(x - px * 1.8, z - pz * 1.8)).abs() < 0.35;
                         let fits = bays.iter().all(|&(x, z)| {
-                            in_bounds(x, z, 7.0) && !on_deck(x, z) && !hits_civ(w, x, z, 1.2) && splat(w, x, z)[2] < 0.16 && w.height(x, z) > 0.45 && level(x, z)
+                            in_bounds(x, z, 7.0) && !on_deck(x, z) && !hits_civ(w, x, z, 1.2) && splat(w, x, z)[2] < 0.16 && w.above(x, z) > 0.45 && level(x, z)
                         });
                         for (bx, bz) in bays.into_iter().filter(|_| fits) {
                             put(&mut out, "env:guardrail", bx, w.height(bx, bz) - 0.05, bz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
@@ -924,7 +924,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     continue;
                 }
                 let y = w.height(x, z);
-                if y < (if w.sea { 0.85 } else { 0.65 }) || slope(x, z) > 1.25 {
+                if w.above(x, z) < (if w.sea { 0.85 } else { 0.65 }) || slope(x, z) > 1.25 {
                     continue;
                 }
                 if placed.iter().any(|&(qx, qz, qr)| (x - qx).hypot(z - qz) < qr + 0.9) {
@@ -1052,7 +1052,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         continue;
                     }
                     let y = w.height(x, z);
-                    if y < (if w.sea { 0.72 } else { 0.60 })
+                    if w.above(x, z) < (if w.sea { 0.72 } else { 0.60 })
                         || slope(x, z) > 1.3
                         || !in_bounds(x, z, 6.0)
                         || in_start(x, z, 46.0 + hash(gx, gz, 14) * 12.0)

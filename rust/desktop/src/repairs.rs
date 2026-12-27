@@ -4,7 +4,6 @@ use crate::world::own_units;
 use crate::{cat, theme, view3d, Match, MsgKind};
 use eframe::egui::{Pos2, Rect, Vec2};
 use faultline_core::sim::bridges::{bridge_work, INSTALMENT};
-use faultline_core::terrain::DECK_HEIGHT;
 use faultline_core::{Command, Entity, EntityId, EntityKind, Game, Order};
 
 /// Repairs are its trade: builders, engineers and recovery vehicles. Line
@@ -36,7 +35,13 @@ pub fn under(m: &Match, camera: &view3d::Camera, p: Pos2, ground: Option<(f32, f
         .iter()
         .find(|(_, r)| r.contains(p))
         .map(|(i, _)| *i)
-        .or_else(|| camera.pick(p, |_, _| DECK_HEIGHT as f32).and_then(at))
+        .or_else(|| {
+            let (_, w) = m.world.map3d.as_ref()?;
+            let mut tops: Vec<f32> = w.decks.iter().map(|d| d.top).collect();
+            tops.sort_unstable_by(|a, b| b.total_cmp(a));
+            tops.dedup();
+            tops.into_iter().find_map(|top| camera.pick(p, |_, _| top).filter(|&(x, z)| w.deck_top(x, z) == top).and_then(at))
+        })
         .or_else(|| ground.and_then(at))
 }
 

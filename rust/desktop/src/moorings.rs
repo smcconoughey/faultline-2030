@@ -18,7 +18,7 @@ pub struct Mooring {
 
 /// How much of the way round, in twelfths, there is land at `r` metres.
 fn round(w: &World, x: f32, z: f32, r: f32) -> usize {
-    (0..12).filter(|k| { let (s, c) = (*k as f32 * 0.5236).sin_cos(); w.height(x + c * r, z + s * r) > 0.3 }).count()
+    (0..12).filter(|k| { let (s, c) = (*k as f32 * 0.5236).sin_cos(); w.above(x + c * r, z + s * r) > 0.3 }).count()
 }
 
 pub fn of(w: &World) -> Vec<Mooring> {
@@ -37,14 +37,14 @@ pub fn of(w: &World) -> Vec<Mooring> {
             let r = |k: u32| hash(gx, gz, 1200 + k);
             let (x, z) = (gx + r(0) * 2.4, gz + r(1) * 2.4);
             // Off a shore where people live, in some coves and not in others.
-            if w.height(x, z) > -0.4 || r(2) > 0.64 || vnoise(x / 38.0, z / 38.0, 1210) < 0.42 || crate::city::in_lane(x, z) || !clear(x, z, 13.0, 64.0) || round(w, x, z, 4.6) > 0 || round(w, x, z, 14.0) < 2 {
+            if w.above(x, z) > -0.4 || r(2) > 0.64 || vnoise(x / 38.0, z / 38.0, 1210) < 0.42 || crate::city::in_lane(x, z) || !clear(x, z, 13.0, 64.0) || round(w, x, z, 4.6) > 0 || round(w, x, z, 14.0) < 2 {
                 continue;
             }
             if w.civ.iter().filter(|c| (c.x - x).hypot(c.z - z) < 60.0).count() < 3 || out.iter().any(|m| (m.at.x - x).hypot(m.at.z - z) < 6.6) {
                 continue;
             }
             let kind = if r(3) < 0.45 { 0 } else if r(3) < 0.62 { 1 } else { 2 };
-            out.push(Mooring { at: Vec3::new(x, Y, z), yaw: 2.2 + (r(4) - 0.5) * 0.5, kind });
+            out.push(Mooring { at: Vec3::new(x, Y + w.still(x, z), z), yaw: 2.2 + (r(4) - 0.5) * 0.5, kind });
         }
     }
     let n = (w.half / 16.0) as i32;
@@ -53,11 +53,11 @@ pub fn of(w: &World) -> Vec<Mooring> {
             let (gx, gz) = (ix as f32 * 16.0, iz as f32 * 16.0);
             let r = |k: u32| hash(gx, gz, 1220 + k);
             let (x, z) = (gx + r(0) * 8.0, gz + r(1) * 8.0);
-            if w.height(x, z) > -0.8 || crate::city::in_lane(x, z) || !clear(x, z, 14.0, 56.0) || round(w, x, z, 18.0) > 0 || round(w, x, z, 30.0) < 2 || out.iter().any(|m| (m.at.x - x).hypot(m.at.z - z) < if m.kind > 2 { 62.0 } else { 10.0 }) {
+            if w.above(x, z) > -0.8 || crate::city::in_lane(x, z) || !clear(x, z, 14.0, 56.0) || round(w, x, z, 18.0) > 0 || round(w, x, z, 30.0) < 2 || out.iter().any(|m| (m.at.x - x).hypot(m.at.z - z) < if m.kind > 2 { 62.0 } else { 10.0 }) {
                 continue;
             }
             // Red to starboard coming in from the ocean, which lies west.
-            out.push(Mooring { at: Vec3::new(x, Y, z), yaw: r(2) * 6.0, kind: if round(w, x, z - 14.0, 17.0) > round(w, x, z + 14.0, 17.0) { 4 } else { 3 } });
+            out.push(Mooring { at: Vec3::new(x, Y + w.still(x, z), z), yaw: r(2) * 6.0, kind: if round(w, x, z - 14.0, 17.0) > round(w, x, z + 14.0, 17.0) { 4 } else { 3 } });
         }
     }
     out
@@ -69,7 +69,7 @@ pub fn props(list: &[Mooring]) -> Vec<Prop> {
 
 /// What the yachts throw on the water round them, as lamps for `night.rs`.
 pub fn glow(list: &[Mooring]) -> impl Iterator<Item = [f32; 4]> + '_ {
-    list.iter().filter(|m| m.kind < 3).map(|m| [m.at.x, 3.2, m.at.z, 0.13])
+    list.iter().filter(|m| m.kind < 3).map(|m| [m.at.x, m.at.y + 3.16, m.at.z, 0.13])
 }
 
 /// Riding lights, a few lit cabins, and the buoys flashing in their own time.

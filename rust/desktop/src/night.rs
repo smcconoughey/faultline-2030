@@ -93,7 +93,7 @@ impl Lights {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, w: &World, lamps: &[[f32; 4]]) -> Self {
         let n = (w.half * 2.0) as usize;
         let at = |i: usize| i as f32 + 0.5 - w.half;
-        let ground = (0..n * n).map(|i| w.height(at(i % n), at(i / n)).max(0.0)).collect();
+        let ground = (0..n * n).map(|i| w.height(at(i % n), at(i / n)).max(w.still(at(i % n), at(i / n)))).collect();
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("street light"),
             size: wgpu::Extent3d { width: n as u32 * 2, height: (n + N) as u32, depth_or_array_layers: 1 },
@@ -168,7 +168,7 @@ impl Lights {
         // What can be held has its lights from whoever holds it (world.rs).
         for p in map["sector"]["piles"].as_array().into_iter().flatten() {
             let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
-            l.flood(x as f32, w.height(x as f32, z as f32).max(0.0), z as f32, 3.0, WHITE, 14.0);
+            l.flood(x as f32, w.height(x as f32, z as f32).max(w.still(x as f32, z as f32)), z as f32, 3.0, WHITE, 14.0);
         }
         for (x, z) in crate::view3d::bridge_towers(w) {
             l.flood(x, 0.0, z, 9.0, AMBER, 60.0);
@@ -178,8 +178,7 @@ impl Lights {
             for i in 0..=bays {
                 let s = i as f32 / bays.max(1) as f32 * d.len;
                 let side = if i % 2 == 0 { d.half } else { -d.half };
-                let deck = faultline_core::terrain::DECK_HEIGHT as f32;
-                l.lamp([d.a.0 + d.dir.0 * s - d.dir.1 * side * 0.6, deck + 5.0, d.a.1 + d.dir.1 * s + d.dir.0 * side * 0.6], AMBER, 60.0, 22.0);
+                l.lamp([d.a.0 + d.dir.0 * s - d.dir.1 * side * 0.6, d.top + 5.0, d.a.1 + d.dir.1 * s + d.dir.0 * side * 0.6], AMBER, 60.0, 22.0);
             }
         }
         l.paint(queue, [0, 0, n, n]);

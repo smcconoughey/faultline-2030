@@ -339,6 +339,11 @@ fn nz(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, k: f32) -> vec4<f32> {
   return textureSampleGrad(t_noise, s_rep, uv * k, dx * k, dy * k);
 }
 
+// Height over the water about here: a canal has some that stands above the sea.
+fn over(y: f32, r: f32) -> f32 {
+  return select(y, r * 12.0 - 6.0, g.fine.w > 0.5);
+}
+
 // Height of the drawn ground.
 fn relief_h(xz: vec2<f32>) -> f32 {
   let uv = clamp(xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
@@ -446,7 +451,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     col = mix(col, tone(2), smoothstep(0.2, 0.8, max(sp.g, steep)));
     col = mix(col, tone(5), smoothstep(0.08, 0.85, max(sp.a, smoothstep(-0.8, 0.5, max(yd.x, yd.z)))));
     col = mix(col, tone(4) * vec3(1.36, 1.12, 0.86), smoothstep(-0.3, 0.25, rd.z) * step(0.0, rd.w));
-    col *= mix(1.0, mix(0.44, 1.0, mulch.b), inside) * mix(1.0, 0.6, smoothstep(0.5, 0.12, wp.y) * (1.0 - g.misc.w));
+    col *= mix(1.0, mix(0.44, 1.0, mulch.b), inside) * mix(1.0, 0.6, smoothstep(0.5, 0.12, over(wp.y, mulch.r)) * (1.0 - g.misc.w));
     let beyond = smoothstep(-1.0, 40.0, out_m);
     col = dusk(col);
     col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
@@ -909,22 +914,23 @@ fn mirrored(i: TV) -> vec4<f32> {
   let ao = mix(1.0, mix(0.44, 1.0, mulch.b), inside);
   col = col * mix(vec3(0.88, 0.93, 1.04), vec3(1.0), ao) * ao * (1.0 + (nb.a - 0.5) * 0.16 * (1.0 - max(on_road, pave)));
   // Wet at the water's edge, with a line of drift where it last reached.
-  let tide = wp.y + (na.g - 0.5) * 0.22;
+  let wy = over(wp.y, mulch.r);
+  let tide = wy + (na.g - 0.5) * 0.22;
   let wet = smoothstep(0.5, 0.12, tide) * (1.0 - g.misc.w);
   col = col * mix(vec3(1.0), vec3(0.6, 0.6, 0.6), wet);
   let wrack = smoothstep(0.05, 0.0, abs(tide - 0.56)) * smoothstep(0.45, 0.6, nb.g) * f32(green);
   col = mix(col, vec3(0.09, 0.075, 0.05), wrack * 0.5);
   rg = mix(rg, 0.46, wet * 0.85);
   pert = mix(pert, vec3(0.0), wet * 0.6);
-  if (wp.y < 0.04 && g.misc.w < 0.5 && dist < 230.0) {
+  if (wy < 0.04 && g.misc.w < 0.5 && dist < 230.0) {
     // Light dancing on the shallow bed.
     let t = g.eye.w;
     let ca = textureSampleLevel(t_noise, s_rep, p * 0.045 + vec2(t * 0.011, t * 0.007), 0.0).r;
     let cb = textureSampleLevel(t_noise, s_rep, p * 0.052 - vec2(t * 0.009, -t * 0.012), 0.0).g;
-    col += col * pow(1.0 - abs(ca - cb), 10.0) * mix(0.45, 0.2, smoothstep(50.0, 130.0, dist)) * smoothstep(0.04, -0.5, wp.y) * smoothstep(-1.9, -0.7, wp.y);
+    col += col * pow(1.0 - abs(ca - cb), 10.0) * mix(0.45, 0.2, smoothstep(50.0, 130.0, dist)) * smoothstep(0.04, -0.5, wy) * smoothstep(-1.9, -0.7, wy);
   }
   // Wind ripples in snow and sand, close to.
-  let open = (1.0 - rocky) * (1.0 - on_road) * (1.0 - pave) * smoothstep(0.3, 0.7, wp.y);
+  let open = (1.0 - rocky) * (1.0 - on_road) * (1.0 - pave) * smoothstep(0.3, 0.7, wy);
   let ripple = smoothstep(130.0, 45.0, dist) * open;
   if (ripple > 0.01 && !green) {
     let wd = vec2(0.872, 0.49);
@@ -1045,7 +1051,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   }
   let ice = g.misc.w;
   // Surf, swell and whitecaps belong to the open sea; lakes lie still.
-  let sea = g.deep.w;
+  let sea = g.deep.w * step(wp.y, 1.0);
   let vd = normalize(g.eye.xyz - wp);
   let cl = clouds(wp);
   let fw = fow_at(p);
@@ -1121,7 +1127,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let r = reflect(-vd, n);
   var refl = sky_at(r, 0.12) * (0.6 + 0.4 * cl);
   var obj_refl = 0.0;
-  if (g.heat_n.z > 0.5) {
+  if (g.heat_n.z > 0.5 && abs(wp.y + 1.0 - g.heat_n.z) < 0.3) {
     let base_uv = vec2(i.p.x / max(g.light_n.y, 1.0), i.p.y / max(g.light_n.z, 1.0));
     let distort = vec2(n.x * 0.05, n.z * 0.08) * smoothstep(0.0, 0.70, depth);
     let r_uv = clamp(base_uv + distort, vec2(0.003), vec2(0.997));
@@ -1257,7 +1263,7 @@ struct GrassV {
     * (1.0 - smoothstep(0.3, 0.6, sp.a))
     * (1.0 - smoothstep(-0.8, 0.0, road_e + mix(1.3, 2.9, step(0.3, sp.a))))
     * (1.0 - smoothstep(0.1, 0.75, dig.w + dig.y * 5.0))
-    * smoothstep(0.25, 0.65, wy)
+    * smoothstep(0.25, 0.65, over(wy, h4.r))
     * smoothstep(0.36, 0.52, ao)
     * (1.0 - 0.85 * rut_at(vec2(wx, wz), 0.0).deep)
     * smoothstep(0.12, 0.52, meadow + r3 * 0.34)

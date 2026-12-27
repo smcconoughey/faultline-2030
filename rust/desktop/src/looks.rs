@@ -379,6 +379,44 @@ fn set(map: &str, biome: &str) -> Look {
             weather_k: 0.35,
             ..b
         },
+        // The isthmus: rainforest under heaped white cloud, red earth where the
+        // hills were cut through, brown-green lakes between two blue seas.
+        "panama" => Look {
+            sun_az: 34.0,
+            sun_el: 44.0,
+            sun: 0xfff0d6,
+            sun_i: 3.6,
+            hemi_sky: 0xbcd8f4,
+            hemi_gnd: 0x5a4a30,
+            env_top: 0x5a9ce0,
+            env_hor: 0xdce8ea,
+            fog: 0xc6d6d8,
+            shade_tint: 0x34485a,
+            light_tint: 0xfff4dc,
+            sat: 0.96,
+            contrast: 1.06,
+            clouds: 0.3,
+            cloud_dark: 0.42,
+            cloud_size: 130.0,
+            haze: 0xd6e2e0,
+            haze_k: 0.1,
+            layers: [
+                [0.92, 0.94, 0.82],
+                [0.94, 0.62, 0.46],
+                [1.2, 0.78, 0.58],
+                [0.86, 1.0, 0.8],
+                ONE,
+                [1.02, 1.0, 0.96],
+            ],
+            lands: [[0.6, 0.86, 0.62], [1.3, 1.14, 0.78], [1.42, 0.86, 0.6]],
+            lands_k: 0.8,
+            leaf_a: 0xffffff,
+            leaf_b: 0xa8c078,
+            grass: 0x8aa858,
+            shallow: 0x3cb4a4,
+            deep: 0x0f4260,
+            ..b
+        },
         // Red Sea strait: dazzling turquoise over white sand, mid afternoon.
         "tidewater" => Look {
             sun_az: 30.0,

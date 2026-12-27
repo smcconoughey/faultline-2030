@@ -82,7 +82,7 @@ impl Scene {
         let n = if len > 4.0 { 3 } else { 1 };
         for i in 0..n {
             let s = if n == 1 { 0.0 } else { (i as f32 - 1.0) * 0.55 * len };
-            let p = Vec3::new(at.x, 3.2, at.z) + fwd * s;
+            let p = Vec3::new(at.x, at.y + 3.2, at.z) + fwd * s;
             self.glows.push(Glow { key: u64::from(id) << 2 | 1 << 40 | i, p, way: Vec3::ZERO, hue: 0.45, k: 0.9, r: 6.0 + len * 0.45 });
         }
     }
