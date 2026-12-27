@@ -139,6 +139,17 @@ impl Basins {
                 }
             }
         }
+        // It rises as one, over all low ground that hangs together with it.
+        let mut sea: Vec<bool> = (0..count).map(|i| open[i] && locked[i] == NONE && h[i] < RISE).collect();
+        let mut shore: Vec<usize> = (0..count).filter(|&i| sea[i]).collect();
+        while let Some(i) = shore.pop() {
+            for j in beside(i, w) {
+                if !sea[j] && locked[j] == NONE && h[j] < RISE {
+                    sea[j] = true;
+                    shore.push(j);
+                }
+            }
+        }
         // As high as water could stand at each place on its own, then no higher
         // than the lowest way out: outlets first, inward from there.
         let at = |i: usize| ((i % w) as f32 * 2.0 - n as f32, (i / w) as f32 * 2.0 - n as f32);
@@ -153,8 +164,8 @@ impl Basins {
                 let (x, z) = (i % w, i / w);
                 if locked[i] > NONE {
                     h[i].max(locked[i])
-                } else if open[i] {
-                    h[i].max(RISE)
+                } else if sea[i] {
+                    RISE
                 } else if x < 3 || z < 3 || x + 3 > n || z + 3 > n || drained[i] || lay.plots.iter().any(|p| near(i, p.0, p.1, DRAINED)) {
                     h[i]
                 } else if deep[i] && lay.hollows.iter().any(|k| !k.ford && near(i, k.x, k.z, k.r as f32)) {
@@ -172,7 +183,7 @@ impl Basins {
             if o != order(rim[i]) {
                 continue;
             }
-            for j in beside(i, w) {
+            for j in beside(i, w).filter(|&j| !sea[j]) {
                 let v = rim[i].max(h[j]);
                 if v < rim[j] {
                     rim[j] = v;
@@ -192,12 +203,11 @@ impl Basins {
             seen[s] = true;
             lake.clear();
             lake.push(s);
-            let (mut k, mut low, mut sea) = (0, h[s], false);
+            let (mut k, mut low) = (0, h[s]);
             while k < lake.len() {
                 let i = lake[k];
                 k += 1;
                 low = low.min(h[i]);
-                sea |= open[i];
                 for j in beside(i, w) {
                     if !seen[j] && rim[j] == rim[s] && rim[j] > h[j] {
                         seen[j] = true;
@@ -205,12 +215,12 @@ impl Basins {
                     }
                 }
             }
-            if !sea && lake.len() >= DROP && rim[s] - low < CLOSED && shows_disc(&lake, h, (low, rim[s]), w, &mut mark) {
+            if !sea[s] && lake.len() >= DROP && rim[s] - low < CLOSED && shows_disc(&lake, h, (low, rim[s]), w, &mut mark) {
                 lake.iter().for_each(|&i| rim[i] = h[i]);
                 continue;
             }
             for &i in &lake {
-                bed[i] = if sea { 0.0 } else { low };
+                bed[i] = if sea[s] { 0.0 } else { low };
             }
         }
         for i in 0..count {
@@ -246,7 +256,7 @@ impl Basins {
                 };
                 let shelter = UPWIND.iter().map(|&k| up(k, 1)).fold(0.0, f32::max);
                 let bare = UPWIND.iter().chain(&[(-3, 2), (3, -2)]).map(|&k| up(k, 1)).fold(NONE, f32::max);
-                let hollow = if rim[i] > h[i] && !open[i] { rim[i] - h[i] } else { 0.0 };
+                let hollow = if rim[i] > h[i] && !sea[i] { rim[i] - h[i] } else { 0.0 };
                 let d = COVER + ((shelter - 0.35) * 0.35).clamp(0.0, 0.6) + hollow * 0.6;
                 if bare < -0.4 { d * 0.4 } else { d.min(1.0) }
             })
