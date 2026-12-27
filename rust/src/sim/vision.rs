@@ -278,10 +278,15 @@ impl Vision {
         }
     }
 
-    /// The reach of a radar that follows what flies.
-    fn dish(&mut self, team: u8, x: i32, z: i32, r_milli: f64) {
+    /// The reach of a radar that follows what flies, but for what jammers cover.
+    fn dish(&mut self, team: u8, x: i32, z: i32, r_milli: f64, jammers: &[(u8, i32, i32, i64)]) {
         let r = r_milli as i64;
-        let cells = self.cells((x, z), r, |dx, dz| dx * dx + dz * dz <= r * r);
+        let near: Vec<(i64, i64, i64)> = jammers
+            .iter()
+            .filter(|j| j.0 != team && distance_sq(j.1, j.2, x, z) < (r + j.3).pow(2))
+            .map(|j| (i64::from(j.1 - x), i64::from(j.2 - z), j.3 * j.3))
+            .collect();
+        let cells = self.cells((x, z), r, |dx, dz| dx * dx + dz * dz <= r * r && !near.iter().any(|j| (dx - j.0).pow(2) + (dz - j.1).pow(2) < j.2));
         let Some(v) = self.teams.get_mut(&team) else { return };
         if v.veiled.is_empty() {
             v.veiled = vec![0; v.now.len()];
@@ -315,7 +320,15 @@ impl Game {
         for e in self.entities.values() {
             let active = e.kind == EntityKind::Unit
                 || e.construction.as_ref().is_none_or(|c| c.ticks_done > 0);
-            if !active || e.inside.is_some() {
+            if !active {
+                continue;
+            }
+            if e.inside.is_some() {
+                // The window of a house.
+                if let Some(g) = self.theater.gaze.get(&e.id) {
+                    let cap = (self.terrain.as_ref().map_or(0.0, |t| super::elevation::ground(t, e.x, e.z)) + BLIND_UP) as f32;
+                    cones.push((self.players[e.owner].team, e.x, e.z, g.look, i64::from(g.reach), cap));
+                }
                 continue;
             }
             let def = e.catalog_id.as_deref().and_then(|id| {
@@ -348,9 +361,9 @@ impl Game {
             if let Some(s) = self.covert_sight(e) {
                 sight = sight.max(s);
             }
-            if let (Some(left), Some(id)) = (&left, e.catalog_id.as_deref()) {
-                // Radar follows what flies as far as eyes do on a clear day.
-                if super::theater::radar(id).1 > 0 && self.radiates(e) {
+            if let Some(left) = &left {
+                // Whoever follows what flies does so as far as eyes do on a clear day.
+                if self.follows(e) {
                     dishes.push((team, e.x, e.z, sight * left[3] as f64 / 100.0));
                 }
                 sight *= self.sight_left(left, e) as f64 / 100.0;
@@ -360,7 +373,7 @@ impl Game {
                 .and_then(|d| d["quad"].as_f64())
                 .filter(|_| super::abilities::quad_up(e, self.tick) >= 1.0 && e.jam_until <= self.tick);
             if let Some(s) = quad {
-                sight = sight.max(s * 1000.0);
+                sight = sight.max(s * 10.0 * left.map_or(100.0, |l| l[1] as f64));
             }
             let cap = if airborne(e) || quad.is_some() {
                 f32::MAX
@@ -372,7 +385,9 @@ impl Game {
                 cones.push((team, e.x, e.z, g.look, i64::from(g.reach), cap));
             }
         }
-        stamps.extend(self.site_sight());
+        // Lookouts at sites and on the rim have their eyes only.
+        let posts = left.map_or(100, |l| (100 + l[0]) / 2);
+        stamps.extend(self.site_sight().into_iter().map(|s| (s.0, s.1, s.2, s.3 * posts as f64 / 100.0, s.4)));
         stamps.extend(self.radars().map(|(p, x, z)| (self.players[p].team, x, z, super::strongholds::RADAR_SIGHT, f32::MAX)));
         for r in &self.reveals {
             stamps.push((r.team, r.x, r.z, f64::from(r.r), f32::MAX));
@@ -383,10 +398,11 @@ impl Game {
         for (team, x, z, look, reach, cap) in cones {
             self.vision.cone(team, (x, z), look, reach, cap);
         }
+        let jammers = if dishes.is_empty() { Vec::new() } else { self.jammers() };
         for (team, x, z, r) in dishes {
-            self.vision.dish(team, x, z, r);
+            self.vision.dish(team, x, z, r, &jammers);
         }
-        self.watch_from_rims();
+        self.watch_from_rims(posts);
         if self.vision.relief.top <= 0.0 {
             return;
         }

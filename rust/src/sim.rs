@@ -3847,7 +3847,9 @@ impl Game {
             self.update_theater();
             self.update_detection();
             self.update_vision();
+            self.lose_sight();
         }
+        let shadows = self.shadows();
         let snapshot = self.entities.clone();
         let civ_spots = self.civ_spots();
         let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
@@ -4526,6 +4528,7 @@ impl Game {
                                                     && self.players[e.owner].team != team
                                                     && distance_sq(e.x, e.z, tgt.x, tgt.z) <= 9000_i64.pow(2)
                                                     && (!self.fog || self.vision.size == 0 || self.vision.visible(team, e.x, e.z))
+                                                    && !shadows.contains(&(team, e.id))
                                             })
                                             .collect();
                                         near.sort_by_key(|e| e.id);
@@ -4793,6 +4796,7 @@ impl Game {
                                         && e.inside.is_none()
                                         && self.players[e.owner].team != team
                                         && (!self.fog || self.vision.shows(team, e))
+                                        && !shadows.contains(&(team, e.id))
                                 })
                                 .filter(|e| {
                                     let range = range * spot.low_reach(entity, e) / 1000;
@@ -5195,7 +5199,7 @@ impl Game {
                     self.players[by].xp += (part * cost * 300.0) as i64;
                 }
             }
-            let hushed = amount > 0 && src.is_some() && hit_by.get(&id).is_some_and(|&(by, _)| self.hush(by, id));
+            let hushed = amount > 0 && src.is_some() && hit_by.get(&id).is_some_and(|&(by, gun)| self.hush(by, gun, id, amount));
             if let Some(e) = self.entities.get_mut(&id) {
                 let amount = edges::armor::shrug(e, amount);
                 e.hp = e.hp.saturating_sub(amount);
@@ -5307,7 +5311,8 @@ impl Game {
                     sz,
                 };
                 let victim = t.owner;
-                if self.hush(owner, target) {
+                let falls = if t.hp > 0 { 0 } else { i32::MAX };
+                if self.hush(owner, agent, target, falls) {
                 } else if let Some(p) = self.players.get_mut(victim) {
                     p.alert = Some(alert);
                 }

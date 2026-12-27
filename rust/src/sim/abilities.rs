@@ -180,7 +180,7 @@ impl Game {
         let cloaked = e.tac.cloak_until > self.tick && e.kind == EntityKind::Unit;
         let netted = e.dig.stage() == super::DigStage::Concealed;
         let ambush = has(def, "ambush") && still_secs(e, self.tick) >= AMBUSH_STILL;
-        let dark = self.in_the_dark(e);
+        let dark = self.in_the_dark(e) && !self.lit(team, e);
         if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted || ambush || dark) {
             return false;
         }
@@ -208,14 +208,15 @@ impl Game {
         let until = self.tick + VISION_TICKS + 1;
         let mut found: Vec<(EntityId, u8)> = Vec::new();
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
-        let netted: Vec<(EntityId, u8, i32, i32, i64)> = self
+        let cover = self.theater.live() && self.theater.cover(self.tick);
+        let netted: Vec<(EntityId, u8, i32, i32, i64, i64)> = self
             .entities
             .values()
             .filter_map(|t| {
                 let net = if t.dig.stage() == super::DigStage::Concealed { super::fieldworks::CONCEAL_SPOT } else { 0 };
                 let dark = if self.in_the_dark(t) { super::theater::sneaks(t.catalog_id.as_deref().unwrap_or_default()) } else { 0 };
                 let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64).max(self.found_within(t)).max(dark);
-                (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r))
+                (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r, dark))
             })
             .collect();
         for e in self.entities.values() {
@@ -243,8 +244,21 @@ impl Game {
             // Enemies coming close to a camouflaged trench line or a tank in
             // ambush find it.
             if e.kind == EntityKind::Unit && !airborne(e) && e.inside.is_none() {
-                for &(id, tt, x, z, r) in &netted {
+                for &(id, tt, x, z, r, _) in &netted {
                     if tt != team && distance_sq(e.x, e.z, x, z) < r * r {
+                        found.push((id, team));
+                    }
+                }
+            }
+            // In the dark so do the men in a house and the crew of a gun, a
+            // little further out from up there.
+            let post = match e.inside {
+                Some(c) => self.entities.get(&c).is_some_and(|c| c.kind == EntityKind::Building),
+                None => e.kind == EntityKind::Building && e.spec.damage > 0 && e.construction.is_none(),
+            };
+            if cover && post {
+                for &(id, tt, x, z, _, dark) in &netted {
+                    if tt != team && distance_sq(e.x, e.z, x, z) < (dark * 13 / 10).pow(2) {
                         found.push((id, team));
                     }
                 }
