@@ -1114,6 +1114,9 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let murk = 1.0 - exp(-max(depth, 0.0) * 1.1);
   let pond = mix(g.shallow.rgb, g.deep.rgb, 0.35 + 0.5 * murk);
   col = mix(mix(pond, vec3(lumi(pond)) * vec3(1.0, 1.08, 0.72), 0.6) * mix(0.9, 0.5, murk) * (0.85 + 0.3 * c1.a), col, sea);
+  // A lake above the sea is fresh: brown-green with silt, paler where it is churned.
+  let fresh = (1.0 - sea) * g.deep.w;
+  col = mix(col, mix(vec3(0.115, 0.15, 0.062), vec3(0.03, 0.062, 0.04), murk) * (0.8 + 0.45 * c1.a) * (0.85 + 0.35 * big.b), fresh * 0.8);
   // Brown water is the sludge of a works: black and thick, a dull skin on it
   // in patches, dried to a pale crust along the edge.
   let sludge = (1.0 - sea) * smoothstep(1.0, 1.5, g.shallow.r / max(g.shallow.g, 0.001));

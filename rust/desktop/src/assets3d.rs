@@ -691,6 +691,7 @@ pub fn world(id: &str) -> Option<World> {
     let sea = info["sea"].as_bool().unwrap_or(false);
     let ice = info["bio"]["ice"].as_bool().unwrap_or(false);
     let mut w = World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, decks: Vec::new(), pools, starts: Vec::new(), keepouts: Vec::new() };
+    crate::canal::deepen(&mut w);
     let tops = crate::cat::map(id).map(|m| m["sector"]["bridges"].as_array().cloned().unwrap_or_default()).unwrap_or_default();
     w.decks = bridges.iter().enumerate().map(|(i, b)| Deck::new(&w, b, tops.get(i).and_then(|t| t["top"].as_f64()).map_or(DECK_TOP, |t| t as f32))).collect();
     Some(w)

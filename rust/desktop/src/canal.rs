@@ -162,6 +162,20 @@ const FACE: f32 = 16.5;
 const PIER: f32 = 2.5;
 const BAY: f32 = 6.0;
 
+/// Lanes of the locks are cut square and deep, sea level or not.
+pub fn deepen(w: &mut World) {
+    if w.pools.is_empty() {
+        return;
+    }
+    for i in 0..w.ht.len() {
+        let (x, z) = ((i % w.v) as f32 * 2.0 - w.half, (i / w.v) as f32 * 2.0 - w.half);
+        let (a, c) = along(x, z);
+        if (PIER + 0.4..FACE).contains(&c.abs()) && WALLS.iter().any(|r| a > r.0 && a < r.1) {
+            w.ht[i] = w.ht[i].min(w.still(x, z) - 5.5);
+        }
+    }
+}
+
 /// The bed behind the walls' faces, so that no bank of earth stands in the lanes.
 pub fn dredge(w: &World, hts: &mut [f32], sv: usize, step: f32) {
     if w.pools.is_empty() {
@@ -176,6 +190,12 @@ pub fn dredge(w: &World, hts: &mut [f32], sv: usize, step: f32) {
         if walled && c > PIER + 3.0 || pier && c > PIER - 1.1 {
             let (lo, hi) = (w.still(x, z), w.pools.iter().find(|p| a >= p.from && a < p.to).map_or(0.0, |p| p.start.min(p.end)));
             *h = h.min(lo.min(hi) - 3.6);
+        } else if pier && c < PIER {
+            *h -= 0.4;
+        } else if WALLS.iter().any(|r| a > r.0 && a < r.1) && c > FACE && c < 23.0 {
+            // Level up to the back of the wall.
+            let (bx, bz) = place(a, if along(x, z).1 < 0.0 { -23.0 } else { 23.0 });
+            *h = h.max(w.height(bx, bz));
         }
     }
 }
@@ -199,7 +219,7 @@ pub fn dressing(w: &World) -> Vec<(&'static str, Mat4)> {
         return out;
     }
     // Walls go down with the ground behind them, in one line.
-    let bank = |a: f32, side: f32| w.height(place(a, side * 21.0).0, place(a, side * 21.0).1) + 0.12;
+    let bank = |a: f32, side: f32| w.height(place(a, side * 23.0).0, place(a, side * 23.0).1) + 0.12;
     let bays = |r: (f32, f32)| {
         let n = ((r.1 - r.0) / BAY).round();
         let l = (r.1 - r.0) / n;
@@ -306,7 +326,7 @@ impl Locks {
             // One on the bank, the other on the pier.
             let out_by = if m.3 > 0.0 { FACE + 1.3 } else { PIER - 1.3 };
             let c = if m.2 == 0 { out_by } else { -out_by };
-            let y = |a: f32| { let side = if m.2 == 0 { 21.0 } else { -21.0 }; w.height(place(a, side).0, place(a, side).1) + 0.12 };
+            let y = |a: f32| { let side = if m.2 == 0 { 23.0 } else { -23.0 }; w.height(place(a, side).0, place(a, side).1) + 0.12 };
             let rise = ((y(m.0 + 2.0) - y(m.0 - 2.0)) / 4.0).atan();
             out.push(("prop:lock_mule", Mat4::from_rotation_translation(heading(1.0, 0.0) * Quat::from_rotation_z(rise), spot(m.0, c, y(m.0)))));
         }
