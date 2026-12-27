@@ -126,11 +126,12 @@ export const MAPS = [
   },
   {
     id: 'circuit', name: 'Iron Circuit', players: 8, N: 256, biome: 'temperate', sym: 8, seed: 71,
-    desc: 'Eight bases on a ring road around a city that lives on microchips. The great plant in the middle makes twice as much as the three outside it, and nobody has one to himself. Chips buy robots and smart missiles found on no other map.',
+    flood: 'the road past the lake floods', desc: 'Eight bases on a ring road around a city that lives on microchips. The great plant in the middle makes twice as much as the three outside it, and nobody has one to himself. Chips buy robots and smart missiles found on no other map.',
     sector: {
       starts: [[0, -206]],
       mesas: [[78, -188, 9, 22, 9], [36, -104, 9, 12, 7]],
       lakes: [[62, -150, 10, 15]],
+      hollows: [[47, -123, 12, .55]],
       roads: [{ pts: [[0, -206], [0, -160], [0, -134], [0, -60], [0, 0]], w: 7 }, { pts: [[0, -134], [51, -124], [95, -95]], w: 6 }],
       forests: [[-40, -170, 14, .55], [44, -226, 14, .5], [24, -80, 10, .5], [62, -150, 20, .4]],
       towns: [[20, -134, 10, 3]],
@@ -332,16 +333,16 @@ const MARKS = { turbine: [[[3, 3, 0]], 5], excavator: [[[15, 12, 0], [9, 3, 25]]
   radome: [[[8, 20, 0]], 12], flats: [[[22, 11, 0]], 13], husk: [[[8, 7, 0]], 6], husk2: [[[8, 7, 0]], 6], oiltank: [[[9, 6, 0]], 6], home: [[[13, 13, 0]], 10] };
 const SITES = ['ports', 'landmarks', 'depots', 'airheads', 'batteries', 'radars', 'hospitals', 'armsworks', 'bunkers', 'banks', 'heavyguns', 'pads', 'lockhouses', 'crashes', 'fabs'];
 function expand(def) {
-  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], craters: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], yards: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
+  const o = { plateaus: [], basins: [], valleys: [], ramps: [], starts: [], lakes: [], rivers: [], mesas: [], hills: [], craters: [], hollows: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], yards: [], forts: [], isles: [], lagoons: [], docks: [], marks: [], strips: [], reefs: [], bridges: [], massifs: [], ranges: [], ...Object.fromEntries(SITES.map(k => [k, []])) };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES])
+    for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'hollows', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['plateaus', 'basins', 'lakes', 'mesas', 'hills', 'craters', 'hollows', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'yards', 'forts', 'isles', 'lagoons', 'docks', 'marks', ...SITES]) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges', 'valleys', 'ramps', 'massifs', 'ranges']) for (const r of c[key] || []) o[key].push(r);
   /* `lost`: rocks of the sectors that something took away */
   for (const [x, z] of c.lost || []) for (const f of o.mesas) if (hyp(f[0] - x, f[1] - z) < 3) f[2] = f[3] = f[4] = .01;
@@ -695,6 +696,12 @@ export function buildMap(def, opts = {}) {
       const E = ix < N ? 1 : 0, S = iz < N ? V : 0, W = ix ? 1 : 0, T = iz ? V : 0;
       rock = Math.max(rock, sstep(.42, .8, hyp((LT[i + E] - LT[i - W]) / ((E + W) * CS), (LT[i + S] - LT[i - T]) / ((S + T) / V * CS))));
     }
+    /* low ground that floods in the rain (basins.rs): a level floor, and a bank round it that holds a metre and a half */
+    for (const s of X.hollows) {
+      const d = hyp(x - s[0], z - s[1]) / s[2]; if (d >= 1.6) continue;
+      const floor = s[3] + (lift ? lift(s[0], s[1]) : 0), bank = floor + 1.55;
+      h = d < 1 ? lerp(floor, Math.max(h, bank), sstep(.55, 1, d)) : Math.max(h, lerp(bank, h, sstep(1.1, 1.6, d))); if (d < 1) rock *= sstep(.7, 1, d);
+    }
     const hit = crash && crash(x, z);
     if (hit) { const L0 = lift ? LT[i] * (1 - hit.cut) : 0; if (lift) h -= LT[i] * hit.cut; h += hit.up * sstep(-1, 11, X.roads.reduce((m, r) => r.w < 7 ? m : Math.min(m, polyDist(x, z, r.pts) - r.w / 2), 12)); if (hit.level) h = lerp(h, hit.level[0] + L0, hit.level[1]); h = Math.max(h, .72 + L0); rock = Math.max(rock * (hit.level ? 1 - hit.level[1] : 1), hit.bare); pad = 0; }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
@@ -783,6 +790,7 @@ export function buildMap(def, opts = {}) {
     if (inFarm(x, z, r)) return false;
     for (const s of X.starts) if (hyp(x - s[0], z - s[1]) < r + 36) return false;
     for (const s of X.piles) if (hyp(x - s[0], z - s[1]) < r + 9) return false;
+    for (const s of X.hollows) if (hyp(x - s[0], z - s[1]) < r + s[2]) return false;
     for (const s of drives) if (polyDist(x, z, s) < r + 1.5) return false;
     for (const s of wells) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
     for (const s of works) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
