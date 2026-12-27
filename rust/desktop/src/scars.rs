@@ -93,26 +93,27 @@ impl Scar {
         let own = self.at[0];
         // Thrown out in tongues, ahead and to the sides; behind it nothing.
         let ray = vnoise(a * 3.4 + own, 0.5, 1811) * 0.55 + vnoise(a * 10.0 + own, 1.5, 1812) * 0.45;
-        let side = 0.42 + 0.58 * sstep(-0.85, 0.2, a.cos());
-        let far = (1.25 + 3.4 * sstep(0.3, 0.75, ray).powf(1.4)) * side;
+        let side = 0.55 + 0.45 * sstep(-0.9, 0.1, a.cos());
+        let far = (1.9 + 3.6 * sstep(0.34, 0.74, ray).powf(1.3)) * side * (9.0 / self.r).sqrt();
         let grain = vnoise(a * 26.0, d * 0.16 + own, 1813);
         let n = vnoise(x * 0.55, z * 0.55, 1814) * 0.6 + vnoise(x * 1.7, z * 1.7, 1815) * 0.4;
-        let mut burnt = sstep(far + 0.5, far * 0.45, e + (n - 0.5) * 0.35) * (0.55 + 0.45 * grain) * sstep(6.0, 3.4, e);
-        burnt = burnt.max(sstep(1.0, 0.8, e) * (0.72 + 0.3 * n));
-        let mut turned = sstep(0.86, 1.0, e + (n - 0.5) * 0.2) * sstep(1.65, 1.1, e + (n - 0.5) * 0.4) * 0.8;
+        let mut burnt = sstep(far, far * 0.4, e + (n - 0.5) * 0.5) * (0.62 + 0.45 * grain).min(1.0) * sstep(6.0, 3.8, e);
+        burnt = burnt.max(sstep(1.05, 0.85, e) * (0.6 + 0.4 * n));
+        let mut turned = sstep(0.86, 1.0, e + (n - 0.5) * 0.2) * sstep(1.4, 1.05, e + (n - 0.5) * 0.4) * 0.6;
         // Ash settles where the scorching ends, and in the lee of the rim.
-        let mut ash = sstep(far * 0.5, far, e) * sstep(far * 1.7, far * 1.05, e) * (0.25 + 0.55 * grain) * sstep(6.0, 3.6, e) + sstep(0.62, 0.3, e) * sstep(0.45, 0.62, n) * 0.6;
+        let mut ash = sstep(far * 0.55, far, e) * sstep(far * 1.6, far * 1.05, e) * (0.2 + 0.4 * grain) * sstep(6.0, 3.6, e) + sstep(0.62, 0.3, e) * sstep(0.45, 0.62, n) * 0.6;
         if u < 0.0 && u > -self.len - 4.0 {
             let k = sstep(-self.len - 3.0, -self.len * 0.35, u);
             let q = v.abs() / (self.w * (0.45 + 0.55 * k)) + (n - 0.5) * 0.35;
             let on = sstep(-0.3 * self.r, -self.r, u);
             let streak = vnoise(u * 0.09, v * 1.9 + own, 1816);
-            burnt = burnt.max(on * sstep(1.05, 0.55, q) * (0.35 + 0.5 * k) * (0.6 + 0.5 * streak));
-            turned = turned.max(on * sstep(0.75, 1.0, q) * sstep(2.1, 1.35, q) * (0.35 + 0.6 * k));
-            ash = ash.max(on * k * sstep(1.4, 2.0, q) * sstep(3.6, 2.2, q) * 0.4 * streak);
+            burnt = burnt.max(on * sstep(1.05, 0.55, q) * (0.55 + 0.45 * k) * (0.65 + 0.45 * streak)).min(1.0);
+            turned = turned.max(on * sstep(0.75, 1.0, q) * sstep(2.1, 1.35, q) * (0.35 + 0.5 * k));
+            burnt = burnt.max(on * k * sstep(2.6, 1.0, q + 0.8 * (streak - 0.5)) * 0.7);
+            ash = ash.max(on * k * sstep(1.6, 2.2, q) * sstep(3.8, 2.4, q) * 0.3 * streak);
         }
         let plot = sstep(3.0, 0.0, self.off_plot(x, z));
-        [(burnt * (1.0 - turned * 0.65)).max(plot * (0.5 + 0.35 * n)).min(1.0), turned * (1.0 - plot), (ash * (1.0 - plot * 0.7)).min(1.0)]
+        [(burnt * (1.0 - turned * 0.5)).max(plot * (0.62 + 0.3 * n)).min(1.0), turned * (1.0 - plot), (ash * (1.0 - plot * 0.7)).min(1.0)]
     }
 }
 
@@ -133,12 +134,12 @@ fn iron(ball: &(Vec<Vec3>, Vec<[usize; 3]>), seed: u32, size: Vec3, cuts: &[(Vec
         (v(cos * h, y, sin * h).normalize(), hash(k as f32, 9.0, s))
     });
     let faces: Vec<(Vec3, f32)> = around(12, seed).map(|(d, r)| (d, 0.74 + 0.32 * r)).collect();
-    let hollows: Vec<(Vec3, f32)> = around(74, seed + 1).map(|(d, r)| (d, 0.15 + 0.2 * r)).collect();
+    let hollows: Vec<(Vec3, f32)> = around(58, seed + 1).map(|(d, r)| (d, 0.17 + 0.24 * r)).collect();
     // How far out it reaches that way, how deep in a hollow that is, and on which break.
     let at = |d: Vec3| {
         let far = faces.iter().map(|(n, h)| (d.dot(*n) / h).max(0.0).powi(16)).sum::<f32>().powf(-1.0 / 16.0);
         let dent = hollows.iter().map(|(c, r)| (1.0 - d.distance_squared(*c) / (r * r)).max(0.0) * r).fold(0.0f32, f32::max);
-        let mut p = d * size * (far - dent * 0.42);
+        let mut p = d * size * (far - dent * 0.56);
         let mut cut = None;
         for (k, (n, h)) in cuts.iter().enumerate() {
             let out = p.dot(*n) + (vnoise(p.x * 1.3 + p.y, p.z * 1.3 - p.y, seed + 7) - 0.5) * 0.5;
@@ -168,13 +169,13 @@ fn iron(ball: &(Vec<Vec3>, Vec<[usize; 3]>), seed: u32, size: Vec3, cuts: &[(Vec
             let rust = (dent.min(1.0) * 0.7 * sstep(0.35, 0.65, vnoise(d.x * 2.6 + 7.0, d.z * 2.6 + d.y * 2.0, seed + 4))).clamp(0.0, 1.0);
             let k = (1.1 - 0.62 * dent.min(1.0)) * low;
             let c = |a: f32, r: f32, b: f32| (((a + (b - a) * ridge) * (1.0 - rust) + r * rust) * k).clamp(0.0, 255.0) as u32;
-            c(52.0, 112.0, 128.0) << 16 | c(53.0, 74.0, 140.0) << 8 | c(57.0, 50.0, 154.0)
+            c(38.0, 92.0, 92.0) << 16 | c(39.0, 58.0, 101.0) << 8 | c(43.0, 38.0, 113.0)
         };
         (q, n, c)
     }).collect();
     let broken: Vec<bool> = ball.0.iter().map(|&d| at(d).2.is_some()).collect();
     let (fresh, crust): (Vec<_>, Vec<_>) = ball.1.iter().copied().partition(|t| t.iter().all(|&k| broken[k]));
-    m.shell(&verts, &crust, 92, crate::boulders::STONE);
+    m.shell(&verts, &crust, 128, crate::boulders::STONE);
     if !fresh.is_empty() {
         m.shell_of(&verts, &fresh, 88, 150, 0, STEEL);
     }
@@ -185,7 +186,7 @@ fn iron(ball: &(Vec<Vec3>, Vec<[usize; 3]>), seed: u32, size: Vec3, cuts: &[(Vec
         let (s, c) = (r(1) * TAU).sin_cos();
         let mut d = v(c, y, s).normalize();
         let mut go = d.cross(v(r(2) - 0.5, r(3) - 0.2, r(4) - 0.5).normalize_or(Vec3::Y)).normalize_or(Vec3::X);
-        let (steps, wide) = (9 + (r(5) * 7.0) as u32, 0.05 + 0.05 * r(6));
+        let (steps, wide) = (8 + (r(5) * 7.0) as u32, 0.022 + 0.03 * r(6));
         let mut line = Vec::new();
         for j in 0..=steps {
             let (p, _, cut) = at(d);
@@ -195,14 +196,14 @@ fn iron(ball: &(Vec<Vec3>, Vec<[usize; 3]>), seed: u32, size: Vec3, cuts: &[(Vec
             go = (go - d * go.dot(d)).normalize_or(go);
         }
         for (j, s) in line.windows(2).enumerate() {
-            let w = |j: usize| wide * (1.0 - (j as f32 / steps as f32 * 2.0 - 1.0).powi(2)).max(0.05) * size.y * 0.4;
+            let w = |j: usize| wide * (1.0 - (j as f32 / steps as f32 * 2.0 - 1.0).powi(2)).max(0.05) * (0.5 + r(60 + j as u32)) * size.y * 0.4;
             let (a, b) = (s[0].2.cross(s[0].1).normalize_or_zero(), s[1].2.cross(s[1].1).normalize_or_zero());
             let ends = |k: f32, lift: f32| [s[0].0 - a * w(j) * k + s[0].2 * lift, s[1].0 - b * w(j + 1) * k + s[1].2 * lift, s[1].0 + b * w(j + 1) * k + s[1].2 * lift, s[0].0 + a * w(j) * k + s[0].2 * lift];
             let up = |q: [Vec3; 4]| if (q[1] - q[0]).cross(q[3] - q[0]).dot(s[0].2) < 0.0 { [q[3], q[2], q[1], q[0]] } else { q };
-            let q = up(ends(2.0, 0.0));
+            let q = up(ends(3.2, 0.0));
             m.quad(q[0], q[1], q[2], q[3], 0x17161a, 200, 0, 0, PLAIN);
             let q = up(ends(0.8, 0.025));
-            m.quad(q[0], q[1], q[2], q[3], 0x5c1a08, 200, 0, 190, PLAIN);
+            m.quad(q[0], q[1], q[2], q[3], 0x9c300c, 110, 0, 230, crate::boulders::STONE);
         }
     }
     m
@@ -354,11 +355,11 @@ fn flats(ball: &(Vec<Vec3>, Vec<[usize; 3]>)) -> Mesh {
     // Soot up the front from where it struck, broader and thinner the higher.
     let soot = |p: Vec3| {
         let (dx, dy) = (p.x + 4.6, p.y - 2.0);
-        let wide = 4.2 + dy.max(0.0) * 0.34;
-        let front = if p.z < -4.0 { 1.0 } else { 0.6 };
+        let wide = 5.4 + dy.max(0.0) * 0.4;
+        let front = if p.z < -4.0 { 1.0 } else { 0.72 };
         let n = vnoise(p.x * 0.8 + p.z, p.y * 0.5, 1891);
-        let k = (-(dx / wide).powi(2)).exp() * sstep(26.0, 6.0, dy) * front * (0.7 + 0.6 * n);
-        (1.0 - 0.86 * k.min(1.0)) * (0.92 + 0.16 * vnoise(p.x * 0.3, p.y * 0.3 + p.z, 1892))
+        let k = (-(dx / wide).powi(2)).exp() * sstep(30.0, 9.0, dy) * front * (0.85 + 0.6 * n);
+        (1.0 - 0.9 * k.min(1.0)) * (0.92 + 0.16 * vnoise(p.x * 0.3, p.y * 0.3 + p.z, 1892))
     };
     let (plaster, bare) = (0xc2ae8c, 0x9c958a);
     let rooms = [0x9db09a, 0xc09a86, 0x9aaab4, 0xc4b27c, 0xb9a6a0, 0xa9b48c];
@@ -464,14 +465,14 @@ fn flats(ball: &(Vec<Vec3>, Vec<[usize; 3]>)) -> Mesh {
     let going = v(-0.5, 0.0, 0.866);
     m.put(iron(ball, 1951, v(3.5, 2.9, 3.9), &[(v(0.55, 0.45, -0.7).normalize(), 2.7)], 7), Quat::from_rotation_y(going.x.atan2(going.z)) * Quat::from_rotation_x(0.22), v(-5.6, 2.5, -4.3));
     // Rubble round it, and thrown on through the back.
-    mound(&mut m, -13.0, -9.4, 15, 14, 0.85, &|x, z| 2.1 * (1.0 - ((x + 6.8) / 6.0).powi(2) - ((z + 3.6) / 4.9).powi(2)), &soot);
+    mound(&mut m, -14.8, -11.2, 18, 15, 0.85, &|x, z| 2.9 * (1.0 - ((x + 7.4) / 7.0).powi(2) - ((z + 4.6) / 6.2).powi(2)), &soot);
     let fan = |x: f32, z: f32| {
         let (dx, dz) = (x + 7.4, z - 4.6);
         let (u, w) = (dx * going.x + dz * going.z, dz * going.x - dx * going.z);
-        (1.9 * sstep(9.5, 0.0, u) * sstep(-1.0, 0.6, u) * (1.0 - (w / (3.0 + u.max(0.0) * 0.35)).powi(2))) - 0.12
+        (2.5 * sstep(11.0, 0.0, u) * sstep(-1.0, 0.6, u) * (1.0 - (w / (3.0 + u.max(0.0) * 0.35)).powi(2))) - 0.12
     };
     mound(&mut m, -18.0, 4.0, 17, 12, 0.85, &fan, &one);
-    for k in 0..110u32 {
+    for k in 0..190u32 {
         let r = |j: u32| hash(k as f32 * 1.3, j as f32, 1896);
         let big = 0.16 + 0.95 * r(0).powi(4);
         let (c, col) = if k % 5 < 3 {
@@ -480,8 +481,9 @@ fn flats(ball: &(Vec<Vec3>, Vec<[usize; 3]>)) -> Mesh {
             let (x, z) = (-7.4 + going.x * u - going.z * w * 0.9, 5.4 + going.z * u + going.x * w * 0.9);
             (v(x, fan(x, z).max(0.0) + big * 0.2, z.max(5.8)), [plaster, bare, 0x857868][(r(3) * 2.99) as usize])
         } else {
-            let (x, z) = (-12.0 + 13.5 * r(1), -5.6 - 4.6 * r(2).powf(1.6));
-            (v(x, 0.6 * (1.0 - (z + 5.6) / -4.6) + big * 0.25, z), shade([plaster, bare, 0x857868][(r(3) * 2.99) as usize], 0.55))
+            let (x, z) = (-14.0 + 17.0 * r(1), -5.6 - 6.4 * r(2).powf(1.4));
+            let up = 2.9 * (1.0 - ((x + 7.4) / 7.0).powi(2) - ((z + 4.6) / 6.2).powi(2));
+            (v(x, up.max(0.0) + big * 0.25, z), shade([plaster, bare, 0x857868][(r(3) * 2.99) as usize], 0.55))
         };
         boxed(&mut m, c, v(big * 1.5, big * 0.6, big), Quat::from_rotation_y(r(4) * TAU) * Quat::from_rotation_x(r(5) * 1.2 - 0.6), col, CONCRETE, &one);
     }
@@ -505,7 +507,7 @@ fn husk(two: bool) -> Mesh {
             let t = (k as f32 + 0.5) / n as f32;
             let h = (high * up(t) * (0.8 + 0.4 * vnoise(t * 7.0, key as f32, seed))).clamp(0.3, high);
             let hole = high > 3.0 && k % 4 == 2;
-            let turn = Quat::from_rotation_x(lean * (0.8 + 0.4 * r(k, key)));
+            let turn = Quat::from_rotation_x(lean);
             let foot = a.lerp(b, t);
             for (y0, y1) in if hole && h > 2.4 { vec![(0.0, 1.0), (2.2, h)] } else { vec![(0.0, h)] } {
                 boxed(&mut m, foot + turn * v(0.0, (y0 + y1) * 0.5, 0.0), v(long + 0.01, y1 - y0, 0.34), turn * yaw, col, ADOBE, &soot);
@@ -597,6 +599,11 @@ pub fn add_models(out: &mut Models) {
         let cut = (v(0.6, 0.7, 0.4 - 0.5 * n as f32).normalize(), 0.42);
         add(out, iron(&few, 1981 + n * 5, v(0.9, 0.62, 0.72), &[cut], 0), &format!("scar:shard{n}"));
     }
+    for (n, col) in [0x5a3a2a, 0x47403a].into_iter().enumerate() {
+        let mut car = crate::props::car(col, n == 1);
+        car.gut();
+        add(out, car, &format!("scar:wreck{n}"));
+    }
     add(out, stub(), "scar:stub");
     add(out, flats(&ball), "mark:flats");
     add(out, husk(false), "mark:husk");
@@ -627,19 +634,19 @@ pub fn things(scars: &[Scar], w: &World, free: &dyn Fn(f32, f32, f32) -> bool, r
             let p = s.spot(s.r * if i == 0 { 0.12 } else { 0.18 }, 0.0);
             put(format!("scar:iron{i}"), v(p[0], on(p) - 0.2, p[1]), Vec3::ONE, facing(s.way), [1.0, 1.0, 1.0, 3.0]);
             // Beds of rock, bent up and laid over outwards all round but for the way it came.
-            let n = (s.r * 2.6) as u32;
+            let n = (s.r * 3.8) as u32;
             for k in 0..n {
                 let a = (k as f32 + r(k, 1) * 0.8 - n as f32 * 0.5) / n as f32 * TAU * 0.84;
                 let ahead = 0.5 + 0.5 * a.cos();
-                let size = (0.5 + 0.75 * r(k, 2)) * (0.6 + 0.75 * ahead) * (s.r / 11.0).max(0.8);
-                let e = 0.92 + 0.3 * r(k, 3);
+                let size = (0.32 + 0.75 * r(k, 2).powi(2)) * (0.6 + 0.7 * ahead) * (s.r / 11.0).max(0.85);
+                let e = 0.9 + 0.42 * r(k, 3);
                 let p = s.spot(a.cos() * s.r * e * 1.16, a.sin() * s.r * e);
                 if s.off_plot(p[0], p[1]) < size * 1.3 || !free(p[0], p[1], 1.0) {
                     continue;
                 }
                 let away = [p[0] - s.at[0], p[1] - s.at[1]];
-                let tilt = 0.45 + 0.75 * r(k, 4);
-                put(format!("scar:slab{}", k % 3), v(p[0], on(p) + size * 0.18, p[1]), Vec3::splat(size * 1.55), facing(away) * Quat::from_rotation_x(tilt) * Quat::from_rotation_y((r(k, 5) - 0.5) * 1.2), [1.0, 0.98, 0.95, 3.0]);
+                let tilt = 0.3 + 1.05 * r(k, 4);
+                put(format!("scar:slab{}", k % 3), v(p[0], on(p) + size * 0.18, p[1]), Vec3::splat(size * 1.55), facing(away) * Quat::from_rotation_x(tilt) * Quat::from_rotation_y((r(k, 5) - 0.5) * 2.6), if k % 3 == 0 { [0.5, 0.47, 0.44, 3.0] } else { [0.85, 0.82, 0.78, 3.0] });
             }
         }
         // Blocks flung out, the big ones near, all of them ahead and to the sides.
@@ -678,8 +685,8 @@ pub fn things(scars: &[Scar], w: &World, free: &dyn Fn(f32, f32, f32) -> bool, r
             let head = [p[0] + away[0] / l * 5.0, p[1] + away[1] / l * 5.0];
             // Lying on the ground from stump to crown.
             let fall = ((on(head) - on(far)) / 4.5).atan();
-            let black = 0.16 + 0.34 * sstep(1.6, 3.6, e);
-            put(["tree:palm", "tree:palm2", "tree:date"][(r(k, 4) * 2.99) as usize].to_owned(), v(far[0], on(far) + 0.35, far[1]), Vec3::splat(size), facing(away) * Quat::from_rotation_y((r(k, 5) - 0.5) * 0.35) * Quat::from_rotation_x(FRAC_PI_2 - 0.06 - fall), [black, black * 0.86, black * 0.74, 1.0]);
+            let black = 0.1 + if s.cliff { 0.5 } else { 0.22 } * sstep(1.7, 3.8, e);
+            put(["tree:palm", "tree:palm2", "tree:date"][(r(k, 4) * 2.99) as usize].to_owned(), v(far[0], on(far) + 0.35, far[1]), Vec3::splat(size), facing(away) * Quat::from_rotation_y((r(k, 5) - 0.5) * 0.35) * Quat::from_rotation_x(FRAC_PI_2 - 0.06 - fall), [black * 1.1, black * 0.8, black * 0.62, 1.0]);
         }
         // Streets it ploughed up: slabs of asphalt on both banks of the furrow and round the crater.
         for k in 400..470 {
@@ -705,7 +712,7 @@ pub fn things(scars: &[Scar], w: &World, free: &dyn Fn(f32, f32, f32) -> bool, r
             cars -= 1;
             let away = facing([p[0] - s.at[0], p[1] - s.at[1]]) * Quat::from_rotation_y(FRAC_PI_2 + (r(k, 3) - 0.5) * 0.9);
             let (roll, up) = [(0.0, -0.14), (PI, 1.42), (FRAC_PI_2, 0.84)][k as usize % 3];
-            put(["env:car_white", "env:car_red", "env:car_blue"][cars % 3].to_owned(), v(p[0], on(p) + up, p[1]), v(1.0, 0.94, 1.0), away * Quat::from_rotation_z(roll), [0.2, 0.17, 0.15, 3.0]);
+            put(format!("scar:wreck{}", cars % 2), v(p[0], on(p) + up, p[1]), v(1.0, 0.94, 1.0), away * Quat::from_rotation_z(roll), [1.0, 1.0, 1.0, 3.0]);
         }
         // The houses around lose the corner that faced it.
         for (k, c) in w.civ.iter().enumerate().filter(|(_, c)| !s.cliff && (c.x - s.at[0]).hypot(c.z - s.at[1]) < s.r * 1.6 + 22.0) {
@@ -741,11 +748,11 @@ pub fn smokes(id: &str, w: &World) -> Vec<(Vec3, [f32; 3])> {
     of(id).iter().flat_map(|s| {
         let at = |u: f32, side: f32, up: f32| { let p = s.spot(u, side); v(p[0], w.height(p[0], p[1]) + up, p[1]) };
         if s.house {
-            vec![(at(s.r * 1.5, 0.0, 7.0), [2.6, 12.0, 0.2])]
+            vec![(at(s.r * 1.5, 0.0, 7.0), [3.0, 15.0, 0.34])]
         } else if s.r > 11.0 {
-            vec![(at(-s.r * 0.3, 2.0, 1.2), [3.4, 15.0, 0.2]), (at(s.r * 0.75, -3.0, 2.0), [2.4, 11.0, 0.15])]
+            vec![(at(-s.r * 0.3, 2.0, 1.2), [3.8, 19.0, 0.36]), (at(s.r * 0.75, -3.0, 2.0), [2.6, 12.0, 0.24])]
         } else {
-            vec![(at(s.r * 0.3, 1.0, 2.0), [2.2, 10.0, 0.16])]
+            vec![(at(s.r * 0.3, 1.0, 2.0), [2.6, 13.0, 0.28])]
         }
     }).collect()
 }

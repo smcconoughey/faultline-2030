@@ -150,6 +150,16 @@ impl Mesh {
         self.i.extend(tris.iter().flatten().map(|&k| first + k as u32));
     }
 
+    /// Burnt out: no light, no shine and no glass left, soot along its foot.
+    pub fn gut(&mut self) {
+        for v in &mut self.v {
+            let k = 0.42 + 0.3 * v.pos[1].clamp(0.0, 1.4);
+            let dark = v.col[..3].iter().all(|c| *c < 0x34);
+            v.col = [0, 1, 2, 3].map(|i| if i == 3 { 235 } else if dark { 9 } else { (f32::from(v.col[i]) * k) as u8 });
+            (v.mat[2], v.mat[3], v.kind[0]) = (0, 0, 25);
+        }
+    }
+
     /// Another mesh, turned and then moved.
     pub fn put(&mut self, m: Mesh, turn: Quat, by: Vec3) {
         let first = self.v.len() as u32;

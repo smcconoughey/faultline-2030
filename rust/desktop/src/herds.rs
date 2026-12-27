@@ -77,6 +77,7 @@ impl Herds {
         }
         let roads = crate::land::joined(id, w);
         let fields = crate::roadside::fields(w, &roads);
+        let scars = crate::scars::of(id);
         let salt = id.bytes().fold(7u32, |a, b| a.wrapping_mul(33).wrapping_add(u32::from(b))) % 9973;
         let most = ((w.half * 2.0 / 62.0).powi(2) as usize).clamp(2, 16);
         for i in 0..900u32 {
@@ -86,6 +87,7 @@ impl Herds {
             let home = Vec2::new(hash(i, salt) * 2.0 - 1.0, hash(i, salt + 1) * 2.0 - 1.0) * (w.half - 14.0);
             let open = (0..8).map(|k| home + way(k as f32 * TAU / 8.0) * 7.0).chain([home]).all(|p| firm(w, p) && !fields.iter().any(|f| f.at(p.x, p.y).2 > -1.0) && !roads.iter().any(|r| r.edge(p.x, p.y) > -1.0) && !crate::dressing::paved(w, p.x, p.y));
             if !open
+                || crate::scars::clear(&scars, home.x, home.y) < 26.0
                 || w.starts.iter().any(|s| home.distance((*s).into()) < 46.0)
                 || w.keepouts.iter().any(|k| home.distance(Vec2::new(k.0, k.1)) < k.2 + 9.0)
                 || w.trees.iter().filter(|t| home.distance(Vec2::new(t.1.x, t.1.z)) < 8.0).count() > 2
