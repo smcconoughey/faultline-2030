@@ -2540,7 +2540,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
             let ok = facing.is_some() && seen && paid && !g.hq_too_near(m.me, d, mx, mz);
             hint = if ok {
-                wild.map(|w| format!("Clears the ground first: +{} s", w.1.div_ceil(faultline_core::TICKS_PER_SECOND)))
+                let floods = g.floods(d, mx, mz, facing.unwrap_or(0)).then(|| "This ground floods in the rain.".to_owned());
+                floods.or(wild.map(|w| format!("Clears the ground first: +{} s", w.1.div_ceil(faultline_core::TICKS_PER_SECOND))))
             } else if let Some(b) = g.placement_blocker(m.me, d, mx, mz, m.world.place_rot) {
                 Some(block_text(g, team, b))
             } else if !seen {
@@ -4034,7 +4035,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     } else if (hover_id.is_some() || site_at.is_some()) && !over_hud {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    } else if !over_hud && m.world.ground.is_some_and(|(x, z)| under_water(m, milli(x), milli(z))) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
     }
+}
+
+/// Rain has closed that place to everyone selected.
+fn under_water(m: &Match, x: i32, z: i32) -> bool {
+    let g = m.game();
+    let ids = own_units(m);
+    g.under_water(x, z) && !ids.is_empty() && !ids.iter().any(|id| faultline_core::Game::wades(&g.entities[id]))
 }
 
 /// Middle drag pans (the ground follows the pointer, 4 px of slop);

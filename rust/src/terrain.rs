@@ -8,11 +8,13 @@ mod generated {
     include!("generated_terrain.rs");
 }
 
-/// How somebody gets about: on wheels or tracks, on foot (through woods too),
+/// How somebody gets about: on wheels, on tracks or a hull that floats (the
+/// same, but deep rain water does not stop it), on foot (through woods too),
 /// or on foot and swimming.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Foot {
     Wheels,
+    Tracks,
     Boots,
     Fins,
 }
@@ -147,7 +149,7 @@ pub(crate) fn walks(blocker: u8, foot: Foot) -> bool {
     blocker == 0
         || blocker == BRIDGE
         || blocker == FELLED
-        || (foot != Foot::Wheels && blocker == FOREST)
+        || (matches!(foot, Foot::Boots | Foot::Fins) && blocker == FOREST)
         || (foot == Foot::Fins && (blocker == WATER || blocker == BROKEN))
 }
 
@@ -316,7 +318,13 @@ impl TerrainMap {
         if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 {
             return false;
         }
-        walks(self.blockers[cz as usize * self.n + cx as usize], foot)
+        let i = cz as usize * self.n + cx as usize;
+        walks(self.blockers[i], foot) && (matches!(foot, Foot::Tracks | Foot::Fins) || self.lay.at(i) != crate::basins::SHUT)
+    }
+
+    /// What stands on a cell after rain ([`crate::basins::DRY`], `SHALLOW`, `SHUT`).
+    pub fn standing(&self, cx: i32, cz: i32) -> u8 {
+        if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 { 0 } else { self.lay.at(cz as usize * self.n + cx as usize) }
     }
 
     /// Open water, nothing to stand on.
