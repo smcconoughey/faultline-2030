@@ -4056,6 +4056,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             theme::paint_shadowed(p, &txt(if ping.color == theme::gold() { "+" } else { "!" }, font(W::Black, 16.0), Color32::WHITE), c, Align2::CENTER_CENTER);
         }
     }
+    crate::sense::wedges(g, g.players.get(m.me).map_or(u8::MAX, |p| p.team), &m.sel, &p.with_clip_rect(r), to);
     // View box: the four corners of the playfield.
     if let (Some(cam), Some(wr)) = (m.world.camera, m.world.rect) {
         let corners = [wr.left_top(), wr.right_top(), wr.right_bottom(), wr.left_bottom()];

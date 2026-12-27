@@ -784,31 +784,59 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   return sensors(o, wp);
 }
 
+// What stands out in a sight picture: edges, and stones and stubble still warm.
+var<private> p_edge: f32 = 0.0;
+fn stands_out(c: vec3<f32>) -> f32 {
+  let y = lumi(c);
+  return smoothstep(0.16, 0.75, fwidth(y) / max(y, 1e-3));
+}
+
 // Thermal cones and the turning beams of radars (sense.rs).
 fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
   var o = c;
   var k = 0.0;
   var rim = 0.0;
+  var marks = 0.0;
+  var pip = 0.0;
+  let px = max(fwidth_at(wp), 0.02);
   for (var i = 0u; i < u32(g.sensed.x); i++) {
     let a = g.cones[i];
     let d = wp.xz - a.xy;
     let l = length(d);
-    if (l > a.z || l < 0.8) { continue; }
+    if (l > a.z + 1.5 || l < 0.8) { continue; }
     let side = dot(d, g.ways[i].xy) / l;
     if (side < 0.85) { continue; }
     let out = l / a.z;
     k = max(k, smoothstep(0.878, 0.925, side) * smoothstep(1.0, 0.55, out) * smoothstep(0.8, 5.0, l) * a.w);
     // Its two edges, a hair wide whatever the zoom.
-    let off = abs(acos(clamp(side, -1.0, 1.0)) - 0.476) * l / max(fwidth_at(wp), 0.02);
+    let off = abs(acos(clamp(side, -1.0, 1.0)) - 0.476) * l / px;
     rim = max(rim, (1.0 - smoothstep(0.6, 1.8, off)) * smoothstep(1.0, 0.35, out) * smoothstep(1.0, 6.0, l) * a.w);
+    // A compass on the far rim of whoever is selected: a stroke every 5 degrees,
+    // a long one every 15, and a red pip in the direction of what it has found.
+    let own = smoothstep(0.36, 0.5, a.w);
+    if (own > 0.0 && l > a.z - 2.2 && side > 0.889) {
+      let b = atan2(d.x, -d.y) * 11.459156;
+      let long = 1.0 - step(0.5, abs(fract(b / 3.0 + 0.5) - 0.5) * 3.0);
+      let stroke = 1.0 - smoothstep(0.5, 1.5, abs(fract(b + 0.5) - 0.5) * 0.0872665 * l / px);
+      let arc = 0.45 * (1.0 - smoothstep(0.5, 1.5, abs(l - a.z) / px));
+      marks = max(marks, max(arc, stroke * step(a.z - mix(0.8, 1.7, long), l) * step(l, a.z)) * own);
+      let at = abs(d - vec2(sin(g.ways[i].z), -cos(g.ways[i].z)) * (a.z - 0.9));
+      pip = max(pip, (1.0 - smoothstep(0.75, 0.75 + px, at.x + at.y)) * own * g.ways[i].w);
+    }
   }
   o = storm(o, wp, k);
   if (k > 0.0 || rim > 0.0) {
-    // The sight gathers what light there is: brighter by night, hardly there by day.
+    // Heat and gathered light in one picture: the cold in teal, what stands out
+    // in amber. Strong by night, a breath of it by day.
     let y = lumi(o);
-    let seen = vec3(1.0, 0.8, 0.58) * (y * mix(1.08, 1.55, g.sensed.z) + 0.02 * g.sensed.z);
-    o = mix(o, seen, k * mix(0.2, 0.5, g.sensed.z));
-    o += vec3(1.0, 0.55, 0.22) * rim * mix(0.10, 0.05, g.sensed.z);
+    let seen = mix(vec3(0.10, 1.10, 1.24), vec3(1.72, 1.02, 0.16), p_edge) * (y * mix(1.05, 1.75, g.sensed.z) + 0.008 * g.sensed.z);
+    o = mix(o, seen, k * mix(0.34, 0.76, g.sensed.z));
+    o += vec3(0.30, 0.92, 1.0) * rim * mix(0.10, 0.05, g.sensed.z);
+  }
+  if (marks + pip > 0.0) {
+    let glow = mix(0.62, 0.20, g.sensed.z);
+    o = mix(o, vec3(0.78, 0.96, 1.0) * glow, marks * 0.55);
+    o = mix(o, vec3(1.0, 0.17, 0.07) * glow * 1.5, pip * 0.92);
   }
   for (var i = 0u; i < u32(g.sensed.y); i++) {
     let b = g.beams[i];
@@ -2036,6 +2064,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     discard;
   }
   c = min(c, vec3(24.0));
+  let edge = max(stands_out(c), smoothstep(0.62, 0.95, 1.0 - abs(dot(n, v))));
   // Mode 5: a power's own aircraft and weapons, clear of the fog of war.
   let fw = select(fow_at(i.w.xz), 1.0, mode > 4.5);
   // Below zero: a unit of ours the enemy cannot see, half there at the most and
@@ -2047,6 +2076,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     out_alpha *= 1.0 - 0.5 * gone + turn * 0.25;
     c = mix(c, lumi(c) * vec3(1.4, 1.62, 1.85), min(gone * 2.0, 1.0) * 0.55 * (1.0 - 0.8 * clamp(i.mat.x, 0.0, 1.0)));
   }
+  p_edge = edge;
   return ModelOut(vec4(finish(c, i.w.w, fw, i.w.xyz), select(1.0 - i.tz.w, 1.0, g.heat_n.w > -1000.0)), covered(out_alpha, i.p));
 }
 
@@ -2081,7 +2111,10 @@ struct Hid { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c:
   o.p = g.vp * m * vec4(swayed(v, m), 1.0);
   let k = max(v.team.w - 1e4, 0.0);
   let c = v.team.rgb / max(max(v.team.r, max(v.team.g, v.team.b)), 0.05);
-  o.c = vec4(sqrt(mix(vec3(lumi(c)), c, 0.8)), 1.0) * clamp((k - floor(k / 2000.0) * 2000.0) / 1000.0, 0.0, 1.0);
+  // Past one it is an enemy a thermal sight has found: red, whoever he is.
+  let up = (k - floor(k / 2000.0) * 2000.0) / 1000.0;
+  let found = up > 1.001;
+  o.c = vec4(select(sqrt(mix(vec3(lumi(c)), c, 0.8)), vec3(1.0, 0.26, 0.18), found), 1.0) * clamp(select(up, up - 1.0, found), 0.0, 1.0);
   return o;
 }
 @fragment fn fs_hid(i: Hid) -> @location(0) vec4<f32> {

@@ -1832,7 +1832,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let at = Vec3::new(x + jx, y, z + jz);
             let hid = if camera.sees(at, 8.0) { m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), at, rot, size) } else { 0.0 };
             v.shade.ease(hid, dt);
-            inst.team[3] += v.shade.k * 1000.0;
+            // A warm body gets its line in the open too.
+            inst.team[3] += if v.heat > 0.05 { 1000.0 + v.heat.min(0.95) * 1000.0 } else { v.shade.k * 1000.0 };
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
@@ -2721,6 +2722,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // of any ground, a saturated core carries the side's colour, a light
     // inner rim catches the eye (no fill: rings draw over the models).
     // Hostile rings add four outward ticks, so they read by shape too.
+    // What the thermal sights of the selected have found.
+    for (i, (id, far)) in m.world.sense.found.iter().take(6).enumerate() {
+        if let Some(mk) = marks.iter().find(|mk| mk.id == *id) {
+            let what = g.entities.get(id).and_then(|e| e.catalog_id.as_deref()).and_then(|c| cat::cat().unit(c));
+            let tag = what.filter(|_| i == 0).map(|d| format!("{}  {far:.0} m", cat::s(d, "name")));
+            let half = Vec2::new((mk.r * 0.92).max(9.0), (mk.r * 0.72).max(11.0));
+            let k = m.world.views.get(id).map_or(1.0, |v| v.heat) * (0.55 + 0.45 * m.world.sense.need);
+            crate::sense::frame(&painter, mk.at, half, tag.as_deref(), k);
+        }
+    }
     // A big group gets lighter rings, and health bars only where one is hurt.
     let crowd = sel.len() > 6;
     // A scratch is not worth a bar over the battle; pointing at it shows it.

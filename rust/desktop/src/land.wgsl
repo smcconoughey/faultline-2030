@@ -980,6 +980,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     let spark = pow(max(dot(glint, normalize(g.sun.xyz + v)), 0.0), 140.0) * step(0.84, h31(vec3(cell, 3.7)));
     c += g.sun_col.rgb * spark * 0.55 * sh * smoothstep(0.35, 0.65, lumi(col)) * smoothstep(140.0, 35.0, dist);
   }
+  p_edge = stands_out(c);
   let lit = finish(c, dist, fow_at(p), wp);
   return vec4(mix(lit, border_haze(), smoothstep(6.0, 74.0, out_m + (na.r - 0.5) * 16.0)), 1.0);
 }

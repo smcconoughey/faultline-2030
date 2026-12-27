@@ -6,6 +6,7 @@ use crate::assets3d::Models;
 use crate::view3d::{Draw, Inst};
 use crate::world::View;
 use crate::theme;
+use eframe::egui;
 use faultline_core::theater::{jams, radar, FADE, SWEEP};
 use faultline_core::{EntityId, Game};
 use glam::{Mat4, Vec2, Vec3};
@@ -30,6 +31,8 @@ pub struct Sensed {
 #[derive(Default)]
 pub struct Sense {
     cones: HashMap<EntityId, (Vec2, f32)>,
+    /// Enemies in the cones of whoever is selected, the nearest first: how far.
+    pub found: Vec<(EntityId, f32)>,
     /// How dark or thick it is, 0 to 1.
     pub need: f32,
 }
@@ -47,6 +50,7 @@ impl Sense {
         let g = m.g;
         self.need += (need(g) - self.need) * (dt * 2.0).min(1.0);
         let mut out = Sensed::default();
+        self.found.clear();
         if !g.theater.on || m.team == u8::MAX {
             return out;
         }
@@ -75,7 +79,30 @@ impl Sense {
             let at = views[id].spot();
             out.cones[i] = [at.x, at.y, gaze.reach as f32 / 1000.0, c.1];
             out.ways[i] = [c.0.x, c.0.y, 0.0, 0.0];
+            if !m.sel.contains(id) {
+                continue;
+            }
+            // What it has found, the nearest marked on its compass.
+            let look = c.0;
+            let mut near = f32::MAX;
+            for (_, foe) in g.theater.heat.iter().filter(|h| h.0 == m.team) {
+                let Some(v) = views.get(foe).filter(|_| g.entities.get(foe).is_some_and(|e| g.sees(m.team, e))) else { continue };
+                let d = v.spot() - at;
+                let far = d.length();
+                if far > out.cones[i][2] || d.dot(look) < 0.86 * far {
+                    continue;
+                }
+                if far < near {
+                    near = far;
+                    (out.ways[i][2], out.ways[i][3]) = (d.x.atan2(-d.y), 1.0);
+                }
+                match self.found.iter_mut().find(|f| f.0 == *foe) {
+                    Some(f) => f.1 = f.1.min(far),
+                    None => self.found.push((*foe, far)),
+                }
+            }
         }
+        self.found.sort_by(|a, b| a.1.total_cmp(&b.1));
         let mut b = 0;
         for id in m.sel {
             let Some(e) = ours(id).filter(|e| g.radiates(e)) else { continue };
@@ -132,6 +159,35 @@ pub fn heat(parts: &[Draw], k: f32, out: &mut Vec<Draw>) {
         inst.tint[3] = 0.0;
         Draw { part: d.part, inst }
     }));
+}
+
+/// The frame round what a sight has found, one corner cut, and for the nearest
+/// what it is and how far.
+pub fn frame(p: &egui::Painter, mid: egui::Pos2, half: egui::Vec2, tag: Option<&str>, k: f32) {
+    let (l, r, t, b) = (mid.x - half.x, mid.x + half.x, mid.y - half.y, mid.y + half.y);
+    let cut = (half.x.min(half.y) * 0.45).clamp(3.0, 9.0);
+    let red = theme::alpha(egui::Color32::from_rgb(255, 82, 62), 0.85 * k);
+    let at = [(l + cut, t), (r, t), (r, b), (l, b), (l, t + cut)].map(|(x, y)| egui::pos2(x, y)).to_vec();
+    p.add(egui::Shape::closed_line(at.clone(), egui::Stroke::new(2.6, theme::alpha(egui::Color32::BLACK, 0.35 * k))));
+    p.add(egui::Shape::closed_line(at, egui::Stroke::new(1.2, red)));
+    if let Some(tag) = tag {
+        theme::paint_shadowed(p, &theme::txt(tag, theme::font(theme::W::Semi, 10.0), theme::alpha(egui::Color32::from_rgb(255, 214, 204), k)), egui::pos2(r + 5.0, t - 1.0), egui::Align2::LEFT_TOP);
+    }
+}
+
+/// The cones of the selected on the minimap: `to` puts a place on it.
+pub fn wedges(g: &Game, team: u8, sel: &[EntityId], p: &egui::Painter, to: impl Fn(i32, i32) -> egui::Pos2) {
+    for id in sel.iter().take(CONES) {
+        let Some(gaze) = g.theater.gaze.get(id) else { continue };
+        let Some(e) = g.entities.get(id).filter(|e| g.players[e.owner].team == team) else { continue };
+        let turn = (gaze.look.0 as f32).atan2(gaze.look.1 as f32);
+        let edge = (-3..=3).map(|k| {
+            let a = turn + k as f32 * 0.476 / 3.0;
+            to(e.x + (a.sin() * gaze.reach as f32) as i32, e.z + (a.cos() * gaze.reach as f32) as i32)
+        });
+        let pts: Vec<egui::Pos2> = std::iter::once(to(e.x, e.z)).chain(edge).collect();
+        p.add(egui::Shape::convex_polygon(pts, egui::Color32::from_rgba_unmultiplied(150, 236, 244, 52), egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(190, 246, 250, 120))));
+    }
 }
 
 /// What a unit or building card says about its sensors.
