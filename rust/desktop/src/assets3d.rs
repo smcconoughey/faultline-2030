@@ -246,6 +246,9 @@ pub struct Models {
     pub lods: Vec<[(u32, u32); 2]>,
     /// How far, metres, each level is off the full model.
     pub errs: Vec<[f32; 2]>,
+    /// Trees as they are drawn from far above, near and far: (first index,
+    /// index count, base vertex).
+    pub crowns: HashMap<u32, [(u32, u32, i32); 2]>,
     /// A sphere round each part.
     pub balls: Vec<(Vec3, f32)>,
     /// Figures split at the joints, and which one starts at each part.
@@ -322,10 +325,71 @@ impl Models {
             flat: Vec::new(),
             lods: Vec::new(),
             errs: Vec::new(),
+            crowns: HashMap::new(),
             balls: Vec::new(),
             figures: Vec::new(),
             figure_at: Vec::new(),
             rotors: HashMap::new(),
+        }
+    }
+    /// Every tree with fewer and bigger leaf cards on plainer wood, twice: a
+    /// wood seen from far above has thousands of them, each a few points high.
+    fn crowns(&mut self) {
+        let mut trees: Vec<u32> = self.by_id.iter().filter(|(id, _)| id.starts_with("tree:")).flat_map(|(_, &k)| (0..self.list[k].parts.len() as u32).map(move |p| (k, p))).map(|(k, p)| self.list[k].first + p).collect();
+        trees.sort_unstable();
+        for part in trees {
+            let (from, n, base) = self.mesh(part, 2);
+            let at = |i: u32| (base + i as i32) as usize;
+            let (mut cards, mut wood): (Vec<Vec<u32>>, Vec<[u32; 3]>) = Default::default();
+            for t in self.indices[from as usize..][..n as usize].chunks_exact(3) {
+                if self.vertices[at(t[0])].kind[0] != 2 {
+                    wood.push([t[0], t[1], t[2]]);
+                } else if let Some(c) = cards.last_mut().filter(|c| t.iter().any(|i| c.contains(i))) {
+                    c.extend(t);
+                } else {
+                    cards.push(t.to_vec());
+                }
+            }
+            if cards.len() < 20 {
+                continue;
+            }
+            let made = [(90.0, 0.5, 1.7), (15.0, 1.3, 3.0)].map(|(keep, cell, most)| {
+                let (from, base) = (self.indices.len() as u32, self.vertices.len() as i32);
+                let every = (cards.len() as f32 / keep).max(1.0);
+                let grow = (every.sqrt() * 0.86).clamp(1.0, most);
+                let mut k = 0.0;
+                while (k as usize) < cards.len() {
+                    let c = &cards[k as usize];
+                    let mut own = c.clone();
+                    own.sort_unstable();
+                    own.dedup();
+                    let mid = own.iter().map(|&i| Vec3::from(self.vertices[at(i)].pos)).sum::<Vec3>() / own.len() as f32;
+                    let first = self.vertices.len() as i32 - base;
+                    for &i in &own {
+                        let mut v = self.vertices[at(i)];
+                        v.pos = (mid + (Vec3::from(v.pos) - mid) * grow).into();
+                        self.vertices.push(v);
+                    }
+                    self.indices.extend(c.iter().map(|i| first as u32 + own.binary_search(i).unwrap_or(0) as u32));
+                    k += every;
+                }
+                // The wood's points run together, one to a cell.
+                let mut cells: HashMap<[i32; 3], u32> = HashMap::new();
+                for t in &wood {
+                    let t = t.map(|i| {
+                        let v = self.vertices[at(i)];
+                        *cells.entry(v.pos.map(|p| (p / cell).round() as i32)).or_insert_with(|| {
+                            self.vertices.push(v);
+                            (self.vertices.len() as i32 - 1 - base) as u32
+                        })
+                    });
+                    if t[0] != t[1] && t[1] != t[2] && t[0] != t[2] {
+                        self.indices.extend(t);
+                    }
+                }
+                (from, self.indices.len() as u32 - from, base)
+            });
+            self.crowns.insert(part, made);
         }
     }
     /// Join up the parts of every figure, from their smallest versions.
@@ -392,6 +456,7 @@ impl Models {
             g.joins.iter_mut().for_each(|j| j.part += p);
             g
         }));
+        self.crowns.extend(m.crowns.into_iter().map(|(k, c)| (k + p, c)));
         self.rotors.extend(m.rotors.into_iter().map(|(k, r)| (k + p, r.after(p))));
         self.by_id.extend(m.by_id.into_iter().map(|(k, at)| (k, at + n)));
         self.list.extend(m.list.into_iter().map(|mut m| {
@@ -528,6 +593,7 @@ fn stream(b: &[u8], nv: usize, ni: usize) -> Models {
     crate::rotor::split(&mut out);
     out.join_figures();
     out.balls();
+    out.crowns();
     out
 }
 

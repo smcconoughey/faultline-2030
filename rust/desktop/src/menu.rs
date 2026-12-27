@@ -1932,6 +1932,9 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
         .map_err(|e| format!("Could not open the game: {e}"))?;
     host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp, sky: setup.sky })?;
     host.set_manual_start(true);
+    if crate::flyover::on() {
+        host.set_opening(crate::flyover::WAIT);
+    }
     host.set_host_name(&f.name);
     host.advertise_code = f.show_code;
     let mut note = String::new();

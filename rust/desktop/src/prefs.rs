@@ -32,8 +32,7 @@ pub struct Prefs {
     pub replies: bool,
     /// The announcer says 0 everything, 1 only warnings, 2 nothing.
     pub announcer: u8,
-    /// The flight over a map before a match: 0 always in full, 1 in full on
-    /// new maps, 2 never.
+    /// The flight over a map before a match; 2 is off.
     pub intros: u8,
     /// Fade the sound out while the window is in the background.
     pub mute_unfocused: bool,
@@ -452,9 +451,9 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         }
     });
     row(ui, "Map intros", |ui| {
-        for (k, name) in ["Always in full", "New maps in full", "Off"].into_iter().enumerate() {
-            if ui.selectable_label(usize::from(p.intros) == k, name).clicked() {
-                p.intros = k as u8;
+        for (k, name) in [(1, "On"), (2, "Off")] {
+            if ui.selectable_label((p.intros == 2) == (k == 2), name).on_hover_text("Ten seconds over the map before a match. In a game you host, it goes for everybody.").clicked() {
+                p.intros = k;
             }
         }
     });
