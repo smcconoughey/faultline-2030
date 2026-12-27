@@ -2206,7 +2206,7 @@ impl Match {
             .find(|e| e.owner == me && e.kind == faultline_core::EntityKind::Building)
             .map_or((0.0, 0.0), |e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0));
         let map_id = setup.map.clone();
-        depot::expect(&g.players.iter().map(|p| p.faction.key()).collect::<Vec<_>>());
+        depot::expect(&g.players.iter().map(|p| p.faction.key()).collect::<Vec<_>>(), &map_id);
         let prev_credits = g.players.iter().map(|p| p.credits).collect();
         let mut m = Self {
             src,

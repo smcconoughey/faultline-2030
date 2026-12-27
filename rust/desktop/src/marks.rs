@@ -690,6 +690,9 @@ pub fn all(id: &str, w: &World) -> Vec<Prop> {
             _ => (y - 0.1, yaw),
         };
         put(&format!("mark:{what}"), v(f[0], y, f[1]), yaw);
+        if what == "flats" {
+            put("scar:iron4", v(f[0], y, f[1]), yaw);
+        }
     }
     for (f, turn, _) in entries(id, "docks") {
         let (s, c) = turn.sin_cos();

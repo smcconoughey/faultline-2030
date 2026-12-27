@@ -192,9 +192,17 @@ impl Geo {
     }
 }
 
+enum Src {
+    Pack(&'static [u8], usize, usize),
+    /// Made here when a map wants it.
+    Later(fn() -> (Vec<ModelVertex>, Vec<u32>)),
+    /// Made here at the start, and kept.
+    Made,
+}
+
 /// A gzip stream of the pack, or everything made here: loaded as one.
 pub struct Unit {
-    src: Option<(&'static [u8], usize, usize)>,
+    src: Src,
     geo: Mutex<Option<Arc<Geo>>>,
     /// Vertices and indices, known without unpacking it.
     pub size: (usize, usize),
@@ -203,7 +211,7 @@ pub struct Unit {
 impl Unit {
     /// Made here rather than unpacked.
     pub fn made(&self) -> bool {
-        self.src.is_none()
+        matches!(self.src, Src::Made)
     }
 }
 
@@ -298,14 +306,26 @@ impl Models {
         let u = &self.units[unit as usize];
         let mut g = u.geo.lock().unwrap_or_else(|e| e.into_inner());
         g.get_or_insert_with(|| {
-            let (b, nv, ni) = u.src.expect("made here, kept");
-            Arc::new(Geo::new(&stream(b, nv, ni)))
+            Arc::new(match u.src {
+                Src::Pack(b, nv, ni) => Geo::new(&stream(b, nv, ni)),
+                Src::Later(make) => {
+                    let t0 = std::time::Instant::now();
+                    let (vertices, indices) = make();
+                    debug_assert_eq!((vertices.len(), indices.len()), u.size);
+                    if crate::meter::on() {
+                        eprintln!("made for this map: {} vertices of {}, {} indices of {}, {:.0} ms", vertices.len(), u.size.0, indices.len(), u.size.1, t0.elapsed().as_secs_f32() * 1000.0);
+                    }
+                    let flat = self.flat.iter().zip(&self.home).filter(|(_, &h)| h == unit).map(|(f, _)| *f).collect();
+                    Geo::new(&Models { flat, vertices, indices, ..Models::sized(0, 0) })
+                }
+                Src::Made => unreachable!("made here, kept"),
+            })
         })
         .clone()
     }
     /// Have these in memory, unpacked side by side, and let go of the rest.
     pub fn keep(&self, units: &[u16]) {
-        for (k, u) in self.units.iter().enumerate().filter(|(_, u)| u.src.is_some()) {
+        for (k, u) in self.units.iter().enumerate().filter(|(_, u)| !u.made()) {
             if !units.contains(&(k as u16)) {
                 *u.geo.lock().unwrap_or_else(|e| e.into_inner()) = None;
             }
@@ -315,7 +335,7 @@ impl Models {
     /// Let go of what lies on the card now. Whoever measures a model later has
     /// it unpacked again.
     pub fn forget(&self) {
-        for u in self.units.iter().filter(|u| u.src.is_some()) {
+        for u in self.units.iter().filter(|u| !u.made()) {
             *u.geo.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
     }
@@ -483,6 +503,18 @@ impl Models {
             m.first += p;
             m
         }));
+    }
+    /// A model of one part whose triangles come later: its levels, how far off
+    /// they are, and how far it reaches from the middle.
+    pub fn known(&mut self, id: &str, [near, mid, far]: [(u32, u32); 3], base: i32, errs: [f32; 2], reach: f32) {
+        self.by_id.insert(id.to_owned(), self.list.len());
+        let part = Part { name: "body".into(), pivot: Vec3::ZERO, parent: None, first: near.0, count: near.1, base };
+        self.list.push(Model { parts: vec![part], first: self.flat.len() as u32, meta: Value::Null, top: reach, foot: [0.0; 3], slab: [0.0; 2], radius: reach });
+        self.flat.push((near.0, near.1, base));
+        self.lods.push([mid, far]);
+        self.errs.push(errs);
+        self.balls.push((Vec3::ZERO, reach));
+        self.figure_at.push(None);
     }
     /// Spheres of the parts that have none yet, and full models standing in
     /// for the levels of those made here rather than at export.
@@ -797,13 +829,16 @@ pub fn models() -> &'static Models {
             let size = (m.vertices.len(), m.indices.len());
             let wide = m.indices.iter().any(|&i| i > 0xffff);
             (m.vertices, m.indices) = Default::default();
-            let _ = done[k].set((m, Unit { src: Some(packs[k]), geo: Mutex::new(None), size, wide }));
+            let _ = done[k].set((m, Unit { src: Src::Pack(packs[k].0, packs[k].1, packs[k].2), geo: Mutex::new(None), size, wide }));
         });
         let mut out = Models::sized(0, 0);
         for m in done {
             let (m, unit) = m.into_inner().expect("embedded models are valid");
             out.append(m, unit);
         }
+        let mut great = Models::sized(0, 0);
+        let size = crate::scars::great_ones(&mut great);
+        out.append(great, Unit { src: Src::Later(crate::scars::forge), geo: Mutex::new(None), size, wide: false });
         crate::trenches::add_models(&mut out);
         crate::edges::add_models(&mut out);
         crate::people::add_models(&mut out);
@@ -828,7 +863,7 @@ pub fn models() -> &'static Models {
         out.figure_at.resize(out.flat.len(), None);
         out.home.resize(out.flat.len(), out.units.len() as u16);
         let made = Geo::new(&Models { flat: out.flat[out.home.iter().position(|&h| h as usize == out.units.len()).unwrap_or(0)..].to_vec(), vertices: std::mem::take(&mut out.vertices), indices: std::mem::take(&mut out.indices), ..Models::sized(0, 0) });
-        out.units.push(Unit { src: None, size: (made.v.len(), made.indices()), wide: made.wide, geo: Mutex::new(Some(Arc::new(made))) });
+        out.units.push(Unit { src: Src::Made, size: (made.v.len(), made.indices()), wide: made.wide, geo: Mutex::new(Some(Arc::new(made))) });
         if crate::meter::on() {
             let all = |f: fn(&Unit) -> usize| out.units.iter().map(f).sum::<usize>();
             eprintln!("models: {} vertices, {} indices in {} units, {:.0} ms", all(|u| u.size.0), all(|u| u.size.1), out.units.len(), t0.elapsed().as_secs_f32() * 1000.0);
