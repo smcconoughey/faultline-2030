@@ -713,7 +713,15 @@ impl Fx {
     /// rifle, else as `fired`. `craft`: its guns, its pods and its shots so far.
     pub fn arms(&mut self, v: Volley, who: &str, craft: Option<([Option<[Vec3; 2]>; 2], u32)>) {
         let Some(([guns, pods], shots)) = craft else {
-            return if matches!(who, "c_delta" | "c_seal") { self.hushed(v) } else { self.fired(v) };
+            return match who {
+                "c_delta" | "c_seal" => self.hushed(v),
+                // 140 and 152 mm: more in front of the gun, more where it lands.
+                "c_embt" | "b_embt" | "r_t152" => {
+                    self.long_gun(v);
+                    self.fired(Volley { splash: 3.2, ..v });
+                }
+                _ => self.fired(v),
+            };
         };
         match (v.kind, guns, pods) {
             // Bursts of a good half second, both guns at once.

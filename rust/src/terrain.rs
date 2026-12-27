@@ -112,7 +112,9 @@ pub struct TerrainMap {
     /// Connected bodies of water and distance to shore, built on first use
     /// (see [`TerrainMap::water`]).
     #[serde(skip)]
-    water: std::sync::OnceLock<Water>,
+    water: std::sync::OnceLock<std::sync::Arc<Water>>,
+    #[serde(skip)]
+    lanes: std::sync::OnceLock<std::sync::Arc<Vec<u16>>>,
     /// Bumped on every change to heights or blockers (graded pads,
     /// cleared or felled trees), so a renderer knows to look again.
     #[serde(default)]
@@ -131,8 +133,25 @@ pub struct TerrainMap {
     pub lay: crate::basins::Lay,
 }
 
-/// The eight neighbours of a cell or vertex.
-pub(crate) const ROUND: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+/// The eight neighbours of a cell, in the order the path searches ask them.
+pub(crate) const DIRS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+
+/// Blocker codes one can walk or drive over.
+#[inline]
+pub(crate) fn walks(blocker: u8, foot: Foot) -> bool {
+    blocker == 0
+        || blocker == BRIDGE
+        || blocker == FELLED
+        || (foot != Foot::Wheels && blocker == FOREST)
+        || (foot == Foot::Fins && (blocker == WATER || blocker == BROKEN))
+}
+
+/// Blocker codes a ship can sail through.
+fn sails(code: u8) -> bool {
+    matches!(code, WATER | BRIDGE | BROKEN)
+}
+/// The same, for hollows and shores.
+pub(crate) const ROUND: [(i32, i32); 8] = DIRS;
 
 /// Water cells grouped into connected bodies (8-way), for ship pathing.
 #[derive(Clone, Debug, Default)]
@@ -268,6 +287,7 @@ impl TerrainMap {
             civ,
             walls: Vec::new(),
             water: std::sync::OnceLock::new(),
+            lanes: std::sync::OnceLock::new(),
             revision: 0,
             fallen: std::collections::BTreeMap::new(),
             pools: Vec::new(),
@@ -289,12 +309,7 @@ impl TerrainMap {
         if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 {
             return false;
         }
-        let blocker = self.blockers[cz as usize * self.n + cx as usize];
-        blocker == 0
-            || blocker == BRIDGE
-            || blocker == FELLED
-            || (foot != Foot::Wheels && blocker == FOREST)
-            || (foot == Foot::Fins && (blocker == WATER || blocker == BROKEN))
+        walks(self.blockers[cz as usize * self.n + cx as usize], foot)
     }
 
     /// Open water, nothing to stand on.
@@ -353,6 +368,9 @@ impl TerrainMap {
         }
         let i = cz as usize * self.n + cx as usize;
         if self.blockers[i] != code && self.blockers[i] != 1 && code != 1 {
+            if sails(self.blockers[i]) != sails(code) {
+                self.lanes.take();
+            }
             self.blockers[i] = code;
             self.revision = self.revision.wrapping_add(1);
         }
@@ -392,7 +410,30 @@ impl TerrainMap {
             && cz >= 0
             && cx < self.n as i32
             && cz < self.n as i32
-            && matches!(self.blockers[cz as usize * self.n + cx as usize], WATER | BRIDGE | BROKEN)
+            && sails(self.blockers[cz as usize * self.n + cx as usize])
+    }
+
+    /// Per cell, with a closed rim one cell wide: which of the eight ways
+    /// ([`DIRS`]) a ship can take, a bit each, and from bit 8 how close the
+    /// shore is (0 a cell at most, 1 two, 2 more).
+    pub(crate) fn lanes(&self) -> &[u16] {
+        self.lanes.get_or_init(|| {
+            let (n, water) = (self.n, self.water());
+            let wet = |x: i32, z: i32| self.navigable_cell(x, z) && water.body[z as usize * n + x as usize] != 0;
+            let mut out = vec![0u16; (n + 2) * (n + 2)];
+            for i in (0..n * n).filter(|&i| water.body[i] != 0) {
+                let (x, z) = ((i % n) as i32, (i / n) as i32);
+                if !wet(x, z) {
+                    continue;
+                }
+                let ways = DIRS.iter().enumerate().fold(0, |m, (k, &(dx, dz))| {
+                    let open = wet(x + dx, z + dz) && (dx == 0 || dz == 0 || self.navigable_cell(x + dx, z) && self.navigable_cell(x, z + dz));
+                    m | u16::from(open) << k
+                });
+                out[(z as usize + 1) * (n + 2) + x as usize + 1] = ways | u16::from(water.shore[i].clamp(1, 3) - 1) << 8;
+            }
+            std::sync::Arc::new(out)
+        })
     }
 
     /// Connected bodies of water and distance to shore.
@@ -457,7 +498,7 @@ impl TerrainMap {
             for v in &mut shore {
                 *v = (*v).min(8);
             }
-            Water { body, size, shore }
+            std::sync::Arc::new(Water { body, size, shore })
         })
     }
 

@@ -488,11 +488,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::ObjectiveCaptured { id, owner } => {
             if mine(owner) {
-                let site = m.src.game().objectives.get(id as usize).map_or("derrick", |o| o.kind.id());
-                let name = cat::cat().building(site).map_or("Site", |d| cat::s(d, "name")).to_owned();
-                let does = m.src.game().objectives.get(id as usize).map_or("", |o| sites::does(o.kind));
-                let does = if does.is_empty() { String::new() } else { format!(" {does}.") };
-                m.msg(&format!("{name} captured.{does}"), MsgKind::Good, None);
+                let site = m.src.game().objectives.get(id as usize);
+                let kind = site.map_or(faultline_core::ObjectiveKind::Derrick, |o| o.kind);
+                let does = site.map(sites::does_here).filter(|d| !d.is_empty()).map_or(String::new(), |d| format!(" {d}."));
+                let name = sites::name(kind);
+                let text = if kind.flagged() { format!("{name} captured.{does}") } else { format!("{name} at work. {} star metal a minute for your whole side.", site.map_or(0, |o| o.yields())) };
+                m.msg(&text, MsgKind::Good, None);
             }
             m.captures.push(owner);
         }
@@ -1006,13 +1007,23 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     });
     // Star metal or chips, on the maps that have them.
     if let Some(k) = m.game().material() {
-        use faultline_core::sim::materials::{PRICE, RATE, STORE};
-        let (n, c) = (m.game().sources(m.me), ore_color(k));
+        use faultline_core::sim::materials::{PRICE, STORE};
+        let (n, c, a) = (m.game().sources(m.me), ore_color(k), m.game().material_income(m.me));
         let mut text = vec![txt(&pl.stock.to_string(), font(W::Bold, 15.0), c)];
         if n > 0 {
-            text.push(txt(&format!("+{}/min", n * RATE), font(W::Semi, 11.0), theme::ok()));
+            text.push(txt(&format!("+{a}/min"), font(W::Semi, 11.0), theme::ok()));
         }
-        let site = sites::names(ore_site(k));
+        let metal = k == faultline_core::sim::Material::Metal;
+        let site = if metal { "mines" } else { "chip plants" };
+        let how = if n > 0 { format!("Your side has {n}, they bring everyone on it {a} a minute.") } else if metal { "Build a mine beside a crash site with a dozer to get some.".into() } else { "Capture a chip plant to get some.".into() };
+        // What this nation makes of it.
+        let made: Vec<&str> = {
+            let g = m.game();
+            let of = |d: &&serde_json::Value| d["mat"] == k.key();
+            let units = cat::cat().raw()["units"].as_object().into_iter().flat_map(|o| o.values()).filter(of).filter(|d| d["f"] == pl.faction.key());
+            let ups = cat::cat().raw()["upgrades"][pl.faction.key()].as_array().into_iter().flatten().filter(of).filter(|u| g.upgrade_open(m.me, u));
+            units.chain(ups).filter_map(|d| d["name"].as_str()).collect()
+        };
         all.push(Gauge {
             id: "material",
             keep: 9,
@@ -1022,7 +1033,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             tip: Tip {
                 title: k.name().into(),
                 cls: format!("{} in store, {STORE} at most", pl.stock),
-                desc: format!("Your side holds {n} {site}. Each brings everyone on it {RATE} a minute. Your factory turns it into machines and upgrades that no other map has. Your headquarters and the {site} sell it for ${PRICE} each."),
+                desc: format!("{how} Your factory makes these of it: {}. Your headquarters and the {site} sell it for ${PRICE} each.", made.join(", ")),
                 ..Default::default()
             },
         });
@@ -1358,6 +1369,10 @@ fn messages(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, a
 /// nation's answer to it, held for the first seconds of the match.
 fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     const HOLD: f32 = 14.0;
+    // After the sign over the base, not under it.
+    if m.landed.is_some() {
+        return;
+    }
     let own = acc(m);
     let Some((f, start)) = &mut m.brief else { return };
     let now = Instant::now();
@@ -2180,7 +2195,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 out.push(btn);
             }
             out.extend(unit_upgrade_offers(m, b, role));
-            if role == "hq" {
+            if role == "hq" || role == "starmine" {
                 out.extend(sales(m));
             }
             if role == "tech" && g.players[me].faction.has_trait("logi") {
@@ -2318,8 +2333,12 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         // First when there is none, else last: the others keep their places.
         let at = if g.headquarters(me).next().is_none() { 0 } else { roles.len() };
         roles.insert(at, "hq".into());
+        // Every nation's, where something fell from the sky.
+        if g.material() == Some(faultline_core::sim::Material::Metal) {
+            roles.push("starmine".into());
+        }
         for r in &roles {
-            let Some(d) = cat::bld_for(g, me, r) else { continue };
+            let Some(d) = (if r == "starmine" { cat::cat().building(faultline_core::sim::materials::MINE) } else { cat::bld_for(g, me, r) }) else { continue };
             let cost = g.cost_for(me, d);
             let req = d.get("req");
             let excl = d["excl"].as_str();
@@ -3753,6 +3772,12 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         }
         if o.owner == m.me && d.is_some_and(|d| cat::n(d, "guard") > 0.0) {
             chips.push(("Protection".into(), if o.aps_ready <= g.tick { "Ready".into() } else { format!("{}s", (o.aps_ready - g.tick).div_ceil(faultline_core::TICKS_PER_SECOND as u64)) }));
+        }
+        if o.perks.spare {
+            chips.push(("Epsom Armour".into(), if o.tac.spared { "Spent, repair in full" } else { "Ready" }.into()));
+        }
+        if o.perks.pack {
+            chips.push(("Pack".into(), if o.tac.pack > 0 { format!("+{}%", u32::from(o.tac.pack) * 8) } else { "Alone".into() }));
         }
         if o.owner == m.me && d.is_some_and(|d| cat::n(d, "leash") > 0.0) {
             chips.push(("Link".into(), if !o.stall { "Steered" } else if o.jam_until > g.tick { "Jammed" } else { "No crewed tank near" }.into()));

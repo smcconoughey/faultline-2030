@@ -60,7 +60,7 @@ impl Game {
                 || e.inside.is_some()
                 || e.emp_ticks > 0
                 || e.tac.nade_ready > tick
-                || !unit_def(e).is_some_and(|d| json_truthy(&d["nade"]))
+                || !unit_def(e).is_some_and(|d| json_truthy(d.look("nade")))
             {
                 continue;
             }

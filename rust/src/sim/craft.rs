@@ -26,7 +26,7 @@ const LAIN: i64 = 6_000;
 const SPRING: i64 = 13_000;
 const WITH: i64 = 30_000;
 /// How long the first volley counts, and the wait for the next.
-const VOLLEY: u64 = 4 * TPS;
+const VOLLEY: u64 = 3 * TPS;
 const AGAIN: u64 = 15 * TPS;
 /// A Command Track stands this long before its net is up; how far it goes, and
 /// how long everything is dark once it is cut.
@@ -113,6 +113,11 @@ pub fn words(kind: Kind) -> (&'static str, &'static str) {
     (w["name"].as_str().unwrap_or(""), w["desc"].as_str().unwrap_or(""))
 }
 
+/// What a nation has going for it at night, in a line.
+pub fn nation(key: &str) -> &'static str {
+    theater::data()["nations"][key].as_str().unwrap_or("")
+}
+
 /// Which of them a unit or building of this type can be given.
 pub fn kind_of(faction: Faction, id: &str) -> Option<Kind> {
     let catalog = crate::data::GameCatalog::embedded();
@@ -128,7 +133,7 @@ pub fn kind_of(faction: Faction, id: &str) -> Option<Kind> {
         Faction::Meridian => (id == "m_command").then_some(Kind::Net),
         Faction::Russia if jams(id) > 0 => Some(Kind::Power),
         Faction::Russia => matches!(id, "r_msta" | "r_tyulpan" | "r_ka52").then_some(Kind::Flare),
-        Faction::Ashfall => (near && sneaks(id) > 0 && d["w"]["type"] != "charge" && !json_truthy(&d["fly"])).then_some(Kind::Ambush),
+        Faction::Ashfall => (near && sneaks(id) > 0 && !matches!(d["w"]["type"].as_str(), Some("charge" | "kamikaze")) && !json_truthy(&d["fly"])).then_some(Kind::Ambush),
         _ => None,
     }
 }
@@ -150,7 +155,8 @@ fn on(e: &Entity) -> bool {
 
 /// Opening up out of the dark: the first volley hits harder.
 pub(super) fn opening(e: &Entity, tick: u64) -> bool {
-    e.tac.craft.is_some_and(|c| c.opened > 0 && tick < c.opened + VOLLEY)
+    let holds = || e.catalog_id.as_deref().is_some_and(|id| id.starts_with("b_") || id.starts_with("a_"));
+    e.tac.craft.is_some_and(|c| c.on && holds() || c.opened > 0 && tick < c.opened + VOLLEY)
 }
 
 /// Quiet feet are slow ones.
@@ -191,6 +197,11 @@ impl Game {
     /// Lying still under a blanket: hard to make out for a thermal sight too.
     pub(super) fn blanketed(&self, e: &Entity) -> bool {
         self.at_it(e) == Some(Kind::Ambush) && e.still_since + 1 < self.tick
+    }
+
+    /// Whether it is out to call targets.
+    pub(super) fn calls(&self, e: &Entity) -> bool {
+        self.at_it(e) == Some(Kind::Call)
     }
 
     /// Whether it keeps from shooting unless told to.

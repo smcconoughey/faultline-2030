@@ -78,8 +78,9 @@ pub(crate) fn pace(e: &Entity, speed: i32) -> i32 {
     if charging(e) { (i64::from(speed) * run().speed / 1000) as i32 } else { speed }
 }
 
-pub(crate) fn shrug(e: &Entity, damage: i32) -> i32 {
-    if charging(e) { (i64::from(damage) * run().take / 1000) as i32 } else { damage }
+pub(crate) fn shrug(e: &mut Entity, damage: i32) -> i32 {
+    let damage = if charging(e) { (i64::from(damage) * run().take / 1000) as i32 } else { damage };
+    national::spared(e, damage)
 }
 
 /// Fewer than this are no charge worth the wait for the next one.
@@ -365,7 +366,7 @@ impl Game {
     }
 
     /// Nothing the enemy put up against tanks is in their way.
-    pub(crate) fn rolled_ground(&self, entities: &BTreeMap<EntityId, Entity>) -> Rolled {
+    pub(crate) fn rolled_ground(&self, entities: &Entities) -> Rolled {
         let grid = |p: usize| {
             let team = self.players[p].team;
             let keep = |e: &&Entity| self.players[e.owner].team == team || under(e).is_none();

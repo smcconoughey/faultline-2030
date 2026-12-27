@@ -205,15 +205,12 @@ pub fn sky(g: &Game, me: usize) -> Option<(String, bool, String)> {
     let at = |ticks: u64| theme::clock(ticks as f64 / f64::from(faultline_core::TICKS_PER_SECOND));
     let left = t.left(g.tick);
     let sees = format!("Sight now: eyes {} %, drones {} %, thermal {} %, radar {} %.", left[0], left[1], left[2], left[3]);
-    let live = g.players.iter().enumerate().filter(|(_, p)| !p.defeated);
     let sneaks = |f: Faction| matches!(f, Faction::Ashfall | Faction::Korea);
     let own = g.players.get(me);
     let hint = if own.is_some_and(|p| sneaks(p.faction)) {
         " Your men go unseen in it until someone comes close or has a thermal sight. Far from guards your attacks are reported late."
-    } else if live.clone().any(|(_, p)| sneaks(p.faction) && own.is_some_and(|o| o.team != p.team)) {
-        " Enemy infantry slips past plain eyes in it. Post a thermal sight or a tower at every edge of your base."
     } else {
-        ""
+        " Some armies slip past plain eyes in it. Post a thermal sight or a tower at every edge of your base."
     };
     if let Some(f) = t.fronts.iter().find(|f| f.from <= g.tick && g.tick < f.until) {
         return Some((format!("{} {}", f.sky.name(), at(f.until - g.tick)), true, format!("{} {sees}{hint}", crate::storms::means(f.sky))));

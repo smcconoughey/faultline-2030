@@ -22,6 +22,7 @@ mod canal;
 mod career;
 mod cat;
 mod city;
+mod crew;
 mod crewguns;
 mod cull;
 mod daylight;
@@ -29,6 +30,7 @@ mod debrief;
 mod bases;
 mod digs;
 mod director;
+mod depot;
 mod dressing;
 mod edges;
 mod flora;
@@ -44,6 +46,8 @@ mod hands;
 mod herds;
 mod roadside;
 mod scenes;
+mod sights;
+mod folk;
 mod firewall;
 mod flights;
 mod fx;
@@ -57,6 +61,7 @@ mod hover;
 mod hud;
 mod hudshots;
 mod icons;
+mod facts;
 mod intros;
 mod keys;
 mod looks;
@@ -64,6 +69,7 @@ mod marks;
 mod menu;
 mod meter;
 mod moorings;
+mod motors;
 mod near;
 mod night;
 mod navlights;
@@ -78,6 +84,7 @@ mod replays;
 mod riders;
 mod rotor;
 mod rubble;
+mod scars;
 mod scaffold;
 mod shore;
 mod pads;
@@ -97,12 +104,14 @@ mod trenches;
 mod update;
 mod veil;
 mod view3d;
+mod gauge;
 mod ground;
 mod sense;
 mod storms;
 mod voice;
 mod wear;
 mod weather;
+mod works;
 mod world;
 
 fn main() -> eframe::Result {
@@ -115,8 +124,12 @@ fn main() -> eframe::Result {
         setup.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = base(adapter);
             d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
-            // All models lie in one buffer, past the 256 MB asked for by default.
-            d.required_limits.max_buffer_size = d.required_limits.max_buffer_size.max(adapter.limits().max_buffer_size);
+            // An older card gets by with what it has.
+            let have = adapter.limits();
+            if !d.required_limits.check_limits(&have) {
+                eprintln!("graphics: this card offers less than usual, going on with what it has");
+                d.required_limits = d.required_limits.or_worse_values_from(&have);
+            }
             d
         });
         #[cfg(target_os = "windows")]
@@ -398,6 +411,10 @@ pub struct Match {
     /// The flight over the map; an offline match waits for it.
     pub intro: Option<flyover::Intro>,
     pub landed: Option<flyover::Landed>,
+    /// When the first tick of a hosted match comes, once its host starts it,
+    /// and whether the flight until then has begun.
+    pub opening: Option<Instant>,
+    pub opened: bool,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -545,7 +562,7 @@ impl Match {
                 let why = site.as_ref().and_then(|(id, x, z, rot)| {
                     let g = self.game();
                     let d = cat::cat().building(id)?;
-                    let at = |v: i32| ((f64::from(v) / 2000.0).round() * 2000.0) as i32;
+                    let at = |v: i32| if d["plot"] == 1 { v } else { ((f64::from(v) / 2000.0).round() * 2000.0) as i32 };
                     let block = g.placement_blocker(me, d, at(*x), at(*z), *rot);
                     block.map(|b| world::block_text(g, self.team(), b)).or_else(|| {
                         let up = d["needUp"].as_str()?;
@@ -685,6 +702,7 @@ impl Match {
                 // While a tick is being run the news waits for the next frame.
                 if let Some(mut guard) = run.free() {
                     let h = &mut guard.side;
+                    self.opening = h.opening();
                     for (s, &c) in self.seats.iter_mut().zip(h.colors()) {
                         s.color = usize::from(c);
                     }
@@ -715,7 +733,7 @@ impl Match {
                         }
                     }
                     self.status = if h.is_started() {
-                        String::new()
+                        slowed(h.slowed())
                     } else if h.has_started() {
                         let waiting = h.waiting_for();
                         match waiting.first() {
@@ -750,6 +768,7 @@ impl Match {
                 }
                 if let Some(mut guard) = run.free() {
                     let c = &mut guard.side;
+                    self.opening = c.opening();
                     for (s, &col) in self.seats.iter_mut().zip(c.colors()) {
                         s.color = usize::from(col);
                     }
@@ -791,7 +810,7 @@ impl Match {
                         match c.rtt_ms() {
                             Some(ms) if ms > 250 => format!("High latency to the host: {ms} ms."),
                             _ if c.lag_ticks() > faultline_core::TICKS_PER_SECOND as u64 => "Catching up with the host…".into(),
-                            _ => String::new(),
+                            _ => slowed(c.slowed()),
                         }
                     } else if c.game.tick == 0 {
                         format!("Connected. Waiting for the host to start ({}/{} players).", c.connected_players(), c.player_capacity())
@@ -883,7 +902,11 @@ impl Match {
     }
     /// An online match that has not started yet.
     pub fn in_lobby(&self) -> bool {
-        self.src.online() && self.src.game().tick == 0
+        self.src.online() && self.src.game().tick == 0 && self.opening.is_none()
+    }
+    /// The host has started it, but its first tick is still to come.
+    pub fn waiting(&self) -> bool {
+        self.opening.is_some() && self.src.game().tick == 0
     }
     /// The lobby's map stopped changing, so its scene is worth loading.
     pub fn lobby_settled(&self) -> bool {
@@ -1206,6 +1229,7 @@ impl App {
             // The default for both is to end the game.
             rs.device.on_uncaptured_error(std::sync::Arc::new(|e: eframe::egui_wgpu::wgpu::Error| prefs::report("graphics error", &e.to_string())));
             rs.device.set_device_lost_callback(|why, text| prefs::report("graphics device lost", &format!("{why:?}: {text}")));
+            gauge::settle(rs);
             view3d::install(rs);
             true
         });
@@ -1556,6 +1580,10 @@ impl App {
                     let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
+                            // FL_DUEL_UPS=<side 0 upgrades>;<side 1 upgrades>: they have these from the start.
+                            for (side, ids) in std::env::var("FL_DUEL_UPS").unwrap_or_default().split(';').take(2).enumerate() {
+                                g.players[side].upgrades.extend(ids.split(',').filter(|s| !s.is_empty()).map(String::from));
+                            }
                             for (side, ids) in list.split(';').take(2).enumerate() {
                                 // FL_DUEL_CASH=1: enough money for a long list.
                                 if std::env::var_os("FL_DUEL_CASH").is_some() {
@@ -2015,6 +2043,14 @@ impl App {
     }
 }
 
+/// What the status line says while the match runs `by` percent slower.
+fn slowed(by: u32) -> String {
+    if by < 10 {
+        return String::new();
+    }
+    "Running a little slower so that every computer keeps up.".into()
+}
+
 /// The numbered map start (0-based) player `i` begins at.
 pub fn start_of(g: &Game, i: usize) -> Option<usize> {
     let (x, z) = *g.starts.get(i)?;
@@ -2146,6 +2182,7 @@ impl Match {
             .find(|e| e.owner == me && e.kind == faultline_core::EntityKind::Building)
             .map_or((0.0, 0.0), |e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0));
         let map_id = setup.map.clone();
+        depot::expect(&g.players.iter().map(|p| p.faction.key()).collect::<Vec<_>>());
         let prev_credits = g.players.iter().map(|p| p.credits).collect();
         let mut m = Self {
             src,
@@ -2211,6 +2248,8 @@ impl Match {
             save_new: false,
             leaving: None,
             intro: None,
+            opening: None,
+            opened: false,
             landed: None,
         };
         m.auto_at = m.game().tick;
@@ -2254,6 +2293,16 @@ fn mission_box(ui: &mut egui::Ui, m: &Match) {
     });
 }
 
+/// The loading screen.
+fn deploying(ui: &egui::Ui, screen: egui::Rect) {
+    let p = ui.painter();
+    p.rect_filled(screen, 0.0, theme::hex(0x06090d));
+    theme::txt("Deploying…", theme::font(theme::W::Regular, 16.0), theme::DIM)
+        .spaced(0.3)
+        .upper()
+        .paint(p, screen.center(), egui::Align2::CENTER_CENTER);
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         hudshots::mouse(raw);
@@ -2263,7 +2312,14 @@ impl eframe::App for App {
         let _ = saves::flush();
         prefs::clean_exit();
     }
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(rs) = frame.wgpu_render_state() {
+            if self.m.is_none() {
+                gauge::relent();
+            }
+            gauge::settle(rs);
+            view3d::refit(rs);
+        }
         // A match without a picture is no use to anybody either.
         let blank = view3d::BLANK.load(std::sync::atomic::Ordering::Relaxed) > 30;
         if blank {
@@ -2335,12 +2391,7 @@ impl App {
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {
-            let p = ui.painter();
-            p.rect_filled(screen, 0.0, theme::hex(0x06090d));
-            theme::txt("Deploying…", theme::font(theme::W::Regular, 16.0), theme::DIM)
-                .spaced(0.3)
-                .upper()
-                .paint(p, screen.center(), egui::Align2::CENTER_CENTER);
+            deploying(ui, screen);
             if frames < 2 {
                 self.loading = Some((setup, frames + 1));
             } else if let Err(e) = self.launch(setup) {
@@ -2358,7 +2409,11 @@ impl App {
                 flyover::input(&ctx, m);
                 strikes::dev::frame(&ctx, m);
                 tour::frame(&ctx, m);
-                m.step();
+                // A game of my own waits until there is something to see.
+                let loading = view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed);
+                if !loading || !matches!(m.src, Source::Local(_) | Source::Replay(_)) {
+                    m.step();
+                }
                 saves::tend(m, &self.career);
                 let t = Instant::now();
                 // The lobby covers the scene, which loads behind it.
@@ -2369,17 +2424,24 @@ impl App {
                     world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 }
                 meter::since(meter::Stage::Scene, t);
+                if loading && !lobby {
+                    deploying(ui, screen);
+                    ctx.request_repaint();
+                    return;
+                }
                 let t = Instant::now();
-                let flying = m.intro.is_some();
-                if flying {
-                    flyover::draw(ui, m, ctx.input(|i| i.stable_dt).min(0.05));
+                let flying = m.intro.is_some() || m.waiting();
+                if m.intro.is_some() {
+                    flyover::draw(ui, m, &mut self.art, ctx.input(|i| i.stable_dt).min(0.05));
+                } else if flying {
+                    flyover::wait(ui, m, &mut self.art);
                 } else {
                     let from = ctx.graphics_mut(|g| g.entry(ui.layer_id()).next_idx());
                     mission_box(ui, m);
                     if !tour::on() && !lobby {
                         hud::draw(ui, m, &mut self.art);
                     }
-                    flyover::rise(ui, m, from);
+                    flyover::rise(ui, m, &mut self.art, from);
                 }
                 meter::since(meter::Stage::Hud, t);
                 // A mission won is saved at once.
@@ -2494,6 +2556,9 @@ impl App {
         if let Some(d) = &mut self.demo {
             d.step();
             world::draw(ui, d, self.gpu_3d, &mut self.art, true);
+            if view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed) {
+                ui.painter().rect_filled(screen, 0.0, theme::BG);
+            }
         } else {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }

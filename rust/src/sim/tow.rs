@@ -27,14 +27,14 @@ impl Game {
                 continue;
             }
             let Some(tw) = abilities::unit_def(e)
-                .map(|d| &d["tow"])
+                .map(|d| d.look("tow"))
                 .filter(|t| t.is_object())
             else {
                 continue;
             };
-            let range = (tw["range"].as_f64().unwrap_or(25.0) * 1000.0) as i64;
+            let range = (tw.look("range").as_f64().unwrap_or(25.0) * 1000.0) as i64;
             let team = self.players[e.owner].team;
-            let any = tactics::has(&tw["any"]);
+            let any = tactics::has(tw.look("any"));
             let mut best: Option<(i64, EntityId)> = None;
             for t in self.entities.values() {
                 let fits = if t.kind == EntityKind::Unit {
@@ -61,7 +61,7 @@ impl Game {
             // Same modifiers as the chain gun: general and upgrade damage
             // (spec over catalog weapon) and veterancy.
             let base = abilities::unit_def(e)
-                .and_then(|d| d["w"]["dmg"].as_f64())
+                .and_then(|d| d.look("w").look("dmg").as_f64())
                 .unwrap_or(0.0);
             let mods = if base > 0.0 {
                 f64::from(e.spec.damage) / base
@@ -69,8 +69,8 @@ impl Game {
                 1.0
             };
             let dmg =
-                tw["dmg"].as_f64().unwrap_or(70.0) * mods * field::rank_damage(e) as f64 / 1000.0;
-            let cd = (tw["cd"].as_f64().unwrap_or(15.0) * tps as f64) as u64;
+                tw.look("dmg").as_f64().unwrap_or(70.0) * mods * field::rank_damage(e) as f64 / 1000.0;
+            let cd = (tw.look("cd").as_f64().unwrap_or(15.0) * tps as f64) as u64;
             shots.push((e.id, target, dmg.round() as i32, cd));
         }
         for (by, target, dmg, cd) in shots {
@@ -83,7 +83,7 @@ impl Game {
                 * i64::from(damage_multiplier_milli(DamageKind::Missile, t.spec.class))
                 / 1000) as i32;
             if t.kind == EntityKind::Building {
-                let more = abilities::unit_def(e).and_then(|d| d["tow"]["bld"].as_f64()).unwrap_or(1.0);
+                let more = abilities::unit_def(e).and_then(|d| d.look("tow").look("bld").as_f64()).unwrap_or(1.0);
                 amount = (f64::from(amount) * more).round() as i32;
             }
             let l = hypot(i64::from(to.0 - from.0), i64::from(to.1 - from.1));

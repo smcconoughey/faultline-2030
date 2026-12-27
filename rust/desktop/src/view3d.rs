@@ -16,10 +16,18 @@ use wgpu::util::DeviceExt;
 
 pub const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-pub const MSAA: u32 = 4;
+/// The setting the pipelines and textures were made for: 0 Low, 1 Medium, 2 more.
+static KIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+fn kit() -> u8 {
+    KIT.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Samples to a pixel: on Low the upscaler alone smooths the edges.
+pub fn samples() -> u32 {
+    if kit() == 0 { 1 } else { 4 }
+}
 const SHAPE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const SHADOW: u32 = 4096;
-const SHADOW_FAR: u32 = 2048;
+/// Sixteen bits tell heights 1.5 cm apart, well inside the shaders' slack.
+const SUN: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 const REFL_W: u32 = 1280;
 const REFL_H: u32 = 720;
 pub const WATER_Y: f32 = 0.04;
@@ -401,6 +409,9 @@ struct Live {
     /// The same on the terrain mesh's own grid, before digging.
     fine: Vec<f32>,
     rev: Option<u32>,
+    /// Ground being worked out anew, and the revision it was last looked at for.
+    job: Option<std::thread::JoinHandle<Relief>>,
+    seen: Option<u32>,
     blk: Vec<u8>,
     fallen: std::collections::BTreeMap<u32, faultline_core::terrain::Fall>,
     /// The scenery buffer's instances and what each is.
@@ -416,6 +427,15 @@ struct Live {
     sub: usize,
     /// Bridge span bays: instance, deck cell and its matrix standing.
     bays: Vec<(u32, u32, [[f32; 4]; 4])>,
+}
+
+/// The ground after a building was set on it: heights as `Live` has them, the
+/// texels made of them and the shade in those.
+struct Relief {
+    hts: Vec<f32>,
+    fine: Vec<f32>,
+    texels: Vec<u16>,
+    shade: Vec<[u8; 2]>,
 }
 
 /// What each pass draws this frame.
@@ -476,6 +496,9 @@ pub struct Resources {
     refl_uniform: wgpu::Buffer,
     shadow_group: wgpu::BindGroup,
     shadow_far_group: wgpu::BindGroup,
+    /// Texels along the near shadow map and the one for the hills.
+    shadow_px: u32,
+    far_px: u32,
     shadow_view: wgpu::TextureView,
     shadow_far_view: wgpu::TextureView,
     refl_view: wgpu::TextureView,
@@ -486,8 +509,7 @@ pub struct Resources {
     grass_ib: wgpu::Buffer,
     tufts: crate::lawn::Tufts,
     grass_idx_count: u32,
-    model_vb: wgpu::Buffer,
-    model_ib: wgpu::Buffer,
+    depot: crate::depot::Depot,
     noise: Tex,
     skin: Tex,
     leaf: Tex,
@@ -500,6 +522,8 @@ pub struct Resources {
     /// The drifts of loose cover shown, in a free corner of the same picture.
     drift: u64,
     map: Option<MapRes>,
+    /// A map's ground in the making, off the frame.
+    laying: Option<(String, Arc<World>, std::thread::JoinHandle<Laid>)>,
     instances: Option<(wgpu::Buffer, u64)>,
     lists: Lists,
 }
@@ -684,16 +708,18 @@ fn mip_chain(w: u32, h: u32, data: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
 }
 
 fn texture(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, w: u32, h: u32, layers: u32, data: &[u8], format: wgpu::TextureFormat, mips: bool, array: bool) -> Tex {
-    let chains: Vec<Vec<(u32, u32, Vec<u8>)>> = (0..layers as usize)
-        .map(|l| {
-            let layer = &data[l * (w * h * 4) as usize..(l + 1) * (w * h * 4) as usize];
-            if mips {
-                mip_chain(w, h, layer)
-            } else {
-                vec![(w, h, layer.to_vec())]
-            }
-        })
-        .collect();
+    let chain = |l: usize| {
+        let layer = &data[l * (w * h * 4) as usize..(l + 1) * (w * h * 4) as usize];
+        if mips {
+            mip_chain(w, h, layer)
+        } else {
+            vec![(w, h, layer.to_vec())]
+        }
+    };
+    let chains: Vec<Vec<(u32, u32, Vec<u8>)>> = std::thread::scope(|s| {
+        let jobs: Vec<_> = (0..layers as usize).map(|l| s.spawn(move || chain(l))).collect();
+        jobs.into_iter().map(|j| j.join().expect("making mip levels")).collect()
+    });
     let levels = chains[0].len() as u32;
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
@@ -809,11 +835,16 @@ fn build_grass_mesh() -> (Vec<GrassVertex>, Vec<u16>) {
 /* ---------- pipelines ---------- */
 
 pub fn install(render_state: &egui_wgpu::RenderState) {
+    KIT.store(crate::prefs::get().graphics.min(2), std::sync::atomic::Ordering::Relaxed);
     let device = &render_state.device;
     let queue = &render_state.queue;
+    let t0 = std::time::Instant::now();
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("battlefield"),
-        source: wgpu::ShaderSource::Wgsl((crate::tour::text("shader.wgsl", include_str!("shader.wgsl")) + &*crate::tour::text("land.wgsl", include_str!("land.wgsl")) + &*crate::tour::text("digs.wgsl", include_str!("digs.wgsl"))).into()),
+        source: wgpu::ShaderSource::Wgsl({
+            let text = [("shader.wgsl", include_str!("shader.wgsl")), ("land.wgsl", include_str!("land.wgsl")), ("digs.wgsl", include_str!("digs.wgsl"))].map(|(name, own)| crate::tour::text(name, own)).concat();
+            if kit() == 0 { text.replace("const LITE: bool = false;", "const LITE: bool = true;") } else { text }.into()
+        }),
     });
     let all = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
     let tex_entry = |binding: u32, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
@@ -885,15 +916,15 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             bias: wgpu::DepthBiasState::default(),
         })
     };
-    let ms = wgpu::MultisampleState { count: MSAA, mask: !0, alpha_to_coverage_enabled: false };
+    let ms = wgpu::MultisampleState { count: samples(), mask: !0, alpha_to_coverage_enabled: false };
     let opaque = [Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })];
     let blended = [Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })];
     let terr_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let terr_buf = [Some(wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &terr_attrs })];
-    let model_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4, 3 => Unorm8x4, 4 => Unorm16x2, 5 => Uint8x4];
+    let model_attrs = wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Unorm8x4, 2 => Unorm16x2, 3 => Uint32x2];
     let inst_attrs = wgpu::vertex_attr_array![6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4, 12 => Float32x4, 13 => Float32x4, 14 => Float32x4, 15 => Float32x4];
     let model_bufs = [
-        Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<assets3d::ModelVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &model_attrs }),
+        Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<assets3d::Packed>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &model_attrs }),
         Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Inst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &inst_attrs }),
     ];
     let cull = wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Back), ..Default::default() };
@@ -901,6 +932,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let mut ds = depth(depth_write);
         if bias {
             if let Some(d) = &mut ds {
+                d.format = SUN;
                 d.bias = wgpu::DepthBiasState { constant: 1, slope_scale: 1.8, clamp: 0.0 };
             }
         }
@@ -961,7 +993,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_terrain_shadow"), compilation_options: Default::default(), buffers: &terr_buf },
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH,
+            format: SUN,
             depth_write_enabled: Some(true),
             depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
@@ -993,7 +1025,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         mipmap_filter: wgpu::MipmapFilterMode::Linear,
-        anisotropy_clamp: 8,
+        anisotropy_clamp: [2, 4, 8][usize::from(kit())],
         ..Default::default()
     });
     let s_clamp = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -1046,9 +1078,6 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         usage: wgpu::BufferUsages::INDEX,
     });
 
-    let models: &Models = assets3d::models();
-    let model_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("models"), contents: bytemuck::cast_slice(&models.vertices), usage: wgpu::BufferUsages::VERTEX });
-    let model_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("models idx"), contents: bytemuck::cast_slice(&models.indices), usage: wgpu::BufferUsages::INDEX });
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
     let lin = wgpu::TextureFormat::Rgba8Unorm;
     let (n, px) = crate::books::sheets(crate::prefs::get().low());
@@ -1093,13 +1122,15 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     sheets.extend_from_slice(&concrete);
     let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers + 3, &sheets, srgb, true, true);
 
+    // Low has one map for all it shows, and none for the hills far off.
+    let [shadow_px, far_px] = [[2048, 16], [3072, 2048], [4096, 2048]][usize::from(kit())];
     let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("sun shadow"),
-        size: wgpu::Extent3d { width: SHADOW, height: SHADOW, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width: shadow_px, height: shadow_px, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: DEPTH,
+        format: SUN,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
@@ -1115,11 +1146,11 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     });
     let shadow_far_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("sun shadow far"),
-        size: wgpu::Extent3d { width: SHADOW_FAR, height: SHADOW_FAR, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width: far_px, height: far_px, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: DEPTH,
+        format: SUN,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
@@ -1193,6 +1224,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         refl_uniform,
         shadow_group,
         shadow_far_group,
+        shadow_px,
+        far_px,
         shadow_view,
         shadow_far_view,
         refl_view,
@@ -1202,8 +1235,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         grass_ib,
         tufts,
         grass_idx_count,
-        model_vb,
-        model_ib,
+        depot: Default::default(),
         noise,
         skin,
         leaf,
@@ -1215,10 +1247,20 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         press,
         drift: u64::MAX,
         map: None,
+        laying: None,
         instances: None,
         lists: Lists::default(),
         post,
     });
+    eprintln!("graphics: {} set up in {:.0} ms", ["Low", "Medium", "High"][usize::from(kit())], t0.elapsed().as_secs_f32() * 1000.0);
+}
+
+/// Made anew when the player picked a setting that needs other textures and
+/// pipelines; the map follows with the next frame.
+pub fn refit(render_state: &egui_wgpu::RenderState) {
+    if crate::prefs::get().graphics.min(2) != kit() {
+        install(render_state);
+    }
 }
 
 /* ---------- per map ---------- */
@@ -2014,20 +2056,64 @@ fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
 
-fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &str, w: Arc<World>, fow: &wgpu::TextureView, ground: Option<&crate::ground::Ground>) -> MapRes {
+/// The slow part of a map's scene, worked out before anything goes to the card.
+struct Laid {
+    land: crate::land::Land,
+    /// Colours and bumps of each ground layer, `size` and `bumps` texels across.
+    photos: Vec<[Option<Vec<u8>>; 2]>,
+    size: u32,
+    bumps: u32,
+    hts: Vec<f32>,
+    sculpted: Vec<f32>,
+    hd: Vec<u16>,
+    ms: f32,
+}
+
+fn lay_out(id: &str, w: &World, ground: Option<&crate::ground::Ground>) -> Laid {
+    let t0 = std::time::Instant::now();
+    let sub: usize = if kit() == 0 { 1 } else { 2 };
+    // The match's own heights when there is one (graded pads), else the map's.
+    let src: &[f32] = match ground {
+        Some(g) if g.heights.len() == w.v * w.v => &g.heights,
+        _ => &w.ht,
+    };
+    let hts = eased_heights(w, src);
+    let rocks = faultline_core::terrain::TerrainMap::embedded(id).ok();
+    let look = crate::looks::of(id, w.info["biome"].as_str().unwrap_or("temperate"));
+    let layers: Vec<String> = w.info["layers"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    // Low does without the bumps (`LITE` in shader.wgsl).
+    let (size, bumps) = if kit() == 0 { (512u32, 1) } else { (1024u32, 1024) };
+    let (land, photos, sculpted, hd) = std::thread::scope(|s| {
+        let land = s.spawn(|| crate::land::bake(id, w, &look));
+        let get = |id: String, size: u32| s.spawn(move || if size > 1 { assets3d::photo(&id, size) } else { None });
+        let photos: Vec<_> = layers.iter().take(6).map(|id| [get(format!("{id}_a"), size), get(format!("{id}_n"), bumps)]).collect();
+        let sculpted = sculpt_heights(w, &hts, sub, rocks.as_ref().map_or(&[], |t| t.blockers()));
+        let hd = height_ao_texels(w, &sculpted, w.n * sub + 1, 2.0 / sub as f32);
+        let photos: Vec<[Option<Vec<u8>>; 2]> = photos.into_iter().map(|j| j.map(|j| j.join().unwrap_or_default())).collect();
+        (land.join().expect("laying out the land"), photos, sculpted, hd)
+    });
+    Laid { land, photos, size, bumps, hts, sculpted, hd, ms: t0.elapsed().as_secs_f32() * 1000.0 }
+}
+
+/// The map's scene is being made ready: there is nothing to see yet.
+pub static LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Pictures and tests want the first frame whole; a player wants a window that
+/// answers meanwhile.
+fn at_once() -> bool {
+    static K: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *K.get_or_init(|| std::env::var_os("FL_ASYNC").is_none() && std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("FL_")))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &str, w: Arc<World>, fow: &wgpu::TextureView, ground: Option<&crate::ground::Ground>, laid: Laid) -> MapRes {
     let (n, v, half) = (w.n, w.v, w.half);
-    let sub: usize = if crate::prefs::get().low() { 1 } else { 2 };
+    let sub: usize = if kit() == 0 { 1 } else { 2 };
     let sn = n * sub;
     let sv = sn + 1;
     let scs = 2.0 / sub as f32;
-    // The match's own heights when there is one (graded pads), else the map's.
-    let src: &[f32] = match ground {
-        Some(g) if g.heights.len() == v * v => &g.heights,
-        _ => &w.ht,
-    };
-    let hts = eased_heights(&w, src);
-    let rocks = faultline_core::terrain::TerrainMap::embedded(id).ok();
-    let sculpted = sculpt_heights(&w, &hts, sub, rocks.as_ref().map_or(&[], |t| t.blockers()));
+    let look = crate::looks::of(id, w.info["biome"].as_str().unwrap_or("temperate"));
+    let Laid { land, mut photos, size, bumps, hts, sculpted, hd, ms } = laid;
+    let t1 = std::time::Instant::now();
     let verts = terrain_verts_grid(&sculpted, 0..sv, sv, half, scs);
     let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1]);
     let shore = crate::shore::Shore::new(&sculpted, &w, sub);
@@ -2035,8 +2121,6 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain idx"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX }),
     );
-    let look = crate::looks::of(id, w.info["biome"].as_str().unwrap_or("temperate"));
-    let land = crate::land::bake(id, &w, &look);
     // The land going on past the edge of the map.
     let (cells, flat) = land.rim.split_at(land.rim.len() - 24);
     let side = |t: &[([f32; 4], [f32; 4])]| {
@@ -2068,7 +2152,6 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let sp = w.splat_size;
     let splat = texture(device, queue, "splat", sp, sp, 1, &land.splat, lin, false, false);
     let land_t = land_texture(device, queue, &land);
-    let hd = height_ao_texels(&w, &sculpted, sv, scs);
     let hsize = wgpu::Extent3d { width: sv as u32, height: sv as u32, depth_or_array_layers: 1 };
     let htex = {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -2084,8 +2167,6 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&hd), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(sv as u32 * 8), rows_per_image: Some(sv as u32) }, hsize);
         Tex { view: tex.create_view(&Default::default()), tex }
     };
-    let layers: Vec<String> = w.info["layers"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-    let size = 1024u32;
     let means: Vec<[f32; 3]> = (0..6)
         .map(|k| {
             let m = &w.info["layerMeans"][k];
@@ -2094,15 +2175,15 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         })
         .collect();
     let mut a = Vec::with_capacity((size * size * 4 * 6) as usize);
-    let mut nn = Vec::with_capacity((size * size * 4 * 6) as usize);
-    for (k, id) in layers.iter().enumerate().take(6) {
+    let mut nn = Vec::with_capacity((bumps * bumps * 4 * 6) as usize);
+    for (k, photo) in photos.iter_mut().enumerate() {
         let m = means[k];
         let mean = [(m[0].max(0.0).powf(1.0 / 2.2) * 255.0) as u8, (m[1].max(0.0).powf(1.0 / 2.2) * 255.0) as u8, (m[2].max(0.0).powf(1.0 / 2.2) * 255.0) as u8, 255];
-        a.extend(assets3d::photo(&format!("{id}_a"), size).unwrap_or_else(|| mean.repeat((size * size) as usize)));
-        nn.extend(assets3d::photo(&format!("{id}_n"), size).unwrap_or_else(|| [128u8, 128, 215, 255].repeat((size * size) as usize)));
+        a.extend(photo[0].take().unwrap_or_else(|| mean.repeat((size * size) as usize)));
+        nn.extend(photo[1].take().unwrap_or_else(|| [128u8, 128, 215, 255].repeat((bumps * bumps) as usize)));
     }
     let la = texture(device, queue, "layers a", size, size, 6, &a, srgb, true, true);
-    let ln = texture(device, queue, "layers n", size, size, 6, &nn, lin, true, true);
+    let ln = texture(device, queue, "layers n", bumps, bumps, 6, &nn, lin, true, true);
 
     let colors: Vec<[f32; 3]> = (0..6)
         .map(|k| {
@@ -2229,9 +2310,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     }
     // Sort by part and place, keeping each instance's meta beside it.
     let mut order: Vec<usize> = (0..sc.len()).collect();
-    // In no order within a patch, so that a few of them are a fair sample.
-    let mixed = |m: &[[f32; 4]; 4]| (m[3][0].to_bits() ^ m[3][2].to_bits().rotate_left(13)).wrapping_mul(0x9e37_79b1);
-    order.sort_by_key(|&i| (cull::patch_key(sc[i].part, &sc[i].inst.m), mixed(&sc[i].inst.m)));
+    order.sort_by_key(|&i| cull::patch_key(sc[i].part, &sc[i].inst.m));
     let tuft = assets3d::models().get("env:grass_patch").map(|m| assets3d::models().list[m].first);
     let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k]) || Some(sc[order[k]].part) == tuft).collect();
     let parts: Vec<u32> = order.iter().map(|&i| sc[i].part).collect();
@@ -2263,6 +2342,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         splat_px: land.splat,
         hts,
         rev: None,
+        job: None,
+        seen: None,
         blk: Vec::new(),
         fallen: Default::default(),
         insts,
@@ -2321,6 +2402,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         live.blk = g.blockers.clone();
         live.fallen = g.fallen.clone();
     }
+    eprintln!("map {id}: ground {ms:.0} ms, the rest {:.0} ms", t1.elapsed().as_secs_f32() * 1000.0);
     let scenery = (!live.insts.is_empty()).then(|| {
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
@@ -2603,70 +2685,89 @@ fn upload_insts(queue: &wgpu::Queue, buf: &wgpu::Buffer, insts: &[Inst], idx: &m
 /// Bring the drawn ground in step with the match's: reshape the terrain
 /// where pads were graded or banks cut, move scenery with it, start trees
 /// falling or being dragged off, break up rock. Then advance the falls.
-fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::ground::Ground>, time: f32) {
+fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::ground::Ground>, time: f32) -> bool {
     use crate::ground::{Meta, Pose};
     let (v, half) = (map.world.v, map.world.half);
     let live = &mut map.live;
     let mut dirty: Vec<u32> = Vec::new();
-    if let Some(g) = g.filter(|g| live.rev != Some(g.rev) && g.heights.len() == v * v) {
+    let mut new = false;
+    // A building levels its plot, and the whole map is carved again round it.
+    // That takes many frames' time, so it is done beside them.
+    if let Some(g) = g.filter(|g| live.job.is_none() && live.seen != Some(g.rev) && g.heights.len() == v * v) {
+        live.seen = Some(g.rev);
         let hts = eased_heights(&map.world, &g.heights);
         if hts != live.hts {
-            let sv = map.world.n * live.sub + 1;
-            let scs = 2.0 / live.sub as f32;
-            let sculpted = sculpt_heights(&map.world, &hts, live.sub, &g.blockers);
-            let drawn = lifted(&live.dug, &sculpted, 0..sv, sv, half);
-            map.floor = cull::Floor::new(&drawn, sv - 1, scs);
-            let verts = terrain_verts_grid(&drawn, 0..sv, sv, half, scs);
-            queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
-            let texels = height_ao_texels(&map.world, &sculpted, sv, scs);
+            let (w, sub, blockers) = (map.world.clone(), live.sub, g.blockers.clone());
+            live.job = Some(std::thread::spawn(move || {
+                let fine = sculpt_heights(&w, &hts, sub, &blockers);
+                let texels = height_ao_texels(&w, &fine, w.n * sub + 1, 2.0 / sub as f32);
+                let shade = crate::soil::Soil::shade_of(&texels);
+                Relief { hts, fine, texels, shade }
+            }));
+        }
+    }
+    if let Some(Ok(Relief { hts, fine, texels, shade })) = live.job.take_if(|j| j.is_finished()).map(|j| j.join()) {
+        let sv = map.world.n * live.sub + 1;
+        let scs = 2.0 / live.sub as f32;
+        // What changed, and as far round it as it shades the ground.
+        let (mut flooded, mut moved) = (false, Vec::new());
+        for (i, (now, old)) in fine.iter().zip(&live.fine).enumerate().filter(|(_, (a, b))| a != b) {
+            let (x, z) = ((i % sv) as f32 * scs - half, (i / sv) as f32 * scs - half);
+            moved.push((x, z));
+            let damp = map.world.still(x, z) + crate::shore::DAMP;
+            flooded |= *now < damp && *old >= damp;
+        }
+        let areas = crate::soil::areas_round(moved, 14.0);
+        let at = |v: f32| ((v + half) / scs).clamp(0.0, sv as f32 - 1.0) as usize;
+        let drawn = lifted(&live.dug, &fine, 0..sv, sv, half);
+        map.floor = cull::Floor::new(&drawn, sv - 1, scs);
+        for a in &areas {
+            let rows = at(a[1])..at(a[3]) + 1;
+            let first = (rows.start * sv * std::mem::size_of::<TerrVertex>()) as u64;
+            queue.write_buffer(&map.terrain.0, first, bytemuck::cast_slice(&terrain_verts_grid(&drawn, rows.clone(), sv, half, scs)));
             queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &live.htex.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                bytemuck::cast_slice(&texels),
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(sv as u32 * 8), rows_per_image: Some(sv as u32) },
-                wgpu::Extent3d { width: sv as u32, height: sv as u32, depth_or_array_layers: 1 },
+                wgpu::TexelCopyTextureInfo { texture: &live.htex.tex, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: rows.start as u32, z: 0 }, aspect: wgpu::TextureAspect::All },
+                bytemuck::cast_slice(&texels[rows.start * sv * 4..rows.end * sv * 4]),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(sv as u32 * 8), rows_per_image: Some(rows.len() as u32) },
+                wgpu::Extent3d { width: sv as u32, height: rows.len() as u32, depth_or_array_layers: 1 },
             );
-            for (k, (inst, m)) in live.insts.iter_mut().zip(&live.meta).enumerate() {
-                if matches!(m, Meta::Shift | Meta::Rock(_)) && inst.m[3][3] != 0.0 {
-                    let (x, z) = (inst.m[3][0], inst.m[3][2]);
-                    let d = crate::ground::sample(&hts, v, half, x, z) - crate::ground::sample(&live.hts, v, half, x, z);
-                    if d.abs() > 1e-4 {
-                        inst.m[3][1] += d;
-                        dirty.push(k as u32);
-                    }
-                }
-            }
-            for i in 0..live.trees.len() {
-                let t = &live.trees[i];
-                let d = crate::ground::sample(&hts, v, half, t.x, t.z) - crate::ground::sample(&live.hts, v, half, t.x, t.z);
+        }
+        for (k, (inst, m)) in live.insts.iter_mut().zip(&live.meta).enumerate() {
+            if matches!(m, Meta::Shift | Meta::Rock(_)) && inst.m[3][3] != 0.0 {
+                let (x, z) = (inst.m[3][0], inst.m[3][2]);
+                let d = crate::ground::sample(&hts, v, half, x, z) - crate::ground::sample(&live.hts, v, half, x, z);
                 if d.abs() > 1e-4 {
-                    live.trees[i].y += d;
-                    let p = live.poses[i];
-                    let f = g.fallen.get(&live.trees[i].cell).copied();
-                    pose_tree(live, i, p, p, f.as_ref(), 1e3);
-                    dirty.extend(live.trees[i].insts.iter().copied());
+                    inst.m[3][1] += d;
+                    dirty.push(k as u32);
                 }
-            }
-            // What changed, and as far round it as it shades the ground.
-            let mut area = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-            let (mut flooded, mut moved) = (false, Vec::new());
-            for (i, (new, old)) in sculpted.iter().zip(&live.fine).enumerate().filter(|(_, (a, b))| a != b) {
-                let (x, z) = ((i % sv) as f32 * scs - half, (i / sv) as f32 * scs - half);
-                area = [area[0].min(x - 14.0), area[1].min(z - 14.0), area[2].max(x + 14.0), area[3].max(z + 14.0)];
-                moved.push((x, z));
-                let damp = map.world.still(x, z) + crate::shore::DAMP;
-                flooded |= *new < damp && *old >= damp;
-            }
-            map.lawn.redo(area, &texels, sv, &live.paint);
-            if flooded {
-                map.shore = crate::shore::Shore::new(&sculpted, &map.world, live.sub);
-            }
-            live.hts = hts;
-            live.fine = sculpted;
-            map.soil.shaded(&texels);
-            for a in crate::soil::areas_round(moved, 14.0) {
-                resoil(queue, &map.soil, live, map.world.splat_size, a);
             }
         }
+        for i in 0..live.trees.len() {
+            let t = &live.trees[i];
+            let d = crate::ground::sample(&hts, v, half, t.x, t.z) - crate::ground::sample(&live.hts, v, half, t.x, t.z);
+            if d.abs() > 1e-4 {
+                live.trees[i].y += d;
+                let p = live.poses[i];
+                let f = g.and_then(|g| g.fallen.get(&live.trees[i].cell)).copied();
+                pose_tree(live, i, p, p, f.as_ref(), 1e3);
+                dirty.extend(live.trees[i].insts.iter().copied());
+            }
+        }
+        for a in &areas {
+            map.lawn.redo(*a, &texels, sv, &live.paint);
+        }
+        if flooded {
+            map.shore = crate::shore::Shore::new(&fine, &map.world, live.sub);
+        }
+        (live.hts, live.fine) = (hts, fine);
+        map.soil.shaded(shade);
+        for a in areas {
+            resoil(queue, &map.soil, live, map.world.splat_size, a);
+        }
+        new = true;
+    }
+    if let Some(g) = g.filter(|g| live.rev != Some(g.rev) && g.heights.len() == v * v) {
+        new = true;
         // Trees whose cell changed: start them coming down (a fall long
         // ago, after a rejoin, is shown where it ended).
         for i in 0..live.trees.len() {
@@ -2734,16 +2835,15 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
     if let (false, Some((buf, _))) = (dirty.is_empty(), &map.scenery) {
         upload_insts(queue, buf, &live.insts, &mut dirty);
     }
+    new
 }
 
-fn draw_runs(pass: &mut wgpu::RenderPass<'_>, runs: &[cull::Run], id: meter::Pass, scenery: bool) {
+fn draw_runs(pass: &mut wgpu::RenderPass<'_>, depot: &crate::depot::Depot, runs: &[cull::Run], id: meter::Pass, scenery: bool) {
     if meter::on() {
         let (n, tris) = runs.iter().fold((0, 0), |a, r| (a.0 + u64::from(r.n), a.1 + u64::from(r.count / 3) * u64::from(r.n)));
         meter::drawn(id, scenery, runs.len() as u64, n, tris);
     }
-    for r in runs {
-        pass.draw_indexed(r.first..r.first + r.count, r.base, r.start..r.start + r.n);
-    }
+    depot.draw(pass, runs);
 }
 
 fn draw_terrain(pass: &mut wgpu::RenderPass<'_>, map: &MapRes, runs: &[(u32, u32)], id: meter::Pass) {
@@ -2804,7 +2904,7 @@ impl Frame {
         };
         let t0 = std::time::Instant::now();
         let level = crate::prefs::get().graphics;
-        let low = level == 0;
+        let low = kit() == 0;
         let ppp = screen.pixels_per_point;
         let window = [((self.camera.rect.width() * ppp).round() as u32).max(1), ((self.camera.rect.height() * ppp).round() as u32).max(1)];
         res.post.begin(device, window, level);
@@ -2856,9 +2956,30 @@ impl Frame {
             put(&data.iter().flat_map(|&v| [v, 0, 0, 0]).collect::<Vec<_>>(), *n, res.trail.1.width() / 2);
             res.drift = *ver;
         }
-        if fow_new || res.map.as_ref().is_none_or(|m| m.id != self.map_id || !Arc::ptr_eq(&m.world, &self.world)) {
+        if fow_new || res.laying.is_some() || res.map.as_ref().is_none_or(|m| m.id != self.map_id || !Arc::ptr_eq(&m.world, &self.world)) {
+            let laid = if at_once() {
+                lay_out(&self.map_id, &self.world, self.ground.as_deref())
+            } else {
+                if res.laying.as_ref().is_none_or(|l| l.0 != self.map_id || !Arc::ptr_eq(&l.1, &self.world)) {
+                    let (id, w, g) = (self.map_id.clone(), self.world.clone(), self.ground.clone());
+                    res.laying = Some((id.clone(), w.clone(), std::thread::spawn(move || lay_out(&id, &w, g.as_deref()))));
+                }
+                let Some((.., job)) = res.laying.take_if(|l| l.2.is_finished()) else {
+                    // The picture before stays out of sight (main.rs).
+                    LOADING.store(true, Relaxed);
+                    res.post.loaded();
+                    return Vec::new();
+                };
+                LOADING.store(false, Relaxed);
+                job.join().unwrap_or_else(|_| lay_out(&self.map_id, &self.world, self.ground.as_deref()))
+            };
             let fow = &res.fow.as_ref().expect("made above").3;
-            let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow, self.ground.as_deref());
+            let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow, self.ground.as_deref(), laid);
+            let parts = map.scenery.iter().flat_map(|s| s.1.iter().map(cull::Patch::part));
+            // The town, and what is left of it.
+            let m = assets3d::models();
+            let town = self.world.civ.iter().flat_map(|c| [m.get(&c.model), m.get(&assets3d::ruin_of(&c.model, &self.world))]).flatten().map(|k| m.list[k].first);
+            res.depot.fill(device, queue, m, parts.chain(self.draws.iter().chain(&self.units).map(|d| d.part)).chain(town));
             res.map = Some(map);
             res.post.loaded();
             res.far_drawn = false;
@@ -2866,10 +2987,9 @@ impl Frame {
             res.tufts.thick.clear();
         }
         if let Some(map) = res.map.as_mut() {
-            if self.ground.as_deref().is_some_and(|g| map.live.rev != Some(g.rev)) || self.plan.log.len() > map.live.sites {
+            if refresh_ground(map, queue, self.ground.as_deref(), self.time) || self.plan.log.len() > map.live.sites {
                 res.tufts.thick.clear();
             }
-            refresh_ground(map, queue, self.ground.as_deref(), self.time);
             if self.plan.log.len() > map.live.sites {
                 build_up(map, queue, &self.plan);
                 map.live.sites = self.plan.log.len();
@@ -2881,6 +3001,19 @@ impl Frame {
             }
         }
         res.sprite_count = self.sprites.len() as u32;
+        if meter::on() {
+            let k = 1.0 / self.camera.lens[1].max(1e-3);
+            let area = |s: &crate::fx::Sprite| {
+                let c = self.camera.view_proj * Vec3::from_slice(&s.pos).extend(1.0);
+                if c.w < 1.0 || c.x.abs().max(c.y.abs()) > c.w * 1.1 {
+                    return 0.0;
+                }
+                // Shares of the screen's height.
+                let (wide, long) = (s.pos[3], s.pos[3].max(Vec3::from_slice(&s.axis).length()));
+                (wide * long * (k * 0.5 / c.w).powi(2) * self.camera.rect.height() / self.camera.rect.width()).min(1.0)
+            };
+            meter::cover(self.sprites.iter().map(area).sum());
+        }
         if !self.sprites.is_empty() {
             let bytes: &[u8] = bytemuck::cast_slice(&self.sprites);
             if res.sprites.as_ref().is_none_or(|i| i.1 < bytes.len() as u64) {
@@ -2939,25 +3072,29 @@ impl Frame {
         let sun = Vec3::new(gl.sun[0], gl.sun[1], gl.sun[2]);
         let c = self.camera.target;
         let shadow_vp = |rad: f32, res_px: u32| -> Mat4 {
-            let light_view = Mat4::look_at_rh(c + sun * 420.0, c, Vec3::Y);
+            let off = rad.max(420.0);
+            let light_view = Mat4::look_at_rh(c + sun * off, c, Vec3::Y);
             let texel = 2.0 * rad / res_px as f32;
             let lc = light_view.transform_point3(c);
             let snapped = Vec3::new((lc.x / texel).round() * texel, (lc.y / texel).round() * texel, lc.z);
             let fix = Mat4::from_translation(Vec3::new(snapped.x - lc.x, snapped.y - lc.y, 0.0));
-            Mat4::orthographic_rh(-rad, rad, -rad, rad, 1.0, 960.0) * fix * light_view
+            Mat4::orthographic_rh(-rad, rad, -rad, rad, 1.0, off * 2.0 + 120.0) * fix * light_view
         };
         let r_near = if low {
             self.camera.distance * 1.15 + 36.0
         } else {
             (self.camera.distance * 0.65 + 16.0).clamp(24.0, 76.0)
         };
-        let r_far = (self.camera.distance * 2.1 + 130.0).clamp(160.0, 420.0);
-        let svp_near = shadow_vp(r_near, SHADOW);
+        let r_far = (self.camera.distance * 2.1 + 130.0).clamp(160.0, 420.0 + (high - cull::ABOVE).clamp(0.0, 330.0));
+        // From high up the wide map does for the whole view: the near one is
+        // moved out of reach.
+        let above = high > cull::ABOVE && !low;
+        let svp_near = if above { Mat4::from_translation(Vec3::new(9.0, 9.0, 0.0)) * Mat4::from_scale(Vec3::ZERO) } else { shadow_vp(r_near, res.shadow_px) };
         // The wide map is redrawn every other frame; in between, both it and
         // the matrix it was drawn with are kept.
         let far_due = self.shadows && !low && (cut || res.far_kept);
         if far_due || !res.far_drawn {
-            res.far_vp = shadow_vp(r_far, SHADOW_FAR);
+            res.far_vp = shadow_vp(r_far, res.far_px);
         }
         let far_due = far_due || (self.shadows && !low && !res.far_drawn);
         res.far_drawn = !low && (res.far_drawn || far_due);
@@ -2977,12 +3114,12 @@ impl Frame {
             LOD_PX * (size[1] as f32 / 1080.0).max(1.0).sqrt() * if low { 1.6 } else { 1.0 } * (1.0 + (high / 100.0).min(3.0)),
             sun,
             &map.floor,
-            self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
-            far_due.then_some((svp_far, 2.0 * r_far / SHADOW_FAR as f32)),
+            (self.shadows && !above).then_some((svp_near, 2.0 * r_near / res.shadow_px as f32)),
+            far_due.then_some((svp_far, 2.0 * r_far / res.far_px as f32)),
             (!low && map.has_water).then_some(vp_unjit * m_refl),
             &map.shore,
         );
-        views.thin = ((high - 60.0) / 240.0).clamp(0.0, 1.0);
+        views.high = high;
         // No water in view, nothing to reflect.
         let water_on = map.shore.seen(|b| views.seen(b));
         let refl_on = !low && map.has_water && water_on && high < 60.0;
@@ -3011,7 +3148,7 @@ impl Frame {
         lists.ghosts.clear();
         for d in &self.ghosts {
             let (first, count, base) = models.mesh(d.part, 0);
-            lists.ghosts.push(cull::Run { first, count, base, start: insts.len() as u32, n: 1 });
+            lists.ghosts.push(cull::Run { first, count, base, start: insts.len() as u32, n: 1, unit: models.home[d.part as usize] });
             insts.push(d.inst);
         }
         if !insts.is_empty() {
@@ -3027,8 +3164,10 @@ impl Frame {
                 queue.write_buffer(b, 0, bytes);
             }
         }
-        meter::since(meter::Stage::Pack, t1);
         let lists = &res.lists;
+        let all = [&lists.scenery, &lists.draws, &lists.units].into_iter().flat_map(|r| r.0.iter().flatten());
+        res.depot.follow(device, queue, models, all.chain(&lists.ghosts));
+        meter::since(meter::Stage::Pack, t1);
         gl.svp = svp_near.to_cols_array_2d();
         gl.svp_far = svp_far.to_cols_array_2d();
         gl.sun[3] *= 1.0 + self.flash;
@@ -3070,11 +3209,15 @@ impl Frame {
         gl.light_n = [ln as f32, size[0] as f32, size[1] as f32, self.camera.distance];
         gl.grass_cfg = [c.x, c.z, 1.00, if grass_on { 1.0 } else { 0.0 }];
         // Textures are picked for the window's sharpness, which the upscaler restores.
+        let part = res.post.part();
+        (gl.leaf_a[3], gl.leaf_b[3]) = (part[0], part[1]);
         gl.fine[0] = (size[0] as f32 / window[0].max(1) as f32).clamp(0.6, 1.0);
         queue.write_buffer(&res.uniform, 0, bytemuck::bytes_of(&gl));
         let haze = gl.haze[3];
         res.post.params(queue, self.camera.lens, cut, haze);
-        res.post.time(Slot::Near);
+        if !above {
+            res.post.time(Slot::Near);
+        }
         res.post.time(Slot::Main);
         if far_due {
             res.post.time(Slot::Far);
@@ -3122,19 +3265,17 @@ impl Frame {
 
                 pass.set_pipeline(&res.shadow_pipe);
                 pass.set_bind_group(0, group, &[]);
-                pass.set_vertex_buffer(0, res.model_vb.slice(..));
-                pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
                 if let Some((b, _)) = &map.scenery {
                     pass.set_vertex_buffer(1, b.slice(..));
-                    draw_runs(&mut pass, &lists.scenery.0[k], id, true);
+                    draw_runs(&mut pass, &res.depot, &lists.scenery.0[k], id, true);
                 }
                 if let Some((b, _)) = &res.instances {
                     pass.set_vertex_buffer(1, b.slice(..));
-                    draw_runs(&mut pass, &lists.draws.0[k], id, false);
-                    draw_runs(&mut pass, &lists.units.0[k], id, false);
+                    draw_runs(&mut pass, &res.depot, &lists.draws.0[k], id, false);
+                    draw_runs(&mut pass, &res.depot, &lists.units.0[k], id, false);
                 }
             };
-            render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, true, meter::Pass::Near, cull::NEAR, Slot::Near);
+            render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, !above, meter::Pass::Near, cull::NEAR, Slot::Near);
             if far_due || low {
                 render_shadow("sun shadow far", &res.shadow_far_view, &res.shadow_far_group, far_due, meter::Pass::Far, cull::FAR, Slot::Far);
             }
@@ -3165,16 +3306,14 @@ impl Frame {
             rpass.set_bind_group(0, &map.refl_group, &[]);
             rpass.set_bind_group(1, res.post.no_feed(), &[]);
             rpass.set_pipeline(&res.refl_model_pipe);
-            rpass.set_vertex_buffer(0, res.model_vb.slice(..));
-            rpass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             if let Some((b, _)) = &map.scenery {
                 rpass.set_vertex_buffer(1, b.slice(..));
-                draw_runs(&mut rpass, &lists.scenery.0[cull::REFL], meter::Pass::Refl, true);
+                draw_runs(&mut rpass, &res.depot, &lists.scenery.0[cull::REFL], meter::Pass::Refl, true);
             }
             if let Some((b, _)) = &res.instances {
                 rpass.set_vertex_buffer(1, b.slice(..));
-                draw_runs(&mut rpass, &lists.draws.0[cull::REFL], meter::Pass::Refl, false);
-                draw_runs(&mut rpass, &lists.units.0[cull::REFL], meter::Pass::Refl, false);
+                draw_runs(&mut rpass, &res.depot, &lists.draws.0[cull::REFL], meter::Pass::Refl, false);
+                draw_runs(&mut rpass, &res.depot, &lists.units.0[cull::REFL], meter::Pass::Refl, false);
             }
             rpass.set_pipeline(&res.refl_terrain_pipe);
             draw_terrain(&mut rpass, map, &lists.terrain[cull::REFL], meter::Pass::Refl);
@@ -3192,7 +3331,7 @@ impl Frame {
         let veiled = &lists.units.0[cull::VEIL];
         let squares = if veiled.is_empty() { Vec::new() } else { crate::veil::squares(self.units.iter().filter(|d| d.veil() > 0.0).map(|d| cull::bounds(models, d)).map(|b| (vp_unjit * b.c.extend(1.0), b.r)), self.camera.lens) };
         if let (Some((b, _)), false) = (&res.instances, squares.is_empty()) {
-            let size = res.post.size();
+            let size = res.post.full();
             if res.hidden.as_ref().is_none_or(|h| h.0 != size) {
                 let n = ((size[1] as f32 / 1080.0).round() as u32).max(1);
                 let shapes = post::view(device, "hidden units", size.map(|v| v.div_ceil(n)), SHAPE, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
@@ -3216,10 +3355,8 @@ impl Frame {
             pass.set_pipeline(&res.hid_pipe);
             pass.set_bind_group(0, &map.group, &[]);
             pass.set_bind_group(1, res.post.no_feed(), &[]);
-            pass.set_vertex_buffer(0, res.model_vb.slice(..));
-            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, veiled, meter::Pass::Xray, false);
+            draw_runs(&mut pass, &res.depot, veiled, meter::Pass::Xray, false);
         }
 
         let target = res.post.scene.as_ref().expect("made in begin");
@@ -3233,12 +3370,12 @@ impl Frame {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("battlefield"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.msaa,
+                view: target.msaa.as_ref().unwrap_or(&target.color),
                 depth_slice: None,
-                resolve_target: Some(&target.color),
+                resolve_target: target.msaa.as_ref().map(|_| &target.color),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color { r: fog_hdr(fog[0]), g: fog_hdr(fog[1]), b: fog_hdr(fog[2]), a: 1.0 }),
-                    store: wgpu::StoreOp::Discard,
+                    store: if target.msaa.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -3250,20 +3387,23 @@ impl Frame {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        pass.set_viewport(0.0, 0.0, size[0] as f32, size[1] as f32, 0.0, 1.0);
         pass.set_bind_group(0, &map.group, &[]);
         pass.set_bind_group(1, res.post.feed(), &[]);
         let units = &lists.units.0[cull::MAIN];
-        // Buildings and scenery first, then the ground and the units.
+        // What stands comes first, so the ground under it is not painted.
         pass.set_pipeline(&res.model_pipe);
-        pass.set_vertex_buffer(0, res.model_vb.slice(..));
-        pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
         if let Some((b, _)) = &map.scenery {
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, &lists.scenery.0[cull::MAIN], meter::Pass::Main, true);
+            draw_runs(&mut pass, &res.depot, &lists.scenery.0[cull::MAIN], meter::Pass::Main, true);
         }
         if let Some((b, _)) = &res.instances {
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, &lists.draws.0[cull::MAIN], meter::Pass::Main, false);
+            draw_runs(&mut pass, &res.depot, &lists.draws.0[cull::MAIN], meter::Pass::Main, false);
+        }
+        if let (Some((b, _)), false) = (&res.instances, units.is_empty()) {
+            pass.set_vertex_buffer(1, b.slice(..));
+            draw_runs(&mut pass, &res.depot, units, meter::Pass::Main, false);
         }
         pass.set_pipeline(&res.terrain_pipe);
         draw_terrain(&mut pass, map, &lists.terrain[cull::MAIN], meter::Pass::Main);
@@ -3276,13 +3416,6 @@ impl Frame {
             pass.set_vertex_buffer(1, res.tufts.buf.slice(..));
             pass.draw_indexed(0..res.grass_idx_count, 0, 0..n);
             meter::fixed(meter::Pass::Main, u64::from(res.grass_idx_count / 3 * n));
-        }
-        if let (Some((b, _)), false) = (&res.instances, units.is_empty()) {
-            pass.set_pipeline(&res.model_pipe);
-            pass.set_vertex_buffer(0, res.model_vb.slice(..));
-            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
-            pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, units, meter::Pass::Main, false);
         }
         pass.set_pipeline(&res.water_pipe);
         pass.set_bind_group(1, if refl_on { &res.refl_feed } else { res.post.no_feed() }, &[]);
@@ -3306,18 +3439,18 @@ impl Frame {
             pass.set_bind_group(0, &map.group, &[]);
         }
         if let (Some((b, _)), false) = (&res.instances, lists.ghosts.is_empty()) {
-            pass.set_vertex_buffer(0, res.model_vb.slice(..));
-            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, b.slice(..));
             for p in [&res.ghost_depth, &res.ghost_pipe] {
                 pass.set_pipeline(p);
-                draw_runs(&mut pass, &lists.ghosts, meter::Pass::Main, false);
+                draw_runs(&mut pass, &res.depot, &lists.ghosts, meter::Pass::Main, false);
             }
         }
         drop(pass);
 
         res.post.run(device, encoder, haze > 0.02);
-        meter::frame(self.sprites.len());
+        if meter::frame(self.sprites.len()) == 30 {
+            meter::memory(device);
+        }
         meter::since(meter::Stage::Prepare, t0);
         Vec::new()
     }

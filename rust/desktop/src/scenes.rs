@@ -10,56 +10,56 @@ use crate::roadside::Prop;
 use glam::{Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-const PLAIN: u8 = 0;
-const STEEL: u8 = 3;
-const CONCRETE: u8 = 5;
-const TIN: u8 = 6;
-const WOOD: u8 = 8;
-const CLOTH: u8 = 11;
-const ADOBE: u8 = 12;
+pub const PLAIN: u8 = 0;
+pub const STEEL: u8 = 3;
+pub const CONCRETE: u8 = 5;
+pub const TIN: u8 = 6;
+pub const WOOD: u8 = 8;
+pub const CLOTH: u8 = 11;
+pub const ADOBE: u8 = 12;
 /// Old paint with rust breaking through.
-const WORN: u8 = 25;
+pub const WORN: u8 = 25;
 
-const OAK: u32 = 0x7a6246;
-const GREY: u32 = 0x8b8172;
-const STONE: u32 = 0x9a9486;
-const STRAW: u32 = 0xc2a46c;
+pub const OAK: u32 = 0x7a6246;
+pub const GREY: u32 = 0x8b8172;
+pub const STONE: u32 = 0x9a9486;
+pub const STRAW: u32 = 0xc2a46c;
 
-fn v(x: f32, y: f32, z: f32) -> Vec3 {
+pub fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
-fn dice(a: usize, b: usize) -> f32 {
+pub fn dice(a: usize, b: usize) -> f32 {
     hash(a as f32, b as f32, 1777)
 }
 
 /// Shorthand over `Mesh`: a box by its middle and size, turned by `yaw`.
 #[derive(Default)]
-struct Set(Mesh);
+pub struct Set(pub Mesh);
 
 impl Set {
-    fn cube(&mut self, c: [f32; 3], s: [f32; 3], col: u32, kind: u8) -> &mut Self {
+    pub fn cube(&mut self, c: [f32; 3], s: [f32; 3], col: u32, kind: u8) -> &mut Self {
         self.turned(c, s, 0.0, 0.0, col, kind)
     }
-    fn turned(&mut self, c: [f32; 3], s: [f32; 3], yaw: f32, tilt: f32, col: u32, kind: u8) -> &mut Self {
+    pub fn turned(&mut self, c: [f32; 3], s: [f32; 3], yaw: f32, tilt: f32, col: u32, kind: u8) -> &mut Self {
         let metal = if matches!(kind, STEEL | TIN) { 110 } else { 0 };
         self.0.cube(c.into(), s.into(), yaw, tilt, col, if metal > 0 { 150 } else { 225 }, metal, 0, kind);
         self
     }
-    fn post(&mut self, x: f32, z: f32, y: f32, h: f32, r: f32, col: u32, kind: u8) -> &mut Self {
+    pub fn post(&mut self, x: f32, z: f32, y: f32, h: f32, r: f32, col: u32, kind: u8) -> &mut Self {
         self.0.cyl(x, z, y, y + h, r, r * 0.92, 7, col, 215, if kind == STEEL { 120 } else { 0 }, kind);
         self
     }
     /// A bar between two points.
-    fn bar(&mut self, a: Vec3, b: Vec3, t: f32, col: u32) -> &mut Self {
+    pub fn bar(&mut self, a: Vec3, b: Vec3, t: f32, col: u32) -> &mut Self {
         crate::marks::beam(&mut self.0, a, b, t, col);
         self
     }
-    fn put(&mut self, m: Mesh, yaw: f32, at: [f32; 3]) -> &mut Self {
+    pub fn put(&mut self, m: Mesh, yaw: f32, at: [f32; 3]) -> &mut Self {
         self.0.put(m, Quat::from_rotation_y(yaw), at.into());
         self
     }
     /// Two slopes meeting in a ridge along z, and the ends closed.
-    fn gable(&mut self, c: [f32; 3], w: f32, l: f32, h: f32, col: u32, ends: u32, kind: u8) -> &mut Self {
+    pub fn gable(&mut self, c: [f32; 3], w: f32, l: f32, h: f32, col: u32, ends: u32, kind: u8) -> &mut Self {
         let p = |x: f32, y: f32, z: f32| v(c[0] + x * w * 0.5, c[1] + y * h, c[2] + z * l * 0.5);
         self.0.quad(p(1.0, 0.0, 1.0), p(1.0, 0.0, -1.0), p(0.0, 1.0, -1.0), p(0.0, 1.0, 1.0), col, 230, 0, 0, kind);
         self.0.quad(p(-1.0, 0.0, -1.0), p(-1.0, 0.0, 1.0), p(0.0, 1.0, 1.0), p(0.0, 1.0, -1.0), col, 230, 0, 0, kind);
@@ -68,7 +68,7 @@ impl Set {
         self
     }
     /// A loose heap of something.
-    fn heap(&mut self, x: f32, z: f32, r: f32, h: f32, col: u32) -> &mut Self {
+    pub fn heap(&mut self, x: f32, z: f32, r: f32, h: f32, col: u32) -> &mut Self {
         let n = 11;
         let k = |f: f32| [16, 8, 0].iter().fold(0, |c, s| c | (((col >> s & 255) as f32 * f).min(255.0) as u32) << s);
         let mut verts = vec![(v(x, h, z), Vec3::Y, k(1.06))];
@@ -88,7 +88,7 @@ impl Set {
         self
     }
     /// A ring of stones round ashes and half-burnt logs.
-    fn fire(&mut self, x: f32, z: f32) -> &mut Self {
+    pub fn fire(&mut self, x: f32, z: f32) -> &mut Self {
         for i in 0..9 {
             let a = i as f32 / 9.0 * TAU;
             self.turned([x + a.cos() * 0.62, 0.1, z + a.sin() * 0.62], [0.3, 0.24, 0.26], a * 2.3, 0.2, 0x77726a, CONCRETE);
@@ -99,7 +99,7 @@ impl Set {
         }
         self
     }
-    fn take(&mut self) -> Mesh {
+    pub fn take(&mut self) -> Mesh {
         std::mem::take(&mut self.0)
     }
 }
@@ -746,6 +746,7 @@ const WORKS: [(&str, fn() -> Mesh, f32, f32); 4] = [("sc:scrap", scrap, 5.0, 0.6
 /// How far apart they are, metres.
 const GAP: f32 = 21.0;
 
+#[derive(Clone, Copy)]
 pub struct Place {
     pub id: &'static str,
     pub x: f32,
@@ -764,7 +765,13 @@ pub fn places(w: &World, roads: &[Road], works: &dyn Fn(f32, f32) -> bool, free:
         _ => 't',
     };
     let salt = w.info["id"].as_str().unwrap_or("").bytes().fold(3u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b))) % 7919;
-    let mut out: Vec<Place> = Vec::new();
+    // Level, dry, off the road, and nothing else there.
+    let mut fits = |x: f32, z: f32, room: f32, rough: f32| {
+        let level = (0..8).map(|k| k as f32 * PI / 4.0).map(|a| w.height(x + a.cos() * room * 0.8, z + a.sin() * room * 0.8) - w.height(x, z));
+        let (lo, hi) = level.fold((0.0f32, 0.0f32), |b, d| (b.0.min(d), b.1.max(d)));
+        hi - lo <= rough && w.above(x, z) >= 0.8 && !roads.iter().any(|q| q.edge(x, z) > -room - 1.0) && !crate::dressing::paved(w, x, z) && free(x, z, room)
+    };
+    let mut out = crate::sights::places(w, home, salt, &mut |x, z, room, rough| !works(x, z) && fits(x, z, room, rough));
     let mut used = std::collections::HashMap::<&str, u32>::new();
     let n = (w.half / GAP * 2.0) as i32;
     for iz in 0..n {
@@ -787,9 +794,8 @@ pub fn places(w: &World, roads: &[Road], works: &dyn Fn(f32, f32) -> bool, free:
                     .filter(|(_, s)| out.iter().all(|o| o.id != s.0 || (o.x - x).hypot(o.z - z) > GAP * 3.4))
                     .min_by(|a, b| (used.get(a.1 .0).copied().unwrap_or(0) as f32 + 1.6 * r(20 + a.0 as u32 + t * 31)).total_cmp(&(used.get(b.1 .0).copied().unwrap_or(0) as f32 + 1.6 * r(20 + b.0 as u32 + t * 31))));
                 let Some((_, &(id, room, rough))) = pick else { continue };
-                let level = (0..8).map(|k| k as f32 * PI / 4.0).map(|a| w.height(x + a.cos() * room * 0.8, z + a.sin() * room * 0.8) - w.height(x, z));
-                let (lo, hi) = level.fold((0.0f32, 0.0f32), |b, d| (b.0.min(d), b.1.max(d)));
-                if hi - lo > rough || w.above(x, z) < 0.8 || roads.iter().any(|q| q.edge(x, z) > -room - 1.0) || crate::dressing::paved(w, x, z) || !free(x, z, room) {
+                // The big ones keep a little room about them.
+                if out.iter().any(|o| o.id.starts_with("sg:") && (o.x - x).hypot(o.z - z) < 12.0 + room) || !fits(x, z, room, rough) {
                     continue;
                 }
                 *used.entry(id).or_default() += 1;
@@ -803,8 +809,12 @@ pub fn places(w: &World, roads: &[Road], works: &dyn Fn(f32, f32) -> bool, free:
             eprintln!("FL_COUNT scene {} {:.0},{:.0}", p.id, p.x, p.z);
         }
     }
+    *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = (w.info["id"].as_str().unwrap_or("").to_owned(), out.clone());
     out
 }
+
+/// Where they stand on the map laid out last, for those who live there (`folk.rs`).
+pub static FOUND: std::sync::Mutex<(String, Vec<Place>)> = std::sync::Mutex::new((String::new(), Vec::new()));
 
 pub fn props(w: &World, list: &[Place]) -> Vec<Prop> {
     list.iter().map(|p| Prop { id: p.id.into(), at: v(p.x, w.height(p.x, p.z) - 0.04, p.z), scale: Vec3::ONE, yaw: p.yaw, tint: [1.0, 1.0, 1.0, 3.0], dust: [0.0; 4] }).collect()

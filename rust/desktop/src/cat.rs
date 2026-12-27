@@ -182,7 +182,12 @@ pub fn pic_id(def: &Value) -> String {
                 format!("b_{}", s(def, "role"))
             }
         }
-        "unit" => s(def, "id").to_owned(),
+        "unit" => {
+            // The same machine in several armies has one picture.
+            let has = |id: &str| crate::art::embedded::ART.iter().any(|(n, _)| *n == id);
+            let (id, model) = (s(def, "id"), s(&def["mo"], "type"));
+            if has(id) || !has(model) { id.to_owned() } else { model.to_owned() }
+        }
         _ => format!("p_{}", s(def, "id")),
     }
 }

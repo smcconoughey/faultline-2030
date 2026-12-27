@@ -3,7 +3,7 @@ import {
   G, P, GL, LIT, WARM, lamp, CONC2, ASPH, YEL, RED, WHT, WOOD, BAG, ORG, OD, CRATE,
   rod, bar, rb, arc, ac, whip, dish, genset, gensetS, bagWall, bagRing, hesco, crewGunner, container, pallet, drum, tires, flag, sheet, comms,
 } from '../models_bld.js';
-import { WF, FLAT, rect, mast, golf, wheelOf, wrail, park, basketOf } from './parts.js';
+import { WF, FLAT, rect, mast, golf, wheelOf, wrail, park, basketOf, hung, shopfloor } from './parts.js';
 import { stand, patriot, centurion, q53, itas, towRound, aerostat } from './launchers.js';
 import { starship } from './starship.js';
 import { bundle, p463, spilled } from './airdrop.js';
@@ -53,8 +53,8 @@ function barracks(b) {
   });
   /* mess shelter, yard, flag */
   P(b, -1.75, 2.0, HP, () => { shelter(b, 2.5, 1.75, 3.7, { team: [.2, 1.1] }); b.at(-1.75, 0, .9, -HP, () => ecu(b, .2)); });
-  P(b, 1.7, 3.1, 0, () => { b.box(1.2, .07, .5, 0, .62, 0, WOOD); for (const s of [-1, 1]) { b.box(1.2, .06, .24, 0, .34, s * .5, WOOD); b.box(.08, .62, .9, s * .42, .3, 0, 'd', FLAT); } }); P(b, 2.9, 3.4, 0, () => flag(b, 5.4, 1.25)); P(b, -2.75, 3.68, 0, () => tw(b, 2.0, 1.1)); P(b, .9, 1.2, 0, () => { b.box(.9, .4, .6, 0, .2, 0, 0xdfe2e2); b.box(.92, .05, .62, 0, .28, 0, 0x4a80b0); }); P(b, -3.7, .4, 0, () => ledMast(b, 3.7));
-  b.meta.h = 4.2;
+  P(b, 1.7, 3.1, 0, () => { b.box(1.2, .07, .5, 0, .62, 0, WOOD); for (const s of [-1, 1]) { b.box(1.2, .06, .24, 0, .34, s * .5, WOOD); b.box(.08, .62, .9, s * .42, .3, 0, 'd', FLAT); } }); P(b, 2.9, 3.4, 0, () => flag(b, 5.4, 1.25, 1)); P(b, -2.75, 3.68, 0, () => tw(b, 2.0, 1.1)); P(b, .9, 1.2, 0, () => { b.box(.9, .4, .6, 0, .2, 0, 0xdfe2e2); b.box(.92, .05, .62, 0, .28, 0, 0x4a80b0); }); P(b, -3.7, .4, 0, () => ledMast(b, 3.7));
+  b.meta.hoist = [2.9, 3.4, 5.4]; b.meta.h = 4.2;
 }
 
 /* ---------- joint operations centre ---------- */
@@ -152,7 +152,7 @@ function pblock(b, w, h, d, x, y, z, o = {}) {
 /* framed window, wall plane at z = 0 */
 const pane = (b, x, y, w = .62, h = .5, lit = 0) => { b.box(w + .14, h + .14, .06, x, y, .03, SHL, FLAT); b.box(w, h, .05, x, y, .05, lit ? WARM : GL); b.box(.04, h, .05, x, y, .065, SHL, FLAT); };
 /* steel roller door with a hazard frame */
-function shutter(b, w, h, open = 0) { b.box(w + .4, h + .24, .1, 0, h / 2 + .12, .02, PND, FLAT); b.box(w, h, .06, 0, h / 2, .06, 'k', FLAT); const ph = h * (1 - open), n = Math.max(1, Math.round(ph / .26)); for (let i = 0; i < n; i++) b.box(w, ph / n - .025, .06, 0, h - (i + .5) * ph / n, .1, 0xc9c5b8, FLAT); b.box(w, .1, .08, 0, h - ph + .02, .11, 'd', FLAT); for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.box(.18, h / 6, .1, s * (w / 2 + .09), (i + .5) * h / 6, .06, i % 2 ? 'k' : YEL, FLAT); b.box(.44, .12, .14, 0, h + .3, .1, lamp(0xf4f8ff), FLAT); }
+function shutter(b, w, h, open = 0, gate = 0) { b.box(w + .4, h + .24, .1, 0, h / 2 + .12, .02, PND, FLAT); b.box(w, h, .06, 0, h / 2, .06, 'k', FLAT); const ph = h * (1 - open), n = Math.max(1, Math.round(ph / .26)), slats = () => { for (let i = 0; i < n; i++) b.box(w, ph / n - .025, .06, 0, h - (i + .5) * ph / n, .1, 0xc9c5b8, FLAT); b.box(w, .1, .08, 0, h - ph + .02, .11, 'd', FLAT); }; gate ? hung(b, 'gate', 0, h, .1, slats) : slats(); for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.box(.18, h / 6, .1, s * (w / 2 + .09), (i + .5) * h / 6, .06, i % 2 ? 'k' : YEL, FLAT); b.box(.44, .12, .14, 0, h + .3, .1, lamp(0xf4f8ff), FLAT); }
 
 /* ---------- headquarters ---------- */
 function hq(b) {
@@ -214,7 +214,7 @@ function factory(b) {
     b.ext([[-d / 2, 0], [d / 2, 0], [d / 2, he], [0, he + rise], [-d / 2, he]], w, 0, 0, 0, PNL, { bevel: 0 }); b.box(w + .12, .5, d + .12, 0, .25, 0, PND, { bevel: .04 }); for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(.26, he, .26, sx * (w / 2), he / 2, sz * d / 2, PND, FLAT); for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { b.box(.1, he - .3, .14, -w / 2 + (i + .5) * w / 6, he / 2 + .1, -d / 2 - .02, PND, FLAT); b.box(.14, he - .1, .12, s * (w / 2 + .02), he / 2, -d / 2 + (i + .5) * d / 6, PND, FLAT); }
     const a = Math.atan2(rise, d / 2), sl = Math.hypot(d / 2, rise) + .3; for (const s of [-1, 1]) { const at = (q, up) => [he + rise + up - Math.sin(a) * q, s * Math.cos(a) * q]; const m = at(sl / 2, .08); b.box(w + .5, .14, sl, 0, m[0], m[1], SHL, { rx: s * a, bevel: .02 }); for (let i = 0; i <= 8; i++) { const r = at(sl / 2, .16); b.box(.06, .06, sl, (i / 8 - .5) * (w + .3), r[0], r[1], 0xd5d2c7, { rx: s * a, bevel: 0 }); } for (const x of [-3.15, 3.15]) { const r = at(1.65, .175); b.box(1.7, .05, 2.5, x, r[0], r[1], 't', { rx: s * a, bevel: .015 }); } for (const x of [-1.2, 0, 1.2]) { const r = at(1.7, .17); b.box(.92, .05, 2.0, x, r[0], r[1], 0xb9b5a8, { rx: s * a, bevel: 0 }); const g = at(1.7, .2); b.box(.8, .04, 1.86, x, g[0], g[1], GL, { rx: s * a }); } }
     b.box(w + .54, .14, .5, 0, he + rise + .13, 0, PND, { bevel: .03 }); for (const x of [-2.4, 0, 2.4]) { b.box(.9, .42, .9, x, he + rise + .36, 0, 0xc2c6c5, { bevel: .04 }); b.cyl(.34, .04, x, he + rise + .59, 0, 'k', { seg: 14 }); }
-    b.at(0, 0, d / 2 + .02, 0, () => { [[-2.75, 1], [0, 0], [2.75, .4]].forEach(([x, o]) => b.at(x, 0, 0, 0, () => shutter(b, 2.2, 2.6, o))); b.box(w + .1, .3, .08, 0, he - .16, .05, 't', FLAT); }); park(b, 'c_humvee', .7, -2.75, .02, 1.35, 0, { min: .4 });
+    b.at(0, 0, d / 2 + .02, 0, () => { [[-2.75, 1], [0, 0], [2.75, .4]].forEach(([x, o]) => b.at(x, 0, 0, 0, () => { shutter(b, 2.2, 2.6, o, !o); shopfloor(b, 2.2, 2.6, .094, o ? -1 : 1); })); b.box(w + .1, .3, .08, 0, he - .16, .05, 't', FLAT); }); park(b, 'c_humvee', .7, -2.75, .02, 1.35, 0, { min: .4 });
   });
   P(b, 4.45, -2.6, 0, () => { pblock(b, 2.4, 2.3, 4.6, 0, 0, 0, { skirt: 1 }); b.at(0, 0, 2.3, 0, () => { pane(b, -.55, 1.45, .6, .5, 1); b.box(.8, 1.75, .06, .5, .88, .03, SHL, FLAT); b.box(.62, 1.6, .06, .5, .8, .05, PND, FLAT); }); b.at(1.2, 0, 0, HP, () => { for (const x of [-1.3, 0, 1.3]) pane(b, x, 1.45, .6, .5, x === 0); }); b.at(0, 2.5, -1.2, 0, () => ac(b, 1.1)); b.box(1.6, .06, 1.8, 0, 2.53, .9, 't', { bevel: .02 }); });
   /* yard with a gantry setting a turret on a tank */
@@ -223,7 +223,7 @@ function factory(b) {
     park(b, 'c_abrams', .62, 0, .07, -.1, 0, { only: ['body'] }); park(b, 'c_abrams', .62, 0, .94, -.1, 0, { only: ['turret', 'barrel'] }); b.cyl(.56, .05, 0, .8, -.1, 'k', { seg: 20 }); basketOf(b, 0, -.1, .5, 1.02, 1.62);
   });
   park(b, 'c_humvee', .72, -4.3, G + .07, 3.3); P(b, -1.5, 3.4, 0, () => { for (const s of [-1, 1]) b.box(.3, .12, 1.3, s * .3, .06, 0, WOOD, FLAT); rb(b, .8, .7, 1.4, 0, .5, 0, 0x8d9490, .1, { metal: .4 }); b.cyl(.3, .3, 0, .5, .8, 'd', { rx: HP, seg: 14 }); for (const s of [-1, 1]) b.tube([[s * .4, .7, -.4], [s * .56, .8, 0], [s * .4, .7, .4]], .07, IRONS, { seg: 6 }); }); P(b, 5.3, .9, 0, () => { tires(b, 4, .42); b.at(-.95, 0, .1, 0, () => tires(b, 3, .42)); }); P(b, -5.3, 5.3, 0, () => { drum(b, 0, 0, 0x8c7a52); drum(b, .64, 0, RED); }); P(b, -5.7, 1.4, 2.2, () => ledMast(b, 4.8)); P(b, 5.7, 5.7, -2.5, () => ledMast(b, 4.4));
-  b.meta.h = 5;
+  b.meta.works = { door: [-1.55, .1, .85, 2.2, 2.6], vents: [[-3.95, 5.05, -2.4], [.85, 5.05, -2.4]] }; b.meta.h = 5;
 }
 const IRONS = 0x5c6367;
 

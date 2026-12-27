@@ -30,13 +30,21 @@
   "batteries": 70,
   "jams": { "r_krasukha": 45, "b_shroud": 34, "c_jammer": 30, "a_van": 26 },
   "lights": { "k_k155": 12 },
+  "nations": {
+    "coalition": "Call Targets. Thermal sights point out a target, and every gun of yours reaches it.",
+    "uk": "Silent Approach. Infantry creeps up unseen, marks what it finds and opens with a volley.",
+    "meridian": "Data Net. A standing Command Track keeps everything your radars find in sight. Guard it.",
+    "russia": "Flares and Full Power. Light the ground you want to see, blind the enemy's radar.",
+    "ashfall": "Ambush. Your fighters go unseen until the enemy is on top of them, and alarms come late.",
+    "korea": "Blackout. Your base goes dark, and your infantry walks up unseen."
+  },
   "orders": {
     "call": { "name": "Call Targets", "desc": "Stops shooting and points a laser at the best target in its thermal sight. All your guns reach that target 20% farther and hit it 15% harder. Enemies with thermal sights see where the laser comes from, and jammers cut it." },
-    "quiet": { "name": "Silent Approach", "desc": "Slow and silent, holding fire. In the dark or a storm only a thermal sight or an enemy within 12 m finds them, and what they see is marked for your artillery and ships. Order an attack, or switch it off, and the first four seconds of fire hit half as hard again." },
+    "quiet": { "name": "Silent Approach", "desc": "Slow and silent, holding fire. In the dark or a storm only a thermal sight or an enemy within 12 m finds them, and what they see is marked for your artillery and ships. Order an attack, or switch it off, and the first three seconds of fire hit twice as hard." },
     "net": { "name": "Data Net", "desc": "While the track stands, everything your radars pick up within 80 m stays in sight and is marked for your artillery. If a jammer reaches the last track, or it is destroyed, all your radars and thermal sights go dark for 15 s." },
     "flare": { "name": "Flares", "desc": "Lights up 20 m of ground for 25 s, up to 60 m away. Nothing hides in it, on either side." },
     "power": { "name": "Full Power", "desc": "Blinds enemy radar over 72 m instead of 45. Every enemy sees where it stands." },
-    "ambush": { "name": "Ambush", "desc": "They lie still under blankets and hold fire. In the dark or a storm an enemy has to come within 6 m, and thermal sights find them only up close. When someone walks into them they all open up at once, and the first four seconds hit half as hard again." },
+    "ambush": { "name": "Ambush", "desc": "They lie still under blankets and hold fire. In the dark or a storm an enemy has to come within 6 m, and thermal sights find them only up close. When someone walks into them they all open up at once, and the first three seconds hit twice as hard." },
     "blackout": { "name": "Blackout", "desc": "The lights of the base go out. In the dark or a storm nobody shoots at it from afar by himself, and what is fired from farther than 22 m without a thermal sight on it does half damage. The works are a quarter slower and the searchlights on your lookouts go out." }
   }
 }

@@ -464,8 +464,11 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
     }
     // Cars drawn up on the verge where people live.
     let cars: &[&'static str] = match biome {
-        "desert" | "steppe" => &["env:pickup", "env:car_white", "env:pickup", "env:car_red"],
-        _ => &["env:car_white", "env:car_red", "env:car_blue", "env:pickup"],
+        "desert" => &["env:pickup", "env:car_old", "env:pickup_plain", "env:car_grey", "env:car_mini", "env:car_moto"],
+        "steppe" => &["env:car_old", "env:car_loaf", "env:pickup_farm", "env:car_old2", "env:car_old3", "env:car_moto"],
+        "winter" => &["env:car_old2", "env:car_grey", "env:car_loaf", "env:car_silver", "env:car_old3", "env:van"],
+        "tropical" => &["env:car_tuk", "env:car_moto", "env:pickup_farm", "env:car_mini", "env:car_white", "env:car_red"],
+        _ => &["env:car_white", "env:car_red", "env:car_blue", "env:car_silver", "env:car_grey", "env:van", "env:pickup_plain"],
     };
     let mut lot: Vec<(f32, f32)> = Vec::new();
     let pit = crate::land::works(w.info["id"].as_str().unwrap_or(""));

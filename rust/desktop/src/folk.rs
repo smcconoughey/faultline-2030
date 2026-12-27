@@ -1,0 +1,323 @@
+//! Who lives at the scenes and sights of a map: a beekeeper at the hives, two
+//! brushing at old bones, children at football, somebody by the campfire at
+//! night. Townspeople going about their own work, a few to a place, awake only
+//! near the camera. The sails of the mill turn at any distance. Decoration
+//! only.
+use crate::assets3d::Models;
+use crate::city::{Piece, Scene};
+use crate::crew::{hash, Figure, Hold, Man, Show};
+use crate::fx::Fx;
+use crate::gait::{Act, Doing};
+use crate::near::{Glow, Scene as Night, LAMP};
+use crate::props::Mesh;
+use crate::scenes::Place;
+use glam::{Mat4, Vec2, Vec3};
+
+const EARSHOT: f32 = 45.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Job {
+    Mend,
+    Rake,
+    Look,
+    Talk,
+    Kneel,
+    Haul,
+    Point,
+    Write,
+    Sit,
+}
+use Job::*;
+
+/// How many are there, whether they are children, and where each may be at
+/// work: x, z, which way he faces, at what.
+type Life = (usize, bool, &'static [(f32, f32, f32, Job)]);
+
+#[rustfmt::skip]
+fn life(id: &str) -> Life {
+    match id {
+        "sc:hives" => (1, false, &[(-1.3, 0.2, 3.14, Mend), (0.6, 0.2, 3.14, Mend), (0.0, 2.3, 3.14, Look), (1.8, 2.2, 3.14, Mend)]),
+        "sc:garden" => (2, false, &[(-0.9, -0.6, 1.57, Rake), (0.28, 0.8, 1.57, Kneel), (1.42, -1.4, 1.57, Rake), (2.6, 2.3, 3.6, Kneel), (-1.6, -0.5, 0.5, Look)]),
+        "sc:laundry" => (1, false, &[(-1.4, 1.1, 3.14, Mend), (0.3, 1.1, 3.14, Mend), (1.5, 1.95, 3.14, Look)]),
+        "sc:hay" => (1, false, &[(-2.0, 0.4, 1.57, Rake), (-2.2, -2.9, 0.8, Rake), (1.9, 1.5, -1.57, Look)]),
+        "sc:tractor" => (1, false, &[(-1.3, 0.9, 1.57, Mend), (1.3, 0.6, -1.57, Mend), (-1.6, -2.2, 1.57, Look)]),
+        "sc:camp" | "sc:snowcamp" => (3, false, &[(0.54, 1.4, -2.77, Sit), (-1.5, -0.09, 1.51, Sit), (0.7, -1.33, -0.48, Sit), (2.2, -1.2, 2.6, Mend), (-1.7, 1.9, 2.4, Look)]),
+        "sc:sawmill" => (2, false, &[(0.9, 0.6, 1.57, Mend), (3.1, -0.4, -1.57, Mend), (2.6, 3.2, -1.57, Mend), (-1.0, 1.6, -2.4, Write)]),
+        "sc:greenhouse" => (1, false, &[(0.0, 5.3, 3.14, Mend), (0.0, 1.4, 1.57, Look), (2.0, 5.6, 3.3, Rake)]),
+        "sc:graves" => (1, false, &[(-1.3, 1.2, 3.14, Look), (1.4, -0.4, 3.14, Kneel), (0.0, 3.0, 3.14, Look)]),
+        "sc:chapel" => (1, false, &[(0.0, 2.6, 3.14, Look), (3.4, 1.0, -1.57, Write), (-0.6, -2.2, 3.14, Look)]),
+        "sc:well" | "sc:drywell" => (1, false, &[(0.0, 1.35, 3.14, Haul), (2.7, 0.4, -1.57, Look), (0.0, -1.35, 0.0, Haul)]),
+        "sc:stones" | "sg:cairn" | "sg:colossus" => (2, false, &[(1.4, 5.6, 3.3, Point), (2.3, 5.8, 3.5, Look), (-3.2, 5.0, 2.5, Write), (5.8, 1.0, -1.6, Look)]),
+        "sc:columns" | "sc:shrine" => (2, false, &[(-1.2, 5.4, 3.2, Look), (0.2, 5.6, 3.1, Point), (3.4, 4.0, 3.9, Write)]),
+        "sc:nomads" => (3, false, &[(-1.0, 3.2, 2.2, Sit), (0.9, 3.4, -2.5, Sit), (0.1, 1.2, 0.0, Look), (2.6, 1.7, 3.0, Mend)]),
+        "sc:trapper" => (1, false, &[(3.9, 1.5, -1.57, Mend), (-1.9, 2.4, -2.3, Mend), (1.7, 2.9, 0.4, Look)]),
+        "sc:racks" => (1, false, &[(-1.0, -0.75, 0.0, Mend), (1.0, 0.75, 0.0, Mend), (2.9, 1.3, 3.0, Mend)]),
+        "sc:hut" => (2, false, &[(-2.3, 1.2, -1.4, Mend), (2.2, 2.6, 0.8, Look), (0.0, 3.2, 0.3, Talk), (0.3, 4.2, 3.2, Talk)]),
+        "sc:solar" | "sc:pipeline" | "sc:substation" | "sg:weather" => (1, false, &[(5.0, -2.9, 0.8, Write), (3.1, 3.6, 3.4, Mend), (-3.4, 2.4, 2.0, Look)]),
+        "sc:pitch" => (6, true, &[(-2.2, -4.6, 0.0, Look), (2.2, -3.0, 0.0, Look), (0.3, -0.8, 0.0, Look), (-1.8, 2.2, 3.14, Look), (2.4, 4.4, 3.14, Look), (0.0, 6.6, 3.14, Look)]),
+        "sg:rink" => (5, true, &[(-1.8, -4.4, 0.0, Look), (1.8, -2.0, 0.0, Look), (-1.0, 0.9, 0.0, Look), (1.6, 3.2, 3.14, Look), (0.0, 5.3, 3.14, Look)]),
+        "sg:mill" => (1, false, &[(0.9, 2.9, 0.9, Mend), (-1.5, 3.1, 3.0, Mend), (0.0, 3.6, 0.3, Look)]),
+        "sg:vineyard" => (3, false, &[(-3.2, -4.2, 3.14, Mend), (1.4, -2.7, 0.0, Mend), (3.4, 0.4, 3.14, Mend), (-1.0, 2.0, 0.0, Mend), (4.6, -1.8, 1.6, Look), (-4.0, 3.5, 3.14, Mend)]),
+        "sg:balloon" => (3, false, &[(-1.7, -4.2, 1.0, Haul), (1.8, -4.0, -0.6, Mend), (4.6, 1.4, -1.57, Point), (-4.6, 2.2, 1.57, Haul), (1.4, -6.2, 0.0, Look)]),
+        "sg:carousel" => (1, false, &[(3.9, 2.4, 2.2, Mend), (0.4, 4.4, 3.14, Look), (-3.6, 2.0, 2.0, Look)]),
+        "sg:keep" | "sg:observatory" | "sg:pyramid" => (2, false, &[(-1.2, 5.4, 3.0, Point), (-0.1, 5.7, 3.1, Look), (3.0, 5.0, 3.6, Write), (-4.8, 3.6, 2.3, Look)]),
+        "sg:pumpkins" => (2, false, &[(-1.6, -2.25, 0.0, Kneel), (2.0, -0.75, 0.0, Rake), (4.3, 0.4, 0.4, Look), (-2.6, 2.25, 3.14, Rake)]),
+        "sg:rocket" => (2, false, &[(-2.6, 0.6, 1.57, Write), (2.0, -1.0, -1.57, Point), (2.9, 4.8, 2.6, Kneel), (-2.8, -3.0, 1.2, Look)]),
+        "sg:windpump" => (1, false, &[(1.4, 1.1, 0.6, Mend), (0.6, 4.0, 3.14, Look), (2.8, 2.2, 3.14, Mend)]),
+        "sg:salt" => (3, false, &[(-5.9, 0.9, 1.57, Rake), (5.9, -1.4, 1.57, Rake), (5.9, 2.4, 1.4, Rake), (-1.4, 4.6, 3.14, Rake), (2.8, -4.6, 0.0, Look)]),
+        "sg:spiral" | "sg:maze" => (1, false, &[(0.9, 0.2, -1.4, Look), (0.0, 6.0, 3.14, Look), (-3.0, 1.0, 1.8, Look)]),
+        "sg:dig" => (4, false, &[(-1.2, 1.4, 3.3, Kneel), (1.9, -1.9, 0.4, Kneel), (3.4, 0.9, 2.6, Kneel), (-1.6, 4.1, 0.0, Write), (-0.3, 4.1, 0.1, Look), (2.6, 3.7, 0.9, Rake), (-3.6, -2.4, 0.6, Kneel)]),
+        "sg:oasis" => (2, false, &[(-0.4, 4.7, 1.2, Talk), (0.9, 4.2, -1.9, Talk), (0.9, 3.0, 3.14, Kneel), (3.2, 3.6, -2.5, Look)]),
+        "sg:spring" => (2, false, &[(-4.2, 4.5, 2.6, Look), (-2.2, 4.4, 2.9, Point), (-3.0, 4.6, 2.7, Look)]),
+        "sg:kennels" => (1, false, &[(0.2, 1.3, 3.4, Mend), (-1.4, -3.6, 2.4, Rake), (2.4, 1.6, 0.9, Kneel), (-2.4, 1.2, -1.0, Kneel)]),
+        "sg:snowmen" => (3, true, &[(-1.3, 1.1, 3.14, Mend), (1.1, -1.7, 0.2, Point), (0.4, 2.9, 3.0, Point), (2.4, 1.9, 1.57, Look)]),
+        "sg:paddies" => (4, false, &[(4.5, 1.2, -1.57, Rake), (4.3, 2.8, -1.4, Kneel), (3.6, 0.4, -2.0, Rake), (0.0, 0.6, 0.6, Look), (-0.1, -4.6, 1.57, Look), (0.05, 3.8, 2.2, Rake)]),
+        "sg:pineapples" => (2, false, &[(-2.0, -2.1, 0.0, Kneel), (1.6, 0.4, 0.0, Rake), (4.8, -2.0, 1.57, Mend), (-3.2, 2.9, 3.14, Kneel)]),
+        "sg:coffee" => (2, false, &[(0.0, -0.2, 3.14, Rake), (2.6, 0.0, 0.0, Rake), (5.2, -1.6, 1.57, Mend), (-2.5, 0.0, 3.14, Rake), (-4.9, 4.0, 3.14, Rake)]),
+        "sg:lotus" => (1, false, &[(0.4, 1.3, 3.14, Look), (0.4, 1.0, 3.14, Kneel), (0.6, 4.7, 3.14, Look)]),
+        "sg:bonfire" => (4, false, &[(3.35, 1.0, -1.86, Sit), (1.0, 3.35, -2.85, Sit), (-2.4, 2.55, 2.4, Sit), (-3.4, -1.0, 1.28, Sit), (-1.0, -3.4, 0.29, Sit), (4.3, -2.0, 0.9, Mend)]),
+        _ => (0, false, &[]),
+    }
+}
+
+struct Home {
+    place: Place,
+    men: Vec<(Man, usize, f32)>,
+    /// Where the ball came from, whom it is going to, and how far it has got.
+    ball: (Vec2, usize, f32),
+    fear: f32,
+    /// Something was built or dug here: they have left.
+    gone: bool,
+}
+
+impl Home {
+    fn spot(&self, x: f32, z: f32) -> Vec2 {
+        let (s, c) = self.place.yaw.sin_cos();
+        Vec2::new(self.place.x + x * c + z * s, self.place.z - x * s + z * c)
+    }
+    fn at(&self) -> Vec2 {
+        Vec2::new(self.place.x, self.place.z)
+    }
+    fn plays(&self) -> bool {
+        matches!(self.place.id, "sc:pitch" | "sg:rink")
+    }
+}
+
+#[derive(Default)]
+pub struct Folk {
+    map: String,
+    homes: Vec<Home>,
+    heard: f32,
+    near: Vec<usize>,
+}
+
+impl Folk {
+    pub fn begin(&mut self, id: &str) {
+        if self.map == id {
+            return;
+        }
+        *self = Folk::default();
+        let found = crate::scenes::FOUND.lock().unwrap_or_else(|e| e.into_inner());
+        if found.0 == id {
+            self.map = id.to_owned();
+            self.homes = found.1.iter().map(|p| Home { place: *p, men: Vec::new(), ball: (Vec2::new(p.x, p.z), 0, 0.0), fear: 0.0, gone: false }).collect();
+        }
+    }
+
+    /// `eye`: where the camera looks, and how far off people are drawn.
+    pub fn work(&mut self, c: &Scene, eye: (Vec2, f32)) {
+        let bangs: Vec<Vec2> = c.shots.iter().filter(|s| s.2 > self.heard).map(|s| Vec2::new(s.0, s.1)).collect();
+        self.heard = c.time;
+        self.near.clear();
+        for (n, h) in self.homes.iter_mut().enumerate() {
+            let at = h.at();
+            if at.distance(eye.0) > eye.1 + 10.0 {
+                continue;
+            }
+            h.gone |= c.built.iter().chain(c.dug).any(|b| b.distance(at) < 9.0);
+            if h.gone || !(c.sees)(at.x, at.y) {
+                continue;
+            }
+            self.near.push(n);
+            let (count, kids, posts) = life(h.place.id);
+            // After dark only those with a fire stay up, and children go home.
+            let late = c.lit > 0.0 && !posts.iter().any(|p| p.3 == Sit) && h.place.id != "sg:rink";
+            if h.men.is_empty() {
+                let seed = n as u32 * 16 + 40_000;
+                h.men = (0..count).map(|k| {
+                    let k = k as u32;
+                    let post = (hash(seed + k, 1) * posts.len() as f32) as usize;
+                    let post = if h.plays() { k as usize } else { (post + k as usize) % posts.len() };
+                    let p = posts[post];
+                    let mut m = Man::new(h.spot(p.0, p.1), h.place.yaw + p.2, seed + k);
+                    m.inside = false;
+                    m.pace = if kids { 2.6 } else { 0.95 + 0.25 * hash(seed, k) };
+                    (m, post, 6.0 + 20.0 * hash(seed + k, 2))
+                }).collect();
+            }
+            h.fear = if bangs.iter().any(|b| b.distance(at) < EARSHOT) { 12.0 + 8.0 * hash(n as u32, 8) } else { (h.fear - c.dt).max(0.0) };
+            let dt = c.dt.min(0.1);
+            if h.fear > 0.0 || dt <= 0.0 {
+                h.men.iter_mut().for_each(|m| m.0.speed = 0.0);
+                continue;
+            }
+            if h.plays() {
+                h.play(c, dt, posts);
+                continue;
+            }
+            let taken: Vec<usize> = h.men.iter().map(|m| m.1).collect();
+            let turn = h.place;
+            let (s, k) = turn.yaw.sin_cos();
+            let spot = |x: f32, z: f32| Vec2::new(turn.x + x * k + z * s, turn.z - x * s + z * k);
+            for (m, post, left) in &mut h.men {
+                *left -= dt;
+                if *left <= 0.0 {
+                    // Somewhere nobody else is or was going.
+                    let r = hash(m.n, (c.time * 3.0) as u32);
+                    let to = (0..posts.len()).map(|i| (i + (r * posts.len() as f32) as usize) % posts.len()).find(|i| !taken.contains(i));
+                    *post = to.unwrap_or(*post);
+                    *left = if posts[*post].3 == Sit { 40.0 + 60.0 * r } else { 12.0 + 24.0 * r };
+                }
+                let p = posts[*post];
+                m.send(spot(p.0, p.1), turn.yaw + p.2);
+                m.walk(dt, m.pace);
+                m.dodge(c, dt);
+                m.inside = late;
+            }
+        }
+    }
+
+    pub fn pieces(&self, c: &Scene, fx: &mut Fx, night: &mut Night, eye: (Vec2, f32), out: &mut Vec<Piece>) {
+        for (n, h) in self.homes.iter().enumerate().filter(|(_, h)| !h.gone) {
+            let p = h.place;
+            let base = Mat4::from_translation(Vec3::new(p.x, (c.w.height(p.x, p.z)) - 0.04, p.z)) * Mat4::from_rotation_y(p.yaw);
+            let turning = |model: &'static str, at: Vec3, a: f32| Piece { model, base: base * Mat4::from_translation(at) * Mat4::from_rotation_z(a), tint: [1.0; 3], moving: 0.4 };
+            match p.id {
+                "sg:mill" => out.push(turning("sg:sails", Vec3::new(0.0, 6.1, 2.4), c.time * 0.62 + n as f32)),
+                "sg:windpump" => out.push(turning("sg:fan", Vec3::new(0.0, 6.12, 0.5), c.time * 1.9 + n as f32)),
+                _ => {}
+            }
+            if h.at().distance(eye.0) > eye.1 + 25.0 {
+                continue;
+            }
+            let at = |x: f32, y: f32, z: f32| base.transform_point3(Vec3::new(x, y, z));
+            let seed = hash(n as u32, 77);
+            let fire = match p.id {
+                "sc:camp" | "sc:snowcamp" => Some((at(0.0, 0.12, 0.0), 0.3, 0.9)),
+                "sc:nomads" => Some((at(0.0, 0.12, 2.4), 0.3, 0.9)),
+                "sg:bonfire" => Some((at(0.0, 0.7, 0.0), 0.75, 3.2)),
+                _ => None,
+            };
+            if let Some((q, r, high)) = fire {
+                if c.lit > 0.0 && h.fear <= 0.0 {
+                    fx.alight(q, r, high, 0.9, 0.2, seed);
+                    night.fire(1 << 49 | n as u64, q, r, if r > 0.5 { 1.0 } else { 0.7 }, c.time);
+                } else if p.id != "sg:bonfire" {
+                    fx.chimney(q, 0.3, 2.6, 0.72, 0.22, seed);
+                }
+            }
+            match p.id {
+                "sc:trapper" => fx.chimney(at(-1.0, 3.8, -0.9), 0.45, 3.0, 0.78, 0.3, seed),
+                "sg:spring" => {
+                    fx.chimney(at(0.5, 0.15, 0.3), 2.6, 3.4, 0.97, 0.26, seed);
+                    fx.chimney(at(-0.9, 0.15, -0.8), 1.7, 2.6, 0.97, 0.22, seed + 0.4);
+                }
+                "sg:rink" if c.lit > 0.0 => {
+                    let q = at(0.0, 0.0, 0.0);
+                    night.glows.push(Glow { key: 1 << 50 | n as u64, p: Vec3::new(q.x, 3.5, q.z), way: Vec3::ZERO, hue: LAMP, k: 1.8, r: 10.5 });
+                }
+                _ => {}
+            }
+            if h.plays() && !h.men.is_empty() && h.at().distance(eye.0) < eye.1 {
+                let to = h.men[h.ball.1.min(h.men.len() - 1)].0.p;
+                let q = h.ball.0.lerp(to, h.ball.2.min(1.0));
+                let puck = p.id == "sg:rink";
+                let up = if puck { 0.1 } else { 0.16 + 1.1 * (h.ball.2 * std::f32::consts::PI).sin().max(0.0) * hash(h.ball.1 as u32, n as u32) };
+                out.push(Piece { model: if puck { "kit:puck" } else { "kit:ball" }, base: Mat4::from_translation(Vec3::new(q.x, c.w.height(q.x, q.y) + up, q.y)) * Mat4::from_rotation_x(c.time * 7.0), tint: [1.0; 3], moving: 1.0 });
+            }
+        }
+    }
+
+    pub fn figures(&mut self, c: &Scene, models: &Models, eye: (Vec2, f32), scale: f32, held: &mut Vec<Piece>) -> Vec<Figure> {
+        // Those with both hands free, as in `HANDY` (src/units/people.js).
+        const LOOKS: [u8; 5] = [9, 0, 3, 4, 8];
+        let mut out = Vec::new();
+        for n in &self.near {
+            let h = &mut self.homes[*n];
+            let (_, kids, posts) = life(h.place.id);
+            let (plays, fear) = (h.plays(), h.fear > 0.0);
+            for (m, post, _) in h.men.iter_mut().filter(|m| !m.0.inside && m.0.p.distance(eye.0) < eye.1) {
+                let Some(mi) = models.get(&crate::people::model_id(LOOKS[(hash(m.n, 5) * 4.99) as usize])) else { continue };
+                let job = posts[*post].3;
+                let (act, hold) = match job {
+                    _ if plays || !m.there() || fear => (Act::Idle, Hold::None),
+                    Mend => (Act::Mend, Hold::None),
+                    Rake => (Act::Rake, Hold::Rake),
+                    Look => (Act::Idle, Hold::None),
+                    Talk => (Act::Talk, Hold::None),
+                    Kneel => (Act::Tend, Hold::None),
+                    Haul => (Act::Haul(true), Hold::None),
+                    Point => (if hash(m.n, (c.time / 9.0) as u32) < 0.5 { Act::Point } else { Act::Idle }, Hold::None),
+                    Write => (Act::Tally, Hold::Board),
+                    Sit => (if hash(m.n, (c.time / 27.0) as u32) < 0.6 { Act::Warm(0.34) } else { Act::Eat(0.34) }, Hold::None),
+                };
+                let k = scale * if kids { 0.8 } else { 1.0 };
+                let doing = Doing { pinned: fear, ..Doing::stroll(m.n, m.yaw, k) };
+                out.extend(crate::crew::figure(models, c, &mut m.gait, m.p, &doing, &Show { model: mi, act, hold, go: (m.speed / 1.35).min(1.0) }, held));
+            }
+        }
+        out
+    }
+}
+
+impl Home {
+    /// They run about their places, whoever the ball comes to passes it on.
+    fn play(&mut self, c: &Scene, dt: f32, posts: &[(f32, f32, f32, Job)]) {
+        let n = self.men.len();
+        let to = self.men[self.ball.1 % n].0.p;
+        let ball = self.ball.0.lerp(to, self.ball.2.min(1.0));
+        self.ball.2 += dt * 7.0 / self.ball.0.distance(to).max(4.0);
+        if self.ball.2 > 1.25 {
+            let next = (self.ball.1 + 1 + (hash((c.time * 7.0) as u32, 3) * (n - 1) as f32) as usize) % n;
+            self.ball = (to, next, 0.0);
+        }
+        let turn = self.place;
+        let (s, k) = turn.yaw.sin_cos();
+        for (i, (m, post, left)) in self.men.iter_mut().enumerate() {
+            *left -= dt;
+            if *left <= 0.0 || m.there() && m.still > 1.2 {
+                *left = 2.0 + 2.5 * hash(m.n, (c.time * 3.0) as u32);
+                let p = posts[*post];
+                let r = |q: u32| hash(m.n, (c.time * 3.0) as u32 + q) - 0.5;
+                let (x, z) = ((p.0 + 3.2 * r(1)).clamp(-3.3, 3.3), (p.1 + 4.0 * r(2)).clamp(-6.4, 6.4));
+                m.way = vec![Vec2::new(turn.x + x * k + z * s, turn.z - x * s + z * k)];
+            }
+            m.face = (ball.x - m.p.x).atan2(ball.y - m.p.y);
+            m.walk(dt, if i == self.ball.1 { 1.6 } else { m.pace });
+            m.dodge(c, dt);
+        }
+    }
+}
+
+pub fn add_models(out: &mut Models) {
+    let mut m = Mesh::default();
+    for (y0, y1, r0, r1) in [(-0.13f32, -0.08f32, 0.05f32, 0.1f32), (-0.08, 0.0, 0.1, 0.13), (0.0, 0.08, 0.13, 0.1), (0.08, 0.13, 0.1, 0.05)] {
+        m.cyl(0.0, 0.0, y0, y1, r0, r1, 10, if y0 == 0.0 { 0xf0eee8 } else { 0xe4e2da }, 150, 0, 0);
+    }
+    for k in 0..5 {
+        let a = k as f32 * 1.257;
+        m.cube(Vec3::new(a.sin() * 0.105, 0.02, a.cos() * 0.105), Vec3::new(0.07, 0.07, 0.03), a, 0.0, 0x1e2022, 150, 0, 0, 0);
+    }
+    m.into_model(out, "kit:ball");
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -0.025, 0.025, 0.09, 0.09, 12, 0x141416, 120, 0, 0);
+    m.into_model(out, "kit:puck");
+    // Its head on the ground ahead of whoever holds it, by the lower hand.
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -1.18, 0.55, 0.018, 0.018, 6, 0xa98a5c, 220, 0, 8);
+    m.cube(Vec3::new(0.0, -1.18, 0.0), Vec3::new(0.5, 0.05, 0.06), 0.0, 0.0, 0x8a6e48, 220, 0, 0, 8);
+    for k in 0..7 {
+        m.cube(Vec3::new(k as f32 * 0.075 - 0.225, -1.22, 0.0), Vec3::new(0.018, 0.09, 0.02), 0.0, 0.0, 0x6d706e, 140, 120, 0, 3);
+    }
+    m.into_model(out, "kit:rake");
+}
