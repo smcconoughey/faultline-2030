@@ -402,6 +402,9 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
   // what has some already (snow stays white, desert rock is rich enough).
   c = clamp((c - 0.05) / 0.95, vec3(0.0), vec3(1.0));
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.42);
+  // What the sun is on stands out; the middle and the shade stay where they are.
+  let l3 = lum(c);
+  c *= 1.0 + 0.42 * smoothstep(0.42, 0.74, l3) * (1.0 - l3);
   let hi = max(c.r, max(c.g, c.b));
   let chroma = (hi - min(c.r, min(c.g, c.b))) / (hi + 0.001);
   c = mix(vec3(lum(c)), c, 1.0 + 0.22 * smoothstep(0.08, 0.3, chroma) * (1.0 - smoothstep(0.3, 0.8, chroma)));
