@@ -1,6 +1,7 @@
 //! What weather leaves lying, made ready for lying.wgsl: the hollows of the
 //! ground as a picture and as sheets of water, how full they are, and the map
 //! seen from straight above, which tells what rain and snow can reach.
+use crate::cull::Run;
 use crate::land::half_float;
 use eframe::egui_wgpu::wgpu;
 use faultline_core::basins::{Basins, NONE, RISE};
@@ -92,16 +93,49 @@ pub fn sheet(b: &Basins, ground: &[f32]) -> Vec<[f32; 4]> {
 
 /// The map from straight above: a depth picture of all that stands, drawn anew
 /// only when something was built or fell, and only while weather lies.
+///
+/// The next one is drawn a little at a time while the last is looked at.
 pub struct Above {
-    pub view: wgpu::TextureView,
+    pub views: [wgpu::TextureView; 2],
+    /// The one looked at.
+    pub on: usize,
     pub uniform: wgpu::Buffer,
     pub group: wgpu::BindGroup,
     /// What stood when it was drawn, and when that was.
     pub was: Option<([u64; 3], std::time::Instant)>,
+    pub next: Option<Next>,
+}
+/// What is left to draw of the next one: scenery, then what was built.
+pub struct Next {
+    pub scenery: Vec<Run>,
+    pub built: Vec<Run>,
+    pub houses: wgpu::Buffer,
+    pub begun: bool,
 }
 
 /// Shells and builders change the ground all the time; it need not follow at once.
 pub const ANEW: f32 = 4.0;
+/// Triangles of it in one frame.
+pub const SHARE: u32 = 200_000;
+
+/// Takes as much off the end of `runs` as there is `room` for, and one thing at least.
+pub fn some(runs: &mut Vec<Run>, room: &mut u32) -> Vec<Run> {
+    let mut out: Vec<Run> = Vec::new();
+    while let Some(r) = runs.last_mut() {
+        let each = (r.count / 3).max(1);
+        let n = (*room / each).max(u32::from(out.is_empty())).min(r.n);
+        if n == 0 && r.n > 0 {
+            break;
+        }
+        r.n -= n;
+        *room = room.saturating_sub(n * each);
+        out.push(Run { start: r.start + r.n, n, ..*r });
+        if r.n == 0 {
+            runs.pop();
+        }
+    }
+    out
+}
 
 const TOP: f32 = 150.0;
 const DEEP: f32 = 200.0;

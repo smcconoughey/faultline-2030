@@ -239,6 +239,10 @@ impl Mesh {
         self.i.extend([f[0], f[1], f[2], f[0], f[2], f[3]]);
     }
 
+    pub fn open(self) -> (Vec<ModelVertex>, Vec<u32>) {
+        (self.v, self.i)
+    }
+
     pub fn into_model(self, out: &mut Models, id: &str) {
         Mesh::into_parts(vec![("body", None, Vec3::ZERO, self)], out, id);
     }

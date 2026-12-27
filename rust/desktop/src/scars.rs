@@ -2,7 +2,7 @@
 //! in src/maps.js, the land itself in src/heights/crash.js): the ground they burnt, the iron
 //! and what stood in its way. Everything lies the way it was thrown.
 
-use crate::assets3d::{Models, World};
+use crate::assets3d::{ModelVertex, Models, World};
 use crate::dressing::{hash, vnoise};
 use crate::marks::{add, beam, v};
 use crate::props::Mesh;
@@ -179,10 +179,15 @@ fn ball(n: usize) -> (Vec<Vec3>, Vec<[usize; 3]>) {
     (dirs, tris)
 }
 
+/// How many pieces crack `k` goes on for.
+fn long(k: u32, seed: u32) -> u32 {
+    8 + (hash(k as f32 * 3.7, 5.0, seed + 11) * 8.0) as u32
+}
+
 /// A lump of iron: a dull black crust with thumbprints all over where it melted on its way down,
 /// bright only where it broke (`cuts`: which way the break faces, how far out), and split by
-/// cracks that are still hot at the bottom.
-fn iron(n: usize, seed: u32, size: Vec3, cuts: &[(Vec3, f32)], cracks: u32) -> Mesh {
+/// cracks that are still hot at the bottom, `lift` off it.
+fn iron(n: usize, seed: u32, size: Vec3, cuts: &[(Vec3, f32)], cracks: u32, lift: f32) -> Mesh {
     let mut m = Mesh::default();
     let ball = ball(n);
     let around = |n: usize, s: u32| (0..n).map(move |k| {
@@ -201,7 +206,7 @@ fn iron(n: usize, seed: u32, size: Vec3, cuts: &[(Vec3, f32)], cracks: u32) -> M
         let (s, c) = (r(1) * TAU).sin_cos();
         let mut d = v(c, y, s).normalize();
         let mut go = d.cross(v(r(2) - 0.5, r(3) - 0.2, r(4) - 0.5).normalize_or(Vec3::Y)).normalize_or(Vec3::X);
-        (0..=8 + (r(5) * 8.0) as u32).map(|j| {
+        (0..=long(k, seed)).map(|j| {
             let here = d;
             go = (go + d.cross(go) * (r(20 + j) - 0.5) * 2.1).normalize();
             d = (d + go * 0.1).normalize();
@@ -269,14 +274,14 @@ fn iron(n: usize, seed: u32, size: Vec3, cuts: &[(Vec3, f32)], cracks: u32) -> M
     }).collect();
     let (fresh, crust): (Vec<_>, Vec<_>) = ball.1.iter().copied().partition(|t| t.iter().all(|&k| all[k].2));
     m.shell(&verts, &crust, 152, crate::boulders::STONE);
-    if !fresh.is_empty() {
+    if !cuts.is_empty() {
         m.shell_of(&verts, &fresh, 105, 130, 0, STEEL);
     }
     // The heat down in the cracks, dying away towards both ends.
     for (k, l) in lines.iter().enumerate() {
         for (j, s) in l.windows(2).enumerate() {
             let w = |j: usize| (0.006 + 0.016 * gape(j as f32, l.len()) * (0.5 + hash(k as f32, j as f32, seed + 12))) * size.y;
-            let p = [s[0], s[1]].map(|d| at(d).0 + d * 0.03);
+            let p = [s[0], s[1]].map(|d| at(d).0 + d * lift);
             let across = s[0].cross(s[1]).normalize_or_zero();
             let q = [p[0] - across * w(j), p[1] - across * w(j + 1), p[1] + across * w(j + 1), p[0] + across * w(j)];
             let q = if (q[1] - q[0]).cross(q[3] - q[0]).dot(s[0]) < 0.0 { [q[3], q[2], q[1], q[0]] } else { q };
@@ -597,8 +602,7 @@ fn flats() -> Mesh {
         boxed(&mut m, c, v(3.6, 0.26, long), turn, bare, CONCRETE, &soot);
         rebar(&mut m, c + turn * v(-1.7, 0.0, -long * 0.5), c + turn * v(1.7, 0.0, -long * 0.5), turn * v(0.0, 0.0, -1.0), 6);
     }
-    let going = v(-0.5, 0.0, 0.866);
-    m.put(iron(22, 1951, v(3.5, 2.9, 3.9), &[(v(0.55, 0.45, -0.7).normalize(), 2.7)], 7), Quat::from_rotation_y(going.x.atan2(going.z)) * Quat::from_rotation_x(0.22), v(-5.6, 2.5, -4.3));
+    let going = GOING;
     // Rubble round it, and thrown on through the back.
     mound(&mut m, -14.8, -11.2, 18, 15, 0.85, &|x, z| 2.9 * (1.0 - ((x + 7.4) / 7.0).powi(2) - ((z + 4.6) / 6.2).powi(2)), &soot);
     let fan = |x: f32, z: f32| {
@@ -713,24 +717,77 @@ fn oiltank() -> Mesh {
     m
 }
 
+/// Which way the piece in the flats was going.
+const GOING: Vec3 = Vec3::new(-0.5, 0.0, 0.866);
+
+/// Grid, seed, half sizes, the break, cracks, and how it lies.
+type Lump = (usize, u32, Vec3, Option<(Vec3, f32)>, u32, Quat, Vec3);
+
+fn great() -> [(&'static str, Vec<Lump>); 4] {
+    let cut = |x, y, z, h| Some((v(x, y, z).normalize(), h));
+    [
+        // It broke when it struck: the halves lie apart, their breaks facing each other.
+        ("scar:iron0", vec![
+            (30, 1921, v(6.6, 4.9, 6.2), cut(0.16, 0.3, -1.0, 2.4), 5, Quat::from_rotation_y(0.25) * Quat::from_rotation_x(-0.16), v(0.5, 1.6, 2.4)),
+            (22, 1931, v(4.4, 3.4, 4.2), cut(-0.2, 0.2, 1.0, 0.9), 3, Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(0.3), v(-1.6, 0.7, -4.4)),
+            (14, 1941, v(2.3, 1.7, 2.0), cut(-1.0, 0.4, 0.1, 0.7), 2, Quat::from_rotation_z(-0.4), v(6.6, 0.8, -2.6)),
+        ]),
+        ("scar:iron1", vec![
+            (24, 1961, v(3.9, 2.9, 4.4), cut(1.0, 0.35, -0.3, 1.6), 5, Quat::IDENTITY, Vec3::ZERO),
+            (12, 1966, v(1.7, 1.3, 1.9), Some((v(-1.0, 0.1, 0.0), 0.4)), 1, Quat::from_rotation_y(0.7), v(3.9, -0.3, 0.7)),
+        ]),
+        ("scar:iron3", vec![
+            (24, 1971, v(4.3, 2.4, 3.4), cut(0.1, 0.9, -0.55, 1.5), 6, Quat::IDENTITY, Vec3::ZERO),
+            (12, 1976, v(1.4, 1.2, 1.5), None, 0, Quat::from_rotation_z(0.5), v(-4.0, -0.2, -1.6)),
+        ]),
+        // What lies in the flats.
+        ("scar:iron4", vec![(22, 1951, v(3.5, 2.9, 3.9), cut(0.55, 0.45, -0.7, 2.7), 7, Quat::from_rotation_y(GOING.x.atan2(GOING.z)) * Quat::from_rotation_x(0.22), v(-5.6, 2.5, -4.3))]),
+    ]
+}
+
+/// The great pieces near, at half and at a quarter of the grid, one after the other.
+pub fn forge() -> (Vec<ModelVertex>, Vec<u32>) {
+    let (mut verts, mut idx) = (Vec::new(), Vec::new());
+    for (_, lumps) in great() {
+        let mut m = Mesh::default();
+        for far in 0..3 {
+            for &(n, seed, size, cut, cracks, turn, by) in &lumps {
+                m.put(iron(n >> far, seed, size, cut.as_slice(), cracks, [0.03, 0.1, 0.25][far]), turn, by);
+            }
+        }
+        let (v, i) = m.open();
+        verts.extend(v);
+        idx.extend(i);
+    }
+    (verts, idx)
+}
+
+/// Where `forge` puts them, without making them: only a map with crashes wants the shapes.
+pub fn great_ones(out: &mut Models) -> (usize, usize) {
+    let (mut verts, mut idx) = (0, 0);
+    for (id, lumps) in great() {
+        let from = verts;
+        let levels = [0, 1, 2].map(|far| {
+            let first = idx;
+            for &(n, seed, _, cut, cracks, ..) in &lumps {
+                let (n, bits) = (n >> far, (0..cracks).map(|k| long(k, seed) as usize).sum::<usize>());
+                verts += 10 * (n + 1) * (n + 2) * if cut.is_some() { 2 } else { 1 } + bits * 4;
+                idx += 60 * n * n + bits * 6;
+            }
+            (first as u32, (idx - first) as u32)
+        });
+        let reach = lumps.iter().map(|l| l.6.length() + l.2.max_element() * 1.45).fold(0.0, f32::max);
+        out.known(id, levels, from as i32, [0.25, 0.7], reach);
+    }
+    (verts, idx)
+}
+
 pub fn add_models(out: &mut Models) {
-    // The great one broke when it struck: the halves lie apart, their breaks facing each other.
-    let mut great = Mesh::default();
-    great.put(iron(30, 1921, v(6.6, 4.9, 6.2), &[(v(0.16, 0.3, -1.0).normalize(), 2.4)], 5), Quat::from_rotation_y(0.25) * Quat::from_rotation_x(-0.16), v(0.5, 1.6, 2.4));
-    great.put(iron(22, 1931, v(4.4, 3.4, 4.2), &[(v(-0.2, 0.2, 1.0).normalize(), 0.9)], 3), Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(0.3), v(-1.6, 0.7, -4.4));
-    great.put(iron(14, 1941, v(2.3, 1.7, 2.0), &[(v(-1.0, 0.4, 0.1).normalize(), 0.7)], 2), Quat::from_rotation_z(-0.4), v(6.6, 0.8, -2.6));
-    add(out, great, "scar:iron0");
-    let mut split = iron(24, 1961, v(3.9, 2.9, 4.4), &[(v(1.0, 0.35, -0.3).normalize(), 1.6)], 5);
-    split.put(iron(12, 1966, v(1.7, 1.3, 1.9), &[(v(-1.0, 0.1, 0.0), 0.4)], 1), Quat::from_rotation_y(0.7), v(3.9, -0.3, 0.7));
-    add(out, split, "scar:iron1");
-    let mut low = iron(24, 1971, v(4.3, 2.4, 3.4), &[(v(0.1, 0.9, -0.55).normalize(), 1.5)], 6);
-    low.put(iron(12, 1976, v(1.4, 1.2, 1.5), &[], 0), Quat::from_rotation_z(0.5), v(-4.0, -0.2, -1.6));
-    add(out, low, "scar:iron3");
     for n in 0..3 {
         add(out, scree(n), &format!("scar:scree{n}"));
         add(out, asphalt(n), &format!("scar:asphalt{n}"));
         let cut = (v(0.6, 0.7, 0.4 - 0.5 * n as f32).normalize(), 0.42);
-        add(out, iron(6, 1981 + n * 5, v(0.9, 0.62, 0.72), &[cut], 0), &format!("scar:shard{n}"));
+        add(out, iron(6, 1981 + n * 5, v(0.9, 0.62, 0.72), &[cut], 0, 0.0), &format!("scar:shard{n}"));
     }
     for n in 0..5 {
         add(out, slab(n), &format!("scar:slab{n}"));
