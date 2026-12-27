@@ -115,6 +115,9 @@ fn main() {
         // `<map>~`: the last seat gets the first start.
         let at: Vec<Option<usize>> = (0..n).map(|i| Some(if p[0].ends_with('~') { n - 1 - i } else { i })).collect();
         let mut g = Game::new_on_map_at(Config { seed, half_extent_milli: 1, players }, map, &at).expect("map");
+        if std::env::var_os("FL_SKY").is_some() {
+            g.set_theater(true, seed);
+        }
         for (i, s) in seats.iter().enumerate() {
             if c.general(&s.1).is_some() {
                 g.set_general(i, &s.1).expect("general");

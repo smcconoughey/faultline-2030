@@ -223,6 +223,11 @@ impl Theater {
         self.dark(tick) >= COVER || self.sky(tick).is_some_and(|(s, k)| s.hides() && k >= COVER)
     }
 
+    /// Whether it will be soon, but is not yet: worth waiting for.
+    pub(super) fn cover_soon(&self, tick: u64) -> bool {
+        self.on && !self.cover(tick) && (1..=6).any(|k| self.cover(tick + k * 12 * TPS))
+    }
+
     /// Whether `team` has the entity in a thermal sight.
     pub fn warm(&self, team: u8, id: EntityId) -> bool {
         self.heat.binary_search(&(team, id)).is_ok()

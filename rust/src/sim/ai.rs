@@ -2160,6 +2160,9 @@ impl Game {
         // Well ahead late in the match: go and end it.
         let ahead = press || sharp && t > 840.0 && a.rivals.get(&foe).is_some_and(|r| worth > (r.army + r.guns) * 1.5);
         let waited = if ahead { waited + gap * 0.5 } else { waited };
+        // Those who go unseen in the dark come by night and in thick weather.
+        let lurks = smart && self.theater.on && matches!(self.players[owner].faction, Faction::Ashfall | Faction::Korea);
+        let waited = if lurks && self.theater.cover(self.tick) { waited + gap * 0.4 } else { waited };
         let edge = drilled && (phase < Phase::Real || call.is_some() || a.call.is_some());
         let mut strike: Vec<&Seen> = defenders.iter().copied().filter(|e| e.hp * 10 > e.max_hp * 6 || e.cost() < 400.0).collect();
         if drilled {
@@ -2291,7 +2294,7 @@ impl Game {
             }
         };
         // One wave follows another, not three at a time.
-        let mut go = go && a.follow.is_empty();
+        let mut go = go && a.follow.is_empty() && (ahead || !lurks || !self.theater.cover_soon(self.tick));
         // What has gone for a person already counts, whoever sent it.
         if let Some(most) = self.visit_most(foe, level, t).filter(|_| go && call.is_none()) {
             let mine: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();

@@ -5,7 +5,7 @@
 use crate::assets3d::Models;
 use crate::view3d::{Draw, Inst};
 use crate::world::View;
-use crate::Match;
+use crate::theme;
 use faultline_core::theater::{jams, radar, FADE, SWEEP};
 use faultline_core::{EntityId, Game};
 use glam::{Mat4, Vec2, Vec3};
@@ -136,27 +136,46 @@ pub fn heat(parts: &[Draw], k: f32, out: &mut Vec<Draw>) {
 
 /// What a unit or building card says about its sensors.
 pub fn says(id: &str) -> Vec<String> {
+    use faultline_core::theater::{sneaks, thermal};
     let m = |v: i64| v / 1000;
     let mut out = Vec::new();
-    let th = faultline_core::theater::thermal(id);
-    if th > 0 {
-        out.push(format!("Thermal sight, {} m ahead", m(th)));
+    if thermal(id) > 0 {
+        out.push(format!("Thermal {}", m(thermal(id))));
     }
     match radar(id) {
         (0, 0) => {}
-        (g, 0) => out.push(format!("Ground radar, {} m", m(g))),
-        (0, a) => out.push(format!("Air radar, {} m", m(a))),
-        (g, a) => out.push(format!("Radar, {} m to the ground, {} m in the air", m(g), m(a))),
+        (g, 0) => out.push(format!("Ground radar {}", m(g))),
+        (0, a) => out.push(format!("Air radar {}", m(a))),
+        (g, a) => out.push(format!("Radar {}, air {}", m(g), m(a))),
     }
     if jams(id) > 0 {
-        out.push(format!("Blinds enemy radar within {} m", m(jams(id))));
+        out.push(format!("Jams radar {}", m(jams(id))));
     }
-    if faultline_core::theater::sneaks(id) > 0 {
-        out.push("Unseen in the dark and in thick weather until something is close".into());
+    if sneaks(id) > 0 {
+        out.push("Unseen in the dark".into());
     }
     out
 }
 
-pub fn dim(m: &Match) -> f32 {
-    need(m.game())
+/// The hour and the weather for the top bar: what it is, how long, what it means.
+pub fn sky(g: &Game) -> Option<(String, bool, String)> {
+    let t = &g.theater;
+    let at = |ticks: u64| theme::clock(ticks as f64 / f64::from(faultline_core::TICKS_PER_SECOND));
+    let left = t.left(g.tick);
+    let sees = format!("Sight now: eyes {} %, drones {} %, thermal {} %, radar {} %.", left[0], left[1], left[2], left[3]);
+    if let Some(f) = t.fronts.iter().find(|f| f.from <= g.tick && g.tick < f.until) {
+        return Some((format!("{} {}", f.sky.name(), at(f.until - g.tick)), true, format!("{} {sees}", crate::storms::means(f.sky))));
+    }
+    if let Some(f) = t.fronts.iter().find(|f| f.from > g.tick && f.from - g.tick <= faultline_core::theater::NOTICE) {
+        return Some((format!("{} in {}", f.sky.name(), at(f.from - g.tick)), true, format!("{} {sees}", crate::storms::means(f.sky))));
+    }
+    let h = t.hour(g.tick)?;
+    let name = match (t.dark(g.tick), h < 12_000) {
+        (0, _) => "Day",
+        (100, _) => "Night",
+        (_, true) => "Dawn",
+        _ => "Dusk",
+    };
+    let rule = "In the dark eyes lose reach; thermal sights and radar don't. Attacks far from any guard or sensor raise the alarm later.";
+    Some((format!("{name} {:02}:{:02}", h / 1000, h % 1000 * 60 / 1000), t.dark(g.tick) >= 50, format!("{rule} {sees}")))
 }

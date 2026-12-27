@@ -1103,6 +1103,10 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let tip = Tip { title: cat::s(op, "win").into(), cls: format!("Your opening · {} left", theme::clock(left as f64)), desc: cat::s(op, "plan").into(), ..Default::default() };
         all.push(Gauge { id: "opening", keep: 5, label: label("Opening"), bar: None, text: vec![txt(&theme::clock(left as f64), font(W::Semi, 11.0), acc)], tip });
     }
+    if let Some((what, bad, means)) = Some(m.src.game()).filter(|g| g.theater.on).and_then(crate::sense::sky) {
+        let tip = Tip { title: "Hour and weather".into(), desc: means, ..Default::default() };
+        all.push(Gauge { id: "sky", keep: 7, label: None, bar: None, text: vec![txt(&what, font(W::Semi, 11.0), if bad { theme::gold() } else { theme::tx() })], tip });
+    }
     let sc = m.hud.score;
     if sc != m.hud.score_shown {
         let step = (((sc as f32 - m.hud.score_shown as f32) * (dt * 6.0).min(1.0)).ceil() as u32).max(1);

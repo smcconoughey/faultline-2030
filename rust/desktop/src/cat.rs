@@ -272,6 +272,7 @@ pub fn stat_line(d: &Value) -> String {
     } else if pw < 0.0 {
         p.push(format!("Power {pw}"));
     }
+    p.extend(crate::sense::says(s(d, "id")));
     p.join(" · ")
 }
 /// "Requires Barracks or Motor Pool"
