@@ -122,6 +122,8 @@ pub struct WorldCache {
     moorings: Vec<crate::moorings::Mooring>,
     rotors: Vec<(glam::Vec3, f32, f32)>,
     vents: Vec<glam::Vec3>,
+    /// Smoke off the crash sites (scars.rs).
+    smokes: Vec<(glam::Vec3, [f32; 3])>,
     /// How each building model goes up, those being taken down, those brought
     /// down, and what lies round the ruins of a town, by site.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
@@ -462,6 +464,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
         m.world.rotors = m.world.map3d.as_ref().map(|(id, w)| crate::marks::rotors(id, w)).unwrap_or_default();
         m.world.vents = m.world.map3d.as_ref().map(|(id, w)| crate::marks::vents(id, w)).unwrap_or_default();
+        m.world.smokes = m.world.map3d.as_ref().map(|(id, w)| crate::scars::smokes(id, w)).unwrap_or_default();
         m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
         m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
@@ -1324,6 +1327,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let near = ((m.cam.dist - 55.0) / 40.0).clamp(0.0, 1.0);
         for (k, &at) in m.world.vents.iter().enumerate().filter(|_| near > 0.0) {
             m.world.fx.chimney(at, 6.0, 9.0, 0.9, 0.26 * near, (k as f32 * 0.37).fract());
+        }
+        for (k, &(at, [wide, high, thick])) in m.world.smokes.iter().enumerate() {
+            m.world.fx.chimney(at, wide, high, 0.3, thick * (0.45 + 0.55 * near), (k as f32 * 0.29).fract());
         }
         if let Some((id, w)) = m.world.map3d.as_ref().filter(|(_, w)| !w.pools.is_empty()) {
             if m.world.locks.as_ref().is_none_or(|l| l.0 != *id) {

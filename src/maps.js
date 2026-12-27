@@ -1168,6 +1168,7 @@ function miniColors(M) {
     if (def.crags) c = mix(c, mix([148, 138, 118], bio.rock, sstep(.4, .6, vnoise(x * .09, z * .09))), .8 * within(def.crags, x, z) * sstep(8, 10, h));
     const near = fieldAt(fRoad, x, z) < 1.5, street = near ? sstep(-1, .5, on(streets, x, z)) : 0;
     if (near) c = mix(mix(c, track, .6 * sstep(-.8, .8, on(dirt, x, z))), bio.road, street);
+    if (M.offCrash(x, z) < 2) c = mix(c, [64, 56, 50], .75 * sstep(2, -2.5, M.offCrash(x, z)));
     if (h < .4) c = fShore ? mix(mix([150, 226, 206], bio.shallow, sstep(.4, -.7, h)), bio.deep, sstep(-1.5, -4.2, h)) : mix(bio.shallow, bio.deep, sstep(.3, -2, h));
     if (bio.ice && h < .4) c = [196, 216, 228];
     let sh = clamp(1 + (getH(x - 2, z - 2) - getH(x + 2, z + 2)) * .09, .6, 1.35);

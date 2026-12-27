@@ -178,7 +178,7 @@ const TEXTS: &[Text] = &[
         map: "starfall",
         points: &[
             p(Near(&[(0.0, 0.0)]), "The crater floor", 110.0, &["The only refinery, in a ruined city.", "Five ramps lead down to it."]),
-            p(Own(Mine), "The crash site", 105.0, &["Star metal buys what money cannot.", "What fell here makes the hardest guns."]),
+            p(Near(&[(25.0, -32.0), (141.0, -145.0), (11.0, 54.0), (-62.0, 25.0)]), "The crash site", 105.0, &["Star metal buys what money cannot.", "Room for one mine. Take it, or tear it down."]),
             p(Near(&[(95.0, -126.0), (149.0, 51.0), (-3.0, 158.0), (-151.0, 46.0), (-90.0, -129.0)]), "The breach", 115.0, &["The narrow way round, with a well in it.", "A gap in the rim. Guard it, or use it."]),
         ],
         fault: ("The Crater Star", &["Through every breach, down to the city.", "Take the wide ramp, or the narrow breach."]),

@@ -84,6 +84,7 @@ mod replays;
 mod riders;
 mod rotor;
 mod rubble;
+mod scars;
 mod scaffold;
 mod shore;
 mod pads;
