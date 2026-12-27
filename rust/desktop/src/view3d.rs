@@ -3398,7 +3398,8 @@ impl Frame {
             next.begun = true;
             pass.set_pipeline(&res.shadow_pipe);
             pass.set_bind_group(0, &res.above.group, &[]);
-            let mut room = crate::lying::SHARE;
+            // Scripted pictures don't wait as long.
+            let mut room = crate::lying::SHARE * if at_once() { 4 } else { 1 };
             if let Some((b, _)) = &map.scenery {
                 pass.set_vertex_buffer(1, b.slice(..));
                 res.depot.draw(&mut pass, &crate::lying::some(&mut next.scenery, &mut room));

@@ -405,7 +405,9 @@ impl Patch {
     /// that keeps off no rain, and of trees their crowns.
     pub fn plainly(&self, models: &Models) -> Option<Run> {
         let (first, count, base) = models.crowns.get(&self.part).map_or_else(|| models.mesh(self.part, 2), |c| c[2]);
-        (self.size > SHELTER).then(|| Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] })
+        // Grass and ferns: no taller than a man, middle at half that.
+        let low = self.leaf && models.balls[self.part as usize].0.y * self.scale < 0.8;
+        (self.size > SHELTER && !low).then(|| Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] })
     }
     pub fn part(&self) -> u32 {
         self.part
