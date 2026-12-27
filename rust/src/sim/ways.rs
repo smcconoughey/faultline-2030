@@ -15,6 +15,7 @@ pub(super) const FAR: u64 = 120_000;
 /// Neighbouring goals share one measurement.
 const BLOCK: i32 = 8;
 const KEEP: usize = 16;
+
 /// Clearance that lets every vehicle but the very biggest through.
 const ROOMY: i64 = 2200;
 const NEVER: u32 = u32::MAX;
@@ -93,31 +94,69 @@ impl Land {
         self.part[(c.1 * self.n + c.0) as usize]
     }
 
-    /// Cell `i` opened or closed. False where that may join pieces or part
-    /// one: then everything has to be numbered again.
+    /// Cell `i` opened or closed. False, and nothing done, where that may part
+    /// a piece.
     fn turn(&mut self, i: usize, open: bool) -> bool {
         let (x, z) = (i as i32 % self.n, i as i32 / self.n);
         // Round it, corners at the odd places.
         let round = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)].map(|(a, b)| self.at((x + a, z + b)));
-        let mut sides = round.iter().step_by(2).copied().filter(|p| *p != 0);
-        let one = sides.next();
-        if sides.any(|p| Some(p) != one) {
-            return false;
-        }
         if open {
-            if one.is_none() {
+            let mut sides = round.iter().step_by(2).copied().filter(|p| *p != 0);
+            let Some(one) = sides.next() else {
+                if self.most == u16::MAX {
+                    return false;
+                }
                 self.most += 1;
+                self.part[i] = self.most;
+                return true;
+            };
+            // It joins what was apart.
+            for other in sides.filter(|p| *p != one) {
+                self.part.iter_mut().filter(|p| **p == other).for_each(|p| *p = one);
             }
-            self.part[i] = one.unwrap_or(self.most);
-            return self.most < u16::MAX - 1;
+            self.part[i] = one;
+            return true;
         }
-        self.part[i] = 0;
         // Its open sides have to hang together without it, round the corners.
         let runs = (0..8).filter(|&k| round[k] == 0 && {
             let run = (1..8).take_while(|d| round[(k + d) % 8] != 0).count();
             run > 1 || run == 1 && k % 2 == 1
         });
-        runs.count() <= 1
+        let whole = runs.count() <= 1 || self.joined(x, z);
+        if whole {
+            self.part[i] = 0;
+        }
+        whole
+    }
+
+    /// Whether the open sides of a cell hang together without it, as far as
+    /// one can tell from close by.
+    fn joined(&self, x: i32, z: i32) -> bool {
+        const R: i32 = 16;
+        const W: usize = 2 * R as usize + 1;
+        let mut seen = [false; W * W];
+        let at = |a: i32, b: i32| (b + R) as usize * W + (a + R) as usize;
+        seen[at(0, 0)] = true;
+        let sides = [(0, -1), (1, 0), (0, 1), (-1, 0)].into_iter().filter(|&(a, b)| self.at((x + a, z + b)) != 0);
+        let mut next: Vec<(i32, i32)> = sides.clone().take(1).collect();
+        while let Some((a, b)) = next.pop() {
+            if a.abs().max(b.abs()) <= R && !seen[at(a, b)] && self.at((x + a, z + b)) != 0 {
+                seen[at(a, b)] = true;
+                next.extend([(a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)]);
+            }
+        }
+        sides.into_iter().all(|(a, b)| seen[at(a, b)])
+    }
+
+    /// The same for many: what may part a piece now may not after the others.
+    fn turned(&mut self, mut cells: Vec<usize>, open: &[bool]) -> bool {
+        loop {
+            let before = cells.len();
+            cells.retain(|&i| !self.turn(i, open[i]));
+            if cells.is_empty() || cells.len() == before {
+                return cells.is_empty();
+            }
+        }
     }
 
     /// The closest cell to `c` that `good` takes, up to `reach` cells off.
@@ -220,8 +259,7 @@ impl Ground {
             return;
         }
         if let Some(land) = &mut self.land {
-            let land = Rc::make_mut(land);
-            if !turned.iter().all(|&i| land.turn(i, self.open[i])) {
+            if !Rc::make_mut(land).turned(turned.clone(), &self.open) {
                 self.land = None;
             }
         }
@@ -448,13 +486,19 @@ fn steps(n: i32, open: &[bool]) -> Vec<u16> {
     out
 }
 
+/// In a [`Spread`]'s list: the cell, and over it which of [`crate::terrain::DIRS`] led there.
+const CELL: u32 = (1 << 28) - 1;
+/// Where to go on from a cell with nothing in the way all round, by the
+/// direction it was reached in. Any other neighbour is nearer another way.
+const ONWARD: [[usize; 3]; 8] = [[0, 4, 6], [1, 5, 7], [2, 4, 5], [3, 6, 7], [4, 0, 2], [5, 1, 2], [6, 0, 3], [7, 1, 3]];
+
 /// Same step costs as the path search, spreading out from `goal`.
 fn measure(n: i32, steps: &Rc<Vec<u16>>, goal: (i32, i32)) -> Way {
     let w = n as usize + 2;
     let mut s = Spread { cost: vec![NEVER; w * w], ring: Default::default(), now: 0, waiting: 1 };
     let first = (goal.1 as usize + 1) * w + goal.0 as usize + 1;
     s.cost[first] = 0;
-    s.ring[0].push(first as u32);
+    s.ring[0].push(first as u32 | 8 << 28);
     Way { n, near: around(w), steps: steps.clone(), spread: RefCell::new(s) }
 }
 
@@ -463,30 +507,41 @@ impl Spread {
     fn on(&mut self, near: &[isize; 8], steps: &[u16]) {
         let now = self.now;
         let mut list = std::mem::take(&mut self.ring[(now % 32) as usize]);
-        self.waiting -= list.len();
-        for i in list.drain(..) {
-            let i = i as usize;
+        let before = list.len();
+        let mut more = 0;
+        for entry in list.drain(..) {
+            let (i, from) = ((entry & CELL) as usize, (entry >> 28) as usize);
             if self.cost[i] != now {
                 continue;
             }
             let may = steps[i];
-            let hug = if may & 256 == 0 { 0 } else { 7 };
-            // Straight on, then across the corners.
-            for (ways, c) in [(may & 15, now + 10 + hug), (may & 240, now + 14 + hug)] {
-                let to = &mut self.ring[(c % 32) as usize];
-                let mut left = u32::from(ways);
-                while left != 0 {
-                    let j = i.wrapping_add_signed(near[left.trailing_zeros() as usize & 7]);
-                    left &= left - 1;
-                    let old = &mut self.cost[j];
-                    if c < *old {
-                        *old = c;
-                        to.push(j as u32);
-                        self.waiting += 1;
+            let mut go = |k: usize, c: u32| {
+                let j = i.wrapping_add_signed(near[k & 7]);
+                let old = &mut self.cost[j];
+                if c < *old {
+                    *old = c;
+                    self.ring[(c % 32) as usize].push(j as u32 | (k as u32) << 28);
+                    more += 1;
+                }
+            };
+            match ONWARD.get(from) {
+                Some(&[a, b, c]) if may == 255 => {
+                    let (first, others) = if from < 4 { (10, 14) } else { (14, 10) };
+                    go(a, now + first);
+                    go(b, now + others);
+                    go(c, now + others);
+                }
+                _ => {
+                    let hug = if may & 256 == 0 { 0 } else { 7 };
+                    for k in 0..8 {
+                        if may >> k & 1 != 0 {
+                            go(k, now + hug + if k < 4 { 10 } else { 14 });
+                        }
                     }
                 }
             }
         }
+        self.waiting = self.waiting + more - before;
         self.ring[(now % 32) as usize] = list;
         self.now += 1;
     }
