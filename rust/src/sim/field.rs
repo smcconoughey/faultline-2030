@@ -210,6 +210,7 @@ impl Game {
         let refund: i32 = b.production.iter().map(|p| p.cost_paid).sum();
         let b = self.entities.remove(&building).expect("checked");
         self.players[owner].credits = self.players[owner].credits.saturating_add(back + refund);
+        self.return_material(owner, &b.production);
         self.events.push(GameEvent::Sold {
             id: building,
             owner,

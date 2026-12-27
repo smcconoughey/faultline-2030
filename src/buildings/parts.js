@@ -58,3 +58,25 @@ export function legs(b, x, zm, zn, h, r) {
 export function basketOf(b, x, z, r, y0, y1) {
   const W = [0xe4e3dc, 0, 0, .1, 0, .6]; b.cyl(r * 1.12, .05, x, y1, z, 'd', { seg: 20 }); b.cyl(r * .92, .05, x, y0, z, W, { seg: 18 }); for (let i = 0; i < 7; i++) { const a = i * TAU / 7; b.box(.05, y1 - y0, .05, x + Math.cos(a) * r * .86, (y0 + y1) / 2, z + Math.sin(a) * r * .86, W, FLAT); } for (const [u, v, w, h] of [[-.3, .2, .42, .8], [.35, -.1, .36, .62], [.05, -.4, .5, .9]]) b.box(w * r, (y1 - y0) * h, .4 * r, x + u * r, y0 + (y1 - y0) * h / 2, z + v * r, W, FLAT);
 }
+
+/* ---------- a works that shows whether it is at work ---------- */
+/* part `name`, hung at (x, y, z) of the frame we are in */
+export function hung(b, name, x, y, z, draw) {
+  const was = b.cur; let q = [x, y, z];
+  for (const t of [...(b.xf || [])].reverse()) {
+    const spin = (i, j, a) => { const c = Math.cos(a), s = Math.sin(a), u = q[i], w = q[j]; q[i] = u * c - w * s; q[j] = u * s + w * c; };
+    spin(0, 1, t[5]); spin(1, 2, t[4]); spin(2, 0, t[3]); q = q.map((v, i) => v + t[i]);
+  }
+  b.part(name, q); draw(); b.part(was);
+}
+/* the lit floor behind a door w wide and h high, z in front of the wall: a hull on the line under the crane. The client shows it only while something is being made */
+export function shopfloor(b, w, h, z, k = 1) {
+  const WALL = [0xc48f50, 0, 0, 0, .3, .9], DUSK = [0x7a5630, 0, 0, 0, .14, .9], TUBE = [0xfff0cc, 0, 0, 0, 1.2, .4], INK = [0x15110d, 0, 0, 0, 0, .95], F = { bevel: 0 }, m = Math.min(w, 3.4);
+  hung(b, 'lit', 0, 0, 0, () => {
+    b.box(w, h * .62, .01, 0, h * .62 + h * .07, z, WALL, F); b.box(w, h * .4, .01, 0, h * .2, z, DUSK, F); b.box(w, h * .31, .01, 0, h * .845, z, DUSK, F);
+    for (const x of w > 4 ? [-.32, 0, .32] : [-.24, .24]) b.box(m * .26, .07, .02, x * w, h * .84, z + .006, TUBE, F);
+    b.box(w, .16, .012, 0, h * .73, z + .004, INK, F); b.box(.26, .3, .012, w * .16 * k, h * .66, z + .004, INK, F); b.box(.03, h * .2, .012, w * .16 * k, h * .55, z + .004, INK, F);
+    b.box(m * .64, .34, .012, 0, .56, z + .006, INK, F); b.box(m * .74, .16, .012, 0, .72, z + .006, INK, F); b.box(m * .36, .26, .012, m * .02 * k, .92, z + .006, INK, F); b.box(.1, .1, .02, m * .02 * k, .95, z + .012, DUSK, F); for (const s of [-1, 1]) b.box(m * .15, .5, .014, s * m * .29, .27, z + .007, INK, F);
+    if (w > 4) for (const s of [-1, 1]) { b.box(.36, 1.1, .012, s * w * .36, .55, z + .005, INK, F); b.box(.5, .1, .012, s * w * .33, 1.1, z + .005, INK, F); }
+  });
+}

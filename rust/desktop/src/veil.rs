@@ -72,9 +72,8 @@ impl Veil {
             let [half, back, front] = m.foot;
             let mut cells = [f32::NEG_INFINITY; 64];
             for (k, part) in m.parts.iter().enumerate() {
-                let (first, count, base) = models.flat[m.first as usize + k];
-                for &t in &models.indices[first as usize..(first + count) as usize] {
-                    let p = Vec3::from(models.vertices[(base + t as i32) as usize].pos) + part.pivot;
+                for v in models.tris(m, k).iter().flatten() {
+                    let p = v.pos + part.pivot;
                     let cell = |v: f32, lo: f32, wide: f32| ((v - lo) / wide.max(0.1) * 8.0).clamp(0.0, 7.0) as usize;
                     let c = &mut cells[cell(p.x, -half, half * 2.0) * 8 + cell(p.z, back, front - back)];
                     *c = c.max(p.y);

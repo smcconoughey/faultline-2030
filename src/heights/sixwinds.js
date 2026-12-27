@@ -17,7 +17,7 @@ export const SIXWINDS = {
   id: 'sixwinds', name: 'Six Winds', players: 6, N: 240, biome: 'steppe', sym: 6, seed: 67, table: STEPPE, dry: 1.1, rows: 9, joints: true,
   crags: [[0, 0, 78]], lots,
   homes: { at: [[31, -170, 2.4]], kinds: ['elevator', 'watertower', 'plane', 'cooler', 'memorial', 'dish'] },
-  desc: 'Six camps on the open steppe round a sunken ring. On the table mountain in the middle stands the only refinery, and the main road from every base runs straight up to it. In a wooded ravine between every two neighbours lies an oil derrick that both can reach.',
+  flood: 'the ravine necks flood', desc: 'Six camps on the open steppe round a sunken ring. On the table mountain in the middle stands the only refinery, and the main road from every base runs straight up to it. In a wooded ravine between every two neighbours lies an oil derrick that both can reach.',
   sector: {
     starts: [[0, -188]],
     ramps: [
@@ -29,6 +29,8 @@ export const SIXWINDS = {
     valleys: [{ pts: [at(96, 30), at(124, 31), at(148, 29), at(160, 30)], w: [30, 26, 46, 34], h: 0 }],
     /* a ledge behind each camp, between its two supply piles */
     mesas: [[0, -231, 25, 8, 8], [...at(226, 30), 20, 9, 9], [...at(99, 13), 8, 5, 5]],
+    /* the ravine floods between the ring and the derrick */
+    hollows: [[63, -104, 30, .5]],
     lakes: [[...at(98, -15), 12, 8]],
     hills: [[...at(206, 14), 18, 14, 3.4], [...at(206, -14), 18, 14, 3.4]],
     roads: [

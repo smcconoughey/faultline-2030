@@ -29,11 +29,11 @@ fn def(e: &Entity) -> Option<&'static serde_json::Value> {
 }
 
 pub(crate) fn is_jet(e: &Entity) -> bool {
-    def(e).is_some_and(|d| json_truthy(&d["jet"]))
+    def(e).is_some_and(|d| json_truthy(d.look("jet")))
 }
 
 pub(crate) fn is_fixed_wing(e: &Entity) -> bool {
-    def(e).is_some_and(|d| json_truthy(&d["fw"]))
+    def(e).is_some_and(|d| json_truthy(d.look("fw")))
 }
 
 /// In the air, so only anti-air weapons can reach it.
@@ -401,7 +401,7 @@ fn strafe(e: &mut Entity, t: &Entity) {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fly(
     e: &mut Entity,
-    snapshot: &BTreeMap<EntityId, Entity>,
+    snapshot: &Entities,
     teams: &[u8],
     vision: &Vision,
     fog: bool,
@@ -483,7 +483,7 @@ fn service(e: &mut Entity, tick: u64) {
 #[allow(clippy::too_many_arguments)]
 fn jet(
     e: &mut Entity,
-    snapshot: &BTreeMap<EntityId, Entity>,
+    snapshot: &Entities,
     teams: &[u8],
     vision: &Vision,
     fog: bool,
@@ -623,7 +623,7 @@ fn jet(
 
 /// After the order handling: spend ammunition, break away after a firing
 /// pass, carry out a fixed-wing orbit step, and spend kamikaze drones.
-pub(crate) fn after_orders(e: &mut Entity, snapshot: &BTreeMap<EntityId, Entity>, tick: u64) {
+pub(crate) fn after_orders(e: &mut Entity, snapshot: &Entities, tick: u64) {
     if let Some((x, z)) = e.pending_move.take() {
         e.x = x;
         e.z = z;

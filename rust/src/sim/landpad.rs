@@ -387,5 +387,5 @@ fn fresh(owner: Option<usize>) -> Pad {
 
 /// Set down by a helicopter, not supplied: outside logistics and refunds.
 pub(crate) fn free_of_supply(def: Option<&serde_json::Value>) -> bool {
-    def.is_some_and(|d| json_truthy(&d["pad"]))
+    def.is_some_and(|d| json_truthy(&d["pad"]) || json_truthy(&d["nosup"]))
 }

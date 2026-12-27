@@ -167,7 +167,7 @@ impl Game {
             .map(|e| (self.players[e.owner].team, at(e), e.spec.cost))
             .collect();
         let mut held: BTreeMap<usize, Vec<P>> = BTreeMap::new();
-        for e in self.entities.values().filter(|e| e.kind == EntityKind::Building && e.spec.cost >= 300 && !civ::is_civ(e)) {
+        for e in self.entities.values().filter(|e| e.kind == EntityKind::Building && e.spec.cost >= 300 && !civ::is_civ(e) && e.catalog_id.as_deref() != Some(materials::MINE)) {
             held.entry(e.owner).or_default().push(at(e));
         }
         for (&q, spots) in &held {
@@ -613,6 +613,8 @@ impl Game {
             .entities
             .values()
             .filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0 && self.players[e.owner].team != team && self.sees(team, e))
+            // Nobody has reported them yet.
+            .filter(|e| !self.unheard(owner, e.x, e.z))
             .map(|e| (at(e), force(e), f64::from(e.spec.range_milli) / 1000.0))
             // Guns that reach us count from further off.
             .filter(|(p, _, reach)| near(*p) < reach.clamp(24.0, 60.0) + 12.0)

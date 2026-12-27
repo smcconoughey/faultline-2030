@@ -9,7 +9,8 @@
 //!
 //! A pose says where the hips and ankles are and which way the pieces face;
 //! the knees follow. Only for show: this reads the simulation and never
-//! writes it.
+//! writes it. A base's own people have elbows too (`foreL`, `foreR`): their
+//! hands go where the job is (`Act`).
 use crate::assets3d::{models, Model};
 use faultline_core::DamageKind;
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
@@ -30,6 +31,14 @@ struct Leg {
     lean: f32,
     thigh: f32,
     shin: f32,
+}
+
+/// An arm with an elbow, and which way that points as modelled.
+struct Arm {
+    shoulder: Vec3,
+    elbow: Vec3,
+    wrist: Vec3,
+    out: Vec3,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -60,6 +69,7 @@ pub struct Rig {
     pack: f32,
     /// How far the head turns while standing about, 1 = freely.
     look: f32,
+    limb: Option<[Arm; 2]>,
 }
 
 fn heading(a: f32) -> Vec3 {
@@ -70,6 +80,11 @@ impl Rig {
     /// Someone at a weapon that stands on the ground.
     pub fn crew(&self) -> bool {
         self.crew
+    }
+
+    /// Has elbows, and both hands free.
+    pub fn handy(&self) -> bool {
+        self.limb.is_some()
     }
 
     fn of(m: &Model) -> Option<Rig> {
@@ -93,7 +108,14 @@ impl Rig {
                 shin: up.length(),
             })
         };
+        let limb = |k: usize, arm: &str, fore: &str| {
+            let (shoulder, elbow, wrist) = (pivot(arm)?, pivot(fore)?, v3(&r["fore"][k]));
+            let u = (wrist - shoulder).normalize_or(Vec3::NEG_Y);
+            let off = elbow - shoulder;
+            Some(Arm { shoulder, elbow, wrist, out: (off - u * off.dot(u) + Vec3::NEG_Z * 0.01).normalize_or(Vec3::NEG_Z) })
+        };
         Some(Rig {
+            limb: limb(0, "armL", "foreL").zip(limb(1, "armR", "foreR")).map(|(a, b)| [a, b]),
             hip: v3(&r["hip"]),
             lean: f(&r["lean"]),
             legs: [leg(0, "legL", "shinL")?, leg(1, "legR", "shinR")?],
@@ -146,6 +168,8 @@ struct Stance {
     lift: Vec3,
     /// Loose arms, relative to the body.
     arm: [Quat; 2],
+    /// And their elbows.
+    fore: [Quat; 2],
     foot: [Foot; 2],
 }
 
@@ -172,6 +196,7 @@ impl Stance {
             arms: self.arms.slerp(b.arms, k),
             lift: self.lift.lerp(b.lift, k),
             arm: [self.arm[0].slerp(b.arm[0], k), self.arm[1].slerp(b.arm[1], k)],
+            fore: [self.fore[0].slerp(b.fore[0], k), self.fore[1].slerp(b.fore[1], k)],
             foot: [foot(0), foot(1)],
         }
     }
@@ -179,7 +204,7 @@ impl Stance {
     /// As modelled.
     fn rest(r: &Rig) -> Stance {
         let foot = |l: &Leg| Foot { at: l.ankle, plant: if l.pitch.abs() < 0.2 { 1.0 } else { 0.0 }, turn: Quat::from_rotation_y(l.foot), knee: heading(l.out) };
-        let mut s = Stance { hip: r.hip, body: Quat::IDENTITY, head: Quat::IDENTITY, arms: Quat::IDENTITY, lift: Vec3::ZERO, arm: [Quat::IDENTITY; 2], foot: [foot(&r.legs[0]), foot(&r.legs[1])] };
+        let mut s = Stance { hip: r.hip, body: Quat::IDENTITY, head: Quat::IDENTITY, arms: Quat::IDENTITY, lift: Vec3::ZERO, arm: [Quat::IDENTITY; 2], fore: [ypr(0.0, -0.12, 0.0); 2], foot: [foot(&r.legs[0]), foot(&r.legs[1])] };
         if r.crew {
             s.foot[1].knee.y = -0.6;
         }
@@ -249,11 +274,14 @@ impl Stance {
 
 /// Two bones from the hip to `to`, the knee toward `hint`: knee and ankle.
 fn bend(hip: Vec3, to: Vec3, l: &Leg, hint: Vec3) -> (Vec3, Vec3) {
+    fold(hip, to, l.thigh, l.shin, hint)
+}
+fn fold(hip: Vec3, to: Vec3, upper: f32, lower: f32, hint: Vec3) -> (Vec3, Vec3) {
     let d = to - hip;
-    let n = d.length().clamp(0.12, (l.thigh + l.shin) * 0.998);
+    let n = d.length().clamp(0.12, (upper + lower) * 0.998);
     let u = d.normalize_or(Vec3::NEG_Y);
-    let x = (l.thigh * l.thigh - l.shin * l.shin + n * n) / (2.0 * n);
-    let y = (l.thigh * l.thigh - x * x).max(0.0).sqrt();
+    let x = (upper * upper - lower * lower + n * n) / (2.0 * n);
+    let y = (upper * upper - x * x).max(0.0).sqrt();
     let h = (hint - u * hint.dot(u)).normalize_or(Vec3::Z);
     (hip + u * x + h * y, hip + u * n)
 }
@@ -266,6 +294,20 @@ fn swing(u0: Vec3, s0: Vec3, u: Vec3, s: Vec3) -> Quat {
         Mat3::from_cols(u, s, u.cross(s))
     };
     Quat::from_mat3(&(basis(u, s) * basis(u0, s0).transpose()))
+}
+
+impl Rig {
+    /// Hand `k` to `to`, in the figure's own space, the elbow toward `out`.
+    fn reach(&self, s: &mut Stance, k: usize, to: Vec3, out: Vec3) {
+        let Some(a) = self.limb.as_ref().map(|l| &l[k]) else { return };
+        let inv = s.body.inverse();
+        let (to, out) = (inv * (to - s.hip) + self.hip, inv * out);
+        let (elbow, wrist) = fold(a.shoulder, to, a.elbow.distance(a.shoulder), a.wrist.distance(a.elbow), out);
+        let (n0, n) = ((a.wrist - a.shoulder).cross(a.out), (wrist - a.shoulder).cross(out));
+        let up = swing(a.elbow - a.shoulder, n0, elbow - a.shoulder, n);
+        s.arm[k] = up;
+        s.fore[k] = up.inverse() * swing(a.wrist - a.elbow, n0, wrist - elbow, n);
+    }
 }
 
 /// Foot sizes: ankle over the sole, ball ahead of the ankle, heel behind it.
@@ -281,6 +323,9 @@ pub struct Pose {
     arms: Mat4,
     head: Mat4,
     arm: [Mat4; 2],
+    fore: [Mat4; 2],
+    /// Hands of someone with elbows, in the figure's space.
+    pub hand: [Mat4; 2],
     /// The crew weapon is set up (else on someone's back).
     set: bool,
     /// Where the shot leaves the weapon, in the figure's space.
@@ -324,7 +369,11 @@ impl Pose {
             Hold::Pair => body.transform_point3(r.muzzle),
             _ => (body * Mat4::from_translation(r.arms) * arms).transform_point3(r.muzzle - r.arms),
         };
-        Pose { body, leg, shin, arms, head: Mat4::from_quat(inv * s.head), arm: [Mat4::from_quat(s.arm[0]), Mat4::from_quat(s.arm[1])], set, muzzle }
+        let hand = std::array::from_fn(|k| {
+            let Some(a) = r.limb.as_ref().map(|l| &l[k]) else { return body };
+            body * Mat4::from_rotation_translation(s.arm[k], a.shoulder) * Mat4::from_rotation_translation(s.fore[k], a.elbow - a.shoulder) * Mat4::from_translation(a.wrist - a.elbow)
+        });
+        Pose { body, leg, shin, arms, head: Mat4::from_quat(inv * s.head), arm: s.arm.map(Mat4::from_quat), fore: s.fore.map(Mat4::from_quat), hand, set, muzzle }
     }
 
     /// Transform of a part about its pivot, for `push_model`.
@@ -339,10 +388,60 @@ impl Pose {
             "head" => self.head,
             "armL" => self.arm[0],
             "armR" => self.arm[1],
+            "foreL" => self.fore[0],
+            "foreR" => self.fore[1],
             "gear" | "finL" | "finR" if !self.set => Mat4::from_scale(Vec3::ZERO),
             "slung" if self.set => Mat4::from_scale(Vec3::ZERO),
             _ => return None,
         })
+    }
+}
+
+/* ---------- at work ---------- */
+
+/// What the hands of a base's own people are at.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Act {
+    /// Nothing: arms loose, folded or on the hips for a while.
+    Idle,
+    /// A box before the belly, or a shell across both arms.
+    Carry,
+    /// A nozzle held to a tank at this height, the other hand on the hose.
+    Fuel(f32),
+    /// Bringing someone on with two wands, or both held up: stop.
+    Beckon,
+    Halt,
+    /// Down on one knee over an arc, a mask before the face.
+    Weld,
+    /// Wands down, waiting for the next.
+    Wait,
+    /// An arm out to show where.
+    Point,
+    /// On one knee with both hands to the ground.
+    Tend,
+    /// Drawing a rake to and fro.
+    Rake,
+    /// Jumping with arms and legs out and back, to a count.
+    Drill,
+    /// Hand over hand on a rope, `true` while it runs.
+    Haul(bool),
+    Salute,
+    /// Both hands in some machine at chest height.
+    Mend,
+    /// A board in one hand, ticking things off.
+    Tally,
+    Talk,
+    /// Sitting by a fire on something this high.
+    Warm(f32),
+    Eat(f32),
+}
+
+impl Act {
+    fn seat(self) -> Option<f32> {
+        match self {
+            Act::Warm(h) | Act::Eat(h) => Some(h),
+            _ => None,
+        }
     }
 }
 
@@ -405,6 +504,9 @@ pub struct Gait {
     twist: f32,
     rot: f32,
     stance: Option<Stance>,
+    /// How far down at the job it is, and where it last held its arms.
+    down: f32,
+    held: Option<[Quat; 4]>,
     /// Model it was last drawn with, and where its muzzle was in the world.
     pub model: usize,
     pub muzzle: Vec3,
@@ -412,7 +514,7 @@ pub struct Gait {
 
 impl Default for Gait {
     fn default() -> Self {
-        Gait { from: (0.0, 0.0), to: (0.0, 0.0), at: -9.0, gap: 0.0, shown: None, gone: 0.0, speed: 0.0, phase: 0.0, go: 0.0, step: 0.0, kneel: 0.0, prone: 0.0, swim: 0.0, raise: 0.0, low: 0.0, twist: 0.0, rot: 0.0, stance: None, model: usize::MAX, muzzle: Vec3::ZERO }
+        Gait { from: (0.0, 0.0), to: (0.0, 0.0), at: -9.0, gap: 0.0, shown: None, gone: 0.0, speed: 0.0, phase: 0.0, go: 0.0, step: 0.0, kneel: 0.0, prone: 0.0, swim: 0.0, raise: 0.0, low: 0.0, twist: 0.0, rot: 0.0, stance: None, down: 0.0, held: None, model: usize::MAX, muzzle: Vec3::ZERO }
     }
 }
 
@@ -469,6 +571,199 @@ impl Gait {
 
     /// The pose for this frame.
     pub fn pose(&mut self, r: &Rig, d: &Doing, time: f32, dt: f32) -> Pose {
+        let s = self.live(r, d, time, dt);
+        Pose::solve(r, &s, r.crew && self.kneel > 0.45 || self.swim > 0.5)
+    }
+
+    /// The pose of someone with elbows, at some job.
+    pub fn work(&mut self, r: &Rig, d: &Doing, act: Act, time: f32, dt: f32) -> Pose {
+        let mut s = self.live(r, d, time, dt);
+        let seed = (d.id % 977) as f32 * 0.713;
+        let k = |s: f32| (dt.max(1e-3) * s).min(1.0);
+        // Each goes at it at a pace of his own.
+        let own = 0.88 + 0.24 * (seed * 7.7).fract();
+        let t = time * own + seed * 3.1;
+        let on = act == Act::Carry || self.go < 0.4;
+        let low = matches!(act, Act::Weld | Act::Tend) || act.seat().is_some();
+        ease(&mut self.down, f32::from(u8::from(low && self.go < 0.4)), k(3.2));
+        if self.down > 0.002 {
+            let mut q = Stance::kneel(r);
+            q.body = Quat::from_rotation_x(0.34 - r.lean);
+            if let Some(h) = act.seat() {
+                q = Stance::rest(r);
+                q.hip = Vec3::new(0.0, h + 0.1, -0.04);
+                q.body = ypr(0.05 * drift(t * 0.7, seed), 0.2 + 0.03 * (t * 1.4).sin() - r.lean, 0.0);
+                for (k, x) in [(0, 1.0f32), (1, -1.0)] {
+                    let far = 0.4 + 0.07 * (seed * 3.3 + x).sin();
+                    q.foot[k] = Foot { at: Vec3::new(0.15 * x, SOLE, far), plant: 1.0, turn: Quat::from_rotation_y(0.25 * x), knee: Vec3::new(0.25 * x, 0.8, 0.8) };
+                }
+            }
+            q.head = s.head;
+            q.arm = s.arm;
+            s = s.mix(q, smooth(0.0, 1.0, self.down));
+        }
+        let (l, rt) = (Vec3::new(0.5, -0.8, -0.5), Vec3::new(-0.5, -0.8, -0.5));
+        let p = Vec3::new;
+        let mut look = None;
+        if on {
+            match act {
+                Act::Idle => match ((t / 9.0 + seed).floor() * 0.618).fract() {
+                    // Arms folded.
+                    h if h < 0.3 => {
+                        r.reach(&mut s, 0, p(-0.11, 1.17, 0.21), p(1.0, -0.6, 0.1));
+                        r.reach(&mut s, 1, p(0.1, 1.13, 0.25), p(-1.0, -0.6, 0.1));
+                    }
+                    h if h < 0.55 => {
+                        r.reach(&mut s, 0, p(0.2, 0.97, 0.05), p(1.0, 0.0, -0.35));
+                        if h < 0.45 {
+                            r.reach(&mut s, 1, p(-0.2, 0.97, 0.05), p(-1.0, 0.0, -0.35));
+                        }
+                    }
+                    // Shading the eyes.
+                    h if h < 0.63 => {
+                        r.reach(&mut s, 1, p(-0.07, 1.64, 0.15), p(-1.0, -0.35, 0.2));
+                        look = Some(ypr(0.6 * (t * 0.6).sin(), -0.1, 0.0));
+                    }
+                    _ => {}
+                },
+                Act::Carry => {
+                    let give = 0.012 * (self.phase * TAU * 2.0).sin() * self.go;
+                    s.body = Quat::from_rotation_x(-0.07) * s.body;
+                    r.reach(&mut s, 0, p(0.22, 1.0 + give, 0.31), p(0.6, -0.8, -0.6));
+                    r.reach(&mut s, 1, p(-0.22, 1.0 + give, 0.31), p(-0.6, -0.8, -0.6));
+                }
+                Act::Fuel(h) => {
+                    let sway = 0.012 * (t * 1.1).sin();
+                    s.body = ypr(-0.12, 0.05, 0.0) * s.body;
+                    r.reach(&mut s, 1, p(-0.06 + sway, h.clamp(0.95, 1.7), 0.46), rt);
+                    r.reach(&mut s, 0, p(0.12, h.clamp(0.95, 1.7) - 0.3, 0.32), l);
+                    look = Some(ypr(0.12 * drift(t, seed), (1.5 - h) * 0.9, 0.0));
+                }
+                Act::Beckon => {
+                    // Forearms from out in front up to the ears and out again.
+                    let a = 0.5 - 0.5 * (t * 4.1).cos();
+                    let (y, z) = (1.36 + 0.42 * a, 0.42 - 0.34 * a);
+                    r.reach(&mut s, 0, p(0.4, y, z), p(0.8, -0.7, -0.1));
+                    r.reach(&mut s, 1, p(-0.4, y, z), p(-0.8, -0.7, -0.1));
+                    look = Some(ypr(0.0, 0.0, 0.0));
+                }
+                Act::Halt => {
+                    r.reach(&mut s, 0, p(-0.05, 1.86, 0.14), p(1.0, -0.1, 0.2));
+                    r.reach(&mut s, 1, p(0.05, 1.86, 0.18), p(-1.0, -0.1, 0.2));
+                    look = Some(Quat::IDENTITY);
+                }
+                Act::Wait => {
+                    r.reach(&mut s, 0, p(0.27, 0.9, 0.16 + 0.03 * (t * 1.3).sin()), p(0.5, -0.4, -0.8));
+                    r.reach(&mut s, 1, p(-0.27, 0.9, 0.16 + 0.03 * (t * 1.1).cos()), p(-0.5, -0.4, -0.8));
+                }
+                Act::Point => {
+                    r.reach(&mut s, 1, p(-0.34, 1.46, 0.46), p(-0.6, -0.8, 0.0));
+                    r.reach(&mut s, 0, p(0.2, 0.97, 0.05), p(1.0, 0.0, -0.35));
+                }
+                Act::Drill => {
+                    // To one count, nobody quite on it.
+                    let u = 0.5 - 0.5 * ((time * 1.15 + 0.07 * (seed * 5.3).sin()) * TAU).cos();
+                    let hop = (u * PI).sin();
+                    s.hip = Vec3::new(0.0, r.hip.y - 0.03 - 0.05 * u + 0.05 * hop, 0.0);
+                    s.body = Quat::from_rotation_x(0.03);
+                    for (k, x) in [(0, 1.0f32), (1, -1.0)] {
+                        s.foot[k] = Foot { at: p(x * (0.09 + 0.2 * u), SOLE + 0.06 * hop, 0.0), plant: 1.0, turn: Quat::from_rotation_y(0.2 * x), knee: heading(0.15 * x) };
+                        let a = 0.25 + 2.55 * u;
+                        r.reach(&mut s, k, p(x * (0.2 + 0.46 * a.sin()), 1.42 - 0.5 * a.cos(), 0.06), p(x * a.cos(), a.sin() * 0.4, -0.3));
+                    }
+                    look = Some(Quat::IDENTITY);
+                }
+                Act::Weld => {
+                    let w = 0.05 * (t * 0.8).sin();
+                    r.reach(&mut s, 1, p(-0.02 + w, 0.62, 0.52), rt);
+                    r.reach(&mut s, 0, p(0.06, 1.06, 0.36), p(0.8, -0.8, 0.1));
+                    look = Some(ypr(-0.05 + w, 0.5, 0.0));
+                }
+                Act::Tend => {
+                    let (w, u) = ((t * 1.7).sin(), (t * 2.3 + 1.0).sin());
+                    s.body = ypr(0.1 * (t * 0.4).sin(), 0.28, 0.0) * s.body;
+                    r.reach(&mut s, 1, p(-0.1 + 0.07 * w, 0.2 + 0.05 * u.max(0.0), 0.56 + 0.04 * u), rt);
+                    r.reach(&mut s, 0, p(0.16 + 0.05 * u, 0.22 + 0.05 * w.max(0.0), 0.5), l);
+                    look = Some(ypr(0.12 * w, 0.45, 0.0));
+                }
+                Act::Rake => {
+                    // Out quickly, back slowly.
+                    let q = (t * 0.55).fract();
+                    let z = if q < 0.35 { smooth(0.0, 0.35, q) } else { 1.0 - smooth(0.35, 1.0, q) } * 0.24;
+                    s.body = ypr(-0.16, 0.12 + 0.35 * z, 0.0) * s.body;
+                    r.reach(&mut s, 0, p(0.13, 1.18, 0.16 + z), l);
+                    r.reach(&mut s, 1, p(0.01, 0.9, 0.42 + z), rt);
+                    look = Some(ypr(-0.1, 0.42, 0.0));
+                }
+                Act::Haul(runs) => {
+                    for (k, x, off) in [(0, 0.05f32, 0.0f32), (1, -0.05, 0.5)] {
+                        let u = if runs { (t * 0.75 + off).fract() } else { 0.25 + off * 0.5 };
+                        // Down with the rope, then up free of it.
+                        let (y, z) = if u < 0.58 { (1.78 - 0.72 * smooth(0.0, 0.58, u), 0.27) } else { (1.06 + 0.72 * smooth(0.58, 1.0, u), 0.27 + 0.12 * ((u - 0.58) / 0.42 * PI).sin()) };
+                        r.reach(&mut s, k, p(x, y, z), p(x * 14.0, -0.8, -0.2));
+                    }
+                    s.hip.y -= if runs { 0.03 + 0.02 * (t * 0.75 * TAU * 2.0).sin() } else { 0.0 };
+                    look = Some(ypr(0.0, -0.5, 0.0));
+                }
+                Act::Salute => {
+                    r.reach(&mut s, 1, p(-0.1, 1.66, 0.13), p(-1.0, -0.25, 0.1));
+                    look = Some(ypr(0.0, -0.18, 0.0));
+                }
+                Act::Mend => {
+                    let turn = t * 2.6;
+                    let rest = smooth(0.55, 0.7, (t * 0.13).fract()) * (1.0 - smooth(0.93, 1.0, (t * 0.13).fract()));
+                    s.body = ypr(0.08 * (t * 0.7).sin(), 0.2 - 0.1 * rest, 0.0) * s.body;
+                    r.reach(&mut s, 0, p(0.13, 1.12 + 0.03 * (t * 0.9).sin(), 0.46), l);
+                    r.reach(&mut s, 1, p(-0.06 + 0.07 * turn.sin() * (1.0 - rest), 1.18 + 0.08 * turn.cos() * (1.0 - rest) - 0.2 * rest, 0.47 - 0.16 * rest), rt);
+                    look = Some(ypr(0.1 * (t * 0.5).sin(), 0.32, 0.0));
+                }
+                Act::Tally => {
+                    let write = (t * 0.21).fract() < 0.55;
+                    r.reach(&mut s, 0, p(0.1, 1.12, 0.3), l);
+                    if write {
+                        r.reach(&mut s, 1, p(-0.02 + 0.03 * (t * 5.0).sin(), 1.17 + 0.012 * (t * 11.0).sin(), 0.3), rt);
+                    } else {
+                        r.reach(&mut s, 1, p(-0.3, 1.32, 0.46), rt);
+                    }
+                    look = Some(if write { ypr(0.08, 0.55, 0.0) } else { ypr(-0.35, 0.0, 0.0) });
+                }
+                Act::Talk => {
+                    let say = smooth(0.1, 0.5, (t * 0.35).sin());
+                    r.reach(&mut s, 1, p(-0.25 + 0.06 * (t * 2.3).sin() * say, 1.0 + 0.24 * say + 0.05 * (t * 3.7).sin() * say, 0.24 + 0.12 * say), rt);
+                    if (seed * 5.1).fract() < 0.5 {
+                        r.reach(&mut s, 0, p(0.2, 0.97, 0.05), p(1.0, 0.0, -0.35));
+                    } else {
+                        r.reach(&mut s, 0, p(0.24, 1.0 + 0.16 * say * (t * 1.9).cos(), 0.22 + 0.1 * say), l);
+                    }
+                }
+                Act::Warm(h) => {
+                    let rub = 0.03 * (t * 6.0).sin() * smooth(0.2, 0.5, (t * 0.27).sin());
+                    r.reach(&mut s, 0, p(0.09 - rub.abs(), h + 0.42, 0.44 + rub), l);
+                    r.reach(&mut s, 1, p(-0.09 + rub.abs(), h + 0.42, 0.44 - rub), rt);
+                    look = Some(ypr(0.35 * drift(t * 0.7, seed), 0.24, 0.0));
+                }
+                Act::Eat(h) => {
+                    let up = smooth(0.62, 0.76, (t * 0.14).fract()) * (1.0 - smooth(0.9, 1.0, (t * 0.14).fract()));
+                    r.reach(&mut s, 0, p(0.16, h + 0.24, 0.3), l);
+                    r.reach(&mut s, 1, p(-0.13 + 0.1 * up, h + 0.3 + 0.4 * up, 0.34 - 0.1 * up), rt);
+                    look = Some(ypr(0.4 * drift(t * 0.6, seed) * (1.0 - up), 0.12 - 0.22 * up, 0.0));
+                }
+            }
+        }
+        if let Some(q) = look {
+            s.head = s.head.slerp(q, 0.85 * (1.0 - self.go));
+        }
+        // From one job to the next without a jerk.
+        let now = [s.arm[0], s.arm[1], s.fore[0], s.fore[1]];
+        let was = self.held.unwrap_or(now);
+        let quick = k(if self.go > 0.4 && !on { 14.0 } else { 9.0 });
+        let held: [Quat; 4] = std::array::from_fn(|i| was[i].slerp(now[i], quick));
+        self.held = Some(held);
+        (s.arm, s.fore) = ([held[0], held[1]], [held[2], held[3]]);
+        Pose::solve(r, &s, false)
+    }
+
+    fn live(&mut self, r: &Rig, d: &Doing, time: f32, dt: f32) -> Stance {
         let seed = (d.id % 977) as f32 * 0.713;
         let dt = dt.max(1e-3);
         if self.stance.is_none() {
@@ -559,6 +854,7 @@ impl Gait {
             s.head = ypr(0.0, 0.42, 0.0);
             s.arms = ypr(0.12 * beat, 0.42 + 0.25 * beat, 0.0);
             s.arm = [ypr(0.0, -0.22 + 0.06 * beat, 0.0), ypr(0.0, -0.3 + 0.36 * beat, 0.0)];
+            s.fore = [ypr(0.0, -0.7, 0.0), ypr(0.0, -0.8 - 0.2 * beat, 0.0)];
         }
         if self.kneel > 0.002 {
             let mut kn = if r.crew { Stance::rest(r) } else { Stance::kneel(r) };
@@ -631,7 +927,7 @@ impl Gait {
             s.body = Quat::from_rotation_x(-0.022 * q * (1.0 - self.prone)) * s.body;
         }
         self.stance = Some(s);
-        Pose::solve(r, &s, r.crew && self.kneel > 0.45 || self.swim > 0.5)
+        s
     }
 
     /// One moment of the walk or the run.
@@ -666,6 +962,7 @@ impl Gait {
             let a = wave(1.0, k as f32 * 0.5);
             let still = if r.crew && k == 1 && r.swing[1] < 1.0 { 0.75 } else { 0.0 };
             s.arm[k] = ypr(0.0, a * (0.42 + 0.3 * run) * r.swing[k] - 0.18 * run * r.swing[k] + still, 0.0);
+            s.fore[k] = ypr(0.0, -0.2 - 0.16 * (1.0 - a) - 1.15 * run, 0.0);
         }
         let beat = wave(2.0, -0.1);
         match r.hold {
@@ -723,6 +1020,27 @@ pub fn sit(r: &Rig, d: &Seated, time: f32) -> Pose {
             turn: Quat::from_rotation_y(0.15 * x) * Quat::from_rotation_x(0.3),
             knee: Vec3::new(0.18 * x, 1.0, 0.5),
         };
+    }
+    Pose::solve(r, &s, false)
+}
+
+/// Someone at the wheel or, `astride`, on a saddle; the hips at the origin,
+/// the hands on the wheel or bar at `grip` turned by `steer`.
+pub fn drive(r: &Rig, id: u32, astride: bool, grip: Vec3, steer: f32, time: f32) -> Pose {
+    let seed = (id % 977) as f32 * 0.713;
+    let look = (drift(time * 0.7, seed) * 1.4).clamp(-1.0, 1.0);
+    let mut s = Stance::rest(r);
+    s.hip = Vec3::ZERO;
+    s.body = Quat::from_rotation_x(if astride { 0.16 } else { -0.06 } + 0.008 * (time * 1.7 + seed).sin() - r.lean);
+    s.head = ypr(look * 0.35 + steer * 0.5, 0.04, 0.0);
+    let wide = if astride { 0.3 } else { 0.16 };
+    // Without elbows: straight out to the bar.
+    s.arm = [ypr(0.0, -1.05, 0.0); 2];
+    for (k, x) in [(0, 1.0f32), (1, -1.0)] {
+        let turn = if astride { Quat::from_rotation_y(steer) } else { Quat::from_rotation_z(-steer * 1.6) };
+        r.reach(&mut s, k, grip + turn * Vec3::new(wide * x, 0.0, 0.0), Vec3::new(x * if astride { 0.7 } else { 0.4 }, -0.8, -0.3));
+        let at = if astride { Vec3::new(0.19 * x, -0.42, 0.14) } else { Vec3::new(0.13 * x, -0.34, 0.5 + 0.05 * x) };
+        s.foot[k] = Foot { at, plant: 0.0, turn: Quat::from_rotation_y(0.12 * x) * Quat::from_rotation_x(if astride { 0.1 } else { -0.35 }), knee: Vec3::new(0.3 * x, 1.0, 0.6) };
     }
     Pose::solve(r, &s, false)
 }

@@ -17,7 +17,7 @@ const STAGE_WAIT: f64 = 14.0;
 fn worth(role: &str) -> f64 {
     match role {
         "super" => 60.0,
-        "depot" | "market" | "dropzone" | "datacenter" | "cyber" | "gas" | "pit" | "uor" => 30.0,
+        "depot" | "market" | "dropzone" | "datacenter" | "cyber" | "gas" | "pit" | "uor" | "starmine" => 30.0,
         "power" | "factory" | "heavy" => 26.0,
         "airfield" | "tech" | "intel" => 20.0,
         "barracks" | "hq" => 12.0,
@@ -501,6 +501,12 @@ impl Game {
         if lonely && a.raid_until > 0.0 {
             a.raid_next = a.raid_next.min(a.raid_until + 20.0);
         }
+        // Those who go unseen in the dark don't let it pass.
+        let sneaks = |e: &Seen| e.def["id"].as_str().is_some_and(|id| super::theater::sneaks(id) > 0);
+        let dark = self.theater.live() && self.theater.cover(self.tick) && matches!(self.players[owner].faction, Faction::Ashfall | Faction::Korea);
+        if dark && a.raid_until > 0.0 {
+            a.raid_next = a.raid_next.min(a.raid_until + 35.0);
+        }
         if !out.is_empty() || t < a.raid_next || t - a.danger_at < 8.0 || self.trucks_safe(foe) || !self.calm_at(owner, a, foe, level, t) {
             return;
         }
@@ -513,7 +519,7 @@ impl Game {
         let mut fast: Vec<&Seen> = army
             .iter()
             .copied()
-            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || lonely && t > 600.0 || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
+            .filter(|e| !a.stance.contains_key(&e.id) && !e.targeting() && (raider(e) || dark && sneaks(e) && e.cost() <= 700.0 && e.def["w"]["ag"] != false && !e.def["w"]["minRange"].is_number() || (two || lonely || t < 600.0) && !e.flag("fly") && !e.flag("auton") && (two || lonely && t > 600.0 || e.cost() <= 1200.0) && e.def["w"].is_object() && !e.def["w"]["minRange"].is_number() && e.def["w"]["ag"] != false && e.hp * 10 > e.max_hp * 7))
             .collect();
         fast.sort_by(|p, q| q.def["speed"].as_f64().unwrap_or(6.0).total_cmp(&p.def["speed"].as_f64().unwrap_or(6.0)).then(p.id.cmp(&q.id)));
         let most = if t > super::threat::late(level) { 6 } else if level < 2 || t < 330.0 { 3 } else { 4 };
@@ -543,7 +549,17 @@ impl Game {
             return;
         }
         // The trucks, or what stands furthest out with the fewest guns by it.
-        let guns = self.scouted_guns(team, &[foe]);
+        let mut guns = self.scouted_guns(team, &[foe]);
+        if dark {
+            // Nor where somebody keeps watch.
+            guns.extend(
+                self.entities
+                    .values()
+                    .filter(|e| e.kind == EntityKind::Building && e.owner == foe && e.spec.damage <= 0 && e.construction.is_none() && self.explored(team, e.x, e.z))
+                    .filter(|e| abilities::unit_def(e).is_some_and(|d| d["det"].as_f64().is_some_and(|r| r > 0.0)))
+                    .map(at),
+            );
+        }
         let home = self.bot_home(foe).unwrap_or(base);
         // The second front is not where the first one is.
         let taken = |p: P| a.target.filter(|_| two).is_some_and(|w| gap(w, p) < 55.0);

@@ -96,11 +96,25 @@ impl Lawn {
     }
 
     /// The tufts to draw round (x, z), in order, on ground painted `splat`.
-    pub fn list(&self, x: f32, z: f32, splat: &[u8], size: usize, v: &Views, out: &mut Tufts) {
+    /// `trod`: x, z and reach of what lies or stands in the grass; how far it
+    /// presses a tuft down, 0..=255, goes in the upper half of the number.
+    pub fn list(&self, x: f32, z: f32, trod: &[[f32; 3]], splat: &[u8], size: usize, v: &Views, out: &mut Tufts) {
         out.ids.clear();
         out.thick.resize(self.rich.len(), None);
         let mid = (SIDE / 2) as f32;
         let (x0, z0) = (x.floor() - mid, z.floor() - mid);
+        let mut flat = vec![0u8; if trod.is_empty() { 0 } else { (SIDE * SIDE) as usize }];
+        for t in trod {
+            let far = t[2] + 0.9;
+            let side = |c: f32| (c - far).floor().max(0.0) as u32..((c + far).ceil().max(0.0) as u32).min(SIDE);
+            for j in side(t[1] - z0) {
+                for i in side(t[0] - x0) {
+                    let d = (i as f32 + 0.5 + x0 - t[0]).hypot(j as f32 + 0.5 + z0 - t[1]);
+                    let f = &mut flat[(j * SIDE + i) as usize];
+                    *f = (*f).max((255.0 * (1.0 - ss(t[2] * 0.7, far, d))) as u8);
+                }
+            }
+        }
         for id in 0..SIDE * SIDE {
             let (cx, cz) = (x0 + (id % SIDE) as f32, z0 + (id / SIDE) as f32);
             // None grows within five metres of the border.
@@ -118,7 +132,7 @@ impl Lawn {
             let ring = 1.0 - ss(42.0, 56.0, (dx * dx + dz * dz).sqrt());
             // The tallest is 1.54 times this, and none under 0.08 is drawn.
             if ring * f32::from(thick) / 255.0 > 0.05 && v.seen(&Bounds { c: Vec3::new(cx + 0.5, self.rich[at].1, cz + 0.5), h: Vec3::ZERO, r: 3.0 }) {
-                out.ids.push(id);
+                out.ids.push(id | flat.get(id as usize).map_or(0, |f| u32::from(*f) << 16));
             }
         }
     }

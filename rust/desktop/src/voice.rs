@@ -828,6 +828,7 @@ pub fn ask(c: &Command) -> Option<(&'static str, Vec<EntityId>)> {
         | Command::Enter { ids, .. }
         | Command::Mission { ids, .. }
         | Command::Convert { ids, .. }
+        | Command::Craft { ids, on: true, .. }
         | Command::Aim { ids, .. } => ("move", ids),
         // Has no wordings of its own: they say what they say to a move.
         Command::Capture { ids, .. } => ("capture", ids),
@@ -1030,6 +1031,8 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                 Some("bunker") => "your command bunker",
                 Some("bank") => "your gold reserve",
                 Some("lockhouse") => "one of your lock houses",
+                Some("mine") => "your star-metal mine",
+                Some("fab") => "your chip plant",
                 _ => "one of your oil derricks",
             };
             m.msg(&format!("The enemy took {what}."), MsgKind::Warn, None);

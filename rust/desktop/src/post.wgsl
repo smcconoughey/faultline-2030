@@ -1,5 +1,5 @@
 /* Everything between the lit scene and the screen. The scene is drawn at
-   `p.scene` pixels and lands on `p.out` pixels:
+   `p.scene` pixels, the top left of its targets, and lands on `p.out` pixels:
    ao -> ao_blur      ambient occlusion, half scene size; read back by next frame's lighting
    upscale            this frame plus history, resolved at the output size
    bloom_first/down/up   glow, down a chain of halved sizes and back up
@@ -58,6 +58,9 @@ struct P {
 @group(0) @binding(6) var t_depth: texture_depth_multisampled_2d;
 @group(0) @binding(7) var t_shadow_far: texture_depth_2d;
 @group(0) @binding(8) var s_cmp: sampler_comparison;
+
+// As in shader.wgsl.
+const LITE: bool = false;
 
 const NEAR: f32 = 2.0;
 const FAR: f32 = 1400.0;
@@ -139,7 +142,7 @@ const AO_REACH: f32 = 3.4;
 // The noise repeats every four pixels, so a 4x4 average clears it.
 @fragment fn fs_ao_blur(i: Q) -> @location(0) vec4<f32> {
   let q = vec2<i32>(i.p.xy);
-  let hi = vec2<i32>(textureDimensions(t_a)) - 1;
+  let hi = vec2<i32>(p.scene.xy + 1.0) / 2 - 1;
   let z = textureLoad(t_a, q, 0).g;
   var sum = 0.0;
   var wide = 0.0;
@@ -209,6 +212,9 @@ fn history(uv: vec2<f32>) -> vec3<f32> {
   var still = 1.0;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
+      if (LITE && x * y != 0) {
+        continue;
+      }
       let q = clamp(mid + vec2(x, y), vec2(0), hi);
       let t = textureLoad(t_a, q, 0);
       let s = to_y(squeeze(max(t.rgb, vec3(0.0))));
@@ -239,8 +245,9 @@ fn history(uv: vec2<f32>) -> vec3<f32> {
     return plain;
   }
   let moved = length((was - i.uv) * p.out.xy);
-  let mu = m1 / 9.0;
-  let sd = sqrt(max(m2 / 9.0 - mu * mu, vec3(0.0)));
+  let looks = select(9.0, 5.0, LITE);
+  let mu = m1 / looks;
+  let sd = sqrt(max(m2 / looks - mu * mu, vec3(0.0)));
   let slack = mix(1.35, 0.9, clamp(moved * 0.25, 0.0, 1.0));
   let box_lo = max(mu - sd * slack, lo - sd * 0.25);
   let box_hi = min(mu + sd * slack, top + sd * 0.25);
@@ -395,6 +402,9 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
   // what has some already (snow stays white, desert rock is rich enough).
   c = clamp((c - 0.05) / 0.95, vec3(0.0), vec3(1.0));
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.42);
+  // What the sun is on stands out; the middle and the shade stay where they are.
+  let l3 = lum(c);
+  c *= 1.0 + 0.42 * smoothstep(0.42, 0.74, l3) * (1.0 - l3);
   let hi = max(c.r, max(c.g, c.b));
   let chroma = (hi - min(c.r, min(c.g, c.b))) / (hi + 0.001);
   c = mix(vec3(lum(c)), c, 1.0 + 0.22 * smoothstep(0.08, 0.3, chroma) * (1.0 - smoothstep(0.3, 0.8, chroma)));

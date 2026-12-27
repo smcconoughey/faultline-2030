@@ -22,9 +22,9 @@ impl Form {
         let m = &models.list[mi];
         let [half, stern, bow] = m.foot;
         let mut flats: [Vec<(f32, f32)>; 10] = Default::default();
-        for p in m.parts.iter().filter(|p| p.name == "body") {
-            for t in models.indices[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
-                let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(models.vertices[(i as i32 + p.base) as usize].pos) + p.pivot);
+        for (k, p) in m.parts.iter().enumerate().filter(|(_, p)| p.name == "body") {
+            for t in models.tris(m, k) {
+                let [a, b, c] = t.map(|v| v.pos + p.pivot);
                 let n = (b - a).cross(c - a) * 0.5;
                 let mid = (a + b + c) / 3.0;
                 if n.y > n.length() * 0.7 && mid.y > 0.05 {
@@ -140,7 +140,7 @@ impl Fx {
     /// Water standing up out of the sea, `h` high at its highest.
     pub(crate) fn column(&mut self, p: Vec3, wide: f32, h: f32, life: f32, a: f32) {
         let lean = WIND * 0.07 + self.out() * 0.05;
-        let c = if self.night { self.spray() } else { [0.83, 0.88, 0.92] };
+        let c = super::mix([0.83, 0.88, 0.92], [0.60, 0.65, 0.70], self.night);
         self.emit(Kind::Plume, Vec3::new(p.x, self.level(p) + 0.05, p.z), Vec3::new(lean.x, h, lean.z), life, wide, wide, c, a, 0.0, 0.0);
     }
 

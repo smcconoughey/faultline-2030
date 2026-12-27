@@ -259,6 +259,7 @@ fn joining_players_get_the_hosts_match_rules() {
         fog: false,
         drops: true,
         vp: true,
+        sky: true,
         finale: true,
     };
     host.set_rules(rules).unwrap();
@@ -276,6 +277,7 @@ fn lobby_rule_changes_reach_guests_before_the_start() {
         fog: true,
         drops: false,
         vp: true,
+        sky: true,
         finale: true,
     };
     host.set_rules(on).unwrap();
