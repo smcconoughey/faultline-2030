@@ -21,7 +21,9 @@ const POOLS = [
 ];
 const FLIGHTS = [[-385, -268], [246, 285], [325, 403]], LANE = 9.5, WIDE = 7;
 /* [a, |c| of the two ends, height of the road above an ordinary plain at the water] */
-const SPANS = [[-426, 0, 33, 6.4], [-150, 47, 104, 12.5], [0, 21, 56, 12.6], [140, 0, 37, 17.5], [441, 0, 33, 6.4]];
+const SPANS = [[-426, 0, 38, 6.4], [-150, 42, 110, 12.5], [0, 19, 62, 12.6], [140, 0, 40, 17.5], [441, 0, 38, 6.4]];
+/* solid ground for a road to land on: metres inside it, at either end of every bridge */
+const landing = (a, c) => { let m = -99; for (const [p, c1, c2] of SPANS) { const s = 13 - Math.abs(a - p); m = Math.max(m, Math.min(s, c - c2 + 2, c2 + 24 - c)); if (c1) m = Math.max(m, Math.min(s, c1 + 2 - c, c - c1 + 24)); } return m; };
 const BASES = [[-348, 246], [-210, 354], [-177, 206]];
 const PORTS = [[-413, 108], [-413, 178], [-411, 250]];
 const OIL = [[-392, 292], [-316, 316], [-296, 262], [-352, 184], [-262, 394], [-156, 404], [-262, 326], [-146, 330], [-234, 246], [-232, 184], [-118, 236], [-124, 184]];
@@ -48,7 +50,8 @@ function wet(x, z) {
   /* round the island at Gamboa, then the cut */
   add(Math.max(oval(a, c, 0, 0, 66, 51), -oval(a, c, 0, 0, 38, 25) - w * .12));
   add(Math.max(c - 15 - w * .12, 30 - a, a - 247), a > 232 ? 1 : 0);
-  return [d, wall];
+  const l = landing(a, c);
+  return l > d ? [l, 0] : [d, wall];
 }
 
 /* ground beside the canal goes down with the locks, its walls always clear of the water */
@@ -67,8 +70,10 @@ function lay(a, c0) {
   return L;
 }
 const FLATS = [...CORNER_LEVEL, ...[...teams(BASES).map(p => [...p, 52]), ...teams(PORTS).map(p => [...p, 17]), ...teams(OIL).map(p => [...p, 11]), ...teams(AIR).map(p => [...p, 24]),
-  ...both(REFINERIES).map(p => [...p, 17]), ...both(GUNS).map(p => [...p, 16]), ...both(PADS).map(p => [...p, 17]), ...both(HOUSES).map(p => [...p, 8]), ...both(FORTS).map(p => [...p, 8]), ...both(MIDOIL).map(p => [...p, 11]), [0, 0, 24]]
-  .map(([x, z, r]) => [x, z, r, lay(...along(x, z))])];
+  ...both(REFINERIES.slice(1)).map(p => [...p, 17]), ...both(GUNS).map(p => [...p, 16]), ...both(PADS).map(p => [...p, 17]), ...both(HOUSES).map(p => [...p, 8]), ...both(FORTS).map(p => [...p, 8]), ...both(MIDOIL).map(p => [...p, 11])]
+  .map(([x, z, r]) => [x, z, r, lay(...along(x, z))]),
+  /* the islands lie level with their bridges */
+  [...at(-150, 0), 52, 12.5], [0, 0, 40, 12.6]];
 const poolAt = (a, c) => { for (const [p, q, r, u, v] of POOLS) if (a >= p && a < q && Math.abs(c) <= r) return [lerp(u, v, (a - p) / (q - p)), Math.min(u, v)]; return [0, 0]; };
 /* how far everything is lifted, the water with it */
 function relief(x, z) {
@@ -78,7 +83,7 @@ function relief(x, z) {
   for (const [fx, fz, r, l] of FLATS) { const e = hyp(x - fx, z - fz); if (e < r + 26) L = lerp(l, L, sstep(r, r + 26, e)); }
   /* roads climb to their bridges on banks of earth */
   for (const [p, c1, c2, h] of SPANS) {
-    const u = c > (c1 + c2) / 2 ? Math.max(0, c - c2 - 9) : Math.max(0, c1 - 7 - c), k = (1 - sstep(6, 25, Math.abs(a - p))) * (1 - clamp(u / (c > c2 ? 62 : 14), 0, 1));
+    const u = c > (c1 + c2) / 2 ? Math.max(0, c - c2 - 9) : Math.max(0, c1 - 7 - c), k = (1 - sstep(10, 28, Math.abs(a - p))) * (1 - clamp(u / (c > c2 ? 62 : 14), 0, 1));
     if (k > 0 && (c1 || c > c2 - 8)) L = Math.max(L, lerp(Math.min(L, h), h, k));
   }
   const inPool = a > -268 && a < 325 && c < 190;
@@ -88,7 +93,7 @@ function relief(x, z) {
   /* the dams that hold the two lakes, beside the locks at their lower ends */
   const dam = c > 17 && (a >= 325 && a < 352 ? 6 : a < -268 && a > -295 ? 9 : 0);
   if (dam && d < 12) return Math.max(L, lerp(dam + .5, L, sstep(4, 12, d)));
-  return wall ? L : lerp(low, L, sstep(.4, inPool ? 7 : 10, d));
+  return wall ? L : lerp(low, L, sstep(.4, landing(a, c) > 0 ? 2.5 : inPool ? 7 : 10, d));
 }
 
 /* nothing grows on the concrete along the locks */
@@ -97,7 +102,7 @@ const bare = (x, z) => { const [a, c] = along(x, z); return Math.abs(c) < 28 && 
 const shoreline = l => [...l.map(([a, c]) => [a, c]), ...l.slice().reverse().filter(p => p[1]).map(([a, c]) => [a, -c])];
 /* from the middle of the bay out to the edge of the map */
 const COAST = [[-438, 0], [-440, 34], [-436, 62], [-431, 84], [-431, 130], [-438, 142], [-431, 156], [-431, 200], [-441, 214], [-431, 228], [-429, 274], [-418, 292], [-404, 330], [-404, 360]];
-const north = [...COAST.slice().reverse().filter(p => p[1]).map(([a, c]) => [a, -c]), ...COAST], south = [...COAST.slice().reverse().map(([a, c]) => [-a, c]), ...COAST.filter(p => p[1]).map(([a, c]) => [-a, -c])];
+const north = [...COAST.slice().reverse().filter(p => p[1]).map(([a, c]) => [a, -c]), ...COAST], south = [...COAST.slice().reverse().map(([a, c]) => [c < 80 ? 20 - a : -a, c]), ...COAST.filter(p => p[1]).map(([a, c]) => [c < 80 ? 20 - a : -a, -c])];
 /* the causeway from Balboa out to Flamenco, and a mole like it at Colon */
 const MOLES = [1, -1].flatMap(p => [1, -1].map(q => [[p * 428, q * 60], [p * 470, q * 74], [p * 520, q * 70], [p * 534, q * 62], [p * 538, q * 74], [p * 526, q * 82], [p * 470, q * 86], [p * 428, q * 74]]));
 const ring = l => l.map(([a, c]) => at(a, c));

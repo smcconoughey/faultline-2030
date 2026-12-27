@@ -717,6 +717,11 @@ impl ObjectiveKind {
 /// need. More are faster.
 pub const SQUAD: u32 = 3;
 const SQUAD_SECS: u32 = 20;
+/// How far past its own range a unit left standing goes for a target, and for
+/// one that shoots at somebody this near to it, milli-units.
+const EAGER: f64 = 10_000.0;
+const HELP: f64 = 24_000.0;
+const NEIGHBOUR: i64 = 22_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Objective {
@@ -3364,6 +3369,21 @@ impl Game {
             let bot = self.bots.contains_key(&e.owner);
             let cabin = e.inside.filter(|_| e.tac.door > 0).and_then(|c| snapshot.get(&c));
             let mut best: Option<(f64, EntityId)> = None;
+            // Left standing it drives up to vehicles and soldiers just out of
+            // its reach, and farther to whoever shoots at a neighbour.
+            let eager = matches!(e.order, Order::Idle) && leash.is_some() && !arty && !airborne(e) && !abilities::unit_def(e).is_some_and(|d| tactics::has(&d["ambush"]));
+            let helps = |t: &Entity| {
+                let at = match t.order {
+                    Order::Attack { target } => snapshot.get(&target),
+                    _ => None,
+                };
+                at.is_some_and(|v| self.players.get(v.owner).is_some_and(|p| p.team == team) && distance_sq(v.x, v.z, e.x, e.z) < NEIGHBOUR.pow(2))
+            };
+            let more = |t: &Entity, d: f64| {
+                eager
+                    && !airborne(t)
+                    && ((t.kind == EntityKind::Unit && d < range + EAGER) || (d < range + HELP && helps(t)))
+            };
             let marks = marks.entry(team).or_insert_with(|| {
                 let open = |t: &&Entity| {
                     t.hp > 0
@@ -3395,7 +3415,8 @@ impl Game {
                 let link = spot.link_range(e, t) as f64 / 1000.0;
                 // From a mountain a unit reaches further than it looks for targets.
                 if (from_centre > reach * link
-                    && !elevation::commands(terrain, e, t, range * link))
+                    && !elevation::commands(terrain, e, t, range * link)
+                    && !more(t, from_centre))
                     || self.disguised(team, e.x, e.z, t)
                 {
                     continue;
@@ -3414,7 +3435,7 @@ impl Game {
                     continue;
                 }
                 if let Some((ax, az, limit)) = leash {
-                    if (distance_sq(ax, az, t.x, t.z) as f64).sqrt() > f64::from(limit) {
+                    if (distance_sq(ax, az, t.x, t.z) as f64).sqrt() > f64::from(limit) && !more(t, from_centre) {
                         continue;
                     }
                 }
@@ -3463,6 +3484,7 @@ impl Game {
                 }
             }
             if let Some((_, target)) = best {
+                let leash = leash.map(|(x, z, limit)| (x, z, if eager { limit.max((range + HELP) as i32 + 6000) } else { limit }));
                 found.push((e.id, target, resume, leash));
             }
         }
