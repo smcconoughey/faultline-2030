@@ -733,7 +733,7 @@ impl Match {
                         }
                     }
                     self.status = if h.is_started() {
-                        String::new()
+                        slowed(h.slowed())
                     } else if h.has_started() {
                         let waiting = h.waiting_for();
                         match waiting.first() {
@@ -810,7 +810,7 @@ impl Match {
                         match c.rtt_ms() {
                             Some(ms) if ms > 250 => format!("High latency to the host: {ms} ms."),
                             _ if c.lag_ticks() > faultline_core::TICKS_PER_SECOND as u64 => "Catching up with the host…".into(),
-                            _ => String::new(),
+                            _ => slowed(c.slowed()),
                         }
                     } else if c.game.tick == 0 {
                         format!("Connected. Waiting for the host to start ({}/{} players).", c.connected_players(), c.player_capacity())
@@ -2041,6 +2041,14 @@ impl App {
         self.m = None;
         self.screen = back;
     }
+}
+
+/// What the status line says while the match runs `by` percent slower.
+fn slowed(by: u32) -> String {
+    if by < 10 {
+        return String::new();
+    }
+    "Running a little slower so that every computer keeps up.".into()
 }
 
 /// The numbered map start (0-based) player `i` begins at.
