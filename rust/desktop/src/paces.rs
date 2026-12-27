@@ -63,18 +63,18 @@ fn curl(r: &Rig) -> [[f32; 3]; 2] {
         let place = |p: Vec2| {
             let mut p = Vec3::new(0.0, p.x, p.y);
             for i in [2, 1, 0] {
-                let (s, c) = a[i].sin_cos();
-                let d = Vec2::new(p.y, p.z) - r.nape[i];
-                (p.y, p.z) = (r.nape[i].x + c * d.x - s * d.y, r.nape[i].y + s * d.x + c * d.y);
                 let (s, c) = a[3 + i].sin_cos();
                 let d = p.z - r.nape[i].y;
                 (p.x, p.z) = (c * p.x + s * d, r.nape[i].y - s * p.x + c * d);
+                let (s, c) = a[i].sin_cos();
+                let d = Vec2::new(p.y, p.z) - r.nape[i];
+                (p.y, p.z) = (r.nape[i].x + c * d.x - s * d.y, r.nape[i].y + s * d.x + c * d.y);
             }
             p
         };
         (place(r.nose) - nose).length_squared() + (place(r.nape[2]) - poll).length_squared() + 0.002 * t * t * a.iter().map(|a| a * a).sum::<f32>()
     };
-    let mut a = [0.9, 0.3, 0.0, 1.0, 1.0, 0.4];
+    let mut a = [0.6, 0.2, 0.0, 1.0, 1.0, 0.4];
     let (mut best, mut by) = (miss(&a), 0.3);
     while by > 0.01 {
         let was = best;
