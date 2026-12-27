@@ -45,6 +45,9 @@ impl Game {
     /// The point-defense definition an entity uses now, if any.
     pub(super) fn pd_of(&self, e: &Entity) -> Option<&'static serde_json::Value> {
         let d = def_of(e)?;
+        if !abilities::fact(d, "pd or pdUp", |d| d["pd"].is_object() || d["pdUp"].is_object()) {
+            return None;
+        }
         if d["pd"].is_object() {
             return Some(&d["pd"]);
         }

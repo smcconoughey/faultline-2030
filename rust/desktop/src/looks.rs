@@ -48,6 +48,10 @@ pub struct Look {
     /// Big soft colour patches over the ground: a second tint and its strength.
     pub patch: u32,
     pub patch_k: f32,
+    /// Three kinds of country the open land falls into, each some eighty metres
+    /// across, as multipliers on its colour, and how strongly they show.
+    pub lands: [[f32; 3]; 3],
+    pub lands_k: f32,
     /// Tree foliage colours (two, mixed per tree) and grass tuft colour;
     /// white keeps the model's own colour.
     pub leaf_a: u32,
@@ -121,6 +125,8 @@ impl Look {
             layers: [ONE; 6],
             patch: 0x808080,
             patch_k: 0.0,
+            lands: [ONE; 3],
+            lands_k: 0.0,
             leaf_a: 0xffffff,
             leaf_b: 0xffffff,
             grass: 0xffffff,
@@ -371,6 +377,44 @@ fn set(map: &str, biome: &str) -> Look {
             leaf_b: 0x8e8850,
             weather: Weather::Dust,
             weather_k: 0.35,
+            ..b
+        },
+        // The isthmus: rainforest under heaped white cloud, red earth where the
+        // hills were cut through, brown-green lakes between two blue seas.
+        "panama" => Look {
+            sun_az: 34.0,
+            sun_el: 44.0,
+            sun: 0xfff0d6,
+            sun_i: 3.7,
+            hemi_sky: 0xbcd8f4,
+            hemi_gnd: 0x5a4a30,
+            env_top: 0x5a9ce0,
+            env_hor: 0xdce8ea,
+            fog: 0xc6d6d8,
+            shade_tint: 0x34485a,
+            light_tint: 0xfff4dc,
+            sat: 0.94,
+            contrast: 1.06,
+            clouds: 0.3,
+            cloud_dark: 0.42,
+            cloud_size: 130.0,
+            haze: 0xd6e2e0,
+            haze_k: 0.1,
+            layers: [
+                [1.08, 0.62, 0.66],
+                [0.9, 0.56, 0.42],
+                [1.2, 0.78, 0.58],
+                [1.05, 0.68, 0.62],
+                ONE,
+                [1.02, 1.0, 0.96],
+            ],
+            lands: [[0.56, 0.74, 0.62], [1.5, 1.08, 0.7], [1.75, 0.92, 0.62]],
+            lands_k: 0.85,
+            leaf_a: 0xffffff,
+            leaf_b: 0xa8c078,
+            grass: 0x8aa858,
+            shallow: 0x3cb4a4,
+            deep: 0x0f4260,
             ..b
         },
         // Red Sea strait: dazzling turquoise over white sand, mid afternoon.

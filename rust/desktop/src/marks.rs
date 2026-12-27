@@ -753,7 +753,7 @@ pub fn all(id: &str, w: &World) -> Vec<Prop> {
                 let (x, z) = turned(mx - wz * t, mz + wx * t);
                 // Open to the sea on that side.
                 let (bx, bz) = turned(mx - wz * t - wx * 5.0, mz + wx * t - wz * 5.0);
-                if w.height(bx, bz) < 1.4 {
+                if w.above(bx, bz) < 1.4 {
                     continue;
                 }
                 put(if k % 2 == 0 { "mark:quay" } else { "mark:quay2" }, v(x, 0.0, z), FRAC_PI_2 - (face + turn));

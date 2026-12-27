@@ -847,8 +847,10 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let near_rock = rock.blurred((5.0 * sp as f32 / (half * 2.0)) as usize);
     let hg = Grid { n: w.n, half, v: (0..w.n * w.n).map(|i| w.height((i % w.n) as f32 * 2.0 + 1.0 - half, (i / w.n) as f32 * 2.0 + 1.0 - half)).collect() };
     let (h4, h11) = (hg.blurred(2), hg.blurred(6));
+    // The same over the water of a canal, where there is one.
+    let over = Grid { n: w.n, half, v: (0..w.n * w.n).map(|i| { let (x, z) = ((i % w.n) as f32 * 2.0 + 1.0 - half, (i / w.n) as f32 * 2.0 + 1.0 - half); hg.v[i] - w.still(x, z) }).collect() };
     // Close to inland water.
-    let pond = Grid { n: w.n, half, v: hg.v.iter().map(|&h| f32::from(inland && h < 0.1)).collect() };
+    let pond = Grid { n: w.n, half, v: over.v.iter().enumerate().map(|(i, &h)| f32::from(h < 0.1 && (inland || hg.v[i] > h + 0.5))).collect() };
     // The grass is greener some way out from the water, and among trees.
     let moist = pond.blurred(8);
     let mut wood = Grid { n: w.n, half, v: vec![0.0; w.n * w.n] };
@@ -1159,7 +1161,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let pave = (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85 * lived));
                 let open = (1.0 - sstep(0.3, 0.55, road)) * (1.0 - pave);
                 let (wx, wz) = (x + (no.at(x / 4.3, z / 4.3, 26) - 0.5) * 5.0, z + (no.at(x / 4.3, z / 4.3, 27) - 0.5) * 5.0);
-                let h = w.height(x, z);
+                let h = w.above(x, z);
                 // Rock breaks through on real cliffs, not on every little bank.
                 let steep = sstep(0.52, 0.86, slope(x, z) + (n1 - 0.5) * 0.28);
                 let cliff = sstep(0.07, 0.2, near_rock.at(x, z));
@@ -1170,7 +1172,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let r = r.max(bare * open * 0.9);
                 let mud = pond * sstep(1.1, 0.3, h + (n1 - 0.5) * 0.7);
                 // Scree lies at the foot of the rock, not on top of it.
-                let foot = sstep(0.25, -0.9, h - h4.at(x, z)) * sstep(0.04, 0.3, near_rock.at(wx, wz));
+                let foot = sstep(0.25, -0.9, w.height(x, z) - h4.at(x, z)) * sstep(0.04, 0.3, near_rock.at(wx, wz));
                 let run = sstep(4.2, 6.8, wash(x, z)) * sstep(0.6, 1.3, h);
                 let earth = if winter { 0.5 } else { 1.0 };
                 // Bent at large only, so that one ground gives way to another in
@@ -1202,7 +1204,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let clear_at = |x: f32, z: f32| {
         let inside = sstep(half + 6.0, half - 2.0, x.abs().max(z.abs())).max(0.6);
         let (x, z) = inn(x, z);
-        inside * (1.0 - sstep(0.1, 0.5, pad.at(x, z))) * (1.0 - sstep(0.25, 0.6, rock.at(x, z))) * sstep(0.45, 1.1, w.height(x, z))
+        inside * (1.0 - sstep(0.1, 0.5, pad.at(x, z))) * (1.0 - sstep(0.25, 0.6, rock.at(x, z))) * sstep(0.45, 1.1, w.above(x, z))
     };
     let open_at = |x: f32, z: f32| clear_at(x, z) * sstep(-0.2, -2.2, at_road(x, z));
     let form = |x: f32, z: f32| -> f32 {
@@ -1259,6 +1261,14 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let warm = sstep(0.46, 0.6, no.fbm(x / 33.0, z / 33.0, 165));
         up * (1.0 - sstep(0.2, 0.75, road.max(timber) * warm))
     };
+    // Which kind of country this is: broad regions, each running softly into the next.
+    let region = |x: f32, z: f32| -> [f32; 3] {
+        let (bx, bz) = (x + (no.fbm(x / 26.0, z / 26.0, 205) - 0.5) * 34.0, z + (no.fbm(x / 26.0, z / 26.0, 208) - 0.5) * 34.0);
+        let k = |s: usize| no.at(bx / 78.0, bz / 78.0, s) * 0.7 + no.at(bx / 34.0, bz / 34.0, s + 1) * 0.3;
+        let (a, b, d) = (sstep(0.52, 0.64, k(211)), sstep(0.5, 0.62, k(221)), sstep(0.48, 0.6, k(231)));
+        let w = [a, b * (1.0 - a), d * (1.0 - a) * (1.0 - b)];
+        [0, 1, 2].map(|i| mix(1.0, w.iter().zip(&look.lands).map(|(w, l)| w * l[i]).sum::<f32>() + 1.0 - w.iter().sum::<f32>(), look.lands_k))
+    };
     let tint = |ix: usize, iz: usize| -> [f32; 4] {
         let (x, z) = ((ix as f32 + 0.5) * ts - ld, (iz as f32 + 0.5) * ts - ld);
         let f = |a: usize, b: usize| forms[b.min(size - 1) * size + a.min(size - 1)];
@@ -1268,6 +1278,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let lit = if desert { 1.0 + (lit - 1.0) * 0.55 } else { lit };
         let (u, t) = inn(x, z);
         let h = w.height(u, t);
+        let dry = h - w.still(u, t);
         let pr = (h - h4.at(u, t)) * 0.65 + (h - h11.at(u, t)) * 0.35;
         let open = open_at(x, z);
         let (m1, m2, m3) = (no.fbm(x / 74.0, z / 74.0, 61), no.fbm(x / 23.0, z / 23.0, 65), no.fbm(x / 6.5, z / 6.5, 69));
@@ -1275,7 +1286,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let run = sstep(3.8, 6.2, water) * open;
         let bank = sstep(2.6, 3.9, water) * open * (1.0 - run);
         // Damp ground: hollows, along the washes, and by the water.
-        let damp = (sstep(0.3, -1.1, pr) * 0.5 + sstep(3.0, 5.4, water) * 0.45 + sstep(2.3, 0.9, h) * 0.8 + (m2 - 0.5) * 0.9).clamp(0.0, 1.0);
+        let damp = (sstep(0.3, -1.1, pr) * 0.5 + sstep(3.0, 5.4, water) * 0.45 + sstep(2.3, 0.9, dry) * 0.8 + (m2 - 0.5) * 0.9).clamp(0.0, 1.0);
         let mut c = [1.0f32; 3];
         let mut turf_k = 1.0;
         let turf;
@@ -1340,6 +1351,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let l = lum(c);
             c = mix3(c, [l * 0.95, l * 0.94, l * 0.88], bare * 0.75);
         }
+        let land = region(u, t);
+        c = mul3(c, mix3([1.0; 3], land, sstep(0.0, 0.6, dry)));
         if !desert && !winter {
             // Parcels of mown grass, corn and clover, longer and
             // darker along their edges.
@@ -1353,7 +1366,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     Under::Clover => [0.6, 0.88, 0.62],
                 };
                 let own = if p.under == Under::Rough { c } else { let v = 0.9 + m3 * 0.2; [t[0] * v, t[1] * v, t[2] * v] };
-                c = mix3(c, own, k * 0.42);
+                c = mix3(c, own, k * mix(0.42, 0.75, look.lands_k));
                 c = mul3(c, mix3([0.82, 0.87, 0.8], [1.0; 3], sstep(0.0, 3.0, p.edge)));
                 if p.under != Under::Rough {
                     turf_k = 1.0 - k;
@@ -1363,7 +1376,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let yard = w.civ.iter().map(|k| (k.x - x).hypot(k.z - z) - k.w.max(k.d) * 0.5).fold(99.0, f32::min);
             c = mul3(c, mix3([1.0; 3], [1.05, 1.03, 0.96], sstep(9.0, 4.0, yard + (m3 - 0.5) * 1.9)));
         }
-        if tropical || w.sea {
+        if (tropical || w.sea) && dry == h {
             // Bleached sand above the tide line.
             c = mul3(c, mix3([1.0; 3], [1.05, 1.03, 1.0], sstep(1.6, 0.9, h)));
         }
@@ -1424,7 +1437,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let rust = sstep(0.52, 0.74, m2) * (1.0 - soot * 0.6);
             // Grey, whatever the colour of the earth under it.
             let g = |i: usize| l * [1.07, 0.98, 0.82][i] * mix(1.0, lum(col(1)) / col(1)[i].max(0.01), 0.6);
-            (mix3(c, mix3([g(0), g(1), g(2)], [l * 1.25, l * 0.95, l * 0.74], rust * 0.7), slag), turf * (1.0 - slag))
+            (mix3(c, mul3(mix3([g(0), g(1), g(2)], [l * 1.25, l * 0.95, l * 0.74], rust * 0.7), mix3(land, [1.0; 3], soot * 0.7)), slag), turf * (1.0 - slag))
         } else {
             (c, turf)
         };
@@ -1447,13 +1460,13 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     texels.extend(tints.iter().flat_map(|t| t.map(half_float)));
     // Under water: a softer, bent version of the sea bed with sandbars and
     // beds of weed, which the water takes its colour from.
-    let h9 = hg.blurred(4);
+    let h9 = over.blurred(4);
     let bed = rows(size, &|iz| {
         (0..size)
             .map(|ix| {
                 let (x, z) = ((ix as f32 + 0.5) * ts - ld, (iz as f32 + 0.5) * ts - ld);
                 let (x, z) = inn(x, z);
-                if hg.at(x, z) > -0.3 {
+                if over.at(x, z) > -0.3 {
                     return [0.0; 4];
                 }
                 let bend = |s: usize| (no.fbm(x / 46.0, z / 46.0, s) - 0.5) * 44.0 + (no.at(x / 9.0, z / 9.0, s + 4) - 0.5) * 5.0;

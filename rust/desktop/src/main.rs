@@ -18,6 +18,7 @@ mod books;
 mod boulders;
 mod assets3d;
 mod campaign;
+mod canal;
 mod career;
 mod cat;
 mod city;
@@ -1609,8 +1610,11 @@ impl App {
                             let (sx, sz) = g.starts.first().copied().unwrap_or((0, 0));
                             let (cx, cz) = (sx - sx / 4, sz - sz / 4);
                             let mut placed = Vec::new();
+                            // FL_GAP=<metres>,<a row>: how far apart they stand.
+                            let gap = std::env::var("FL_GAP").unwrap_or_default();
+                            let (gap, row) = gap.split_once(',').and_then(|(a, b)| Some((a.parse::<i32>().ok()? * 1000, b.parse::<i32>().ok()?.max(1)))).unwrap_or((6000, 5));
                             for (k, id) in list.split(',').filter(|s| !s.is_empty()).enumerate() {
-                                let (mut x, mut z) = (cx + (k as i32 % 5 - 2) * 6000, cz + (k as i32 / 5) * 7000);
+                                let (mut x, mut z) = (cx + (k as i32 % row - row / 2) * gap, cz + (k as i32 / row) * gap * 7 / 6);
                                 let naval = cat::cat().unit(id).is_some_and(|d| d["naval"].as_bool() == Some(true));
                                 if let Some(t) = g.terrain.as_ref() {
                                     let (a, b) = t.world_cell(x, z);
@@ -1735,6 +1739,13 @@ impl App {
                             m.cam.x = x;
                             m.cam.z = z;
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(34.0);
+                        }
+                        if v.contains("ghost") {
+                            let def = format!("{}_barracks", m.game().players[me].faction.key());
+                            let size = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
+                            m.world.place_pin = Some(world::PlacePin { at: world::snap(size, m.cam.x, m.cam.z), released: Some(egui::Pos2::new(f32::NAN, f32::NAN)) });
+                            let builders = m.game().entities.values().filter(|e| e.owner == me && cat::role_of(e) == "builder").map(|e| e.id).collect();
+                            m.mode = Some(Mode::Place { def, builders });
                         }
                         // The dozer sent in is selected.
                         if v.contains("clear") {

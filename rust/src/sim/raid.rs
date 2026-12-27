@@ -142,20 +142,25 @@ fn flight(r: &Raid) -> u64 {
 }
 
 /// A gun or missile that shoots at aircraft first of all.
-fn air_defense(d: &serde_json::Value) -> bool {
-    d["w"].is_object() && json_truthy(&d["w"]["aa"]) && (d["w"]["ag"] == false || d["tags"].as_array().is_some_and(|t| t.iter().any(|t| t == "aa")))
+fn air_defense(d: &'static serde_json::Value) -> bool {
+    abilities::fact(d, "air defense", |d| {
+        d["w"].is_object() && json_truthy(&d["w"]["aa"]) && (d["w"]["ag"] == false || d["tags"].as_array().is_some_and(|t| t.iter().any(|t| t == "aa")))
+    })
 }
 
 impl Game {
     /// Known air defense of `team`'s enemies: where it stands, its reach and id.
     pub(super) fn known_flak(&self, team: u8) -> Vec<((i32, i32), f64, EntityId)> {
-        self.entities
-            .values()
-            .filter(|t| self.players[t.owner].team != team && t.hp > 0 && t.inside.is_none() && t.construction.is_none())
-            .filter(|t| abilities::unit_def(t).is_some_and(air_defense))
-            .filter(|t| if t.kind == EntityKind::Building { !self.fog || self.explored(team, t.x, t.z) } else { self.sees(team, t) })
-            .map(|t| ((t.x, t.z), f64::from(t.spec.range_milli) / 1000.0, t.id))
-            .collect()
+        self.entities.values().filter(|t| self.is_flak(team, t)).map(|t| ((t.x, t.z), f64::from(t.spec.range_milli) / 1000.0, t.id)).collect()
+    }
+
+    pub(super) fn is_flak(&self, team: u8, t: &Entity) -> bool {
+        self.players[t.owner].team != team
+            && t.hp > 0
+            && t.inside.is_none()
+            && t.construction.is_none()
+            && abilities::unit_def(t).is_some_and(air_defense)
+            && if t.kind == EntityKind::Building { !self.fog || self.explored(team, t.x, t.z) } else { self.sees(team, t) }
     }
 
     /// Where along the edge to come from: a short way with little known air

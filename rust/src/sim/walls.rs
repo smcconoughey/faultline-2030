@@ -26,6 +26,7 @@ pub(crate) fn solids(kind: ObjectiveKind) -> &'static [[i32; 4]] {
         ObjectiveKind::Hospital => &[[0, -1800, 4500, 2700], [-1500, 2400, 2500, 1500]],
         ObjectiveKind::Armsworks => &[[0, -2100, 5500, 3900], [500, 3000, 4400, 1300]],
         ObjectiveKind::Bunker => &[[0, -700, 4500, 3000], [0, -200, 3000, 4900]],
+        ObjectiveKind::Lockhouse => &[[0, 0, 3600, 5200]],
         ObjectiveKind::Bank => &[[0, -1300, 4400, 3600], [-2200, 4000, 1800, 1000], [3300, 3700, 1200, 800]],
     }
 }
@@ -38,12 +39,19 @@ fn as_ever(map: &str) -> bool {
 
 impl Game {
     /// Which way a site looks, a footprint's `facing`: a port to the nearest
-    /// water, the others all the same way.
+    /// water (cornerwise too on a map laid out along a canal), the others all
+    /// the same way.
     pub fn site_facing(&self, o: &Objective) -> u8 {
+        // A lock house looks over the locks beside it.
+        if o.kind == ObjectiveKind::Lockhouse {
+            return if o.x > o.z { 21 } else { 9 };
+        }
         let Some(t) = self.terrain.as_ref().filter(|_| o.kind == ObjectiveKind::Port) else { return 0 };
+        let slant = !t.pools.is_empty();
+        let dirs = if slant { [(707, 707, 3), (707, -707, 9), (-707, -707, 15), (-707, 707, 21)] } else { [(0, 1000, 0), (1000, 0, 6), (0, -1000, 12), (-1000, 0, 18)] };
         (5..30)
-            .flat_map(|r| [(0, 1), (1, 0), (0, -1), (-1, 0)].into_iter().zip([0, 6, 12, 18]).map(move |(d, f)| (r * 2000, d, f)))
-            .find(|&(r, (dx, dz), _)| t.height_at(o.x + dx * r, o.z + dz * r) < 0.0)
+            .flat_map(|r| dirs.map(|(dx, dz, f)| (r * 2 * dx, r * 2 * dz, f)))
+            .find(|&(dx, dz, _)| t.height_at(o.x + dx, o.z + dz) < 0.0)
             .map_or(0, |f| f.2)
     }
 

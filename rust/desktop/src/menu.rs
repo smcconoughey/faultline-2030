@@ -704,6 +704,7 @@ fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultl
             ObjectiveKind::Armsworks => &l.armsworks,
             ObjectiveKind::Bunker => &l.bunkers,
             ObjectiveKind::Bank => &l.banks,
+            ObjectiveKind::Lockhouse => &l.lockhouses,
         };
         (k, pts)
     })
@@ -799,13 +800,15 @@ fn map_facts(p: &egui::Painter, map: &str, at: Pos2, width: f32) -> f32 {
     let mut below = at.y + g.size().y + 10.0;
     p.galley(at, g, theme::DIM);
     // What there is to capture and what it is worth, with its mark.
-    for (k, pts) in cat::cat().map_layout(map).iter().flat_map(|l| sites_of(l)).filter(|(_, pts)| !pts.is_empty()) {
+    let layout = cat::cat().map_layout(map);
+    for (k, pts) in layout.iter().flat_map(|l| sites_of(l)).filter(|(_, pts)| !pts.is_empty()) {
         let cy = below + 8.0;
         sites::mark(p, k, pos2(at.x + 8.0, cy), sites::mark_size(k), hex(0xe4ecf4));
         let what = if pts.len() == 1 { format!("1 {}", sites::name(k).to_lowercase()) } else { format!("{} {}", pts.len(), sites::names(k)) };
         let a = txt(&what, font(W::Semi, 12.0), theme::TX).paint(p, pos2(at.x + 22.0, cy), Align2::LEFT_CENTER);
         let each = if pts.len() == 1 { "" } else { " each" };
-        let worth = if sites::does(k).is_empty() { format!("{}{each}", sites::worth(k)) } else { sites::does(k).to_owned() };
+        let own = layout.as_ref().and_then(|l| l.pays.get(k.id()));
+        let worth = if let Some(&v) = own { format!("{}{each}", sites::terms(k, i64::from(v) * 30)) } else if sites::does(k).is_empty() { format!("{}{each}", sites::worth(k)) } else { sites::does(k).to_owned() };
         theme::fit_line(txt(&worth, font(W::Regular, 12.0), theme::DIM), (at.x + width) - a.right() - 10.0, &ctx).paint(p, pos2(at.x + width, cy), Align2::RIGHT_CENTER);
         below += 20.0;
     }

@@ -58,6 +58,7 @@ mod wingmen;
 pub mod covert;
 mod airships;
 pub mod bridges;
+mod canal;
 pub mod fireat;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
@@ -617,6 +618,9 @@ pub struct Construction {
     pub ticks_done: u32,
     pub ticks_required: u32,
     pub cost_paid: i32,
+    /// Trees or rock still stand on the site: they go first.
+    #[serde(default)]
+    pub rough: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -650,6 +654,7 @@ pub enum ObjectiveKind {
     Armsworks,
     Bunker,
     Bank,
+    Lockhouse,
 }
 
 impl ObjectiveKind {
@@ -670,6 +675,7 @@ impl ObjectiveKind {
             Self::Armsworks => "armsworks",
             Self::Bunker => "bunker",
             Self::Bank => "bank",
+            Self::Lockhouse => "lockhouse",
         }
     }
     /// Kept clear of buildings round the middle, in milli-units.
@@ -678,7 +684,7 @@ impl ObjectiveKind {
             Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad => 7000,
             Self::Airhead => 11_000,
             Self::Armsworks => 9000,
-            Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank => 6000,
+            Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank | Self::Lockhouse => 6000,
             _ => 4000,
         }
     }
@@ -697,6 +703,7 @@ impl ObjectiveKind {
             Self::Battery | Self::Bunker => (4500, 8, 0),
             Self::Radar | Self::Hospital => (4500, 6, 0),
             Self::Bank => (4500, 10, 150),
+            Self::Lockhouse => (5200, 8, 75),
         }
     }
     /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
@@ -1356,8 +1363,6 @@ pub enum PlaceBlock {
     Edge,
     /// Water, cliffs or other ground nothing can be built on.
     Ground,
-    /// Trees, fallen trees or rock a dozer can clear first.
-    Clearable,
     /// The team has never seen that ground.
     Unexplored,
     /// Another headquarters of the player's is too near.
@@ -2036,9 +2041,11 @@ impl Game {
             (ObjectiveKind::Armsworks, map.armsworks.iter()),
             (ObjectiveKind::Bunker, map.bunkers.iter()),
             (ObjectiveKind::Bank, map.banks.iter()),
+            (ObjectiveKind::Lockhouse, map.lockhouses.iter()),
         ] {
             for point in points {
                 let (radius, secs, income) = kind.terms();
+                let income = map.pays.get(kind.id()).copied().unwrap_or(income);
                 let id = game.objectives.len() as u32;
                 game.objectives.push(Objective {
                     id,
@@ -2882,7 +2889,8 @@ impl Game {
         if rot >= footprint::FACINGS {
             return Err(GameError::InvalidCommand);
         }
-        let Some(facing) = self.placement_facing(def, x, z, rot) else {
+        let flat = self.placement_facing(def, x, z, rot);
+        let Some(facing) = flat.or_else(|| Some(self.placement_rough(def, x, z, rot)?.0)) else {
             return Err(GameError::InvalidCommand);
         };
         // Like canPlace(def, x, z, team) in sim.js: only on explored ground.
@@ -2934,6 +2942,7 @@ impl Game {
                     ticks_done: 0,
                     ticks_required,
                     cost_paid: cost,
+                    rough: flat.is_none(),
                 }),
                 production: Vec::new(),
                 path: Vec::new(),
@@ -3007,7 +3016,9 @@ impl Game {
                 facing,
             },
         );
-        self.grade_pad(target);
+        if flat.is_some() {
+            self.grade_pad(target);
+        }
         Ok((target, eligible))
     }
 
@@ -3269,6 +3280,8 @@ impl Game {
         let spoken = self.spoken_for(snapshot);
         let spared = self.last_builders();
         let mut found = Vec::new();
+        // What each team could shoot at, looked up once for all its units.
+        let mut marks: BTreeMap<u8, Vec<&Entity>> = BTreeMap::new();
         for e in snapshot.values() {
             if e.kind != EntityKind::Unit
                 || e.spec.damage <= 0
@@ -3351,25 +3364,33 @@ impl Game {
             let bot = self.bots.contains_key(&e.owner);
             let cabin = e.inside.filter(|_| e.tac.door > 0).and_then(|c| snapshot.get(&c));
             let mut best: Option<(f64, EntityId)> = None;
-            for t in snapshot.values() {
-                if t.hp <= 0
-                    || (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t))
-                    || (bot && spared.contains(&t.id))
-                    || t.inside.is_some()
-                    || self.climbing(team, t.id)
-                    || self.players[t.owner].team == team
-                    || !self.sees(team, t)
-                    // Wire and sandbags are cleared by engineers, not shot at.
-                    || (t.kind == EntityKind::Building
-                        && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
+            let marks = marks.entry(team).or_insert_with(|| {
+                let open = |t: &&Entity| {
+                    t.hp > 0
+                        && t.inside.is_none()
+                        && self.players[t.owner].team != team
+                        && !self.climbing(team, t.id)
+                        && self.sees(team, t)
+                        // Wire and sandbags are cleared by engineers, not shot at.
+                        && !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
+                };
+                snapshot.values().filter(open).collect()
+            });
+            for &t in marks.iter() {
+                let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
+                // Farther than any link or mountain could make it reach.
+                if from_centre > reach * tactics::MOST_LINK
+                    && distance_sq(e.x, e.z, t.x, t.z) as f64 > (range * tactics::MOST_LINK * elevation::MOST_REACH).powi(2)
                 {
+                    continue;
+                }
+                if (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t)) || (bot && spared.contains(&t.id)) {
                     continue;
                 }
                 let hittable = e.spec.can_hit(t);
                 if !hittable || !naval::may_hit(e, t) || cabin.is_some_and(|c| !garrison::door_bears(e, c, t)) {
                     continue;
                 }
-                let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
                 let terrain = self.terrain.as_ref();
                 let link = spot.link_range(e, t) as f64 / 1000.0;
                 // From a mountain a unit reaches further than it looks for targets.
@@ -3633,25 +3654,38 @@ impl Game {
     /// ends up with, or `None` where it cannot stand. Naval yards turn so
     /// their pier runs out over the water: `rot`'s side when it can.
     pub fn placement_facing(&self, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<u8> {
+        self.facing_on(def, x, z, rot, false)
+    }
+
+    /// The same for ground with trees or rock on it that the builder clears
+    /// before it builds, and the ticks one dozer takes over that.
+    pub fn placement_rough(&self, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<(u8, u32)> {
+        if naval::is_yard(def) {
+            return None;
+        }
+        let facing = self.facing_on(def, x, z, rot, true)?;
+        let ticks = self.rough_ticks(&footprint::Footprint::at(def, x, z, facing))?;
+        Some((facing, ticks))
+    }
+
+    fn facing_on(&self, def: &serde_json::Value, x: i32, z: i32, rot: u8, rough: bool) -> Option<u8> {
         let rot = rot % footprint::FACINGS;
         let facing = if naval::is_yard(def) {
             naval::yard_facing(self.terrain.as_ref()?, def, x, z, rot)?
         } else {
             rot
         };
-        (!self.blocks_resources(&footprint::Footprint::at(def, x, z, facing)) && self.fits_ground_facing(def, x, z, facing))
+        (!self.blocks_resources(&footprint::Footprint::at(def, x, z, facing)) && self.fits_ground_facing(def, x, z, facing, rough))
             .then_some(facing)
     }
 
     /// [`Self::can_place_building`] without the resource check (start bases).
     fn fits_ground(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
-        self.fits_ground_facing(def, x, z, 0)
+        self.fits_ground_facing(def, x, z, 0, false)
     }
 
-    fn fits_ground_facing(&self, def: &serde_json::Value, x: i32, z: i32, facing: u8) -> bool {
+    fn fits_ground_facing(&self, def: &serde_json::Value, x: i32, z: i32, facing: u8, rough: bool) -> bool {
         let foot = footprint::Footprint::at(def, x, z, facing);
-        let half = foot.half;
-        let reach = foot.extent().min(i64::from(i32::MAX)) as i32;
         let (ex, ez) = foot.spans();
         if x.unsigned_abs().saturating_add(ex as u32) > self.half_extent_milli as u32
             || z.unsigned_abs().saturating_add(ez as u32) > self.half_extent_milli as u32
@@ -3659,34 +3693,13 @@ impl Game {
             return false;
         }
         if let Some(terrain) = &self.terrain {
-            if naval::is_yard(def) {
-                if !naval::yard_ground_ok(terrain, &foot) {
-                    return false;
-                }
-            } else if foot.square() {
-                let (cx, cz) = terrain.world_cell(x, z);
-                let radius = ((half + 1999) / 2000).max(1);
-                for dz in -radius..=radius {
-                    for dx in -radius..=radius {
-                        if !terrain.buildable_cell(cx + dx, cz + dz) {
-                            return false;
-                        }
-                    }
-                }
+            let ok = if naval::is_yard(def) {
+                naval::yard_ground_ok(terrain, &foot)
             } else {
-                // Turned: every cell the footprint (and a metre round it) touches.
-                let r = ((reach + 1000) / 2000 + 1).max(1);
-                let (cx, cz) = terrain.world_cell(x, z);
-                for dz in -r..=r {
-                    for dx in -r..=r {
-                        let (wx, wz) = terrain.cell_center(cx + dx, cz + dz);
-                        if foot.contains(wx, wz, 1000)
-                            && !terrain.buildable_cell(cx + dx, cz + dz)
-                        {
-                            return false;
-                        }
-                    }
-                }
+                clearing::site_cells(terrain, &foot, |cx, cz| terrain.buildable_cell(cx, cz) || rough && terrain.clearable(cx, cz).is_some())
+            };
+            if !ok {
+                return false;
             }
         }
         self.overlapping_building(&foot).is_none()
@@ -3713,7 +3726,7 @@ impl Game {
         if self.hq_too_near(owner, def, x, z) {
             return Some(PlaceBlock::Headquarters);
         }
-        if self.placement_facing(def, x, z, rot).is_some() {
+        if self.placement_facing(def, x, z, rot).is_some() || self.placement_rough(def, x, z, rot).is_some() {
             return (!self.explored(self.players[owner].team, x, z)).then_some(PlaceBlock::Unexplored);
         }
         let facing = rot % footprint::FACINGS;
@@ -3732,29 +3745,6 @@ impl Game {
             || z.unsigned_abs().saturating_add(ez as u32) > self.half_extent_milli as u32
         {
             return Some(PlaceBlock::Edge);
-        }
-        // Only trees or rock in the way: a dozer can clear it first.
-        if let Some(t) = self.terrain.as_ref().filter(|_| !naval::is_yard(def)) {
-            let r = ((foot.extent().min(i64::from(i32::MAX)) as i32 + 1000) / 2000 + 1).max(1);
-            let (cx, cz) = t.world_cell(x, z);
-            let mut clearable = false;
-            let mut other = false;
-            for dz in -r..=r {
-                for dx in -r..=r {
-                    let (wx, wz) = t.cell_center(cx + dx, cz + dz);
-                    if !foot.contains(wx, wz, 1000) || t.buildable_cell(cx + dx, cz + dz) {
-                        continue;
-                    }
-                    if t.clearable(cx + dx, cz + dz).is_some() {
-                        clearable = true;
-                    } else {
-                        other = true;
-                    }
-                }
-            }
-            if clearable && !other {
-                return Some(PlaceBlock::Clearable);
-            }
         }
         Some(PlaceBlock::Ground)
     }
@@ -3776,7 +3766,9 @@ impl Game {
         self.take_bridge_falls(&mut damage);
         if self.map.is_some() {
             self.update_clearing();
+            self.cut_ways();
             self.update_bridges();
+            self.update_canal();
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
@@ -3853,6 +3845,14 @@ impl Game {
             hqs[b.owner].push((b.x, b.z));
         }
         let haul: Vec<(i64, i64)> = (0..self.players.len()).map(|p| self.haul_mults(p)).collect();
+        // Where each player's haulers can unload.
+        let mut drops: Vec<Vec<&Entity>> = vec![Vec::new(); self.players.len()];
+        for b in snapshot.values().filter(|b| b.kind == EntityKind::Building && b.construction.is_none()) {
+            let role = abilities::unit_def(b).and_then(|d| d["role"].as_str());
+            if role.is_some_and(|r| r == "hq" || r == "depot") {
+                drops[b.owner].push(b);
+            }
+        }
         // Where everybody stands, in a short list for the guns to go through.
         let spots: Vec<(EntityId, i32, i32)> = snapshot.values().filter(|e| e.inside.is_none()).map(|e| (e.id, e.x, e.z)).collect();
         for entity in self.entities.values_mut() {
@@ -4152,20 +4152,9 @@ impl Game {
                         }
                         HaulPhase::ToDropoff => {
                             let catalog = crate::data::GameCatalog::embedded();
-                            let base = snapshot
-                                .values()
-                                .filter(|e| {
-                                    e.owner == entity.owner
-                                        && e.kind == EntityKind::Building
-                                        && e.construction.is_none()
-                                })
-                                .filter(|e| {
-                                    e.catalog_id
-                                        .as_deref()
-                                        .and_then(|id| catalog.building(id))
-                                        .and_then(|b| b["role"].as_str())
-                                        .is_some_and(|r| r == "hq" || r == "depot")
-                                })
+                            let base = drops[entity.owner]
+                                .iter()
+                                .copied()
                                 .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z));
                             if let Some(base) = base {
                                 let radius = base
@@ -4797,7 +4786,11 @@ impl Game {
         self.keep_off_buildings();
         self.evict_footprints(&blocked);
         let mut finished = Vec::new();
-        for (_builder, target) in builders_working {
+        for (builder, target) in builders_working {
+            if self.entities.get(&target).is_some_and(|s| s.construction.as_ref().is_some_and(|c| c.rough)) {
+                self.clear_site(builder, target);
+                continue;
+            }
             let slow = self
                 .players
                 .get(self.entities.get(&target).map_or(0, |e| e.owner))
@@ -5750,6 +5743,7 @@ impl Game {
                 mix(&mut h, u64::from(c.ticks_done));
                 mix(&mut h, u64::from(c.ticks_required));
                 mix(&mut h, c.cost_paid as u64);
+                mix(&mut h, u64::from(c.rough));
             } else {
                 mix(&mut h, 0);
             }
@@ -5911,6 +5905,21 @@ pub(crate) fn catalog_unit_capacity(id: Option<&str>) -> i32 {
 }
 
 fn damage_multiplier_milli(kind: DamageKind, target: UnitClass) -> i32 {
+    static TABLE: std::sync::OnceLock<[[i32; 5]; 14]> = std::sync::OnceLock::new();
+    use {DamageKind as K, UnitClass as C};
+    let table = TABLE.get_or_init(|| {
+        let mut t = [[0; 5]; 14];
+        for k in [K::None, K::Bullet, K::Autocannon, K::Cannon, K::Missile, K::Sam, K::Arty, K::Rocket, K::Bomb, K::Kamikaze, K::Laser, K::Thermo, K::Emp, K::Charge] {
+            for c in [C::Infantry, C::LightVehicle, C::HeavyVehicle, C::Aircraft, C::Building] {
+                t[k as usize][c as usize] = catalog_multiplier(k, c);
+            }
+        }
+        t
+    });
+    table[kind as usize][target as usize]
+}
+
+fn catalog_multiplier(kind: DamageKind, target: UnitClass) -> i32 {
     let Some(weapon) = kind.catalog_key() else {
         return 0;
     };
@@ -6127,14 +6136,12 @@ fn ground_line_clear(
     z1: i32,
     foot: Foot,
 ) -> bool {
-    if !terrain.line_clear(x0, z0, x1, z1, foot) {
-        return false;
-    }
     let dx = i64::from(x1) - i64::from(x0);
     let dz = i64::from(z1) - i64::from(z0);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
     let samples = (length / 900).max(1);
-    for i in 1..=samples {
+    // Every eighth first: what is in the way is soon found.
+    for i in [1, 5, 3, 7, 2, 6, 4, 8].into_iter().flat_map(|from| (from..=samples).step_by(8)) {
         let x = (i64::from(x0) + dx * i / samples) as i32;
         let z = (i64::from(z0) + dz * i / samples) as i32;
         let (cx, cz) = terrain.world_cell(x, z);
@@ -6142,7 +6149,7 @@ fn ground_line_clear(
             return false;
         }
     }
-    true
+    terrain.line_clear(x0, z0, x1, z1, foot)
 }
 
 fn walkable_with_buildings(

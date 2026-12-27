@@ -319,7 +319,7 @@ pub fn show(m: &mut Match, k: usize) {
                     if w == "raze" {
                         e.hp = 0;
                     } else {
-                        e.construction = Some(faultline_core::sim::Construction { ticks_done: pct * 30, ticks_required: 3000, cost_paid: 0 });
+                        e.construction = Some(faultline_core::sim::Construction { ticks_done: pct * 30, ticks_required: 3000, cost_paid: 0, rough: false });
                         let r = cat::def_of(e).map_or(4.0, |d| cat::halves(d).1) as i32 * 1000 + 2200;
                         if let Some(b) = crew.and_then(|b| g.entities.get_mut(&b)) {
                             (b.x, b.z, b.order) = (x + 1500, z + r, faultline_core::Order::Build { target: id });
@@ -389,8 +389,8 @@ pub fn show(m: &mut Match, k: usize) {
                     let y = crate::world::ground(m.game(), m.cam.x, m.cam.z);
                     let up = match on.as_str() {
                         "water" => y,
-                        "label" => faultline_core::terrain::DECK_HEIGHT as f32 + 3.2,
-                        _ => faultline_core::terrain::DECK_HEIGHT as f32,
+                        "label" => crate::world::deck_top(m.cam.x, m.cam.z) + 3.2,
+                        _ => crate::world::deck_top(m.cam.x, m.cam.z),
                     };
                     m.cam.y = y;
                     let cam = crate::view3d::Camera::orbit(rect, glam::Vec3::new(m.cam.x, y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);

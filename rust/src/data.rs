@@ -32,7 +32,9 @@ pub struct GameCatalog {
     raw: Value,
 }
 
-type ById = HashMap<&'static str, &'static Value, BuildHasherDefault<Fnv>>;
+/// Nothing may depend on the order such a map runs in.
+pub(crate) type Quick<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
+type ById = Quick<&'static str, &'static Value>;
 
 struct Index {
     units: ById,
@@ -40,7 +42,7 @@ struct Index {
 }
 
 /// FNV-1a: quick for short ids.
-struct Fnv(u64);
+pub(crate) struct Fnv(u64);
 
 impl Default for Fnv {
     fn default() -> Self {
@@ -57,6 +59,10 @@ impl Hasher for Fnv {
         for b in bytes {
             self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
         }
+    }
+
+    fn write_i64(&mut self, n: i64) {
+        self.0 = (self.0.rotate_left(23) ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     }
 }
 
@@ -109,6 +115,12 @@ pub struct MapLayout {
     pub bunkers: Vec<MapPoint>,
     #[serde(default)]
     pub banks: Vec<MapPoint>,
+    #[serde(default)]
+    pub lockhouses: Vec<MapPoint>,
+    /// Credits every two seconds from a kind of site, where this map pays
+    /// something else than the others.
+    #[serde(default)]
+    pub pays: std::collections::BTreeMap<String, i32>,
 }
 
 impl MapLayout {
@@ -144,6 +156,8 @@ impl MapLayout {
             armsworks: Vec::new(),
             bunkers: Vec::new(),
             banks: Vec::new(),
+            lockhouses: Vec::new(),
+            pays: value["pays"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_i64()? as i32))).collect(),
         };
         layout.starts = expand_points(sector, center, "starts", symmetry, false);
         layout.supply_piles = expand_points(sector, center, "piles", symmetry, true);
@@ -162,6 +176,7 @@ impl MapLayout {
         layout.armsworks = expand_points(sector, center, "armsworks", symmetry, true);
         layout.bunkers = expand_points(sector, center, "bunkers", symmetry, true);
         layout.banks = expand_points(sector, center, "banks", symmetry, true);
+        layout.lockhouses = expand_points(sector, center, "lockhouses", symmetry, true);
         (layout.starts.len() == layout.players).then_some(layout)
     }
 }

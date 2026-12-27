@@ -389,7 +389,7 @@ fn ambience(m: &Match, reach: f32, low: f32, want: &mut [Steer; Loop::N]) {
             for k in 0..8 {
                 let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
                 let (dx, dz) = (c * ring * reach, s * ring * reach);
-                if (cx + dx).abs() < w.half && (cz + dz).abs() < w.half && w.height(cx + dx, cz + dz) < 0.0 {
+                if (cx + dx).abs() < w.half && (cz + dz).abs() < w.half && w.above(cx + dx, cz + dz) < 0.0 {
                     let v = 0.55 - ring;
                     wet += v;
                     side += v * audio::bearing(dx, dz, m.cam.dist, m.cam.yaw).1;

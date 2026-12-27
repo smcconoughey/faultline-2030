@@ -207,13 +207,16 @@ pub(crate) fn of(e: &Entity) -> Option<Footprint> {
     if e.kind != EntityKind::Building {
         return None;
     }
-    let def = crate::data::GameCatalog::embedded().building(e.catalog_id.as_deref()?)?;
-    let foot = Footprint::at(def, e.x, e.z, e.facing);
-    // Inflatable decoys are driven around, not into.
-    if foot.half <= 0 || json_truthy(&def["soft"]) || json_truthy(&def["bait"]) {
-        return None;
-    }
-    Some(foot)
+    // Asked for every building many times a tick: sizes are read once.
+    static SIZES: std::sync::OnceLock<crate::data::Quick<&'static str, (i32, i32)>> = std::sync::OnceLock::new();
+    let sizes = SIZES.get_or_init(|| {
+        let all = crate::data::GameCatalog::embedded().raw()["buildings"].as_object();
+        // Inflatable decoys are driven around, not into.
+        let firm = all.into_iter().flatten().filter(|(_, d)| !json_truthy(&d["soft"]) && !json_truthy(&d["bait"]));
+        firm.map(|(id, d)| (id.as_str(), halves(d))).filter(|(_, h)| h.0 > 0).collect()
+    });
+    let &(half, deep) = sizes.get(e.catalog_id.as_deref()?)?;
+    Some(Footprint { x: e.x, z: e.z, half, deep, facing: e.facing % FACINGS })
 }
 
 /// Ground units feel buildings; aircraft and ships do not.
@@ -230,7 +233,7 @@ fn grounded(e: &Entity) -> bool {
 /// Side of the squares footprints are looked up by.
 const B: i64 = 8000;
 
-type Near = std::rc::Rc<std::collections::HashMap<(i64, i64), Vec<usize>>>;
+type Near = std::rc::Rc<crate::data::Quick<(i64, i64), Vec<usize>>>;
 
 thread_local! {
     static LAST_NEAR: std::cell::RefCell<Option<(Vec<Footprint>, Near)>> = const { std::cell::RefCell::new(None) };
@@ -246,7 +249,7 @@ fn near_grid(feet: &[Footprint]) -> Near {
                 return grid.clone();
             }
         }
-        let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+        let mut grid: crate::data::Quick<(i64, i64), Vec<usize>> = Default::default();
         for (i, f) in feet.iter().enumerate() {
             let e = f.extent() + 3000;
             let (x0, x1) = ((i64::from(f.x) - e).div_euclid(B), (i64::from(f.x) + e).div_euclid(B));
@@ -269,7 +272,7 @@ impl Game {
     /// nearest side that has open ground, and a move order that ends inside
     /// one ends at its edge instead, so nobody parks under a roof.
     pub(super) fn keep_off_buildings(&mut self) {
-        let Some(t) = self.terrain.clone() else {
+        let Some(t) = self.terrain.as_ref() else {
             return;
         };
         let mut feet: Vec<Footprint> = self.entities.values().filter_map(of).collect();

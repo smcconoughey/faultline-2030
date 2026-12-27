@@ -222,7 +222,7 @@ fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per:
         // Each ribbon gathers, runs and thins out again.
         let life = (v.time * (0.11 + 0.08 * r4) + r3 * 9.0).rem_euclid(1.0);
         // Hardly a trace of it lasts over water.
-        let over = if v.w.height(x, z) < 0.05 { 0.1 } else { 1.0 };
+        let over = if v.w.above(x, z) < 0.05 { 0.1 } else { 1.0 };
         let a = (over * fade * g * strength * 0.27 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
         out.push(sprite(p, 2.2 + r4 * 2.4, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
     });
@@ -464,7 +464,7 @@ fn devils(v: &View, out: &mut Vec<Sprite>, base: [f32; 3], sun: Vec3, low: bool)
             continue;
         }
         let gy = v.ground(c.x, c.y);
-        let wet = v.w.sea && gy < 0.3;
+        let wet = v.w.sea && gy < v.w.still(c.x, c.y) + 0.3;
         let life = sstep(0.0, 6.0, age) * sstep(span, span - 8.0, age);
         if wet || v.steep(c.x, c.y) || life < 0.02 {
             continue;

@@ -197,6 +197,7 @@ impl Game {
             };
             let near: Vec<(i32, i64, &Entity)> = snapshot
                 .values()
+                .filter(|t| distance_sq(e.x, e.z, t.x, t.z) as f64 <= (f64::from(e.spec.range_milli) * tactics::MOST_LINK * elevation::MOST_REACH).powi(2))
                 .filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team && e.spec.can_hit(t))
                 .filter(|t| !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"]))))
                 .filter_map(|t| {

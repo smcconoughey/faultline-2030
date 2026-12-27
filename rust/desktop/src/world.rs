@@ -96,6 +96,8 @@ pub struct WorldCache {
     nav: std::collections::HashMap<usize, crate::navlights::Nav>,
     /// Where base buildings are lit from after dark, by model.
     fittings: std::collections::HashMap<usize, Arc<crate::night::Fittings>>,
+    /// Gates and engines of a canal's locks, for the map of that name.
+    locks: Option<(String, crate::canal::Locks)>,
     /// Boats and buoys lying in a night map's bay.
     moorings: Vec<crate::moorings::Mooring>,
     rotors: Vec<(glam::Vec3, f32, f32)>,
@@ -166,7 +168,7 @@ pub fn mini_colors(map_id: &str) -> Option<&'static [u8]> {
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
         "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake",
-        "frozenisles", "falkenjoch", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley"
+        "frozenisles", "falkenjoch", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley", "panama"
     )
 }
 
@@ -234,13 +236,25 @@ fn gap(g: &Game, x: f32, z: f32) -> bool {
     })
 }
 
+/// Height of the ground, or of the water over it.
+pub fn surface(g: &Game, x: i32, z: i32) -> f64 {
+    g.terrain_height_at(x, z).unwrap_or(0.0).max(g.terrain.as_ref().map_or(0.0, |t| t.water_level(x, z)))
+}
+
+/// Height of the bridge at a point, or of the nearest.
+pub fn deck_top(x: f32, z: f32) -> f32 {
+    MAP.with(|m| m.borrow().as_ref().map_or(faultline_core::terrain::DECK_HEIGHT as f32, |w| w.deck_top(x, z)))
+}
+
+/// The waterline a ship floats at.
+fn tide(x: f32, z: f32) -> f32 {
+    MAP.with(|m| m.borrow().as_ref().map_or(0.0, |w| w.level(x, z)))
+}
+
 /// Height under a point; over water this is the surface, not the seabed,
 /// and on a bridge the deck (unless it has fallen).
 pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
-    let h = g
-        .terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
-        .unwrap_or(0.0)
-        .max(0.0) as f32;
+    let h = surface(g, (x * 1000.0) as i32, (z * 1000.0) as i32) as f32;
     match deck(x, z) {
         // An island the bridge crosses can stand higher than the deck.
         Some(d) if !gap(g, x, z) => h.max(d).max(MAP.with(|m| m.borrow().as_ref().map_or(d, |w| w.height(x, z)))),
@@ -252,7 +266,7 @@ pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
 /// is the water or shore beneath.
 fn floor(g: &Game, p: Vec3) -> f32 {
     let top = ground(g, p.x, p.z);
-    let under = MAP.with(|m| m.borrow().as_ref().map_or(top, |w| w.height(p.x, p.z).max(0.0)));
+    let under = MAP.with(|m| m.borrow().as_ref().map_or(top, |w| w.height(p.x, p.z).max(w.level(p.x, p.z))));
     if p.y < top - 0.6 && under < top - 0.6 {
         under
     } else {
@@ -425,6 +439,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.fow.clear();
     }
     MAP.with(|w| *w.borrow_mut() = m.world.map3d.as_ref().map(|w| w.1.clone()));
+    if let Some((_, w)) = m.world.map3d.as_ref().filter(|(_, w)| !w.pools.is_empty()) {
+        let ships: Vec<(f32, f32)> = g.entities.values().filter(|e| e.kind == EntityKind::Unit && is_ship(e)).map(|e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0)).collect();
+        w.work_locks(&ships, if m.paused { 0.0 } else { dt });
+    }
 
     /* ---------- camera ---------- */
     if demo {
@@ -604,6 +622,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
         let done = e.construction.is_none();
+        if rough(e) {
+            continue;
+        }
         let known = m.world.sites_seen.get(&e.id).is_some_and(|d| *d == done);
         if known && !again || e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
             continue;
@@ -677,7 +698,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         eprintln!("fx events {}", m.world.fx_events.len());
     }
     // Where a thing stands: a ship floats at the waterline, even under a bridge.
-    let stand = |id: EntityId, x: f32, z: f32| if g.entities.get(&id).is_some_and(is_ship) { 0.0 } else { ground(g, x, z) };
+    let stand = |id: EntityId, x: f32, z: f32| if g.entities.get(&id).is_some_and(is_ship) { tide(x, z) } else { ground(g, x, z) };
     let mut sold: Vec<EntityId> = Vec::new();
     // What went off just now, and how far it throws people.
     let blasts: Vec<(f32, f32, f32)> = m
@@ -812,11 +833,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     for &c in b.cells.iter().step_by(step) {
                         let (x, z) = t.cell_center((c as usize % t.n) as i32, (c as usize / t.n) as i32);
                         let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
-                        m.world.fx.blast(Vec3::new(x, faultline_core::terrain::DECK_HEIGHT as f32, z), 5.0);
+                        m.world.fx.blast(Vec3::new(x, deck_top(x, z), z), 5.0);
                     }
                 }
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
-                m.world.fx.blast(Vec3::new(x, faultline_core::terrain::DECK_HEIGHT as f32, z), 9.0);
+                m.world.fx.blast(Vec3::new(x, deck_top(x, z), z), 9.0);
             }
             faultline_core::GameEvent::CivRuined { id, at, .. } if in_sight(at.0, at.1) => {
                 if let Some(how) = m.world.falls(g, models, id, time) {
@@ -985,7 +1006,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // A ship is hit somewhere along her side, wherever she has got to.
                 let (to, ship) = match m.world.fx.strike(target, from).filter(|_| hit == crate::fx::Hit::Armour) {
                     Some((spot, at)) => (at, Some((target, spot))),
-                    None if g.entities.get(&target).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "ship") => (Vec3::new(to.x, 0.1, to.z), None),
+                    None if g.entities.get(&target).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "ship") => (Vec3::new(to.x, tide(to.x, to.z) + 0.1, to.z), None),
                     None => (to, None),
                 };
                 let splash = splash_milli as f32 / 1000.0;
@@ -1050,7 +1071,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let rot = v.map_or(0.0, |v| v.rot);
                 let alt = v.map_or(0.0, |v| v.alt);
                 let ship = d.is_some_and(|d| cat::s(d, "mk") == "ship");
-                let gy = if ship { 0.0 } else { v.map_or(ground(g, x, z), |v| v.over(ground(g, x, z))) };
+                let gy = if ship { tide(x, z) } else { v.map_or(ground(g, x, z), |v| v.over(ground(g, x, z))) };
                 let model = catalog_id.as_deref().map(|c| format!("u:{c}")).filter(|k| !building && !inf && models.get(k).is_some());
                 if let Some(v) = v.filter(|_| inf) {
                     // Which way it was hit: by a blast close by, else from
@@ -1083,7 +1104,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 if let Some(how) = down {
                     m.world.fx.razed(&how);
                 } else if ship {
-                    m.world.fx.founder(id, Vec3::new(x, 0.0, z), rot, model);
+                    m.world.fx.founder(id, Vec3::new(x, gy, z), rot, model);
                 } else if alt > 0.5 && !building {
                     let (vx, vz) = v.map_or((0.0, 0.0), |v| v.fl.vel);
                     m.world.fx.downed(Vec3::new(x, gy + alt, z), alt, Vec3::new(vx, 0.0, vz), size, rot, model);
@@ -1245,6 +1266,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let near = ((m.cam.dist - 55.0) / 40.0).clamp(0.0, 1.0);
         for (k, &at) in m.world.vents.iter().enumerate().filter(|_| near > 0.0) {
             m.world.fx.chimney(at, 6.0, 9.0, 0.9, 0.26 * near, (k as f32 * 0.37).fract());
+        }
+        if let Some((id, w)) = m.world.map3d.as_ref().filter(|(_, w)| !w.pools.is_empty()) {
+            if m.world.locks.as_ref().is_none_or(|l| l.0 != *id) {
+                m.world.locks = Some((id.clone(), crate::canal::Locks::new(w)));
+            }
+            let ships: Vec<(f32, f32)> = g.entities.values().filter(|e| e.kind == EntityKind::Unit && is_ship(e)).map(|e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0)).collect();
+            let moving = m.world.locks.as_mut().map(|l| l.1.work(w, &ships, if m.paused { 0.0 } else { dt })).unwrap_or_default();
+            for (name, base) in moving {
+                let Some(mi) = models.get(name) else { continue };
+                let inst = view3d::Inst { tint: [1.0, 1.0, 1.0, 2.0], ..view3d::civ_inst() };
+                push_model(&mut draws, &models.list[mi], base, inst, |_| None);
+            }
         }
         if m.world.city.awake() && !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
@@ -1489,7 +1522,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let want = dx.atan2(dz);
             v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
             v.moving = 1.0;
-        } else if let (faultline_core::Order::Clear { .. }, Some(at), None) = (&e.order, e.tac.clear_at, e.tac.clear_go) {
+        } else if let (faultline_core::Order::Clear { .. } | faultline_core::Order::Build { .. }, Some(at), None) = (&e.order, e.tac.clear_at, e.tac.clear_go) {
             // A dozer at work: blade to the tree or rock, dust flying.
             let (ax, az) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
             let want = (ax - x).atan2(az - z);
@@ -1597,7 +1630,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Ships ride the swell at the waterline; submarines run awash.
             let sub = def.is_some_and(|d| !d["sub"].is_null() && d["sub"].as_bool() != Some(false));
             let swell = (time * 1.1 + e.id as f32 * 0.7).sin() * 0.07;
-            (if sub { -0.35 } else { 0.0 }) + swell
+            tide(x, z) + if sub { -0.35 } else { 0.0 } + swell
         } else {
             // Dug-in soldiers stand down in their trench, once they are in it.
             let deep = crate::digs::size(e.dig.stage() as u8).1 * 0.82;
@@ -1712,7 +1745,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         // Going up: its frame round it, a crew at the edge, a light over it.
         let work = e.construction.as_ref().map(|c| c.ticks_done as f32 / c.ticks_required.max(1) as f32);
-        if let Some(k) = work {
+        if rough(e) {
+            // Its outline over the trees, until the ground is clear.
+            let mut plan = view3d::Inst::new(Mat4::IDENTITY);
+            let c = to_f(theme::sig(CLEAR_FIRST));
+            plan.tint = [c[0], c[1], c[2], 0.0];
+            push_model(&mut ghosts, model, base, plan, |_| None);
+            crate::scaffold::begun(&mut inst, y, -1.0, 0.0);
+        } else if let Some(k) = work {
             let plan = m.world.plans.entry(mi).or_insert_with(|| crate::scaffold::Plan::of(models, mi));
             crate::scaffold::begun(&mut inst, y, plan.reached(k), k);
             plan.draw(models, &base, view3d::Inst { team: inst.team, ..mats.neutral() }, k, &mut units);
@@ -1750,7 +1790,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 dug: e.dig.stage() > faultline_core::DigStage::None,
                 sniper: def.is_some_and(|d| !d["ghillie"].is_null()),
                 // The water's cells reach a little past the shore you see.
-                swim: e.tac.swimming && m.world.map3d.as_ref().is_none_or(|(_, w)| w.height(x, z) < 0.12),
+                swim: e.tac.swimming && m.world.map3d.as_ref().is_none_or(|(_, w)| w.above(x, z) < 0.12),
                 busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }) || g.edges.irregular.digs.iter().any(|d| d.men.contains(&e.id)),
                 scale,
             };
@@ -1920,7 +1960,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let nav = m.world.nav.entry(mi).or_insert_with(|| crate::navlights::Nav::of(models, mi, ship, ship && r > 2.6));
             if ship {
                 nav.ship(&mut m.world.fx, &base);
-                scene.ship(e.id, Vec3::new(x, 0.0, z), Vec3::new(rot.sin(), 0.0, rot.cos()), model.radius * scale);
+                scene.ship(e.id, Vec3::new(x, tide(x, z), z), Vec3::new(rot.sin(), 0.0, rot.cos()), model.radius * scale);
             } else {
                 nav.aircraft(&mut m.world.fx, &base, mk == "drone" && r < 1.2, e.id as u32, time);
             }
@@ -1943,25 +1983,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 m.world.trail.press(half, cx, cz, wide, k, gone / steps as f32);
             }
             let paved = map_paved.as_ref().is_some_and(|f| f(x, z));
-            if gy < 0.2 && mk == "inf" && m.world.map3d.as_ref().is_some_and(|(_, w)| w.height(x, z) < 0.12) {
-                m.world.fx.wade(Vec3::new(x, 0.0, z), dt);
+            if mk == "inf" && gy < tide(x, z) + 0.2 && m.world.map3d.as_ref().is_some_and(|(_, w)| w.above(x, z) < 0.12) {
+                m.world.fx.wade(Vec3::new(x, gy, z), dt);
                 if e.tac.swimming {
-                    m.world.fx.wake(Vec3::new(x, 0.0, z), fwd, 0.45, moving, dt);
+                    m.world.fx.wake(Vec3::new(x, gy, z), fwd, 0.45, moving, dt);
                 }
             }
-            if !paved && gy > 0.3 {
+            if !paved && gy > tide(x, z) + 0.3 {
                 m.world.fx.kick(Vec3::new(x, gy, z), fwd, if mk == "inf" { r * 0.5 } else { r }, moving.min(1.0), cover, &cover_cols, dt);
             }
         }
         if ship && (!fogged || g.sees(team, e)) {
             let len = def.map_or(2.0, |d| cat::n(d, "r")).max(1.0) as f32 * 1.6;
             let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
-            m.world.fx.wake(Vec3::new(x, 0.0, z), fwd, len, moving, dt);
+            m.world.fx.wake(Vec3::new(x, tide(x, z), z), fwd, len, moving, dt);
             m.world.fx.ship(e.id, base * Mat4::from_scale(Vec3::splat(1.0 / scale)), e.hp as f32 / e.spec.hp.max(1) as f32, dt, || crate::fx::Form::of(models, mi, scale));
             // Landing craft put their bows on the beach.
             if def.is_some_and(|d| cat::n(d, "carry") > 0.0) {
-                let bow = Vec3::new(x, 0.0, z) + fwd * (model.foot[2] * scale + 0.3);
-                if m.world.map3d.as_ref().is_some_and(|(_, w)| w.height(bow.x, bow.z) > -0.3) {
+                let bow = Vec3::new(x, tide(x, z), z) + fwd * (model.foot[2] * scale + 0.3);
+                if m.world.map3d.as_ref().is_some_and(|(_, w)| w.above(bow.x, bow.z) > -0.3) {
                     m.world.fx.beach(e.id, bow, fwd, model.foot[0] * scale, dt);
                 }
             }
@@ -2228,19 +2268,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     // Placement ghost: pinned while being turned, else under the pointer.
-    let mut ghost: Option<(Rect, bool, Vec<Pos2>)> = None;
+    let mut ghost: Option<(u32, Vec<Pos2>)> = None;
     let mut hint: Option<String> = None;
     if let Some(Mode::Place { def, .. }) = &m.mode {
         let at = place_at(m);
         if let (Some(d), Some((sx, sz))) = (cat::cat().building(def), at) {
             let (hw, hd) = cat::halves(d);
-            let facing = g.placement_facing(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32, m.world.place_rot);
             let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
+            let flat = g.placement_facing(d, mx, mz, m.world.place_rot);
+            let wild = if flat.is_none() { g.placement_rough(d, mx, mz, m.world.place_rot) } else { None };
+            let facing = flat.or(wild.map(|w| w.0));
             let seen = m.sees_all() || !g.fog || g.sees_point(team, mx, mz);
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
             let ok = facing.is_some() && seen && paid && !g.hq_too_near(m.me, d, mx, mz);
             hint = if ok {
-                None
+                wild.map(|w| format!("Clears the ground first: +{} s", w.1.div_ceil(faultline_core::TICKS_PER_SECOND)))
             } else if let Some(b) = g.placement_blocker(m.me, d, mx, mz, m.world.place_rot) {
                 Some(block_text(g, team, b))
             } else if !seen {
@@ -2252,9 +2294,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // asked-for turn.
             let yaw = facing_yaw(facing.unwrap_or(m.world.place_rot));
             let y = ground(g, sx, sz);
+            let tone = if !ok { 0xff5544 } else if wild.is_some() { CLEAR_FIRST } else { 0x66ff99 };
             if let Some(mi) = models.get(&format!("b:{def}")) {
                 let mut inst = view3d::Inst::new(Mat4::IDENTITY);
-                let c = to_f(theme::sig(if ok { 0x66ff99 } else { 0xff5544 }));
+                let c = to_f(theme::sig(tone));
                 inst.tint = [c[0], c[1], c[2], 0.0];
                 push_model(&mut ghosts, &models.list[mi], Mat4::from_translation(Vec3::new(sx, y + 0.05, sz)) * Mat4::from_rotation_y(yaw), inst, |_| None);
             }
@@ -2267,7 +2310,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     camera.project(Vec3::new(sx + lx * cs + lz * sn, y + 0.25, sz - lx * sn + lz * cs))
                 })
                 .collect();
-            ghost = Some((Rect::NOTHING, ok, foot));
+            ghost = Some((tone, foot));
         }
     }
     {
@@ -2783,13 +2826,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 continue;
             }
             use faultline_core::sim::elevation as el;
-            let h0 = g.terrain_height_at(e.x, e.z).unwrap_or(0.0).max(0.0);
+            let h0 = surface(g, e.x, e.z);
             let (ux, uz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
             let base = e.spec.range_milli as f32 / 1000.0;
             let mut rim = Vec::with_capacity(N);
             for i in 0..N {
                 let (s, c) = turn(i).sin_cos();
-                let dh = h0 - g.terrain_height_at(milli(ux + c * base), milli(uz + s * base)).unwrap_or(0.0).max(0.0);
+                let dh = h0 - surface(g, milli(ux + c * base), milli(uz + s * base));
                 let k = el::reach_mult(&e.spec, f64::from(e.spec.range_milli), dh) as f32;
                 let r = base * k;
                 let (x, z) = (ux + c * r, uz + s * r);
@@ -3109,26 +3152,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
-    if let Some((_, ok, foot)) = &ghost {
+    if let Some((tone, foot)) = &ghost {
         if foot.len() == 4 {
-            let c = if *ok { theme::sig(0x66ff99) } else { theme::sig(0xff5544) };
+            let c = theme::sig(*tone);
             painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.08), Stroke::new(1.0, theme::alpha(c, 0.6))));
             // The front, where its drive will start.
             painter.line_segment([foot[2], foot[3]], Stroke::new(4.0, c));
-            if !*ok && theme::shapes() {
+            if *tone == 0xff5544 && theme::shapes() {
                 painter.line_segment([foot[0], foot[2]], Stroke::new(2.0, c));
                 painter.line_segment([foot[1], foot[3]], Stroke::new(2.0, c));
             }
             if let Some(h) = &hint {
-                let top = foot.iter().copied().fold(Pos2::new(0.0, f32::MAX), |a, p| if p.y < a.y { p } else { a });
+                // Under the front edge, on a dark strip: the ghost behind it is bright.
+                let low = foot.iter().map(|p| p.y).fold(0.0, f32::max);
                 let cx = foot.iter().map(|p| p.x).sum::<f32>() / 4.0;
-                painter.text(
-                    Pos2::new(cx, top.y - 8.0),
-                    egui::Align2::CENTER_BOTTOM,
-                    h,
-                    egui::FontId::proportional(13.0),
-                    theme::hex(0xffd2c8),
-                );
+                let ink = theme::hex(if *tone == CLEAR_FIRST { 0xffe08a } else { 0xffd2c8 });
+                let text = painter.layout_no_wrap(h.clone(), egui::FontId::proportional(13.0), ink);
+                let r = Rect::from_min_size(Pos2::new(cx - text.size().x / 2.0, low + 10.0), text.size());
+                painter.rect_filled(r.expand2(egui::vec2(7.0, 3.0)), 2.0, theme::alpha(theme::hex(0x0b0e10), 0.8));
+                painter.galley(r.min, text, ink);
             }
         }
     }
@@ -3274,7 +3316,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 continue;
             }
             let (x, z) = (b.at.0 as f32 / 1000.0, b.at.1 as f32 / 1000.0);
-            let mid = Vec3::new(x, faultline_core::terrain::DECK_HEIGHT as f32 + 2.5, z);
+            let mid = Vec3::new(x, deck_top(x, z) + 2.5, z);
             let Some(at) = camera.project(mid) else { continue };
             let dist = (camera.eye() - mid).length().max(1.0);
             let w = (14.0 * px_per_u / dist).clamp(40.0, 120.0);
@@ -3754,6 +3796,14 @@ fn pick(marks: &[Mark], p: Pos2, ok: impl Fn(&Mark) -> bool) -> Option<EntityId>
         .map(|(_, mk)| mk.id)
 }
 
+/// A building that fits once the trees or rock on its site are gone.
+const CLEAR_FIRST: u32 = 0xffd23c;
+
+/// A site whose trees and rock the builder is still taking away.
+fn rough(e: &faultline_core::Entity) -> bool {
+    e.construction.as_ref().is_some_and(|c| c.rough)
+}
+
 /// Where the building being placed would go: the pinned spot while it is
 /// being turned (or was just turned and the pointer has not moved off),
 /// otherwise the grid square under the pointer.
@@ -3764,7 +3814,6 @@ pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
         PlaceBlock::Site => "Too close to a capture site.".into(),
         PlaceBlock::Edge => "Too close to the map edge.".into(),
         PlaceBlock::Ground => "Nothing can be built on that ground.".into(),
-        PlaceBlock::Clearable => "Trees or rock in the way. Right-click them with a builder to clear the ground first.".into(),
         PlaceBlock::Unexplored => "Scout that ground first.".into(),
         PlaceBlock::Headquarters => "Too close to your other headquarters.".into(),
         PlaceBlock::Building(id) => match g.entities.get(&id) {
