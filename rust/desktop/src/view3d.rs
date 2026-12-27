@@ -2229,9 +2229,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     }
     // Sort by part and place, keeping each instance's meta beside it.
     let mut order: Vec<usize> = (0..sc.len()).collect();
-    // In no order within a patch, so that a few of them are a fair sample.
-    let mixed = |m: &[[f32; 4]; 4]| (m[3][0].to_bits() ^ m[3][2].to_bits().rotate_left(13)).wrapping_mul(0x9e37_79b1);
-    order.sort_by_key(|&i| (cull::patch_key(sc[i].part, &sc[i].inst.m), mixed(&sc[i].inst.m)));
+    order.sort_by_key(|&i| cull::patch_key(sc[i].part, &sc[i].inst.m));
     let tuft = assets3d::models().get("env:grass_patch").map(|m| assets3d::models().list[m].first);
     let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k]) || Some(sc[order[k]].part) == tuft).collect();
     let parts: Vec<u32> = order.iter().map(|&i| sc[i].part).collect();
@@ -2939,20 +2937,24 @@ impl Frame {
         let sun = Vec3::new(gl.sun[0], gl.sun[1], gl.sun[2]);
         let c = self.camera.target;
         let shadow_vp = |rad: f32, res_px: u32| -> Mat4 {
-            let light_view = Mat4::look_at_rh(c + sun * 420.0, c, Vec3::Y);
+            let off = rad.max(420.0);
+            let light_view = Mat4::look_at_rh(c + sun * off, c, Vec3::Y);
             let texel = 2.0 * rad / res_px as f32;
             let lc = light_view.transform_point3(c);
             let snapped = Vec3::new((lc.x / texel).round() * texel, (lc.y / texel).round() * texel, lc.z);
             let fix = Mat4::from_translation(Vec3::new(snapped.x - lc.x, snapped.y - lc.y, 0.0));
-            Mat4::orthographic_rh(-rad, rad, -rad, rad, 1.0, 960.0) * fix * light_view
+            Mat4::orthographic_rh(-rad, rad, -rad, rad, 1.0, off * 2.0 + 120.0) * fix * light_view
         };
         let r_near = if low {
             self.camera.distance * 1.15 + 36.0
         } else {
             (self.camera.distance * 0.65 + 16.0).clamp(24.0, 76.0)
         };
-        let r_far = (self.camera.distance * 2.1 + 130.0).clamp(160.0, 420.0);
-        let svp_near = shadow_vp(r_near, SHADOW);
+        let r_far = (self.camera.distance * 2.1 + 130.0).clamp(160.0, 420.0 + (high - cull::ABOVE).clamp(0.0, 330.0));
+        // From high up the wide map does for the whole view: the near one is
+        // moved out of reach.
+        let above = high > cull::ABOVE && !low;
+        let svp_near = if above { Mat4::from_translation(Vec3::new(9.0, 9.0, 0.0)) * Mat4::from_scale(Vec3::ZERO) } else { shadow_vp(r_near, SHADOW) };
         // The wide map is redrawn every other frame; in between, both it and
         // the matrix it was drawn with are kept.
         let far_due = self.shadows && !low && (cut || res.far_kept);
@@ -2977,12 +2979,12 @@ impl Frame {
             LOD_PX * (size[1] as f32 / 1080.0).max(1.0).sqrt() * if low { 1.6 } else { 1.0 } * (1.0 + (high / 100.0).min(3.0)),
             sun,
             &map.floor,
-            self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
+            (self.shadows && !above).then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
             far_due.then_some((svp_far, 2.0 * r_far / SHADOW_FAR as f32)),
             (!low && map.has_water).then_some(vp_unjit * m_refl),
             &map.shore,
         );
-        views.thin = ((high - 60.0) / 240.0).clamp(0.0, 1.0);
+        views.high = high;
         // No water in view, nothing to reflect.
         let water_on = map.shore.seen(|b| views.seen(b));
         let refl_on = !low && map.has_water && water_on && high < 60.0;
@@ -3074,7 +3076,9 @@ impl Frame {
         queue.write_buffer(&res.uniform, 0, bytemuck::bytes_of(&gl));
         let haze = gl.haze[3];
         res.post.params(queue, self.camera.lens, cut, haze);
-        res.post.time(Slot::Near);
+        if !above {
+            res.post.time(Slot::Near);
+        }
         res.post.time(Slot::Main);
         if far_due {
             res.post.time(Slot::Far);
@@ -3134,7 +3138,7 @@ impl Frame {
                     draw_runs(&mut pass, &lists.units.0[k], id, false);
                 }
             };
-            render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, true, meter::Pass::Near, cull::NEAR, Slot::Near);
+            render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, !above, meter::Pass::Near, cull::NEAR, Slot::Near);
             if far_due || low {
                 render_shadow("sun shadow far", &res.shadow_far_view, &res.shadow_far_group, far_due, meter::Pass::Far, cull::FAR, Slot::Far);
             }
