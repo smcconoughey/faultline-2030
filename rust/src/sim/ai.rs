@@ -2078,6 +2078,12 @@ impl Game {
             .copied()
             .filter(|e| a.stance.get(&e.id) == Some(&Stance::Attack))
             .collect();
+        // A truck stuck behind a wall is no wave: the rest does not wait for it.
+        if drilled && t - a.sent_at > 60.0 && !attackers.is_empty() && attackers.iter().map(|e| e.cost()).sum::<f64>() < army.iter().map(|e| e.cost()).sum::<f64>() * 0.1 {
+            for e in attackers.drain(..) {
+                a.stance.remove(&e.id);
+            }
+        }
         let defence_value: f64 = defenders.iter().map(|e| e.cost()).sum();
         let tech_value: f64 = defenders
             .iter()
