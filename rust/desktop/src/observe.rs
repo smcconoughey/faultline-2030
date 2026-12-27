@@ -27,7 +27,7 @@ pub struct ReplayCtl {
 pub fn open(path: &Path) -> Result<Match, String> {
     let r = replays::load(path)?;
     if cat::map(&r.info.map).is_none() {
-        return Err(format!("This replay is on a map this build does not have ({}).", r.info.map));
+        return Err(format!("This replay is on a map this version does not have ({}).", r.info.map));
     }
     let seats: Vec<Seat> = r.info.seats.iter().map(|s| Seat { name: s.name.clone(), color: s.color, ai: s.ai }).collect();
     let mut setup = crate::menu::Setup::new(&r.info.map);
@@ -70,6 +70,7 @@ pub fn seeking(m: &mut Match) -> bool {
         // Counts from the part played before no longer apply.
         let n = p.game.players.len();
         m.stats = vec![crate::Stats::default(); n];
+        m.world.wound_back = true;
         m.prev_credits = p.game.players.iter().map(|pl| pl.credits).collect();
     }
     m.world.fx_events.clear();
@@ -226,7 +227,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match) {
     let w = 450.0;
     let x0 = screen.right() - w - 12.0;
     let head_h = 26.0;
-    let row_h = 30.0;
+    let row_h = 34.0;
+    // Every side for itself: no team numbers to tell.
+    let teams = rows.iter().any(|a| rows.iter().any(|b| a.seat != b.seat && a.team == b.team));
     let vp = m.game().vp.clone();
     let panel = Rect::from_min_size(pos2(x0, y), Vec2::new(w, head_h + row_h * rows.len() as f32 + 30.0));
     crate::menu::block_input(ui, panel, "observer-panel");
@@ -252,11 +255,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match) {
             pick = Some(if viewing { None } else { Some(l.seat) });
         }
         p.rect_filled(Rect::from_min_size(pos2(row.left() + 4.0, ry + 5.0), Vec2::new(5.0, row_h - 12.0)), 0.0, l.color);
-        let name_col = if l.out { theme::DIM } else { theme::TX };
+        let name_col = if l.out { theme::DIM } else { theme::lifted(l.color) };
         let name = format!("{}  {}", l.seat + 1, l.name);
         let nt = txt(&name, font(W::Bold, 12.0), name_col).paint(&p, pos2(row.left() + 14.0, ry + 3.0), Align2::LEFT_TOP);
         let _ = nt;
-        let sub = if l.out { "Defeated".to_owned() } else { format!("{} · team {}", l.faction, l.team) };
+        let sub = if l.out { "Defeated".to_owned() } else if teams { format!("{} · team {}", l.faction, l.team) } else { l.faction.to_string() };
         txt(&sub, font(W::Regular, 10.0), theme::DIM).paint(&p, pos2(row.left() + 14.0, ry + 16.0), Align2::LEFT_TOP);
         let num = |p: &egui::Painter, cx: f32, s: String, c: Color32| {
             txt(&s, font(W::Bold, 12.0), c).paint(p, pos2(x0 + cx, ry + row_h / 2.0 - 1.0), Align2::LEFT_CENTER);
@@ -283,9 +286,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match) {
         pick = Some(None);
     }
     let hint = if all {
-        "Click a player (or 1-8) to see what they see · 0 all".to_owned()
+        "Click a player or press 1-8 for their view · 0 for all".to_owned()
     } else {
-        format!("Seeing what {} sees · 0 for all", rows.get(m.me).map_or("", |l| l.name.as_str()))
+        format!("Seeing as {} · 0 for all", rows.get(m.me).map_or("", |l| l.name.as_str()))
     };
     txt(&hint, font(W::Regular, 10.0), theme::DIM).paint(&p, pos2(all_r.right() + 10.0, all_r.center().y), Align2::LEFT_CENTER);
     let _ = ctx;
@@ -315,17 +318,18 @@ fn replay_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect,
     crate::menu::block_input(ui, r, "replay-bar");
     p.rect_filled(r, 0.0, hexa(0x0b1016e6));
     theme::ring(p, r, 0.0, 1.0, theme::LINE);
-    // Title.
-    txt(&format!("Replay · {}", ctl.title), font(W::Bold, 11.0), theme::ACC).spaced(0.08).upper().paint(p, pos2(r.left() + 12.0, r.top() + 7.0), Align2::LEFT_TOP);
     let status = match (target, desync) {
         (Some(_), _) => "Seeking…".to_owned(),
-        (None, Some(t)) => format!("Plays differently from {} on (recorded by another build)", replays::clock(t)),
+        (None, Some(t)) => format!("Another version: differs after {}", replays::clock(t)),
         _ if now >= end => "End of the recording".to_owned(),
         _ if m.paused => "Paused".to_owned(),
         _ => String::new(),
     };
-    txt(&status, font(W::Regular, 10.5), if desync.is_some() && target.is_none() { theme::MID } else { theme::DIM })
+    let said = txt(&status, font(W::Regular, 10.5), if desync.is_some() && target.is_none() { theme::MID } else { theme::DIM })
         .paint(p, pos2(r.right() - 12.0, r.top() + 8.0), Align2::RIGHT_TOP);
+    // Title, in what the status leaves free.
+    let title = txt(&format!("Replay · {}", ctl.title), font(W::Bold, 11.0), theme::ACC).spaced(0.08).upper();
+    theme::fit_line(title, said.left() - r.left() - 28.0, p.ctx()).paint(p, pos2(r.left() + 12.0, r.top() + 7.0), Align2::LEFT_TOP);
     // Buttons.
     let by = r.top() + 26.0;
     let mut bx = r.left() + 10.0;

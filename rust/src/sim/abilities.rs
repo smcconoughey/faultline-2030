@@ -37,8 +37,31 @@ pub(crate) fn unit_def(e: &Entity) -> Option<&'static serde_json::Value> {
     }
 }
 
-fn has(def: Option<&serde_json::Value>, key: &str) -> bool {
-    def.is_some_and(|d| json_truthy(&d[key]))
+type Seen = [std::cell::Cell<(usize, usize, bool)>; 4096];
+thread_local! {
+    static SEEN: Box<Seen> = Box::new(std::array::from_fn(|_| std::cell::Cell::new((0, 0, false))));
+}
+
+/// Whether a catalog entry has `key` set.
+fn has(def: Option<&'static serde_json::Value>, key: &'static str) -> bool {
+    def.is_some_and(|d| fact(d, key, |d| json_truthy(&d[key])))
+}
+
+/// Something about a catalog entry that never changes, worked out once. Asked
+/// tens of thousands of times a tick; entry and name live for ever, so their
+/// addresses do for a look-up.
+pub(super) fn fact(d: &'static serde_json::Value, key: &'static str, holds: impl FnOnce(&'static serde_json::Value) -> bool) -> bool {
+    let at = (std::ptr::from_ref(d) as usize, (key.as_ptr() as usize) << 8 | key.len() & 255);
+    let slot = ((at.0 >> 4) ^ (at.1 >> 8).wrapping_mul(31)) & 4095;
+    SEEN.with(|s| {
+        let (a, b, yes) = s[slot].get();
+        if (a, b) == at {
+            return yes;
+        }
+        let yes = holds(d);
+        s[slot].set((at.0, at.1, yes));
+        yes
+    })
 }
 
 fn number(def: Option<&serde_json::Value>, key: &str) -> f64 {
@@ -118,7 +141,27 @@ pub(crate) fn damage_multiplier(
             }
         }
     }
+    m = m * hillguns::through_earth(target, weapon_kind) / 1000;
     (m, era)
+}
+
+/// Seconds a tank with `ambush` stands before it is out of sight (and, with
+/// `hull`, hull down).
+pub const AMBUSH_STILL: f64 = 3.0;
+
+/// A tank in ambush that nobody has found: its next shot is the surprise.
+pub(super) fn in_ambush(e: &Entity, tick: u64) -> bool {
+    let d = unit_def(e);
+    let quiet = (number(d, "show") * TPS as f64) as u64;
+    has(d, "ambush")
+        && still_secs(e, tick) >= AMBUSH_STILL
+        && e.fired_at.is_none_or(|t| tick.saturating_sub(t) > quiet)
+        && e.detected.iter().all(|&(_, until)| until <= tick)
+}
+
+/// How far up the scout quadcopter of a standing vehicle is, 0 to 1.
+pub fn quad_up(e: &Entity, tick: u64) -> f32 {
+    if e.emp_ticks > 0 || e.inside.is_some() { 0.0 } else { ((still_secs(e, tick) as f32 - 2.0) / 2.0).clamp(0.0, 1.0) }
 }
 
 impl Game {
@@ -127,13 +170,17 @@ impl Game {
         if let Some(h) = self.covert_hidden(team, e) {
             return h;
         }
+        if let Some(h) = self.fires_hide(team, e) {
+            return h;
+        }
         let def = unit_def(e);
         let still = e.still_since + 1 < self.tick;
         let camo = has(def, "camo") && self.choice(e.owner) == Some("camo");
         let camo_still = (has(def, "ghillie") || camo) && still;
         let cloaked = e.tac.cloak_until > self.tick && e.kind == EntityKind::Unit;
         let netted = e.dig.stage() == super::DigStage::Concealed;
-        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted) {
+        let ambush = has(def, "ambush") && still_secs(e, self.tick) >= AMBUSH_STILL;
+        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted || ambush) {
             return false;
         }
         let quiet = if let Some(s) = def.and_then(|d| d["show"].as_f64()) {
@@ -150,7 +197,8 @@ impl Game {
             .detected
             .iter()
             .any(|&(t, until)| t == team && until > self.tick);
-        since_fired > quiet && !detected
+        // A suppressed rifle gives nobody away; whoever is near enough hears it.
+        (since_fired > quiet || has(def, "quiet")) && !detected
     }
 
     /// Mark concealed units that detectors or close enemies can find. Runs
@@ -159,11 +207,14 @@ impl Game {
         let until = self.tick + VISION_TICKS + 1;
         let mut found: Vec<(EntityId, u8)> = Vec::new();
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
-        let netted: Vec<(EntityId, u8, i32, i32)> = self
+        let netted: Vec<(EntityId, u8, i32, i32, i64)> = self
             .entities
             .values()
-            .filter(|t| t.dig.stage() == super::DigStage::Concealed)
-            .map(|t| (t.id, teams[t.owner], t.x, t.z))
+            .filter_map(|t| {
+                let net = if t.dig.stage() == super::DigStage::Concealed { super::fieldworks::CONCEAL_SPOT } else { 0 };
+                let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64).max(self.found_within(t));
+                (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r))
+            })
             .collect();
         for e in self.entities.values() {
             let def = unit_def(e);
@@ -187,17 +238,22 @@ impl Game {
                     }
                 }
             }
-            // Enemies walking up to a camouflaged trench line find it.
+            // Enemies coming close to a camouflaged trench line or a tank in
+            // ambush find it.
             if e.kind == EntityKind::Unit && !airborne(e) && e.inside.is_none() {
-                let r = super::fieldworks::CONCEAL_SPOT;
-                for &(id, tt, x, z) in &netted {
+                for &(id, tt, x, z, r) in &netted {
                     if tt != team && distance_sq(e.x, e.z, x, z) < r * r {
                         found.push((id, team));
                     }
                 }
             }
-            let infil = number(def, "infil") * 1000.0;
+            let mut infil = number(def, "infil") * 1000.0;
             if infil > 0.0 {
+                if has(def, "quiet") && e.fired_at.is_some_and(|t| self.tick.saturating_sub(t) < 3 * TPS) {
+                    infil = number(def, "quiet") * 1000.0;
+                } else if e.tac.swimming {
+                    infil = f64::min(infil, 5000.0);
+                }
                 for t in self.entities.values() {
                     if teams[t.owner] != team
                         && t.kind == EntityKind::Unit
@@ -207,6 +263,10 @@ impl Game {
                     }
                 }
             }
+        }
+        for (p, x, z) in self.radars() {
+            let far = super::strongholds::RADAR_DET;
+            found.extend(self.entities.values().filter(|t| teams[t.owner] != teams[p] && (distance_sq(x, z, t.x, t.z) as f64) < far * far).map(|t| (t.id, teams[p])));
         }
         self.covert_detection(&mut found);
         for e in self.entities.values_mut() {
@@ -273,8 +333,13 @@ impl Game {
                 } else {
                     1.0
                 };
-                // Buildings are big: a crew mends them at half the rate.
-                let k = if building { 0.5 } else { 1.0 };
+                // Buildings are big: a crew mends them at half the rate, and
+                // far slower while they are being shot at.
+                let k = match building {
+                    true if under_fire(t, self.tick) => 0.5 / UNDER_FIRE_REPAIR as f64,
+                    true => 0.5,
+                    false => 1.0,
+                };
                 let amount = (f64::from(t.spec.hp) * rate * boost * k * e.perks.heal_mult()).round().max(1.0) as i32;
                 heals.push((t.id, amount));
             }
@@ -299,6 +364,7 @@ impl Game {
         for e in self.entities.values() {
             if e.kind != EntityKind::Unit
                 || e.inside.is_some()
+                || e.tac.lock
                 || e.parked
                 || e.emp_ticks > 0
                 || e.hp <= 0
@@ -430,6 +496,7 @@ impl Game {
                 jobs.push((e.id, b.id));
             }
         }
+        self.mend_at_airfields();
         for id in mend {
             if let Some(t) = self.entities.get_mut(&id) {
                 // 2%/s, applied every third of a second.
@@ -449,6 +516,14 @@ impl Game {
             }
         }
     }
+}
+
+/// Repairs on a building under fire go this many times slower.
+pub(crate) const UNDER_FIRE_REPAIR: u64 = 5;
+
+/// Whether `e` was hit in the last 5 s.
+pub(crate) fn under_fire(e: &Entity, tick: u64) -> bool {
+    e.hit_at > 0 && tick.saturating_sub(e.hit_at) < 5 * TPS
 }
 
 /// Whether a healer whose `heal.tag` is `tag` treats unit `t`.

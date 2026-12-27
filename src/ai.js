@@ -1,4 +1,4 @@
-import { F, U, B, POW, DIFF, CHOICE, KIT, UPG, MARK_COST, hasReq, costOf, bldFor } from './data.js';
+import { F, U, B, POW, DIFF, CHOICE, KIT, UPG, MARK_COST, hasReq, mayField, costOf, bldFor } from './data.js';
 import { TAU, hyp } from './util.js';
 
 const d2 = (a, b) => hyp(a.x - b.x, a.z - b.z);
@@ -58,8 +58,10 @@ export function aiStep(G, pl) {
   }
 
   /* construction */
-  for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move'); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
-  const idle = builders.filter(e => e.o.t === 'idle'); A.save = 0;
+  /* Mending under fire can go on forever: a builder at it is free for better. */
+  const mending = e => { const b = e.o.t === 'repair' && G.byId.get(e.o.tgt); return b && b.hitT > 0 && G.t - b.hitT < 5; };
+  for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move' || mending(e)); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
+  const idle = builders.filter(e => e.o.t === 'idle' || mending(e)); A.save = 0;
   if (idle.length && sites.length < (D.prod > 1 ? 2 : 1)) {
     let want = null; const need = {};
     if (!have.hq) want = 'hq';
@@ -88,7 +90,7 @@ export function aiStep(G, pl) {
         if (spot && cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: spot[0], z: spot[1] }) && !A.bo.includes(want)) A.extra++;
       }
     }
-  } else if (idle.length) { const b = pl.blds.find(b => b.done && b.hp < b.maxHp * .6 && !builders.some(e => e.o.tgt === b.id)); if (b) cmd({ k: 'work', ids: [idle[0].id], tgt: b.id }); }
+  } else { const e = idle.find(e => e.o.t === 'idle'), b = e && pl.blds.find(b => b.done && b.hp < b.maxHp * .6 && !builders.some(e => e.o.tgt === b.id)); if (b) cmd({ k: 'work', ids: [e.id], tgt: b.id }); }
 
   /* economy units */
   if (hq && hq.q.length < 2) {
@@ -110,7 +112,7 @@ export function aiStep(G, pl) {
     const list = f.trains[b.def.role]; if (!list) continue;
     let best = null, bs = 0, top = null, ts = 0;
     for (const id of list) {
-      const def = U[id], w = f.armyW[id]; if (!w || !hasReq(pl, def.req)) continue;
+      const def = U[id], w = f.armyW[id]; if (!w || !mayField(pl, def) || !hasReq(pl, def.req)) continue;
       if ((def.sup || def.income) && (pl.cnt[id] || 0) >= (def.income ? 3 + (def.subv && G.t > 420 ? 2 : 0) : 1 + (G.t > 480))) continue;   /* three specialists earn at home, later ones go out with the army */
       if (((def.heal && !def.w) || def.ghillie) && (pl.cnt[id] || 0) >= 1 + Math.floor(army.length / (def.ghillie ? 10 : 8))) continue;   /* medics and snipers support an army, they are not one */
       if (def.hpm && (!enemyDrones || G.t < 300)) continue;

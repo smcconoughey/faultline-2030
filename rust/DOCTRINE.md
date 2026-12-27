@@ -22,10 +22,45 @@ close battle and endurance over long distances.
 | --- | --- |
 | Faction | Everything sees 10% farther (ISR network); aircraft build 15% faster (sortie generation). |
 | Land | Datalinked marking, Excalibur and guided rockets; Abrams now carries Trophy active protection (M1A2 SEPv3). |
+| High ground | Howitzer Firebase, an upgrade of the Firebase: an M777A2 that fires guided shells at targets a datalink has painted, 20% farther. |
 | Air | Raptor is now stealthy like every other 5th-gen fighter in the game; widest aircraft roster. |
 | Sea | Aegis Burke, Virginia, Zumwalt shore fire. |
 | Logistics | Chinook lift raised 80 to 110; second depot comes earlier in every bot build order. At 95 the US bot still won 5 of 20 scan seats (8 of 20 at 110). |
 | Bot | Leans on Precision Strike doctrine (3 : 1.5 : 1). |
+
+### Gen. Hegseth, Autonomous Systems Command (`c_auto`)
+
+A fourth American general, Rust only (`data/autonomous.json`, merged at load
+by `data::merge_autonomous`), and the only one with a roster of his own. The
+other generals build, train, buy and order exactly what they did before: his
+units and buildings carry `gen`, his orders and doctrine too, and nothing in
+the simulation treats another force as networked (`Game::smart`).
+
+**Doctrine.** No infantry and no crews. The robots are cheap to repeat rather
+than strong: nothing they get raises damage or armor. What they have is
+judgment (`src/sim/fleet.rs`).
+**Weakness.** Power and bandwidth. A short grid halves both production and
+the network, jamming cuts robots off from the plan, and units never gain rank.
+Past the bandwidth cap the cheapest robots sit out strikes and only defend.
+
+| Domain | How it shows |
+| --- | --- |
+| Strike plan | New units join by themselves. The network scouts, picks a target it can beat, sends enough and no more, forms up out of range, attacks together and leaves when the fight turns. A base too well defended to storm is shelled by CAMLs from out of its reach until the odds turn. Damaged robots drive home, repair and return, unless the group is winning or the workshop itself is under attack. A raid on the headquarters calls back every strike that isn't going well. Shots are shared out so that they don't all go into one dying target. |
+| Attrition | Every unit of a type built makes the next 3% cheaper, to 15%. Bolt-Ms go for a tank when the trade is about even, and for anything else only when it is worth more than they cost, counting the ones that will be shot down on the way. |
+| Land | Ripsaw M5 packs instead of tanks, CODiAQ quadrupeds, CAML launchers (four rockets for soft targets, one heavy missile for a tank or a building), Pulsar jammers, Roadrunner interceptors, ULTRAs that repair the group. |
+| Optimus | Built at the Robotics Factory, not a barracks. Goes wherever infantry can, captures oil sites, nests in buildings and trenches with the best view and moves on before they fall. Takes one kit: Javelin, Sapper or Signals. |
+| Air | YFQ-44A Fury and Altius, plus the X-BAT, which needs no pad, and U-Hawk haulers. They fight enemy aircraft over the base and the strike group. Ground air defenses keep them away until there are two Furies ready for each missile site; those go in together and hit the sites first. The X-BAT's infrared search finds stealth jets. A direct order takes a drone off the strike plan and it flies what it is told; a Fury rejoins the plan when it lands to rearm. |
+| Home defense | Any robot or aircraft standing idle near the base answers a raid, whether or not it is on the strike plan, then goes back to its post. Roadrunners spread out over the reactors, data centers and factories. |
+| Sea | No crews afloat either. Corsair packs scout and swarm, the Marauder fires containerized missiles from behind them, the Dive-XL lies in wait with Copperhead torpedoes, and the ALPV lands Optimus squads almost unseen. Ships get their own strike plan: at least two together, and only against what they can reach from the water. |
+| Power | Reactors upgraded where they stand (8, 16, 30 power), solar farms (3 each), and data centers instead of supply drops: cash and bandwidth for 5 power each, or 12 as a Compute Campus that earns two and a half times as much. Short of power they slow down instead of stopping. |
+| Powers | Firmware Push, Barracuda Salvo, Arsenal Drop. |
+
+Some liberties. The Army halted the Robotic Combat Vehicle program in 2025;
+here the Ripsaw M5 went ahead, and its guided missile is our addition. The X-BAT has been announced, not fielded. Optimus is a factory
+robot, and arming it is this game's invention. Saronic names no weapon for the
+Corsair, so its 25 mm mount is ours, as is the Marauder's four-cell launcher
+(the ship itself is built around container payloads). The Dive-XL's looks come
+from Ghost Shark, the Australian version.
 
 ## China (`meridian`)
 
@@ -39,6 +74,7 @@ shipbuilding industry in the world.
 | --- | --- |
 | Faction | Ships build 20% faster; air defense vehicles and ships reach 10% farther; units gain veterancy 25% slower. |
 | Land | Command Track aura, PHL-16 weighted higher in the bot's mix, fewer pure tank spam picks (Type 96B weight 6 to 4.5, ZBL-08 2 to 2.5). |
+| High ground | Mountain Gun, an upgrade of the Bastion Gun: PL-66 howitzers that reload faster for every other one within 30 m, a battery rather than a gun. |
 | Powers | Rocket Force general now speeds Dongfeng and hypersonic strikes too, no longer a copy of Russia's artillery general. |
 | Sea | Maritime militia swarms, Houbei packs, Renhai. |
 | Air | High-Altitude Balloon (`data/airships.json`), after the balloon that crossed North America in 2023: unarmed, slow and high, its payload hacks enemy buildings it drifts over (shut down, or with upgrades drain credits, or both). Information-first systems warfare from the stratosphere. |
@@ -60,6 +96,7 @@ the main striking arm, tunnels, ATGMs and anti-ship harassment.
 | --- | --- |
 | Faction | No grid, rubble rebuilds, scrap, tunnels (unchanged). |
 | Buildings | Inflatable decoys no longer block movement. Bots used to ring their own base with them and wall their own vehicles in. |
+| High ground | Hidden Howitzer, an upgrade of the Gun Nest: a captured D-30 under netting that nobody without a detector sees until it fires. |
 | Bot | Attacks earlier with smaller waves (first wave x0.85, wave size x0.9); prefers AP Rockets and Camo Netting over EMP. |
 
 ## United Kingdom (`uk`)
@@ -74,6 +111,7 @@ times more lethal.
 | --- | --- |
 | Faction | Veterans with 10% more health (unchanged); now counted as a drone user. |
 | Land | New 20-40-40 Strike Drones upgrade at the Signals Hub: every M270 salvo launches two loitering munitions and drones see 25% farther. |
+| High ground | Commando Battery, an upgrade of the Firebase: two L118 light guns firing in turn, light enough to be laid steeply, so their dead ground grows only half as fast with the height. |
 | Logistics | MAN SV lift 100 to 110 (it was the weakest truck among the conventional armies). |
 | Bot | Fewer Challengers (5 to 4), more Archer, M270 and Protector; prefers RAF Precision doctrine. |
 
@@ -88,6 +126,7 @@ assault groups take the ground. Armor use has fallen sharply since 2023.
 | --- | --- |
 | Faction | Infantry 15% cheaper (was 10%); the 10% health cut was dropped in the Dec 19 balance pass; artillery fires 15% faster; units gain veterancy 20% faster (battle-hardened). |
 | Generals | Guards Tank Army is now cope cages and ERA (tanks +15% health, 10% cheaper) and Rocket Troops add Iskander recharge, no longer copies of China's. |
+| High ground | Giatsint Position, an upgrade of the Gun Emplacement: the longest gun of all in the deepest pit, with the widest dead ground in front of it. |
 | Bot | Counts as a mass army; more Shturm, Msta, Lancet, Orlan and Krasukha, fewer tanks; prefers Fire Superiority, then Glide Bombs. |
 | Air | Atlant-B armored bombardment airship (`data/airships.json`), a fictional 2030 military build of RosAeroSystems' Atlant heavy-lift airship: crawls in at 4.5 m/s, armor plate cuts rifle and autocannon damage by 65%, carpet-bombs the ground beneath (pins infantry) and falls in a fireball. Massed fires, delivered from the sky. |
 
@@ -101,6 +140,7 @@ large coastal submarine fleet. Kursk taught it small-team tactics and drones.
 | Domain | How it shows |
 | --- | --- |
 | Faction | Cheaper and faster infantry, weaker vehicles and aircraft (unchanged); submarines build 20% faster. |
+| High ground | The M-46 battery it always had now gains reach from a cliff; no new gun. |
 | Bot | Counts as a mass army; attacks earlier with smaller waves; prefers Artillery Belt. |
 
 ## Openings: the first five minutes
@@ -162,6 +202,22 @@ or a shot drops it. France (hidden, not on the faction lists) has no army, so no
 
 ## Sources
 
+* Breaking Defense, Army halts the Robotic Combat Vehicle award: https://breakingdefense.com/2025/05/army-to-cancel-planned-robotic-combat-vehicle-award-pause-howitzer-competition-sources/
+* TWZ, the rise of X-BAT: https://www.twz.com/air/the-rise-of-x-bat
+* US Army, Common Autonomous Multi-Domain Launcher: https://www.army.mil/article/294997/army_selects_systems_integration_partner_for_multi_domain_launcher
+* US Army, the launcher's sizes and what they fire: https://www.army.mil/article/287739/army_developing_new_iterations_of_autonomous_missile_launcher
+* Lockheed Martin, U-Hawk: https://lockheedmartin.com/uhawk
+* Defense News, Anduril Pulsar: https://www.defensenews.com/industry/techwatch/2024/05/06/anduril-touts-pulsar-jammers-that-rapidly-adapt-to-changing-threats/
+* TWZ, Bolt-M: https://www.twz.com/uncategorized/inside-andurils-bolt-m-kamikaze-drone-program
+* Janes, Ghost-X: https://janes.com/defence-news/dsei-2023-anduril-industries-develops-enhanced-ghost-uas
+* Janes, Roadrunner: https://www.janes.com/defence-intelligence-insights/defence-news/air/anduril-unveils-roadrunner-vtol-and-c-uas
+* Army Recognition, Barracuda-500: https://www.armyrecognition.com/news/aerospace-news/2026/u-s-air-force-backs-anduril-barracuda-500-for-up-to-8000-affordable-cruise-missiles-a-year
+* The Defense Post, Overland AI ULTRA: https://thedefensepost.com/2026/05/18/overland-ai-test-ultra-vehicles/
+* Saronic, Corsair and the other boats: https://www.saronic.com/vessels
+* The Defense Post, Saronic's vessels: https://thedefensepost.com/2025/12/15/saronic-autonomous-vessels/amp/
+* PortNews, Marauder: https://en.portnews.ru/news/392219/
+* New Atlas, Copperhead torpedoes for uncrewed submarines: https://newatlas.com/military/copperhead-torpedoes-autonomous-submarines/
+* The Aviationist, YFQ-44A Fury: https://theaviationist.com/2026/09/16/andurils-yfq-44a-fury-air-to-ground-munitions/
 * US Army, "Army releases 'How the Army Fights' operational warfighting guidance": https://www.army.mil/article/295971
 * NIDS China Security Report 2025, chapter 1: https://www.nids.mod.go.jp/english/publication/perspectives/pdf/2025/3_eChapter01.pdf
 * SCMP, PLA shift to systems warfare: https://www.scmp.com/news/china/military/article/3365761/pla-shift-systems-warfare-means-taiwans-defences-need-change-experts

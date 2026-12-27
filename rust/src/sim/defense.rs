@@ -45,6 +45,9 @@ impl Game {
     /// The point-defense definition an entity uses now, if any.
     pub(super) fn pd_of(&self, e: &Entity) -> Option<&'static serde_json::Value> {
         let d = def_of(e)?;
+        if !abilities::fact(d, "pd or pdUp", |d| d["pd"].is_object() || d["pdUp"].is_object()) {
+            return None;
+        }
         if d["pd"].is_object() {
             return Some(&d["pd"]);
         }
@@ -126,12 +129,7 @@ impl Game {
                 Some((self.players[e.owner].team, e.x, e.z, (r * 1000.0) as i64))
             })
             .collect();
-        let relays: Vec<u8> = {
-            let mut t: Vec<u8> = self.players.iter().map(|p| p.team).collect();
-            t.sort_unstable();
-            t.dedup();
-            t.into_iter().filter(|&tm| self.relay_hears(tm)).collect()
-        };
+        let relays = self.relays_hearing();
         if radars.is_empty() && relays.is_empty() {
             return;
         }
@@ -167,8 +165,9 @@ impl Game {
             if let Some(s) = self.entities.get_mut(&sid) {
                 s.cb_until = tick + 5 * tps;
             }
+            let fix = self.radar_fix(sid);
             for team in teams {
-                let until = tick + 15 * tps;
+                let until = tick + fix * tps;
                 self.reveals.push(Reveal {
                     team,
                     x: sx,
@@ -194,7 +193,7 @@ impl Game {
                     .entities
                     .values()
                     .filter(|u| {
-                        u.kind == EntityKind::Unit
+                        (u.kind == EntityKind::Unit || hillguns::is_hill_gun(u) && u.construction.is_none())
                             && u.inside.is_none()
                             && self.players[u.owner].team == team
                             && matches!(u.order, Order::Idle | Order::Guard { .. })
@@ -206,8 +205,9 @@ impl Game {
                             })
                             && {
                                 let d = distance_sq(u.x, u.z, sx, sz);
-                                d <= i64::from(u.spec.range_milli).pow(2)
-                                    && d > i64::from(u.spec.min_range_milli).pow(2)
+                                let reach = elevation::range_down_to(self.terrain.as_ref(), u, sx, sz, f64::from(u.spec.range_milli)) as i64;
+                                d <= reach.pow(2)
+                                    && d > self.entities.get(&sid).map_or(i64::from(u.spec.min_range_milli), |t| hillguns::too_close(self.terrain.as_ref(), u, t)).pow(2)
                             }
                     })
                     .map(|u| u.id)
@@ -369,10 +369,14 @@ impl Game {
         if self.players[owner].credits < cost {
             return Err(GameError::InsufficientCredits);
         }
+        if def["max"].as_u64().is_some_and(|max| self.owned_count(owner, &new_id) >= max) {
+            return Err(GameError::InvalidBuilding);
+        }
         let spec = UnitSpec::from_building_catalog(&new_id).ok_or(GameError::InvalidBuilding)?;
-        let (x, z, k_milli) = (
+        let (x, z, facing, k_milli) = (
             b.x,
             b.z,
+            b.facing,
             i64::from(b.hp) * 1000 / i64::from(b.spec.hp.max(1)),
         );
         self.players[owner].credits -= cost;
@@ -387,8 +391,10 @@ impl Game {
             None,
         )?;
         if let Some(e) = self.entities.get_mut(&id) {
-            let k = (k_milli * 6 / 10).max(300);
+            // Reactors and data centers grow module by module and keep running.
+            let k = if def["role"] == "power" || def["role"] == "datacenter" { k_milli } else { (k_milli * 6 / 10).max(300) };
             e.hp = (i64::from(e.spec.hp) * k / 1000).max(1) as i32;
+            e.facing = facing;
         }
         self.events.push(GameEvent::Upgraded {
             owner,

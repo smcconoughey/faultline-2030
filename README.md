@@ -10,7 +10,7 @@ It is an original modern-warfare RTS with a native desktop client written in Rus
 
 The forces, commanders, places and events are fiction. The nations are real, and so is the hardware, in service or announced for 2030. Store and press copy is in [`STORE.md`](STORE.md).
 
-All work merges to `main`, the only long-lived branch. The Rust desktop game is in `rust/`. The original browser version is still in `src/` and is the reference the Rust port is checked against: its catalog, maps, models and textures are exported from that code.
+All work merges to `main`, the only long-lived branch. The Rust desktop game is in `rust/`. The game is desktop only. `src/` holds what is left of the original browser version: the desktop catalog, maps, models and textures are exported from that code.
 
 ## Download
 
@@ -37,14 +37,14 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 ## The game
 
 - **Six nations**, each a different answer to the same sentence, with three generals, its own units, powers, doctrine and rules.
-  - *United States*, Joint Task Force Lancer. **See first. You win by marking.** Scouts and drones mark targets for artillery and aircraft, everything sees 10% farther, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. Expensive, so every loss hurts.
-  - *China*, the PLA Western Expeditionary Group. **Stay together. You win by staying together.** Command Tracks make the formations around them fight harder, air defense reaches 10% farther, shipyards build faster, the grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
+  - *United States*, Joint Task Force Lancer. **See first. You win by marking.** Scouts and drones mark targets for artillery and aircraft, everything sees 10% farther, ground units shoot 5% farther, units cost 8% less than list price, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. Expensive, so every loss hurts.
+  - *China*, the PLA Western Expeditionary Group. **Stay together. You win by staying together.** Command Tracks make the formations around them fight harder, vehicles and infantry are cheaper and train 15% faster, air defense reaches 10% farther, shipyards build faster, the grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
   - *Ashfall Front* (Jabhat al-Ramad), a militia, drone and missile network dug into the Sabkha Rift, a fictional oil coast where the 2027 refinery fires never went out. **Be everywhere. You win by being everywhere.** No power grid to bomb, tunnels under every town, cheap fighters, Shaheds and FPV drones, buildings that patch themselves, wrecks that become upgrades and buildings rebuilt on their own rubble.
-  - *United Kingdom*, UK Strike Group Talisman. **Lose nothing. Every loss is a decision.** Every soldier, vehicle and aircraft arrives a Veteran with 10% more health; Challenger 3, Ajax, Archer, DragonFire, SAS, Typhoon, Type 45 and Storm Shadow.
+  - *United Kingdom*, UK Strike Group Talisman. **Lose nothing. Every loss is a decision.** Every soldier, vehicle and aircraft arrives a Veteran with 5% more health; Challenger 3, Ajax, Archer, DragonFire, SAS, Typhoon, Type 45 and Storm Shadow.
   - *Russia*, the 9th Expeditionary Corps. **Fires. You win by fires.** Drones find, guns that fire 15% faster strike, cheaper assault infantry take what is left; T-72B3 to T-14, TOS-1A, Krasukha jamming, Lancets and Gerans, Iskander and Oreshnik.
-  - *North Korea*, the KPA Expeditionary Corps. **Weight of fire. You win by weight of fire.** Everything costs 10% less and infantry trains faster, but older vehicles are weaker; Koksan guns, KN-25 rockets, Hwasong missiles, tunnels and An-2 night drops.
-- **Fifteen maps**: Dust Devil, Frostline, Breakwater Terminal, Serpent Pass and Tidewater Strait (2 players), Tripoint (3), Crossroads, Kessler Atoll, Whiteout Pass and Slagworks (4), Starfall Basin and Polar Manifold (5), Six Winds (6), Iron Circuit and Twin Fronts (8).
-- **Terrain and high ground**: every map has hills. Firing down hits up to 15% harder and reaches up to 12% farther, crests block direct fire, climbing is slow and height adds sight. Selected units on a hill show a HIGH GROUND chip.
+  - *North Korea*, the KPA Expeditionary Corps. **Weight of fire. You win by weight of fire.** Everything costs 15% less and infantry trains faster, but older vehicles are weaker; Koksan guns, KN-25 rockets, Hwasong missiles, tunnels and An-2 night drops.
+- **Nineteen maps**: Dust Devil, Frostline, Breakwater Terminal, Serpent Pass and Tidewater Strait (2 players), Tripoint (3), Crossroads, Kessler Atoll, Whiteout Pass and Slagworks (4), Starfall Basin, Polar Manifold and San Francisco (5; San Francisco is at night, with ports, landmarks and tech campuses to capture, desktop only), Falkenjoch (5, desktop only: five Alpine valleys round a snowbound plateau with four ways up, whose airfield, tank works, fortress guns and other strongholds each do something for whoever holds them), Six Winds (6), Iron Circuit, Twin Fronts, Wake Island and Frozen Isles (8).
+- **Terrain and high ground**: every map has hills. Firing down hits up to 15% harder and reaches up to 12% farther. From a mountain (more than 6 m above the target) long-range weapons reach farther still, up to about half as far again for snipers and long missiles, while rifles gain almost nothing; artillery and rockets also throw a little farther down from there. Crests block direct fire, climbing is slow and height adds sight. From below nobody sees what stands on top of a mountain: go up the ramp, send aircraft, drones or a scan, or wait for a shot, which shows the shooter for a few seconds. Selected units on a hill show a HIGH GROUND chip.
 - **Naval warfare**: every faction builds a naval yard on the coast and trains four ships of its own (US Mark VI, Arleigh Burke, Virginia and Zumwalt; Chinese militia trawler, Type 022, Type 055 and Type 052D; Ashfall Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow; British Archer, Type 45, Astute and Type 26; Russian Raptor, Admiral Gorshkov, Improved Kilo and Buyan-M; North Korean Nongo, Chaho, Sang-O and Choe Hyon). Torpedoes and drone boats only hit ships, deck guns shell the shore, yards repair ships at the dock, and Pirate Skiffs board and capture damaged boats. Tidewater Strait is a two-island map built for it, and bots send fleets when both bases share a sea.
 - **Trenches and field works**: idle infantry dig in, and a group of six or more digs a trench in stages. Bases dig zigzag trench lines toward the nearest enemy that barracks units man on their own, with a wire belt further out. Engineers lay mines, sandbags, wire and MG nests.
 - **Upgrades**: faction upgrades plus two upgrades for every unit. Tier I is bought at the building that makes the unit; tier II also needs tier I and the faction's advanced building. They change stats and add perks such as armour, reactive armour, active protection, detection and self-repair.
@@ -54,7 +54,7 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 - **Bots**: Easy, Medium, Hard and Brutal, ported from the browser AI. They pick openings, expand, defend, garrison, dig trenches, use powers, upgrades and autonomous units, and attack in growing waves.
 - **3D view**: the browser game's models, terrain and textures drawn with wgpu (Direct3D 12 or Vulkan on Windows, Metal on macOS), with shadows, ambient occlusion, bloom, battle effects, fog of war and an x-ray outline for units behind buildings. Buildings can be turned while placing them.
 - **Career**: command levels and titles, medals, contracts, records by faction and an after-action report with a battle timeline and MVP.
-- **Options and audio**: fullscreen or windowed, interface size, unit size, battle effects, scroll speed and edge scrolling, and master, effects, interface and music volumes (with mute in the background). Sound is mixed in stereo from recorded effects. A music bed plays in the menus, and a match has three themes: early game from its first second, crossfading toward losing or winning as the end gets closer (your buildings lost, how much of the enemy is left, the strategic points meter), with the result's theme on through the after-action report. Music comes in and goes out over eight seconds or more.
+- **Options and audio**: fullscreen or windowed, interface size, unit size, battle effects, scroll speed and edge scrolling, and master, effects, interface, music and voice volumes (with mute in the background). Each nation has its own announcer (everything, warnings only, or off), and units speak from where they stand on the field, heard only when they are near the view (which can be turned off). Sound is mixed in stereo from recorded effects. The menus have their own theme. In a match each faction has its own score in three layers, calm, tension and battle, which come and go on the bar line as fighting near you or involving your forces rises and falls; a long quiet spell brings in the early game theme for a while. As the end gets close (your buildings lost, how much of the enemy is left, the strategic points meter) the losing or winning theme takes over, and after a short victory or defeat stinger it stays on through the after-action report.
 
 ### Menus
 
@@ -91,7 +91,7 @@ The public 1v1 pool is Frostline, Serpent Pass, Tidewater Strait, and Slagworks 
 
 Up to 16 players (any mix of humans and bots) over LAN or the internet, with no account and no central server.
 
-- **Host a game** on the **Multiplayer** screen: pick the map and fill the rows. Row *n* is start *n* on the map preview, and each seat begins there (closed rows leave their start empty). In the lobby, everyone can move their own seat to another start (the host can move any seat; a computer seat on that start swaps), and guests press **Ready**: **Start match** unlocks once every guest is ready. The lobby shows one **invite** with a **Copy** button, like `FLK7QM2XPAAF8ZUQYNAQFK...`. Guests paste it into **Invite** and press **Join**, whether they are on your network or across the internet. Players on the same network can also click the game in the list (UDP broadcast on port `20301`).
+- **Host a game** on the **Multiplayer** screen: it opens straight into the lobby, which shows the map with every start on it and a row for each start. The host picks the map there, sets each start to an open seat, an AI (difficulty, faction, general, team) or closed, and sets the cash and rules. The next game you host opens with the same map and seats. Everyone can change their own name (click it and type) and move their own seat to another start by clicking it on the map (the host can move any seat; a computer seat on that start swaps), and guests press **Ready**: **Start match** unlocks once every guest is ready, and leaves out seats nobody took. The lobby shows one **invite** with a **Copy** button, like `FLK7QM2XPAAF8ZUQYNAQFK...`. Guests paste it into **Invite** and press **Join**, whether they are on your network or across the internet. Players on the same network can also click the game in the list (UDP broadcast on port `20301`).
 - **Internet games need no setup and no server.** A guest tries every path at once and keeps the first that works:
   - The host's addresses in the invite: its network address, plus the port the game opens on the host's router (UPnP / NAT-PMP / PCP).
   - **Peer-to-peer UDP.** Each side asks public STUN servers (Google, Cloudflare) what address its router shows the internet. They trade those addresses on free public message boards (ntfy.sh, plus the HiveMQ and Mosquitto MQTT brokers, all tried at once). Then both sides send to each other, which opens both routers. IPv6 is used too when both players have it. Board messages go to a topic only invite holders can work out, signed with the join code.
@@ -115,6 +115,8 @@ npm run desktop:debug    # debug build
 
 On Linux, install the ALSA headers first (`sudo apt-get install libasound2-dev`). Linux builds work but are not published.
 
+**Steam builds.** Set `FL_STEAM=1` when building the copy that goes into a Steam depot (`FL_STEAM=1 cargo build --manifest-path rust/desktop/Cargo.toml --release`). A Steam copy never checks GitHub for updates or offers to install one, hides the Updates button, and shows "Version x.y.z" (from `rust/desktop/Cargo.toml`) on the main menu. Any copy started by the Steam client (which sets `SteamAppId`) behaves the same way, so a normal build launched from Steam is safe too.
+
 The build embeds the photos in `art/`, rendered portraits in `rust/desktop/assets/portraits/`, textures in `tex/`, sounds in `audio/` and the exported models and maps in `rust/desktop/assets/` (see `rust/desktop/build.rs`). All of these are committed, so a plain `cargo run` needs nothing else.
 
 ### Regenerating data and assets
@@ -123,19 +125,19 @@ Only needed after changing the JavaScript reference in `src/`. Run from the repo
 
 - `npm run catalog:rust` rewrites `rust/data/catalog.json` (factions, generals, units, buildings, powers, upgrades, maps) and the height and blocker grids in `rust/data/terrain/` from `src/data.js` and `src/maps.js`.
 - `node tools/export-rust-assets.mjs` rewrites `rust/desktop/assets/models.bin.gz`, `maps/<id>.world.gz`, `maps/<id>.mini` and `tex/*.rgba.gz` using the browser game's own model and map code. It needs Playwright's Chromium for the canvas-painted textures. Do not pipe its output into `head`, which cuts the gzip files short.
-- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo.
+- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo. Gen. Hegseth's are press pictures standing in for the alpha: `rust/desktop/assets/portraits/PLACEHOLDERS.md` lists what to replace before release.
 
-Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers) and `bonus.json` (crate Outpost buildings).
+Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers), `autonomous.json` (Gen. Hegseth's force) and `bonus.json` (crate Outpost buildings).
 
 ## Tests
 
 ```sh
 cd rust
-cargo test --locked                                       # simulation, bots, LAN, every system
+cargo test --locked                                       # multiplayer sync, saves, replays, maps, networking, core match flow
 cargo check --locked --manifest-path desktop/Cargo.toml   # desktop client compiles
 ```
 
-CI (`.github/workflows/rust.yml`) runs both on every push and pull request that touches `rust/` or `audio/`. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
+Tests cover what breaks a match, not prices, damage or unit perks: those change with every balance pass. CI (`.github/workflows/rust.yml`) runs both when a pull request carries the `run-tests` label, or by hand. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
 
 Headless tools in `rust/examples/` (run with `cargo run --release --example <name>` from `rust/`):
 
@@ -147,8 +149,6 @@ Headless tools in `rust/examples/` (run with `cargo run --release --example <nam
 - `netprobe`: LAN round-trip and throughput probe.
 - `catalog`: lists the imported content.
 
-The browser reference has its own checks: `npm test`.
-
 ## Project layout
 
 - `rust/`: the `faultline-core` crate, a deterministic 30 Hz simulation with no rendering code.
@@ -158,8 +158,8 @@ The browser reference has its own checks: `npm test`.
   - `data/`: the exported catalog, terrain grids and Rust-only JSON additions.
   - `tests/`: one integration test file per system. `examples/`: the headless tools above.
   - `desktop/`: the `faultline-desktop` client (eframe + wgpu). `main.rs` (app and screens), `menu.rs`, `hud.rs`, `world.rs` (camera and input), `view3d.rs`, `assets3d.rs`, `shader.wgsl` and `blit.wgsl` (3D renderer and post pass), `fx.rs`, `trenches.rs`, `audio.rs`, `soundtrack.rs` (which music a match plays), `prefs.rs`, `career.rs`. `assets/` holds the exported models, maps, textures, portraits, fonts and help text.
-- `src/`: the browser game (JavaScript ES modules) that the Rust port follows.
-- `tools/`: the exporters (`export-rust-catalog.mjs`, `export-rust-assets.mjs`, `portraits.cjs`) and the browser build and test scripts (see `tools/README.md`).
-- `art/`, `tex/`, `audio/`: unit photos, ground textures, sound effects and music. `CREDITS.md` lists photo sources and licenses.
+- `src/`: the original browser game (JavaScript ES modules), kept as the source of the catalog, maps, models and textures.
+- `tools/`: the exporters (`export-rust-catalog.mjs`, `export-rust-assets.mjs`, `portraits.cjs`) and the preview scripts for models and maps (see `tools/README.md`).
+- `art/`, `tex/`, `audio/`: unit photos, ground textures, sound effects and music. `CREDITS.md` lists photo sources and licenses, `AUDIO_CREDITS.md` those of the sound effects in `audio/fx/` (built by `tools/sfxbuild.py`), `MUSIC_CREDITS.md` the music's (rendered by `tools/score/`), `VOICE_CREDITS.md` the voices'. [`tools/voices/README.md`](tools/voices/README.md) is the guide to everything spoken in a match: when, how often, and how to change a line.
 
 `rust/README.md` goes deeper into the simulation, data merging and the multiplayer protocol.

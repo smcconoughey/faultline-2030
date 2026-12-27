@@ -39,22 +39,31 @@ pub fn facing_toward(dx: i64, dz: i64) -> u8 {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Footprint {
     pub x: i32,
     pub z: i32,
+    /// Half-width, across the front.
     pub half: i32,
+    /// Half-depth, front to back.
+    pub deep: i32,
     pub facing: u8,
 }
 
 impl Footprint {
     pub fn new(x: i32, z: i32, half: i32, facing: u8) -> Self {
-        Self { x, z, half, facing: facing % FACINGS }
+        Self { x, z, half, deep: half, facing: facing % FACINGS }
+    }
+
+    /// The ground `def` takes up at (x, z).
+    pub fn at(def: &serde_json::Value, x: i32, z: i32, facing: u8) -> Self {
+        let (half, deep) = halves(def);
+        Self { x, z, half, deep, facing: facing % FACINGS }
     }
 
     /// Square of axis-aligned footprints keep the original grid rules.
     pub fn square(&self) -> bool {
-        self.facing % 6 == 0
+        self.facing % 6 == 0 && self.half == self.deep
     }
 
     /// (px, pz) in the building's own frame, thousandths of a unit.
@@ -76,21 +85,27 @@ impl Footprint {
     /// Whether (px, pz) lies inside the footprint grown by `pad`.
     pub fn contains(&self, px: i32, pz: i32, pad: i64) -> bool {
         let (lx, lz) = self.local(px, pz);
-        let h = i64::from(self.half) + pad;
-        lx.abs() < h && lz.abs() < h
+        lx.abs() < i64::from(self.half) + pad && lz.abs() < i64::from(self.deep) + pad
     }
 
     /// How far (px, pz) is outside the footprint, 0 inside; `contains` with
     /// a pad is `gap < pad`.
     pub fn gap(&self, px: i32, pz: i32) -> i64 {
         let (lx, lz) = self.local(px, pz);
-        (lx.abs().max(lz.abs()) - i64::from(self.half)).max(0)
+        (lx.abs() - i64::from(self.half)).max(lz.abs() - i64::from(self.deep)).max(0)
     }
 
-    /// Half-width of the map-aligned box round the footprint.
-    pub fn extent(&self) -> i64 {
+    /// Half-widths of the map-aligned box round the footprint, x and z.
+    pub fn spans(&self) -> (i64, i64) {
         let (s, c) = trig(self.facing);
-        i64::from(self.half) * (s.abs() + c.abs()) / 1000
+        let (w, d) = (i64::from(self.half), i64::from(self.deep));
+        ((w * c.abs() + d * s.abs()) / 1000, (w * s.abs() + d * c.abs()) / 1000)
+    }
+
+    /// The longer of [`Self::spans`].
+    pub fn extent(&self) -> i64 {
+        let (x, z) = self.spans();
+        x.max(z)
     }
 
     /// Two footprints share ground (touching edges is fine).
@@ -101,17 +116,17 @@ impl Footprint {
             [(c, -s), (s, c)]
         };
         let (a, b) = (axes(self.facing), axes(o.facing));
-        let reach = |half: i32, box_axes: &[(i64, i64); 2], (ux, uz): (i64, i64)| {
-            i64::from(half)
-                * box_axes
-                    .iter()
-                    .map(|(ax, az)| (ax * ux + az * uz).abs())
-                    .sum::<i64>()
+        let reach = |f: &Footprint, box_axes: &[(i64, i64); 2], (ux, uz): (i64, i64)| {
+            box_axes
+                .iter()
+                .zip([f.half, f.deep])
+                .map(|((ax, az), h)| (ax * ux + az * uz).abs() * i64::from(h))
+                .sum::<i64>()
                 / 1_000_000
         };
         for u in a.iter().chain(b.iter()) {
             let d = (dx * u.0 + dz * u.1).abs() / 1000;
-            if d >= reach(self.half, &a, *u) + reach(o.half, &b, *u) {
+            if d >= reach(self, &a, *u) + reach(o, &b, *u) {
                 return false;
             }
         }
@@ -122,16 +137,15 @@ impl Footprint {
     /// should go: out through each side, nearest first. Empty when clear.
     pub fn exits(&self, px: i32, pz: i32, r: i64) -> Vec<(i32, i32)> {
         let (lx, lz) = self.local(px, pz);
-        let h = i64::from(self.half) + r;
-        if lx.abs() >= h || lz.abs() >= h {
+        if !self.contains(px, pz, r) {
             return Vec::new();
         }
-        let out = h + 60;
+        let (w, d) = (i64::from(self.half) + r + 60, i64::from(self.deep) + r + 60);
         let mut sides = [
-            (out - lx, (out, lz)),
-            (out + lx, (-out, lz)),
-            (out - lz, (lx, out)),
-            (out + lz, (lx, -out)),
+            (w - lx, (w, lz)),
+            (w + lx, (-w, lz)),
+            (d - lz, (lx, d)),
+            (d + lz, (lx, -d)),
         ];
         sides.sort_by_key(|s| s.0);
         sides.iter().map(|&(_, (x, z))| self.world(x, z)).collect()
@@ -156,7 +170,7 @@ impl Footprint {
             return None;
         }
         // Past the end of this wall: go that way. Behind it: the nearer corner.
-        let span = i64::from(self.half) + r;
+        let span = i64::from(if along_z { self.deep } else { self.half }) + r;
         let sign = if there.abs() >= span { there.signum() } else if here >= 0 { 1 } else { -1 };
         let (dx, dz) = if along_z { (0, sign * pace) } else { (sign * pace, 0) };
         let (s, c) = trig(self.facing);
@@ -170,18 +184,39 @@ pub fn half_of(def: &serde_json::Value) -> i32 {
     (def["size"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32
 }
 
+/// Half-width and half-depth; most buildings are square.
+pub fn halves(def: &serde_json::Value) -> (i32, i32) {
+    let half = half_of(def);
+    (half, def["deep"].as_f64().map_or(half, |d| (d * 1000.0).round() as i32))
+}
+
+/// Whether (x, z) is within `pad` of the building's walls.
+pub(crate) fn beside(b: &Entity, x: i32, z: i32, pad: i64) -> bool {
+    let def = b.catalog_id.as_deref().and_then(|id| crate::data::GameCatalog::embedded().building(id));
+    match def.filter(|d| d["deep"].is_number()) {
+        Some(d) => Footprint::at(d, b.x, b.z, b.facing).gap(x, z) <= pad,
+        None => {
+            let r = def.and_then(|d| d["r"].as_f64()).unwrap_or(3.0);
+            (i64::from(b.x) - i64::from(x)).abs().max((i64::from(b.z) - i64::from(z)).abs()) <= (r * 1000.0) as i64 + pad
+        }
+    }
+}
+
 /// The ground a building entity blocks, or `None` when it blocks none.
 pub(crate) fn of(e: &Entity) -> Option<Footprint> {
     if e.kind != EntityKind::Building {
         return None;
     }
-    let def = crate::data::GameCatalog::embedded().building(e.catalog_id.as_deref()?)?;
-    let half = half_of(def);
-    // Inflatable decoys are driven around, not into.
-    if half <= 0 || json_truthy(&def["soft"]) || json_truthy(&def["bait"]) {
-        return None;
-    }
-    Some(Footprint::new(e.x, e.z, half, e.facing))
+    // Asked for every building many times a tick: sizes are read once.
+    static SIZES: std::sync::OnceLock<crate::data::Quick<&'static str, (i32, i32)>> = std::sync::OnceLock::new();
+    let sizes = SIZES.get_or_init(|| {
+        let all = crate::data::GameCatalog::embedded().raw()["buildings"].as_object();
+        // Inflatable decoys are driven around, not into.
+        let firm = all.into_iter().flatten().filter(|(_, d)| !json_truthy(&d["soft"]) && !json_truthy(&d["bait"]));
+        firm.map(|(id, d)| (id.as_str(), halves(d))).filter(|(_, h)| h.0 > 0).collect()
+    });
+    let &(half, deep) = sizes.get(e.catalog_id.as_deref()?)?;
+    Some(Footprint { x: e.x, z: e.z, half, deep, facing: e.facing % FACINGS })
 }
 
 /// Ground units feel buildings; aircraft and ships do not.
@@ -195,22 +230,26 @@ fn grounded(e: &Entity) -> bool {
         && !super::naval::is_naval(e)
 }
 
-impl Game {
-    /// Every tick: no ground unit stands under a building. A unit whose body
-    /// pokes into a footprint steps out through the nearest side that has
-    /// open ground, and a move order that ends inside one ends at its edge
-    /// instead, so nobody parks under a roof.
-    pub(super) fn keep_off_buildings(&mut self) {
-        let Some(t) = self.terrain.clone() else {
-            return;
-        };
-        let feet: Vec<Footprint> = self.entities.values().filter_map(of).collect();
-        if feet.is_empty() {
-            return;
+/// Side of the squares footprints are looked up by.
+const B: i64 = 8000;
+
+type Near = std::rc::Rc<crate::data::Quick<(i64, i64), Vec<usize>>>;
+
+thread_local! {
+    static LAST_NEAR: std::cell::RefCell<Option<(Vec<Footprint>, Near)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Footprints by the squares their boxes touch. Kept from tick to tick, as
+/// long as nothing is built or falls.
+fn near_grid(feet: &[Footprint]) -> Near {
+    LAST_NEAR.with(|last| {
+        let mut last = last.borrow_mut();
+        if let Some((stood, grid)) = last.as_ref() {
+            if stood == feet {
+                return grid.clone();
+            }
         }
-        // 8 m buckets of footprints by the cells their boxes touch.
-        const B: i64 = 8000;
-        let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+        let mut grid: crate::data::Quick<(i64, i64), Vec<usize>> = Default::default();
         for (i, f) in feet.iter().enumerate() {
             let e = f.extent() + 3000;
             let (x0, x1) = ((i64::from(f.x) - e).div_euclid(B), (i64::from(f.x) + e).div_euclid(B));
@@ -221,13 +260,41 @@ impl Game {
                 }
             }
         }
+        let grid = Near::new(grid);
+        *last = Some((feet.to_vec(), grid.clone()));
+        grid
+    })
+}
+
+impl Game {
+    /// Every tick: no ground unit stands under a building or in the walls of
+    /// a site. A unit whose body pokes into a footprint steps out through the
+    /// nearest side that has open ground, and a move order that ends inside
+    /// one ends at its edge instead, so nobody parks under a roof.
+    pub(super) fn keep_off_buildings(&mut self) {
+        let Some(t) = self.terrain.as_ref() else {
+            return;
+        };
+        let mut feet: Vec<Footprint> = self.entities.values().filter_map(of).collect();
+        let built = feet.len();
+        feet.extend(&t.walls);
+        if feet.is_empty() {
+            return;
+        }
+        let grid = near_grid(&feet);
+        // What Orlov's tanks drive at is no place to go round.
+        let rolls = self.rollers();
+        let walls: Vec<super::EntityId> = if rolls.contains(&true) { self.entities.values().filter(|e| of(e).is_some()).map(|e| e.id).collect() } else { Vec::new() };
+        let rams = |e: &Entity, i: usize| {
+            rolls[e.owner] && walls.get(i).map(|w| &self.entities[w]).is_some_and(|w| self.players[w.owner].team != self.players[e.owner].team && super::edges::armor::rams(e, w))
+        };
         let near = |x: i32, z: i32| -> &[usize] {
             grid.get(&(i64::from(x).div_euclid(B), i64::from(z).div_euclid(B)))
                 .map_or(&[], |v| v.as_slice())
         };
-        let open = |x: i32, z: i32, infantry: bool, r: i64, skip: usize| {
+        let open = |x: i32, z: i32, foot: crate::terrain::Foot, r: i64, skip: usize| {
             let (cx, cz) = t.world_cell(x, z);
-            t.walkable_cell(cx, cz, infantry)
+            t.walkable_cell(cx, cz, foot)
                 && near(x, z)
                     .iter()
                     .all(|&j| j == skip || !feet[j].contains(x, z, r - 100))
@@ -235,36 +302,43 @@ impl Game {
         let mut moves: Vec<(super::EntityId, Option<(i32, i32)>, Option<(i32, i32)>, Option<(i32, i32)>)> = Vec::new();
         for e in self.entities.values().filter(|e| grounded(e)) {
             let r = super::motion::radius(e) * 85 / 100;
-            let inf = e.spec.class == UnitClass::Infantry;
+            let foot = super::commandos::foot_of(e);
             let mut to = None;
             let goal = match e.order {
                 super::Order::Move { x, z } | super::Order::AttackMove { x, z } => Some((x, z)),
                 _ => None,
             };
             let mut slide = None;
-            if let Some(&i) = near(e.x, e.z).iter().find(|&&i| feet[i].contains(e.x, e.z, r)) {
-                to = feet[i]
-                    .exits(e.x, e.z, r)
-                    .into_iter()
-                    .find(|&(x, z)| open(x, z, inf, r, i));
+            // The walls of a site overlap: the way out of one may lead into
+            // the next.
+            let way = near(e.x, e.z)
+                .iter()
+                .filter(|&&i| feet[i].contains(e.x, e.z, r))
+                .find_map(|&i| Some((i, feet[i].exits(e.x, e.z, r).into_iter().find(|&(x, z)| open(x, z, foot, r, i))?)));
+            if let Some((i, out)) = way {
+                to = Some(out);
                 // Driving at the wall: slide along it toward the corner on
                 // the way, so being pushed straight back is not a standstill.
                 let aim = e.path.get(e.path_index).copied().or(goal);
-                if let (Some(out), Some(aim)) = (to, aim) {
+                if let Some(aim) = aim.filter(|_| !rams(e, i)) {
                     let pace = i64::from(e.spec.speed_milli) / i64::from(super::TICKS_PER_SECOND);
                     slide = feet[i]
                         .slide((e.x, e.z), out, aim, r, pace)
-                        .filter(|&(dx, dz)| open(out.0 + dx, out.1 + dz, inf, r, i));
+                        .filter(|&(dx, dz)| open(out.0 + dx, out.1 + dz, foot, r, i));
                 }
             }
             // Orders that end under a roof end at its edge.
             let mut regoal = None;
             if let Some((gx, gz)) = goal {
-                if let Some(&i) = near(gx, gz).iter().find(|&&i| feet[i].contains(gx, gz, r)) {
-                    regoal = feet[i]
-                        .exits(gx, gz, r + 200)
-                        .into_iter()
-                        .find(|&(x, z)| open(x, z, inf, r, i));
+                if let Some(&i) = near(gx, gz).iter().find(|&&i| feet[i].contains(gx, gz, r) && !rams(e, i)) {
+                    let mut sides = feet[i].exits(gx, gz, r + 200);
+                    if i >= built {
+                        // Sent to a site: up to it, not round to its far side.
+                        sides = near(gx, gz).iter().filter(|&&i| i >= built).flat_map(|&i| feet[i].exits(gx, gz, r + 200)).collect();
+                        let far = |a: (i32, i32), b: (i32, i32)| super::isqrt(super::distance_sq(a.0, a.1, b.0, b.1) as u64);
+                        sides.sort_by_key(|&s| far(s, (gx, gz)) * 3 + far(s, (e.x, e.z)));
+                    }
+                    regoal = sides.into_iter().find(|&(x, z)| open(x, z, foot, r, usize::MAX));
                 }
             }
             if to.is_some() || regoal.is_some() {

@@ -14,37 +14,100 @@ use std::time::{Duration, Instant};
 
 mod art;
 mod audio;
+mod books;
+mod boulders;
 mod assets3d;
 mod campaign;
+mod canal;
 mod career;
 mod cat;
+mod city;
+mod crewguns;
+mod cull;
 mod debrief;
+mod bases;
+mod digs;
+mod director;
 mod dressing;
+mod edges;
+mod flora;
+mod launch;
+mod liftoff;
+mod land;
+mod landing;
+mod lawn;
+mod life;
+mod roadside;
 mod firewall;
+mod flights;
 mod fx;
+mod glyph;
+mod guns;
+mod gait;
+mod hillring;
+mod homes;
 mod hosting;
+mod hover;
 mod hud;
+mod hudshots;
 mod icons;
+mod keys;
 mod looks;
+mod marks;
 mod menu;
+mod meter;
+mod moorings;
+mod near;
+mod night;
+mod navlights;
+mod sites;
+mod soil;
+mod skin;
 mod observe;
+mod ops;
+mod repairs;
+mod raids;
 mod replays;
+mod riders;
+mod rotor;
+mod rubble;
+mod scaffold;
+mod shore;
+mod pads;
+mod post;
 mod prefs;
 mod props;
+mod saves;
+mod soundscape;
 mod soundtrack;
+mod spread;
+mod strikes;
 mod theme;
+mod tour;
+mod tracks;
 mod people;
 mod trenches;
 mod update;
+mod veil;
 mod view3d;
 mod ground;
+mod voice;
+mod wear;
 mod weather;
 mod world;
 
 fn main() -> eframe::Result {
+    prefs::report_crashes();
     let mut wgpu_options = eframe::WgpuConfiguration::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
         setup.power_preference = eframe::egui_wgpu::wgpu::PowerPreference::HighPerformance;
+        // GPU timers, where there are any, steer the resolution (post.rs).
+        let base = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut d = base(adapter);
+            d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
+            d
+        });
         #[cfg(target_os = "windows")]
         {
             // GL last, for machines whose driver has neither DX12 nor Vulkan.
@@ -63,6 +126,11 @@ fn main() -> eframe::Result {
             .with_inner_size([1600.0, 900.0])
             .with_min_inner_size([1100.0, 680.0]),
         wgpu_options,
+        // The standard menu closes the game on Cmd+Q before it hears of it.
+        #[cfg(target_os = "macos")]
+        event_loop_builder: Some(Box::new(|b| {
+            winit::platform::macos::EventLoopBuilderExtMacOS::with_default_menu(b, false);
+        })),
         ..Default::default()
     };
     audio::init(prefs::get().levels());
@@ -72,11 +140,12 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = App::new(cc);
-            app.gfx_note = note;
+            app.note = note.map(|n| ("Graphics set to Low", n));
             update::start();
             Ok(Box::new(app))
         }),
     );
+    let _ = saves::flush();
     prefs::clean_exit();
     result
 }
@@ -85,7 +154,7 @@ fn main() -> eframe::Result {
 pub enum Source {
     Local(Box<Game>),
     Host(Box<hosting::HostRun>),
-    Client(Box<LanClient>),
+    Client(Box<hosting::GuestRun>),
     /// A saved match played back.
     Replay(Box<faultline_core::Playback>),
 }
@@ -94,7 +163,7 @@ impl Source {
         match self {
             Source::Local(g) => g,
             Source::Host(h) => h.view(),
-            Source::Client(c) => &c.game,
+            Source::Client(c) => c.view(),
             Source::Replay(r) => &r.game,
         }
     }
@@ -102,7 +171,7 @@ impl Source {
         match self {
             Source::Local(g) => g,
             Source::Host(h) => h.view_mut(),
-            Source::Client(c) => &mut c.game,
+            Source::Client(c) => c.view_mut(),
             Source::Replay(r) => &mut r.game,
         }
     }
@@ -112,7 +181,7 @@ impl Source {
 }
 
 /// One seat as the setup screen made it.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Seat {
     pub name: String,
     pub color: usize,
@@ -134,6 +203,10 @@ pub enum Mode {
     FireAt,
     Guard,
     Sweep,
+    /// Helicopters with ropes: pick where the men go down.
+    RopeDown,
+    /// The general's own ability, where it wants an enemy or a place.
+    Edge,
     Mission(String),
     Power(String),
     /// Recruiters: pick a civilian to win over.
@@ -142,12 +215,27 @@ pub enum Mode {
     Sabotage,
     /// Builders: pick trees, fallen trees or rock to clear.
     Clear,
+    /// Builders and engineers: pick a bridge or a building to repair.
+    Repair,
 }
 
 pub struct Msg {
     pub text: String,
     pub kind: MsgKind,
     pub at: Instant,
+    /// What it counts, and since when (see [`Match::tally`]).
+    pub tally: Vec<(String, u32)>,
+    pub since: Instant,
+    /// A click on it goes there.
+    pub go: Option<(i32, i32)>,
+}
+/// An attack on us that goes on: where the last hit was and its tick, and
+/// whether it has reached the base.
+pub struct Raid {
+    x: i32,
+    z: i32,
+    hit: u64,
+    base: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MsgKind {
@@ -171,10 +259,15 @@ pub enum Overlay {
     Help,
     /// Options from the pause menu.
     Options,
+    Controls,
+    Save,
+    Load,
+    /// Leaving with progress that is not saved.
+    Leave,
 }
 
 /// Per-player match statistics for the after-action report.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     pub kills: u32,
     pub lost: u32,
@@ -183,6 +276,9 @@ pub struct Stats {
     pub spent: i64,
     /// Army value on the field, sampled every 10 seconds.
     pub hist: Vec<i64>,
+    /// Actions so far, sampled with it.
+    #[serde(default)]
+    pub acts: Vec<u32>,
 }
 
 pub struct Ended {
@@ -192,7 +288,7 @@ pub struct Ended {
 }
 
 /// Camera like `R.cam` in render.js.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Cam {
     pub x: f32,
     pub z: f32,
@@ -219,9 +315,11 @@ pub struct Match {
     pub msg_keys: Vec<(String, Instant)>,
     pub pings: Vec<Ping>,
     pub alert_at: Option<(f32, f32)>,
-    /// Last "under attack" warning (JS `pl.warnT`, 12 s apart).
     /// Tick of the last "under attack" warning.
     pub warned: Option<u64>,
+    pub raids: Vec<Raid>,
+    /// The building last sold: its end is no loss.
+    pub sold: Option<EntityId>,
     /// Our construction sites last frame.
     pub building: Vec<EntityId>,
     /// The menu's background battle: no sounds.
@@ -230,12 +328,19 @@ pub struct Match {
     pub speed: f32,
     pub acc: f32,
     pub last: Instant,
+    /// In the middle of `step`: an error now leaves the match half moved.
+    pub stepping: bool,
     pub overlay: Overlay,
     pub ended: Option<Ended>,
     pub stats: Vec<Stats>,
     pub world: world::WorldCache,
     pub hud: hud::HudState,
     pub status: String,
+    /// The last lobby change that was refused, and when.
+    pub lobby_note: Option<(String, Instant)>,
+    /// When the lobby's map last changed: its 3D scene loads once the host
+    /// stops flipping through maps.
+    lobby_map_at: Option<Instant>,
     pub started: Instant,
     /// Frame rate and how fast the simulation runs against the clock (F10).
     pub perf: Perf,
@@ -265,6 +370,18 @@ pub struct Match {
     pub see_all: bool,
     /// Replay playback controls, when watching a replay.
     pub replay: Option<observe::ReplayCtl>,
+    /// This match in its saves and in the career, so it is counted once.
+    pub id: u64,
+    /// Ticks of the last autosave and of the last save the player made.
+    pub auto_at: u64,
+    pub saved_at: Option<u64>,
+    /// Quick save or load asked for by key.
+    pub ask: Option<keys::Action>,
+    /// The Save box: the name typed, and whether it just opened.
+    pub save_name: String,
+    pub save_new: bool,
+    /// Save on the way out: `true` closes the game too.
+    pub leaving: Option<bool>,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -310,6 +427,7 @@ impl Perf {
             use std::io::Write;
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
                 let _ = writeln!(f, "{:.0}s  {}", self.started.elapsed().as_secs_f32(), self.line);
+                let _ = writeln!(f, "{}", meter::report());
             }
         }
         *self = Self { since: Instant::now(), frames: 0, ticks: 0, worst: 0.0, sim: 0.0, show: self.show, line: std::mem::take(&mut self.line), log: self.log.take(), started: self.started };
@@ -333,6 +451,25 @@ impl Match {
     }
     pub fn seconds(&self) -> f64 {
         self.game().tick as f64 / faultline_core::TICKS_PER_SECOND as f64
+    }
+    /// One click or hotkey of mine, for the actions per minute in the report.
+    pub fn acted(&mut self) {
+        // Nothing counts in the lobby, where the game stands at tick 0.
+        if self.spectate || self.quiet || self.ended.is_some() || self.game().tick == 0 {
+            return;
+        }
+        let me = self.me;
+        match &mut self.src {
+            Source::Local(g) => g.players[me].inputs += 1,
+            Source::Client(c) => c.clicked(),
+            Source::Host(h) => h.clicked(),
+            Source::Replay(_) => {}
+        }
+    }
+    /// Player `i`'s actions so far every ten seconds, and now.
+    pub fn actions(&self, i: usize) -> Vec<u32> {
+        let now = self.game().players.get(i).map(|p| p.actions());
+        self.stats.get(i).map_or(&[][..], |s| &s.acts).iter().copied().chain(now).collect()
     }
     pub fn submit(&mut self, c: Command) -> bool {
         if self.spectate {
@@ -368,14 +505,15 @@ impl Match {
         let afloat = matches!(&c, Command::Unload { carrier, .. } if self.game().entities.get(carrier).is_some_and(|e| {
             faultline_core::sim::naval::is_naval(e) && !self.game().occupants(e).is_empty()
         }));
+        let asked = voice::ask(&c);
         let r = match &mut self.src {
             Source::Local(g) => {
                 let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
                 rec.order(g.tick, me, &c);
                 g.command(me, c)
             }
-            Source::Host(h) => h.lock().host.submit_local(c).map(|_| ()),
-            Source::Client(cl) => cl.submit(c).map(|_| ()),
+            Source::Host(h) => h.lock().submit_local(c).map(|_| ()),
+            Source::Client(cl) => cl.lock().submit(c).map(|_| ()),
             Source::Replay(_) => Err(faultline_core::GameError::InvalidCommand),
         };
         match r {
@@ -383,6 +521,7 @@ impl Match {
                 if placing {
                     audio::play(audio::Sfx::Place);
                 }
+                voice::ordered(self, asked);
                 true
             }
             Err(e) => {
@@ -391,7 +530,7 @@ impl Match {
                     let g = self.game();
                     let d = cat::cat().building(id)?;
                     let at = |v: i32| ((f64::from(v) / 2000.0).round() * 2000.0) as i32;
-                    let block = g.placement_blocker(self.team(), d, at(*x), at(*z), *rot);
+                    let block = g.placement_blocker(me, d, at(*x), at(*z), *rot);
                     block.map(|b| world::block_text(g, self.team(), b)).or_else(|| {
                         let up = d["needUp"].as_str()?;
                         (!g.players[me].upgrades.contains(up)).then(|| {
@@ -401,41 +540,98 @@ impl Match {
                 });
                 let text = match e {
                     _ if why.is_some() => why.unwrap_or_default(),
-                    faultline_core::GameError::InsufficientCredits => "Insufficient funds.".to_owned(),
+                    faultline_core::GameError::InsufficientCredits => "Not enough cash.".to_owned(),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
-                    faultline_core::GameError::InvalidBuilding => "Cannot build there.".to_owned(),
-                    faultline_core::GameError::InvalidCommand if afloat => "No beach in reach.".to_owned(),
+                    faultline_core::GameError::OutOfReach => "None of your guns reaches that spot.".to_owned(),
+                    faultline_core::GameError::InvalidBuilding => "You can't build there.".to_owned(),
+                    faultline_core::GameError::InvalidCommand if afloat => "No beach close enough to land on.".to_owned(),
                     faultline_core::GameError::InvalidCommand if queueing => {
-                        format!("Cannot build there, or the builder's queue is full ({} sites).", faultline_core::BUILD_QUEUE)
+                        format!("You can't build there, or the builder already has {} sites waiting.", faultline_core::BUILD_QUEUE)
                     }
-                    other => format!("Order refused: {other:?}."),
+                    other => {
+                        eprintln!("order refused: {other:?}");
+                        "That order can't be carried out.".to_owned()
+                    }
                 };
                 self.msg(&text, MsgKind::Warn, Some("deny"));
+                if matches!(e, faultline_core::GameError::InsufficientCredits) {
+                    voice::refused(self, true);
+                } else if site.is_some() && !text.starts_with("Research") {
+                    voice::refused(self, false);
+                }
                 false
             }
         }
     }
     /// `msg()` in ui.js: keyed messages repeat at most every 4 seconds.
     pub fn msg(&mut self, text: &str, kind: MsgKind, key: Option<&str>) {
-        let now = Instant::now();
-        if let Some(k) = key {
-            if let Some(slot) = self.msg_keys.iter_mut().find(|(kk, _)| kk == k) {
-                if now.duration_since(slot.1) < Duration::from_secs(4) {
-                    return;
-                }
-                slot.1 = now;
-            } else {
-                self.msg_keys.push((k.to_owned(), now));
+        if key.is_none_or(|k| self.due(k, 4)) {
+            let now = Instant::now();
+            self.msgs.push(Msg { text: text.to_owned(), kind, at: now, tally: Vec::new(), since: now, go: None });
+            while self.msgs.len() > 6 {
+                self.msgs.remove(0);
             }
         }
-        self.msgs.push(Msg {
-            text: text.to_owned(),
-            kind,
-            at: now,
-        });
-        while self.msgs.len() > 6 {
-            self.msgs.remove(0);
+    }
+    /// News from a place: a click on it goes there.
+    pub fn msg_from(&mut self, at: (i32, i32), text: &str, kind: MsgKind) {
+        self.msg(text, kind, None);
+        if let Some(x) = self.msgs.last_mut() {
+            x.go = Some(at);
         }
+    }
+    /// The same for news that comes again and again: at most every `secs`
+    /// seconds. True if it went up.
+    pub fn msg_every(&mut self, secs: u64, text: &str, kind: MsgKind, key: &str) -> bool {
+        let due = self.due(key, secs);
+        if due {
+            self.msg(text, kind, None);
+        }
+        due
+    }
+    fn due(&mut self, key: &str, secs: u64) -> bool {
+        let now = Instant::now();
+        match self.msg_keys.iter_mut().find(|(k, _)| k == key) {
+            Some(slot) if now.duration_since(slot.1) < Duration::from_secs(secs) => return false,
+            Some(slot) => slot.1 = now,
+            None => self.msg_keys.push((key.to_owned(), now)),
+        }
+        true
+    }
+    /// "Ready: Raider ×3, Abrams." and "Lost: ...": one message that counts
+    /// along for a while. `lost` or trained, `n` more or fewer of `name`.
+    pub fn tally(&mut self, lost: bool, name: &str, n: i32) {
+        const HOLD: Duration = Duration::from_secs(12);
+        let kind = if lost { MsgKind::Warn } else { MsgKind::Info };
+        let now = Instant::now();
+        let open = |x: &Msg| !x.tally.is_empty() && x.kind == kind && now.duration_since(x.since) < HOLD;
+        let i = match self.msgs.iter().rposition(open) {
+            Some(i) => i,
+            None if n < 0 => return,
+            None => {
+                self.msg("", kind, None);
+                self.msgs.len() - 1
+            }
+        };
+        let x = &mut self.msgs[i];
+        match x.tally.iter_mut().find(|t| t.0 == name) {
+            Some(t) => t.1 = t.1.saturating_add_signed(n),
+            None if n > 0 => x.tally.push((name.to_owned(), n as u32)),
+            None => {}
+        }
+        x.tally.retain(|t| t.1 > 0);
+        if x.tally.is_empty() {
+            self.msgs.remove(i);
+            return;
+        }
+        let list: Vec<String> = x.tally.iter().map(|(name, n)| if *n > 1 { format!("{name} ×{n}") } else { name.clone() }).collect();
+        x.text = format!("{}: {}.", if lost { "Lost" } else { "Ready" }, list.join(", "));
+        x.at = now;
+    }
+    /// Whether the player is looking at this place, near enough to see what
+    /// goes on there.
+    pub fn watching(&self, (x, z): (i32, i32)) -> bool {
+        (x as f32 / 1000.0 - self.cam.x).hypot(z as f32 / 1000.0 - self.cam.z) < self.cam.dist.min(110.0) * 0.7
     }
     pub fn ping(&mut self, x: i32, z: i32, color: Color32) {
         self.pings.push(Ping { x: x as f32 / 1000.0, z: z as f32 / 1000.0, at: Instant::now(), color, alert: false });
@@ -448,129 +644,151 @@ impl Match {
 
     /// Advance the simulation by real time, running bots for computer seats.
     pub fn step(&mut self) {
+        self.stepping = true;
+        self.advance();
+        self.stepping = false;
+    }
+
+    fn advance(&mut self) {
         let now = Instant::now();
         let raw = now.duration_since(self.last).as_secs_f32();
-        let dt = raw.min(0.1);
+        let dt = strikes::dev::dt(raw.min(0.1));
         self.last = now;
         self.perf.frame(raw);
         let mut notes: Vec<(String, MsgKind)> = Vec::new();
         let mut to_ai: Vec<usize> = Vec::new();
-        let mut host_moved = false;
+        let before = self.src.game().tick;
+        let mut moved = false;
         let seat_name = |seats: &[Seat], p: usize| seats.get(p).map_or_else(|| format!("Player {}", p + 1), |s| s.name.clone());
         match &mut self.src {
             Source::Host(run) => {
                 if run.sync() {
-                    host_moved = true;
+                    moved = true;
                 }
-                let mut guard = run.lock();
-                let h = &mut guard.host;
-                for (s, &c) in self.seats.iter_mut().zip(h.colors()) {
-                    s.color = usize::from(c);
-                }
-                for (p, name) in h.names() {
-                    if let Some(s) = self.seats.get_mut(p) {
-                        if s.ai.is_none() && p != 0 {
-                            s.name = name;
+                // While a tick is being run the news waits for the next frame.
+                if let Some(mut guard) = run.free() {
+                    let h = &mut guard.side;
+                    for (s, &c) in self.seats.iter_mut().zip(h.colors()) {
+                        s.color = usize::from(c);
+                    }
+                    for (p, name) in h.names() {
+                        if let Some(s) = self.seats.get_mut(p) {
+                            if s.ai.is_none() {
+                                s.name = name;
+                            }
                         }
                     }
+                    for ev in h.drain_events() {
+                        match ev {
+                            LanEvent::PeerJoined { player, name } => {
+                                if let Some(s) = self.seats.get_mut(player) {
+                                    s.name = name.clone();
+                                }
+                                notes.push((format!("{name} joined."), MsgKind::Good));
+                            }
+                            LanEvent::PeerLeft { player, resumable: true } if h.has_started() => notes.push((
+                                format!("{} lost connection. Holding their seat.", seat_name(&self.seats, player)),
+                                MsgKind::Warn,
+                            )),
+                            LanEvent::SeatToAi { player } => to_ai.push(player),
+                            LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
+                            LanEvent::ObserverJoined { name } => notes.push((format!("{name} is watching."), MsgKind::Info)),
+                            LanEvent::ObserverLeft { name } => notes.push((format!("{name} stopped watching."), MsgKind::Info)),
+                            _ => {}
+                        }
+                    }
+                    self.status = if h.is_started() {
+                        String::new()
+                    } else if h.has_started() {
+                        let waiting = h.waiting_for();
+                        match waiting.first() {
+                            Some((p, left)) if !left.is_zero() => format!(
+                                "Paused: waiting for {} to reconnect ({} s, then the AI takes over).",
+                                seat_name(&self.seats, *p),
+                                left.as_secs()
+                            ),
+                            Some((p, _)) => format!("Paused: bringing {} back in sync.", seat_name(&self.seats, *p)),
+                            None => "Paused.".into(),
+                        }
+                    } else {
+                        let internet = if h.match_service().is_none() {
+                            String::new()
+                        } else if h.public_address().is_none() {
+                            " Registering with the match service…".into()
+                        } else {
+                            let router = h.router_port().map(|r| format!(" ({})", r.describe())).unwrap_or_default();
+                            format!(" Internet room {}{router}.", h.room())
+                        };
+                        format!(
+                            "Game open: send the invite to your friends.{internet} Players {}/{}.",
+                            h.connected_players(),
+                            h.player_capacity()
+                        )
+                    };
                 }
-                for ev in h.drain_events() {
-                    match ev {
-                        LanEvent::PeerJoined { player, name } => {
-                            if let Some(s) = self.seats.get_mut(player) {
+            }
+            Source::Client(run) => {
+                if run.sync() {
+                    moved = true;
+                }
+                if let Some(mut guard) = run.free() {
+                    let c = &mut guard.side;
+                    for (s, &col) in self.seats.iter_mut().zip(c.colors()) {
+                        s.color = usize::from(col);
+                    }
+                    for (&p, name) in c.names() {
+                        if let Some(s) = self.seats.get_mut(p) {
+                            if s.ai.is_none() {
                                 s.name = name.clone();
                             }
-                            notes.push((format!("{name} joined."), MsgKind::Good));
                         }
-                        LanEvent::PeerLeft { player, resumable: true } if h.has_started() => notes.push((
-                            format!("{} lost connection. Holding their seat.", seat_name(&self.seats, player)),
-                            MsgKind::Warn,
-                        )),
-                        LanEvent::SeatToAi { player } => to_ai.push(player),
-                        LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
-                        LanEvent::ObserverJoined { name } => notes.push((format!("{name} is watching."), MsgKind::Info)),
-                        LanEvent::ObserverLeft { name } => notes.push((format!("{name} stopped watching."), MsgKind::Info)),
-                        _ => {}
                     }
-                }
-                self.status = if h.is_started() {
-                    String::new()
-                } else if h.has_started() {
-                    let waiting = h.waiting_for();
-                    match waiting.first() {
-                        Some((p, left)) if !left.is_zero() => format!(
-                            "Paused: waiting for {} to reconnect ({} s, then a computer takes over).",
-                            seat_name(&self.seats, *p),
-                            left.as_secs()
-                        ),
-                        Some((p, _)) => format!("Paused: syncing {}.", seat_name(&self.seats, *p)),
-                        None => "Paused.".into(),
+                    for ev in c.drain_events() {
+                        match ev {
+                            LanEvent::Reconnected => notes.push(("Reconnected to the host.".into(), MsgKind::Good)),
+                            LanEvent::HostLeft => notes.push(("The host closed the match.".into(), MsgKind::Warn)),
+                            LanEvent::SeatToAi { player } => to_ai.push(player),
+                            LanEvent::PeerLeft { player, resumable: true } => notes.push((
+                                format!("{} lost connection.", seat_name(&self.seats, player)),
+                                MsgKind::Warn,
+                            )),
+                            LanEvent::CommandRejected(why) if c.game.tick == 0 => {
+                                let mut why = if why == "rate-limited" { "too many changes at once, try again".to_owned() } else { why };
+                                if let Some(first) = why.get_mut(..1) {
+                                    first.make_ascii_uppercase();
+                                }
+                                self.lobby_note = Some((format!("{why}."), Instant::now()));
+                            }
+                            LanEvent::CommandRejected(why) if why == "rate-limited" => {
+                                notes.push(("Too many orders at once; some were dropped.".into(), MsgKind::Warn))
+                            }
+                            LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
+                            _ => {}
+                        }
                     }
-                } else {
-                    let internet = if h.match_service().is_none() {
-                        String::new()
-                    } else if h.public_address().is_none() {
-                        " Registering with the match service…".into()
+                    self.status = if c.is_disconnected() {
+                        "Disconnected from the host.".into()
+                    } else if c.is_reconnecting() {
+                        "Connection lost. Reconnecting…".into()
+                    } else if c.is_started() {
+                        match c.rtt_ms() {
+                            Some(ms) if ms > 250 => format!("High latency to the host: {ms} ms."),
+                            _ if c.lag_ticks() > faultline_core::TICKS_PER_SECOND as u64 => "Catching up with the host…".into(),
+                            _ => String::new(),
+                        }
+                    } else if c.game.tick == 0 {
+                        format!("Connected. Waiting for the host to start ({}/{} players).", c.connected_players(), c.player_capacity())
                     } else {
-                        let router = h.router_port().map(|r| format!(" ({})", r.describe())).unwrap_or_default();
-                        format!(" Internet room {}{router}.", h.room())
+                        "Paused by the host. Waiting for every player to be in sync…".into()
                     };
-                    format!(
-                        "Game open: send the invite below.{internet} Players {}/{}. Waiting for players…",
-                        h.connected_players(),
-                        h.player_capacity()
-                    )
-                };
-            }
-            Source::Client(c) => {
-                c.poll();
-                for (s, &col) in self.seats.iter_mut().zip(c.colors()) {
-                    s.color = usize::from(col);
                 }
-                for (&p, name) in c.names() {
-                    if let Some(s) = self.seats.get_mut(p) {
-                        if s.ai.is_none() && p != c.player {
-                            s.name = name.clone();
-                        }
-                    }
-                }
-                for ev in c.drain_events() {
-                    match ev {
-                        LanEvent::Reconnected => notes.push(("Reconnected to the host.".into(), MsgKind::Good)),
-                        LanEvent::HostLeft => notes.push(("The host closed the match.".into(), MsgKind::Warn)),
-                        LanEvent::SeatToAi { player } => to_ai.push(player),
-                        LanEvent::PeerLeft { player, resumable: true } => notes.push((
-                            format!("{} lost connection.", seat_name(&self.seats, player)),
-                            MsgKind::Warn,
-                        )),
-                        LanEvent::CommandRejected(why) if why == "rate-limited" => {
-                            notes.push(("Too many orders at once; some were dropped.".into(), MsgKind::Warn))
-                        }
-                        LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
-                        _ => {}
-                    }
-                }
-                self.status = if c.is_disconnected() {
-                    "Disconnected from the host.".into()
-                } else if c.is_reconnecting() {
-                    "Connection lost. Reconnecting…".into()
-                } else if c.is_started() {
-                    match c.rtt_ms() {
-                        Some(ms) if ms > 250 => format!("High latency to the host: {ms} ms."),
-                        _ if c.lag_ticks() > faultline_core::TICKS_PER_SECOND as u64 => "Catching up with the host…".into(),
-                        _ => String::new(),
-                    }
-                } else if c.game.tick == 0 {
-                    format!("Connected. Waiting for the host to start ({}/{} players).", c.connected_players(), c.player_capacity())
-                } else {
-                    "Paused by the host. Waiting for every player to be in sync…".into()
-                };
             }
             Source::Local(_) | Source::Replay(_) => {}
         }
+        self.follow_lobby();
         for p in to_ai {
             let name = seat_name(&self.seats, p);
-            notes.push((format!("{name} left. A computer player takes over."), MsgKind::Warn));
+            notes.push((format!("{name} left. The AI takes over their forces."), MsgKind::Warn));
             if let Some(s) = self.seats.get_mut(p) {
                 s.ai = Some(faultline_core::TAKEOVER_LEVEL);
                 if !s.name.ends_with(" (AI)") {
@@ -581,14 +799,14 @@ impl Match {
         for (text, kind) in notes {
             self.msg(&text, kind, None);
         }
-        if host_moved {
-            // The clock thread ran while the window was away.
+        if moved {
             self.after_tick();
         }
         let frozen = (self.paused || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
             && !self.src.online();
         if frozen {
             self.acc = 0.0;
+            self.perf.ticks(0, 0.0, self.speed, self.src.game().entities.len());
             return;
         }
         if observe::seeking(self) {
@@ -599,6 +817,17 @@ impl Match {
         let tick = 1.0 / faultline_core::TICKS_PER_SECOND as f32;
         let mut n = 0;
         let sim_start = Instant::now();
+        // An online match runs on a clock of its own (see hosting.rs).
+        let mut hosted = Duration::ZERO;
+        if let Some((phase, at, busy)) = match &self.src {
+            Source::Host(h) => Some((h.phase(), h.view().tick, h.busy())),
+            Source::Client(c) => Some((c.phase(), c.view().tick, c.busy())),
+            _ => None,
+        } {
+            self.acc = phase.min(tick * 0.999);
+            n = at.saturating_sub(before) as u32;
+            hosted = busy;
+        }
         while self.acc >= tick && n < 8 {
             self.acc -= tick;
             n += 1;
@@ -619,10 +848,7 @@ impl Match {
                         c.tick(g);
                     }
                 }
-                Source::Host(h) => {
-                    h.step();
-                }
-                Source::Client(c) => c.step(),
+                Source::Host(_) | Source::Client(_) => {}
                 Source::Replay(r) => {
                     if !r.step() {
                         self.paused = true;
@@ -635,7 +861,71 @@ impl Match {
             campaign::sync(self);
         }
         let units = self.src.game().entities.len();
-        self.perf.ticks(n, sim_start.elapsed().as_secs_f32(), self.speed, units);
+        meter::since(meter::Stage::Sim, sim_start);
+        self.perf.ticks(n, (sim_start.elapsed() + hosted).as_secs_f32(), self.speed, units);
+    }
+    /// An online match that has not started yet.
+    pub fn in_lobby(&self) -> bool {
+        self.src.online() && self.src.game().tick == 0
+    }
+    /// The lobby's map stopped changing, so its scene is worth loading.
+    fn lobby_settled(&self) -> bool {
+        self.lobby_map_at.is_none_or(|t| t.elapsed() > Duration::from_millis(1200))
+    }
+    /// The map, the seats and which seat is ours can all change in the
+    /// lobby: keep everything here that was set from them in step.
+    fn follow_lobby(&mut self) {
+        if !self.in_lobby() {
+            return;
+        }
+        let (map, me, ais, colors, names) = match &self.src {
+            Source::Host(run) => {
+                let h = run.lock();
+                let ais: Vec<Option<u8>> = h.seat_setups().iter().map(|s| s.ai).collect();
+                (h.map_id.clone(), 0, ais, h.colors().to_vec(), h.names())
+            }
+            Source::Client(run) => {
+                let c = run.lock();
+                let ais = (0..c.game.players.len()).map(|i| c.ai_level(i)).collect();
+                (c.map_id.clone(), c.player, ais, c.colors().to_vec(), c.names().clone())
+            }
+            Source::Local(_) | Source::Replay(_) => return,
+        };
+        let g = self.src.game();
+        // The host may have changed since our copy was taken; next frame then.
+        if ais.len() != g.players.len() {
+            return;
+        }
+        self.seats = ais
+            .iter()
+            .enumerate()
+            .map(|(i, &ai)| Seat {
+                name: match (ai, names.get(&i)) {
+                    (Some(l), _) => format!("{} AI {}", cat::difficulty_names()[usize::from(l.min(3))].1, start_of(g, i).unwrap_or(i) + 1),
+                    (None, Some(name)) => name.clone(),
+                    (None, None) => "Open seat".into(),
+                },
+                color: colors.get(i).map_or(i, |&c| usize::from(c)),
+                ai,
+            })
+            .collect();
+        if !self.spectate {
+            self.me = me;
+        }
+        self.stats.resize_with(g.players.len(), Stats::default);
+        self.prev_credits = g.players.iter().map(|p| p.credits).collect();
+        if !self.spectate {
+            let f = self.me_player().faction;
+            if self.brief.as_ref().is_none_or(|b| b.0 != f) {
+                self.brief = (!cat::answer(f).is_empty()).then_some((f, None));
+            }
+        }
+        if self.map_id != map {
+            self.setup.map.clone_from(&map);
+            self.map_id = map;
+            self.world = world::WorldCache::default();
+            self.lobby_map_at = Some(Instant::now());
+        }
     }
     /// Run `ticks` simulation steps at once (developer hook).
     pub fn fast_forward(&mut self, ticks: u32) {
@@ -659,6 +949,7 @@ impl Match {
             self.after_tick();
             self.world.fx_events.clear();
         }
+        self.auto_at = self.game().tick;
         if self.camp.is_some() {
             campaign::sync(self);
         }
@@ -691,14 +982,27 @@ impl Match {
             }
         }
         self.prev_credits = creds;
+        let owed = (g.tick / (faultline_core::TICKS_PER_SECOND as u64 * 10)).saturating_sub(samples).max(1) as u32;
         for (i, v) in values.into_iter().flatten().enumerate() {
             if let Some(st) = self.stats.get_mut(i) {
                 st.hist.push(v);
+                // After a gap the actions are spread over it.
+                let was = st.acts.last().copied().unwrap_or(0);
+                st.acts.push(was + g.players[i].actions().saturating_sub(was) / owed);
             }
         }
+        // A medic's patient keeps the rank they had: no promotion.
+        let back: Vec<EntityId> = events.iter().filter_map(|e| if let faultline_core::GameEvent::Revived { id, .. } = e { Some(*id) } else { None }).collect();
         for ev in events {
+            if matches!(&ev, faultline_core::GameEvent::Promoted { id, .. } if back.contains(id)) {
+                continue;
+            }
             if matches!(ev, faultline_core::GameEvent::Fired { .. }
+                    | faultline_core::GameEvent::BatteryFired { .. }
                     | faultline_core::GameEvent::EntityDestroyed { .. }
+                    | faultline_core::GameEvent::Exited { .. }
+                    | faultline_core::GameEvent::ChargeSet { .. }
+                    | faultline_core::GameEvent::Raid { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
                     | faultline_core::GameEvent::CrateOpened { .. }
@@ -712,6 +1016,13 @@ impl Match {
                     | faultline_core::GameEvent::RoundDown { .. }
                     | faultline_core::GameEvent::RoundLanded { .. }
                     | faultline_core::GameEvent::Blast { .. }
+                    | faultline_core::GameEvent::PowerActivated { .. }
+                    | faultline_core::GameEvent::Airlanding { .. }
+                    | faultline_core::GameEvent::Dropping { .. }
+                    | faultline_core::GameEvent::Bombed { .. }
+                    | faultline_core::GameEvent::Crushed { .. }
+                    | faultline_core::GameEvent::HiveLaunch { .. }
+                    | faultline_core::GameEvent::Departed { .. }
                     | faultline_core::GameEvent::Smoke { .. }
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }
@@ -724,12 +1035,15 @@ impl Match {
             }
             if !self.quiet {
                 audio::on_event(self, &ev);
+                soundtrack::on_event(self, &ev);
+                voice::on_event(self, &ev);
             }
             hud::on_event(self, ev);
         }
         if !self.quiet {
             self.under_attack();
             self.watch_builds();
+            voice::watch(self);
         }
     }
 
@@ -743,42 +1057,81 @@ impl Match {
             .filter(|e| e.owner == me && e.construction.is_some())
             .map(|e| e.id)
             .collect();
-        let done: Vec<String> = self
+        let done: Vec<&serde_json::Value> = self
             .building
             .iter()
             .filter_map(|id| g.entities.get(id).filter(|e| !now.contains(id) && e.owner == me && e.construction.is_none()))
-            .map(|e| cat::def_of(e).map_or("Building", |d| cat::s(d, "name")).to_owned())
+            .filter_map(cat::def_of)
+            .filter(|d| !cat::earthwork(d))
             .collect();
         self.building = now;
-        if !done.is_empty() && !self.spectate {
-            audio::play(audio::Sfx::Built);
-            for name in done {
-                self.msg(&format!("Construction complete: {name}."), MsgKind::Good, None);
-            }
+        if done.is_empty() || self.spectate {
+            return;
+        }
+        audio::play(audio::Sfx::Built);
+        // A superweapon and a satellite site have a message of their own.
+        let names: Vec<&str> = done.iter().filter(|d| d["role"] != "super" && d["sat"].is_null()).map(|d| cat::s(d, "name")).collect();
+        if !names.is_empty() {
+            self.msg(&format!("Construction complete: {}.", names.join(", ")), MsgKind::Good, None);
         }
     }
 
-    /// "We are under attack!" when one of our buildings or support units
-    /// is hit, at most every 12 s (the JS `attacked` event).
+    /// "Under attack" when one of our buildings or support units is hit: once
+    /// for each attack, however long it goes on, again if it gets to the base,
+    /// and at once for one somewhere else. In plain view it takes no alarm.
     fn under_attack(&mut self) {
-        let tick = self.src.game().tick;
-        if self.spectate || self.warned.is_some_and(|t| tick < t + 12 * u64::from(faultline_core::TICKS_PER_SECOND)) {
+        const OVER: u64 = 30 * faultline_core::TICKS_PER_SECOND as u64;
+        const NEAR: f64 = 60_000.0;
+        if self.spectate {
             return;
         }
+        let tick = self.src.game().tick;
         let me = self.me;
+        self.raids.retain(|r| tick < r.hit + OVER);
         let g = self.src.game();
-        let hit = g.entities.values().find(|e| {
-            e.owner == me
-                && e.hit_at == tick
-                && tick > 0
-                && (e.kind == faultline_core::EntityKind::Building || cat::def_of(e).is_some_and(|d| !d["role"].is_null()))
-        });
-        if let Some((x, z)) = hit.map(|e| (e.x, e.z)) {
-            self.warned = Some(tick);
-            self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
-            self.msg("We are under attack! (Space)", MsgKind::Warn, None);
-            self.alert_ping(x, z, theme::hex(0xff4030));
-            audio::play(audio::Sfx::Alert);
+        let own = |e: &&faultline_core::Entity| e.owner == me && e.kind == faultline_core::EntityKind::Building;
+        let far = |e: &faultline_core::Entity, x: i32, z: i32| f64::from(e.x - x).hypot(f64::from(e.z - z));
+        let mut fresh: Option<(i32, i32, &str, bool)> = None;
+        // The clock has moved on since the hit, by a few ticks if several came at once.
+        for e in g.entities.values().filter(|e| e.owner == me && e.hit_at > 0 && tick <= e.hit_at + 5) {
+            let Some(d) = cat::def_of(e) else { continue };
+            let building = own(&e);
+            if (building && cat::earthwork(d)) || (!building && d["role"].is_null()) {
+                continue;
+            }
+            // A lone gun out in the field is not the base, nor is a house with our men in it.
+            let homely = |o: &faultline_core::Entity| far(o, e.x, e.z) < 45_000.0 && cat::def_of(o).is_some_and(|d| !cat::guard(d) && !cat::earthwork(d) && d["role"] != "civ");
+            let base = |known: bool| known || (building && d["role"] != "civ" && (!cat::guard(d) || g.entities.values().filter(own).any(homely)));
+            let (news, base) = match self.raids.iter_mut().find(|r| far(e, r.x, r.z) < NEAR) {
+                Some(r) => {
+                    let was = r.base;
+                    *r = Raid { x: e.x, z: e.z, hit: tick, base: base(was) };
+                    (r.base && !was, r.base)
+                }
+                None => {
+                    let base = base(false);
+                    self.raids.push(Raid { x: e.x, z: e.z, hit: tick, base });
+                    (true, base)
+                }
+            };
+            // The base goes before a truck hit in the same tick.
+            if news && fresh.is_none_or(|f| base && !f.3) {
+                fresh = Some((e.x, e.z, cat::s(d, "name"), base));
+            }
+        }
+        let Some((x, z, name, base)) = fresh else { return };
+        self.warned = Some(tick);
+        self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
+        self.alert_ping(x, z, theme::alarm());
+        if self.watching((x, z)) {
+            self.msg(&format!("{name} under attack."), MsgKind::Warn, None);
+            return;
+        }
+        let look = keys::cap(keys::Action::LastAlert).map_or(String::new(), |k| format!(" Press {k} to look."));
+        self.msg(&format!("{name} under attack.{look}"), MsgKind::Warn, None);
+        audio::play(audio::Sfx::Alert);
+        if base {
+            voice::base_attack(self);
         }
     }
 }
@@ -794,6 +1147,8 @@ pub enum Screen {
     Options,
     Campaign,
     Replays,
+    Saves,
+    Controls,
     Match,
 }
 
@@ -805,14 +1160,15 @@ pub struct App {
     pub m: Option<Match>,
     /// Bots playing on the menu backdrop.
     pub demo: Option<Match>,
+    demo_job: Option<std::thread::JoinHandle<Option<Match>>>,
     pub lan: menu::LanForm,
     pub discovered: Vec<LanAdvertisement>,
     pub gpu_3d: bool,
     pub loading: Option<(menu::Setup, u8)>,
-    /// The setup page is setting up a LAN game (from Multiplayer).
-    pub lan_setup: bool,
-    /// Shown once on the menu after a crash dropped graphics to Low.
-    pub gfx_note: Option<String>,
+    /// Shown once on the menu, with its title: what went wrong last time.
+    pub note: Option<(&'static str, String)>,
+    /// Frames in a row that ended in an error.
+    falls: u32,
     /// Campaign progress, the mission picked on its screen, and a launch error.
     pub camp_save: campaign::Save,
     pub camp_pick: usize,
@@ -821,17 +1177,24 @@ pub struct App {
     pub replay_list: Option<Vec<replays::Entry>>,
     /// Shown on the Replays screen (a replay that would not open).
     pub replay_note: Option<String>,
+    /// The same for saved games.
+    pub save_list: Option<Vec<saves::Entry>>,
+    pub save_note: Option<String>,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let gpu_3d = cc.wgpu_render_state.as_ref().is_some_and(|rs| {
+            // The default for both is to end the game.
+            rs.device.on_uncaptured_error(std::sync::Arc::new(|e: eframe::egui_wgpu::wgpu::Error| prefs::report("graphics error", &e.to_string())));
+            rs.device.set_device_lost_callback(|why, text| prefs::report("graphics device lost", &format!("{why:?}: {text}")));
             view3d::install(rs);
             true
         });
         theme::install_fonts(&cc.egui_ctx);
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         cc.egui_ctx.style_mut_of(egui::Theme::Dark, |style| {
+            theme::install_text_styles(style);
             let v = &mut style.visuals;
             v.panel_fill = theme::BG;
             v.window_fill = theme::PAN;
@@ -865,18 +1228,21 @@ impl App {
         let mut app = Self {
             art: art::Art::default(),
             screen: Screen::Menu,
-            setup: menu::Setup::new("starfall"),
+            setup: menu::Setup::last().unwrap_or_else(|| menu::Setup::new("starfall")),
             career: career::CareerFile::load(),
             m: None,
             demo: None,
+            demo_job: None,
             lan: menu::LanForm::default(),
             discovered: Vec::new(),
             gpu_3d,
             loading: None,
-            lan_setup: false,
             replay_list: None,
             replay_note: None,
-            gfx_note: None,
+            save_list: None,
+            save_note: None,
+            note: None,
+            falls: 0,
             camp_save: campaign::Save::load(),
             camp_pick: 0,
             camp_error: None,
@@ -906,8 +1272,24 @@ impl App {
         if std::env::var_os("FL_OPTIONS").is_some() {
             app.screen = Screen::Options;
         }
+        // FL_SCREEN=help|credits|record|campaign opens that menu screen (screenshots).
+        if let Ok(s) = std::env::var("FL_SCREEN") {
+            match s.as_str() {
+                "help" => app.screen = Screen::Help,
+                "credits" => app.screen = Screen::Credits,
+                "record" => app.screen = Screen::Record,
+                "campaign" => app.screen = Screen::Campaign,
+                "saves" => app.screen = Screen::Saves,
+                "controls" => app.screen = Screen::Controls,
+                _ => {}
+            }
+        }
         // FL_MULTI=1 opens the Multiplayer screen (screenshots).
-        if std::env::var_os("FL_MULTI").is_some() {
+        // FL_JOIN=<invite> joins that game from it.
+        let invite = std::env::var("FL_JOIN").ok();
+        if std::env::var_os("FL_MULTI").is_some() || invite.is_some() {
+            app.lan.join_now = invite.is_some();
+            app.lan.address = invite.unwrap_or_default();
             app.screen = Screen::Multi;
         }
         // FL_REPLAYS=1 opens the Replays screen; FL_REPLAY=<file> plays one
@@ -929,6 +1311,20 @@ impl App {
                 }
             }
         }
+        // FL_LOAD=<file.flsave> opens a saved game (FL_SKIP runs it on).
+        if let Some(path) = std::env::var_os("FL_LOAD") {
+            let t = Instant::now();
+            match app.load_save(std::path::Path::new(&path)) {
+                Err(e) => eprintln!("load: {e}"),
+                Ok(()) => {
+                    eprintln!("loaded in {:.0?}", t.elapsed());
+                    let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                    if let Some(m) = &mut app.m {
+                        m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    }
+                }
+            }
+        }
         // FL_SETUP=<map> opens the skirmish setup on that map (screenshots).
         if let Ok(map) = std::env::var("FL_SETUP") {
             app.setup = menu::Setup::new(&map);
@@ -938,6 +1334,7 @@ impl App {
                     sl.faction = Faction::from_key(f);
                 }
             }
+            app.setup.slots[0].general = std::env::var("FL_GEN").ok();
             app.screen = Screen::Setup;
         }
         // Developer hook: FL_LAN_HOST=<map> opens a LAN game (you, one LAN
@@ -959,7 +1356,7 @@ impl App {
                 Ok(()) => {
                     if let Some(Source::Host(run)) = app.m.as_ref().map(|m| &m.src) {
                         let h = run.lock();
-                        eprintln!("FL_LAN_HOST: port {} code {}", h.host.tcp_port, h.host.join_code());
+                        eprintln!("FL_LAN_HOST: port {} code {}", h.tcp_port, h.join_code());
                     }
                 }
             }
@@ -967,12 +1364,15 @@ impl App {
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
         // FL_PLAY=<map> does the same with seat 0 played by you.
+        // FL_POWER=<id>@<x>,<z> calls a commander power there (see strikes::dev, with FL_STEP and FL_FILM).
         let play = std::env::var("FL_PLAY").ok();
         if let Some(map) = std::env::var("FL_OBSERVE").ok().or(play.clone()) {
-            let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
+            let mut s = menu::Setup::new(if map.is_empty() { "dustdevil2" } else { &map });
             // FL_UPG=<faction>: play seat 0 yourself as that faction, with
             // a factory and tech building, its unit-upgrade page open.
             let upg = std::env::var("FL_UPG").ok();
+            // FL_GEN=<general>: seat 0's general.
+            s.slots[0].general = std::env::var("FL_GEN").ok();
             for (i, sl) in s.slots.iter_mut().enumerate() {
                 if i == 0 && upg.is_some() {
                     sl.kind = menu::SlotKind::You;
@@ -981,18 +1381,24 @@ impl App {
                     sl.kind = menu::SlotKind::Ai(2);
                 }
             }
-            // FL_FACTIONS=coalition,ashfall: pick the sides (screenshots).
+            // FL_FACTIONS=coalition:c_auto,ashfall: pick the sides, and their generals (screenshots).
             if let Ok(v) = std::env::var("FL_FACTIONS") {
                 for (sl, f) in s.slots.iter_mut().zip(v.split(',')) {
+                    let (f, general) = f.split_once(':').map_or((f, None), |(f, g)| (f, Some(g.to_owned())));
                     sl.faction = Faction::from_key(f);
+                    sl.general = general;
                 }
             }
             // FL_NOFOG: watch with fog of war off.
             if std::env::var("FL_NOFOG").is_ok() {
                 s.fog = false;
             }
-            if app.launch(s).is_ok() {
-                let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            let mut secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            let mut stage = saves::stage(&s, play.is_some(), secs).filter(|_| std::env::var_os("FL_DEBRIEF").is_none());
+            if stage.as_ref().is_some_and(|p| app.open_stage(p)) {
+                (secs, stage) = (0, None);
+            }
+            if app.m.is_some() || app.launch(s).is_ok() {
                 if let Some(m) = &mut app.m {
                     // FL_DEBRIEF=win|lose: the match is called after FL_SKIP seconds and the
                     // after-action report opens; with FL_PLAY a bot plays your seat until then.
@@ -1015,7 +1421,16 @@ impl App {
                         }
                         eprintln!("FL_DEBRIEF: report at {}", theme::clock(m.seconds()));
                     } else {
-                        m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                        let staged = hudshots::skip(m, secs);
+                        if !staged {
+                            m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                        }
+                        if let Some(p) = stage.filter(|_| saves::can_save(m)) {
+                            saves::keep_stage(m, &app.career, &p);
+                        }
+                        if staged {
+                            hudshots::show(m, 0);
+                        }
                     }
                     // FL_CRATE: look at the first supply crate.
                     if std::env::var("FL_CRATE").is_ok() {
@@ -1084,7 +1499,7 @@ impl App {
                             if let Some((x, z)) = hq {
                                 g.players[me].credits += 50_000;
                                 let adv = if fk == "ashfall" { "market" } else { "tech" };
-                                let mut put = |g: &mut faultline_core::Game, id: String, dx: i32, dz: i32| {
+                                let put = |g: &mut faultline_core::Game, id: String, dx: i32, dz: i32| {
                                     g.command(me, Command::SpawnCatalogUnit { unit_id: id, x: x + dx, z: z + dz }).ok().map(|_| *g.entities.keys().max().unwrap())
                                 };
                                 let fac = put(g, format!("{fk}_factory"), 14000, 0);
@@ -1100,7 +1515,6 @@ impl App {
                                         g.command(me, Command::Upgrade { building: fac, upgrade_id: id }).ok();
                                     }
                                     m.sel = vec![fac];
-                                    m.hud.upg_page = if std::env::var("FL_UPG_MAIN").is_ok() { None } else { Some(fac) };
                                     if let Some((ex, ez)) = g.entities.get(&fac).map(|e| (e.x, e.z)) {
                                         m.cam.x = ex as f32 / 1000.0;
                                         m.cam.z = ez as f32 / 1000.0;
@@ -1110,20 +1524,46 @@ impl App {
                             }
                         }
                     }
+                    if let Source::Local(g) = &mut m.src {
+                        landing::dev(g);
+                    }
                     // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre
                     // (or near FL_DUEL_AT=<x>,<z>), FL_DUEL_GAP metres either side of it.
                     let at: Vec<i32> = std::env::var("FL_DUEL_AT").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).map(|f| (f * 1000.0) as i32).collect()).unwrap_or_default();
                     let (ox, oz) = (at.first().copied().unwrap_or(0), at.get(1).copied().unwrap_or(0));
                     // FL_DUEL_GAP=<m>: how far each side starts from the centre line (12).
                     let gap = std::env::var("FL_DUEL_GAP").ok().and_then(|v| v.parse::<f32>().ok()).map_or(12000, |m| (m * 1000.0) as i32);
+                    // FL_DUEL_ROW=<n>,<m>: so many to a row, so far apart (4 at 3 m).
+                    let row: Vec<i32> = std::env::var("FL_DUEL_ROW").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default();
+                    let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
                             for (side, ids) in list.split(';').take(2).enumerate() {
+                                // FL_DUEL_CASH=1: enough money for a long list.
+                                if std::env::var_os("FL_DUEL_CASH").is_some() {
+                                    g.players[side].credits += 200_000;
+                                }
                                 for (k, id) in ids.split(',').filter(|s| !s.is_empty()).enumerate() {
-                                    let x = (k as i32 % 4 - 2) * 3000;
+                                    let x = (k as i32 % wide - wide / 2) * step;
                                     let dir = if side == 0 { -1 } else { 1 };
-                                    let z = dir * (gap + (k as i32 / 4) * 3000);
+                                    let z = dir * (gap + (k as i32 / wide) * step);
                                     g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x: x + ox, z: z + oz }).ok();
+                                }
+                            }
+                        }
+                        // FL_DUEL_RIDE=1: side 0's infantry starts aboard its first transport.
+                        if std::env::var_os("FL_DUEL_RIDE").is_some() {
+                            if let Source::Local(g) = &mut m.src {
+                                let own: Vec<_> = g.entities.values().filter(|e| e.owner == 0 && e.kind == faultline_core::EntityKind::Unit).cloned().collect();
+                                if let Some(c) = own.iter().rfind(|e| faultline_core::airborne(e) && g.seats(e) > 0) {
+                                    let ids: Vec<_> = own.iter().rev().filter(|e| e.spec.class == faultline_core::UnitClass::Infantry).take(g.seats(c) as usize).map(|e| e.id).collect();
+                                    for id in &ids {
+                                        if let Some(e) = g.entities.get_mut(id) {
+                                            (e.x, e.z) = (c.x, c.z);
+                                        }
+                                    }
+                                    g.command(0, Command::Enter { ids, target: c.id }).ok();
+                                    g.step();
                                 }
                             }
                         }
@@ -1181,8 +1621,11 @@ impl App {
                             let (sx, sz) = g.starts.first().copied().unwrap_or((0, 0));
                             let (cx, cz) = (sx - sx / 4, sz - sz / 4);
                             let mut placed = Vec::new();
+                            // FL_GAP=<metres>,<a row>: how far apart they stand.
+                            let gap = std::env::var("FL_GAP").unwrap_or_default();
+                            let (gap, row) = gap.split_once(',').and_then(|(a, b)| Some((a.parse::<i32>().ok()? * 1000, b.parse::<i32>().ok()?.max(1)))).unwrap_or((6000, 5));
                             for (k, id) in list.split(',').filter(|s| !s.is_empty()).enumerate() {
-                                let (mut x, mut z) = (cx + (k as i32 % 5 - 2) * 6000, cz + (k as i32 / 5) * 7000);
+                                let (mut x, mut z) = (cx + (k as i32 % row - row / 2) * gap, cz + (k as i32 / row) * gap * 7 / 6);
                                 let naval = cat::cat().unit(id).is_some_and(|d| d["naval"].as_bool() == Some(true));
                                 if let Some(t) = g.terrain.as_ref() {
                                     let (a, b) = t.world_cell(x, z);
@@ -1287,6 +1730,7 @@ impl App {
                                 let (x, z) = (cx + (k % 5 - 2) * 3000 + (k / 5 % 2) * 1500, cz + (k / 5) * 3200);
                                 g.command(0, Command::SpawnCatalogUnit { unit_id: id.clone(), x, z }).ok();
                             }
+                            eprintln!("digging in at {},{}", cx / 1000, cz / 1000);
                             m.cam.x = cx as f32 / 1000.0;
                             m.cam.z = cz as f32 / 1000.0 + 3.0;
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
@@ -1306,6 +1750,13 @@ impl App {
                             m.cam.x = x;
                             m.cam.z = z;
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(34.0);
+                        }
+                        if v.contains("ghost") {
+                            let def = format!("{}_barracks", m.game().players[me].faction.key());
+                            let size = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
+                            m.world.place_pin = Some(world::PlacePin { at: world::snap(size, m.cam.x, m.cam.z), released: Some(egui::Pos2::new(f32::NAN, f32::NAN)) });
+                            let builders = m.game().entities.values().filter(|e| e.owner == me && cat::role_of(e) == "builder").map(|e| e.id).collect();
+                            m.mode = Some(Mode::Place { def, builders });
                         }
                         // The dozer sent in is selected.
                         if v.contains("clear") {
@@ -1441,22 +1892,36 @@ impl App {
                         m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
                         m.sel = sel;
                     }
-                    // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
-                    if let Ok(v) = std::env::var("FL_CAM") {
-                        let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
-                        if f.len() >= 2 {
-                            m.cam.x = f[0];
-                            m.cam.z = f[1];
-                        }
-                        if let Some(d) = f.get(2) {
-                            m.cam.dist = *d;
-                        }
-                        if let Some(y) = f.get(3) {
-                            m.cam.yaw = *y;
-                        }
-                    }
+                    // FL_PAUSE: start paused (with FL_SKIP, the same scene every run).
+                    m.paused |= std::env::var_os("FL_PAUSE").is_some();
+                    // FL_CAM=<x>,<z>[,<distance>[,<yaw>]][;...]: put the camera there; with
+                    // FL_FILM, each frame saved is from the next place in the list.
+                    strikes::dev::look_from(m, 0);
                 }
             }
+        }
+        // FL_SAVE=<name>[:<secs>] saves the match just set up, then runs it on
+        // for <secs>; with FL_LOAD's run it shows that a save carries on the same.
+        if let (Ok(v), Some(m)) = (std::env::var("FL_SAVE"), app.m.as_mut()) {
+            let (name, secs) = v.split_once(':').unwrap_or((&v, "0"));
+            menu::feed_tracker(m, &mut app.career);
+            if let Err(e) = saves::save(m, &app.career, saves::Kind::Named, name) {
+                eprintln!("save: {e}");
+            }
+            if let Some((_, _, Err(e))) = saves::flush() {
+                eprintln!("save: {e}");
+            }
+            m.fast_forward(secs.parse::<u32>().unwrap_or(0) * faultline_core::TICKS_PER_SECOND);
+        }
+        if let (true, Some(m)) = (std::env::var_os("FL_PRINT").is_some(), app.m.as_mut()) {
+            menu::feed_tracker(m, &mut app.career);
+            let st = &m.stats[m.me];
+            let trk = app.career.trk.as_ref().map(|t| (t.kills, t.value, t.lost, t.moments.len(), t.units.len()));
+            eprintln!(
+                "tick {} print {:016x} replay {:?} stats {} {} {} {} {:?} tracker {trk:?} progress {:?}",
+                m.game().tick, m.game().fingerprint(), m.rec.as_ref().map(|r| (r.start_tick(), r.ticks())),
+                st.kills, st.lost, st.earned, st.spent, st.hist.last(), app.career.progress()
+            );
         }
         app
     }
@@ -1480,15 +1945,10 @@ impl App {
         Ok(())
     }
     pub fn quit_match(&mut self) {
-        if let Some(m) = &mut self.m {
-            m.save_replay();
-        }
+        // A match left early counts as a loss, unless it was just saved.
+        self.leave();
         let mut back = Screen::Menu;
         if let Some(m) = &self.m {
-            if m.ended.is_none() && !m.spectate {
-                // A match left early counts as a loss.
-                self.career.finish(m, false, true);
-            }
             if m.camp.is_some() {
                 back = Screen::Campaign;
             }
@@ -1498,12 +1958,22 @@ impl App {
     }
 }
 
+/// The numbered map start (0-based) player `i` begins at.
+pub fn start_of(g: &Game, i: usize) -> Option<usize> {
+    let (x, z) = *g.starts.get(i)?;
+    let far = |s: &faultline_core::MapPoint| {
+        let (dx, dz) = ((s.x * 1000.0) as i64 - i64::from(x), (s.z * 1000.0) as i64 - i64::from(z));
+        dx * dx + dz * dz
+    };
+    g.map.as_ref()?.starts.iter().enumerate().min_by_key(|(_, s)| far(s)).map(|(k, _)| k)
+}
+
 /// Build a match from the setup screen: the active seats in order, random
 /// factions and generals rolled, bots for computer seats.
 pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     let active: Vec<&menu::Slot> = setup.slots.iter().filter(|s| s.kind != menu::SlotKind::Closed).collect();
     if active.len() < 2 {
-        return Err("Need at least two players on different teams.".into());
+        return Err("You need at least two players on different teams.".into());
     }
     let mut seed = setup.seed;
     let mut roll = |n: usize| {
@@ -1519,7 +1989,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     distinct.sort();
     distinct.dedup();
     if distinct.len() < 2 {
-        return Err("Need at least two players on different teams.".into());
+        return Err("You need at least two players on different teams.".into());
     }
     let factions: Vec<Faction> = active
         .iter()
@@ -1559,7 +2029,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
         .filter(|(_, s)| s.kind != menu::SlotKind::Closed)
         .map(|(i, _)| Some(i))
         .collect();
-    let mut game = Game::new_on_map_at(cfg, &setup.map, &spots).map_err(|e| format!("Could not load the map: {e:?}"))?;
+    let mut game = Game::new_on_map_at(cfg, &setup.map, &spots).map_err(|e| format!("This map could not be loaded ({e:?}). Try another map."))?;
     for (i, g) in generals.iter().enumerate() {
         game.set_general(i, g).ok();
     }
@@ -1626,18 +2096,23 @@ impl Match {
             pings: Vec::new(),
             alert_at: None,
             warned: None,
+            raids: Vec::new(),
+            sold: None,
             building: Vec::new(),
             quiet: false,
             paused: false,
             speed: 1.0,
             acc: 0.0,
             last: Instant::now(),
+            stepping: false,
             overlay: Overlay::None,
             ended: None,
             stats: vec![Stats::default(); n],
             world: world::WorldCache::default(),
             hud: hud::HudState::default(),
             status: String::new(),
+            lobby_note: None,
+            lobby_map_at: None,
             started: Instant::now(),
             perf: Perf::new(),
             prev_credits,
@@ -1654,14 +2129,23 @@ impl Match {
             replay_file: None,
             see_all: true,
             replay: None,
+            id: u64::from(menu::seed_now()) << 32 | replays::now_secs() & 0xffff_ffff,
+            auto_at: 0,
+            saved_at: None,
+            ask: None,
+            save_name: String::new(),
+            save_new: false,
+            leaving: None,
         };
+        m.auto_at = m.game().tick;
         if !m.spectate {
             let gen = m.me_player().general.clone();
             let name = cat::general(&gen).map_or("Your general", |g| cat::s(g, "name")).to_owned();
-            m.msg(&format!("{name} reporting. Build a base and destroy the enemy."), MsgKind::Good, None);
             // The briefing card: the game's one sentence, then this nation's answer to it.
             let f = m.me_player().faction;
-            if !cat::answer(f).is_empty() {
+            if cat::answer(f).is_empty() {
+                m.msg(&format!("{name} reporting. Build a base and destroy the enemy."), MsgKind::Good, None);
+            } else {
                 m.brief = Some((f, None));
             }
         }
@@ -1669,13 +2153,109 @@ impl Match {
     }
 }
 
+/// The mission's objectives, moved beside the powers of the console where
+/// they would cover them. Tooltips come after it and lie on top.
+fn mission_box(ui: &mut egui::Ui, m: &Match) {
+    let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
+    let next = || ctx.graphics_mut(|g| g.entry(layer).next_idx().0);
+    let from = next();
+    campaign::panel(ui, m);
+    let to = next();
+    let screen = ctx.content_rect();
+    let skin = m.hud.skin.as_ref().filter(|_| !m.spectate && prefs::get().console);
+    let Some(rack) = skin.map(|s| s.lay(screen, m.hud.low, m.me_player().powers.len()).rack) else { return };
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        // Everything of it in the right half; the clock stands in the middle.
+        let part: Vec<(usize, egui::Rect)> = list.all_entries().enumerate().take(to).skip(from).map(|(i, c)| (i, c.shape.visual_bounding_rect())).filter(|(_, r)| r.is_positive() && r.left() > screen.center().x).collect();
+        let whole = part.iter().fold(egui::Rect::NOTHING, |a, (_, r)| a.union(*r));
+        // With room for a hint, so it does not jump whenever one comes or goes.
+        if whole.is_positive() && whole.right() > rack.x && whole.bottom().max(whole.top() + 310.0) > rack.y {
+            for (i, _) in part {
+                list.mutate_shape(egui::layers::ShapeIdx(i), |c| c.shape.translate(Vec2::new(rack.x - 8.0 - whole.right(), 0.0)));
+            }
+        }
+    });
+}
+
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        hudshots::mouse(raw);
+    }
+    /// On macOS a quit from the Dock ends the program right after this.
+    fn on_exit(&mut self) {
+        let _ = saves::flush();
+        prefs::clean_exit();
+    }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // A match without a picture is no use to anybody either.
+        let blank = view3d::BLANK.load(std::sync::atomic::Ordering::Relaxed) > 30;
+        if blank {
+            view3d::BLANK.store(0, std::sync::atomic::Ordering::Relaxed);
+            self.falls = 4;
+            self.stumble();
+        }
+        if prefs::guarded(|| self.frame(ui)).is_some() {
+            self.falls = 0;
+        } else {
+            self.stumble();
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+impl App {
+    /// A frame ended in an error. One is let pass, unless it hit the match in
+    /// the middle of a step; a match that keeps failing is saved and closed.
+    fn stumble(&mut self) {
+        self.falls += 1;
+        let torn = self.m.as_ref().is_some_and(|m| m.stepping);
+        if !torn && self.falls < 4 {
+            return;
+        }
+        self.falls = 0;
+        self.demo = None;
+        self.loading = None;
+        self.screen = Screen::Menu;
+        let Some(mut m) = self.m.take() else { return };
+        let kept = !torn && m.ended.is_none() && prefs::guarded(|| saves::save(&mut m, &self.career, saves::Kind::Auto, "Autosave").is_ok()).unwrap_or(false);
+        let _ = prefs::guarded(move || drop(m));
+        let go_on = if kept { "It was saved" } else { "It is saved every three minutes" };
+        self.note = Some(("The match was closed by an error", format!("{go_on}: open Load game to go on. The details are in crash.txt, beside your saved games.")));
+    }
+
+    /// Cmd+Q or the close button in the middle of a match asks first.
+    fn ask_to_close(&mut self, ctx: &egui::Context) {
+        let key = cfg!(target_os = "macos") && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q));
+        let close = ctx.input(|i| i.viewport().close_requested());
+        if !key && !close {
+            return;
+        }
+        let live = self.screen == Screen::Match && !tour::on() && !update::closing();
+        match self.m.as_mut().filter(|m| live && m.ended.is_none() && m.replay.is_none()) {
+            Some(m) => {
+                if close {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                }
+                if m.overlay != Overlay::Leave {
+                    m.hud.closing = m.overlay == Overlay::None;
+                    m.leaving = Some(true);
+                    m.overlay = Overlay::Leave;
+                }
+            }
+            None if key => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            None => {}
+        }
+    }
+
+    fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
         audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
         soundtrack::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
+        voice::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
         let screen = ctx.content_rect();
+        self.ask_to_close(&ctx);
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {
@@ -1696,10 +2276,25 @@ impl eframe::App for App {
         }
         if self.screen == Screen::Match {
             if let Some(m) = &mut self.m {
+                strikes::dev::frame(&ctx, m);
+                tour::frame(&ctx, m);
                 m.step();
-                world::draw(ui, m, self.gpu_3d, &mut self.art, false);
-                hud::draw(ui, m, &mut self.art);
-                campaign::panel(ui, m);
+                saves::tend(m, &self.career);
+                let t = Instant::now();
+                // The lobby covers the scene, which loads behind it.
+                let lobby = m.in_lobby();
+                if lobby && !m.lobby_settled() {
+                    ui.painter().rect_filled(screen, 0.0, theme::BG);
+                } else {
+                    world::draw(ui, m, self.gpu_3d, &mut self.art, false);
+                }
+                meter::since(meter::Stage::Scene, t);
+                let t = Instant::now();
+                mission_box(ui, m);
+                if !tour::on() && !lobby {
+                    hud::draw(ui, m, &mut self.art);
+                }
+                meter::since(meter::Stage::Hud, t);
                 // A mission won is saved at once.
                 if let Some(run) = &m.camp {
                     if !m.camp_saved && run.outcome.as_ref().is_some_and(|o| o.win) {
@@ -1708,12 +2303,15 @@ impl eframe::App for App {
                         self.camp_save.mark(run.info().id, bonus);
                     }
                 }
-                if menu::lobby(ui, m) {
+                if self.career.trk.as_ref().is_some_and(|t| lobby && t.me != m.me) {
+                    self.career.trk = Some(career::Tracker::new(m.me));
+                }
+                if menu::lobby(ui, m, &mut self.lan, &mut self.art) {
                     self.quit_match();
                     ctx.request_repaint();
                     return;
                 }
-                if ui.input(|i| i.key_pressed(egui::Key::F10)) {
+                if keys::hit(&ctx, keys::Action::Perf) && !keys::capturing(&ctx) {
                     m.perf.show = !m.perf.show;
                 }
                 if m.perf.show {
@@ -1722,17 +2320,59 @@ impl eframe::App for App {
                     ui.painter().text(at + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, &m.perf.line, font.clone(), egui::Color32::BLACK);
                     ui.painter().text(at, egui::Align2::LEFT_BOTTOM, &m.perf.line, font, egui::Color32::from_rgb(230, 230, 200));
                 }
-                observe::draw(ui, m);
+                if !lobby {
+                    observe::draw(ui, m);
+                }
                 if m.ended.is_some() && m.replay_file.is_none() {
                     m.save_replay();
                 }
-                let act = menu::match_overlays(ui, m, &mut self.art, &mut self.career);
+                let act = menu::match_overlays(ui, m, &mut self.art, &mut self.career, &mut self.save_list, &mut self.save_note);
+                match m.ask.take() {
+                    Some(keys::Action::QuickSave) => {
+                        self.quick_save();
+                        ctx.request_repaint();
+                        return;
+                    }
+                    Some(_) => {
+                        self.quick_load();
+                        ctx.request_repaint();
+                        return;
+                    }
+                    None => {}
+                }
                 match act {
                     menu::MatchAct::None => {}
                     menu::MatchAct::Quit => self.quit_match(),
                     menu::MatchAct::Exit => {
                         self.quit_match();
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    menu::MatchAct::Save => {
+                        let name = m.save_name.clone();
+                        let leaving = m.leaving.take();
+                        m.overlay = if leaving.is_some() { Overlay::Pause } else { Overlay::None };
+                        let r = saves::save(m, &self.career, saves::Kind::Named, &name);
+                        // On the way out, wait to see that it is safely written.
+                        let r = r.and_then(|_| if leaving.is_some() { saves::flush().map_or(Ok(()), |d| d.2) } else { Ok(()) });
+                        match (r, leaving) {
+                            (Err(e), _) => {
+                                m.saved_at = None;
+                                m.overlay = Overlay::None;
+                                m.msg(&format!("The game could not be saved: {e}"), MsgKind::Warn, None);
+                            }
+                            (Ok(()), Some(exit)) => {
+                                self.quit_match();
+                                if exit {
+                                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    menu::MatchAct::Load(path) => {
+                        if let Err(e) = self.load_save(&path) {
+                            self.save_note = Some(e);
+                        }
                     }
                     menu::MatchAct::Mission(i) => {
                         self.m = None;
@@ -1744,11 +2384,8 @@ impl eframe::App for App {
                         campaign::launch(self, i);
                     }
                     menu::MatchAct::Restart => {
-                        m.save_replay();
                         let mut s = m.setup.clone();
-                        if m.ended.is_none() && !m.spectate {
-                            self.career.finish(m, false, true);
-                        }
+                        self.leave();
                         s.seed = s.seed.wrapping_add(7919);
                         self.m = None;
                         self.loading = Some((s, 0));
@@ -1761,28 +2398,29 @@ impl eframe::App for App {
             return;
         }
         // Menu screens over a bot battle.
-        if self.demo.is_none() && self.gpu_3d {
-            self.demo = menu::demo_match();
+        if self.demo.as_ref().is_none_or(|d| d.game().over || d.seconds() > 900.0) && self.gpu_3d {
+            // Played ahead off to the side, so the menu is up at once.
+            let job = self.demo_job.get_or_insert_with(|| std::thread::spawn(menu::demo_match));
+            if job.is_finished() {
+                self.demo = self.demo_job.take().and_then(|j| j.join().ok().flatten());
+            }
         }
         if let Some(d) = &mut self.demo {
             d.step();
             world::draw(ui, d, self.gpu_3d, &mut self.art, true);
-            if d.game().over || d.seconds() > 600.0 {
-                self.demo = None;
-            }
         } else {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }
         menu::screens(ui, self);
-        if let Some(note) = self.gfx_note.clone() {
-            egui::Window::new("Graphics")
+        if let Some((title, note)) = self.note.clone() {
+            egui::Window::new(title)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 16.0))
                 .show(&ctx, |ui| {
                     ui.label(note);
                     if ui.button("OK").clicked() {
-                        self.gfx_note = None;
+                        self.note = None;
                     }
                 });
         }

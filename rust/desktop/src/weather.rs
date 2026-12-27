@@ -145,14 +145,14 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         Weather::Dust => {
             let b = w.bio_rgb("base");
             let sand = [b[0] * 0.6 + 0.6, b[1] * 0.6 + 0.48, b[2] * 0.6 + 0.32];
-            streamers(&v, &mut out, sand, 0.5 + 0.5 * k, 0.04, 1300.0 * budget, 8.0);
-            devils(&v, &mut out, sand, k, low);
+            // Any thicker and it lies over a base like smeared paint.
+            streamers(&v, &mut out, sand, 0.2 + 0.3 * k, 0.04, 1300.0 * budget, 8.0);
+            devils(&v, &mut out, b, look.sun_dir(), low);
         }
         Weather::Leaves => {
             let cols = leaf_colours(look);
             shed(&v, &mut out, &cols, k, 3600.0 * budget);
             flurries(&v, &mut out, &cols, k, 3200.0 * budget);
-            streamers(&v, &mut out, [0.8, 0.72, 0.55], 0.3 * k, 0.03, 600.0 * budget, 7.0);
         }
         Weather::Ash => {
             ashfall(&v, &mut out, k, 3200.0 * budget);
@@ -161,7 +161,6 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         }
         Weather::Seeds => {
             fluff(&v, &mut out, k, 3000.0 * budget);
-            streamers(&v, &mut out, [0.86, 0.8, 0.6], 0.4 * k, 0.035, 900.0 * budget, 7.5);
         }
         Weather::Clear => {}
     }
@@ -194,12 +193,13 @@ fn snowfall(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
 }
 
 /// Ground streamers: snow, sand, soot or chaff swept along the ground in
-/// long ragged ribbons wherever a gust is passing.
+/// long ragged ribbons wherever a gust is passing. Faint: they must not be
+/// taken for tracks or tracer.
 fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per: f32, budget: f32, speed: f32) {
     if strength <= 0.02 {
         return;
     }
-    v.field(96.0, per, budget, |i, ox, oz, fade| {
+    v.field(96.0, per * 0.45, budget, |i, ox, oz, fade| {
         let (r3, r4) = (h(i, 3), h(i, 4));
         let vel = WIND * speed * (0.8 + 0.4 * r3);
         let (lx, lz) = drift(i, 96.0, vel, v.time);
@@ -215,14 +215,16 @@ fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per:
         if !v.sees(p) || v.steep(x, z) {
             return;
         }
-        let len = 5.0 + r3 * 6.0;
+        let len = 8.0 + r3 * 8.0;
         // Lie along the slope.
         let rise = v.ground(x + WIND.x * 2.0, z + WIND.y * 2.0) - gy;
         let axis = Vec3::new(WIND.x, (rise * 0.5).clamp(-0.5, 0.5), WIND.y).normalize() * len;
         // Each ribbon gathers, runs and thins out again.
         let life = (v.time * (0.11 + 0.08 * r4) + r3 * 9.0).rem_euclid(1.0);
-        let a = (fade * g * strength * 0.8 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
-        out.push(sprite(p, 1.1 + r4 * 1.5, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
+        // Hardly a trace of it lasts over water.
+        let over = if v.w.above(x, z) < 0.05 { 0.1 } else { 1.0 };
+        let a = (over * fade * g * strength * 0.27 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
+        out.push(sprite(p, 2.2 + r4 * 2.4, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
     });
 }
 
@@ -257,7 +259,12 @@ fn glints(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], per: f32, budget: f32,
 
 /// Seed fluff: pale tufts riding the wind at grass height.
 fn fluff(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
-    v.field(64.0, 0.22 * k, budget, |i, ox, oz, fade| {
+    // From high up they would only be white noise on the ground.
+    let k = k * sstep(120.0, 60.0, v.cam.distance);
+    if k < 0.02 {
+        return;
+    }
+    v.field(64.0, 0.13 * k, budget, |i, ox, oz, fade| {
         let (r3, r4) = (h(i, 3), h(i, 4));
         let vel = WIND * (2.4 + r3 * 1.8);
         let (lx, lz) = drift(i, 64.0, vel, v.time);
@@ -267,8 +274,14 @@ fn fluff(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
         if !v.sees(p) {
             return;
         }
-        let a = fade * (0.3 + 0.7 * gust(x, z, v.time)) * 0.85;
-        out.push(sprite(p, v.at_least(0.13 + r3 * 0.08, 2.0), [1.3, 1.25, 1.05, a], Vec3::ZERO, Vec3::ZERO, 0.0, MOTE));
+        // Only where a gust is passing, drawn out along the wind.
+        let g = gust(x, z, v.time);
+        let a = fade * k.min(1.0) * 0.45 * g * g;
+        if a < 0.03 {
+            return;
+        }
+        let blow = Vec3::new(vel.x, (ph * 1.7).cos() * 0.5, vel.y) * (0.05 + 0.05 * r4);
+        out.push(sprite(p, v.at_least(0.1 + r3 * 0.07, 2.0), [1.05, 0.97, 0.74, a], blow, Vec3::ZERO, 0.0, MOTE));
     });
 }
 
@@ -422,13 +435,20 @@ fn flurries(v: &View, out: &mut Vec<Sprite>, cols: &[[f32; 3]; 3], k: f32, budge
     });
 }
 
-/// Dust devils: a few whirlwinds that form, wander downwind across the map
-/// and fall apart, each a spinning funnel of dust standing on a skirt of
-/// sand.
-fn devils(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], k: f32, low: bool) {
-    let count = if low { 2 } else { 3 + (k * 3.0) as u32 };
+/// Dust devils: now and then a whirlwind forms, wanders downwind across the
+/// map and falls apart. Two ropes of dust wind up it, bright towards the sun
+/// and brown away from it, over a skirt of sand, and it throws a shadow.
+fn devils(v: &View, out: &mut Vec<Sprite>, base: [f32; 3], sun: Vec3, low: bool) {
     let reach = v.w.half * 0.82;
-    for d in 0..count {
+    let away = Vec2::new(-sun.x, -sun.z) / sun.y.max(0.3);
+    let lit = Vec2::new(sun.x, sun.z).normalize_or(Vec2::X);
+    let dust = [base[0] + 0.1, base[1] + 0.075, base[2] + 0.045];
+    let col = [dust[0] * 1.2, dust[1] * 1.2, dust[2] * 1.2];
+    let shaded = |ang: f32, mid: f32, k: f32| {
+        let k = mid + k * (ang.cos() * lit.x + ang.sin() * lit.y);
+        dust.map(|c| c * k)
+    };
+    for d in 0..if low { 1 } else { 2 } {
         let span = 55.0 + h(d, 11) * 35.0;
         let turn = (v.time / span + h(d, 12)).floor();
         let age = (v.time / span + h(d, 12)).rem_euclid(1.0) * span;
@@ -444,42 +464,49 @@ fn devils(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], k: f32, low: bool) {
             continue;
         }
         let gy = v.ground(c.x, c.y);
-        let wet = v.w.sea && gy < 0.3;
+        let wet = v.w.sea && gy < v.w.still(c.x, c.y) + 0.3;
         let life = sstep(0.0, 6.0, age) * sstep(span, span - 8.0, age);
         if wet || v.steep(c.x, c.y) || life < 0.02 {
             continue;
         }
-        let tall = 11.0 + h(i, 17) * 6.0;
-        let girth = 0.8 + h(i, 18) * 0.5;
-        let n = if low { 60 } else { 130 };
+        let tall = 11.0 + h(i, 17) * 4.0;
+        let girth = 0.7 + h(i, 18) * 0.3;
+        // The column leans with the wind and writhes.
+        let t = v.time;
+        let spine = |f: f32| c + WIND * (3.2 * f * f) + side * ((t * 0.8 + f * 4.5 + h(i, 19) * 6.0).sin() * 0.9 + (t * 1.3 + f * 9.0).sin() * 0.28) * f;
+        for j in 0..18 {
+            let f = (j as f32 + 0.5) / 18.0;
+            let q = spine(f) + away * f * tall;
+            let p = Vec3::new(q.x, v.ground(q.x, q.y) + 0.12, q.y);
+            out.push(sprite(p, 1.4 + 3.0 * f, [0.02, 0.015, 0.01, life * 0.24 * (1.0 - f).powf(0.7)], Vec3::new(away.x, 0.0, away.y) * 1.2, Vec3::ZERO, j as f32 * 1.7, WISP));
+        }
+        let n = if low { 90 } else { 190 };
         for j in 0..n {
             let (r1, r2, r3) = (h(i + j, 21), h(i + j, 22), h(i + j, 23));
-            // Dust climbs the funnel, turning fastest where it is tightest.
-            let f = (r1 + v.time * (0.16 + 0.1 * r2)).rem_euclid(1.0);
-            let rad = girth * (0.55 + 2.4 * f.powf(1.4)) * (0.85 + 0.3 * r3);
-            let ang = r2 * TAU + v.time * 5.5 / (0.6 + rad) + f * 2.0;
-            // The column leans with the wind and writhes.
-            let lean = WIND * (2.6 * f * f) + side * (v.time * 0.8 + f * 3.5 + h(i, 19) * 6.0).sin() * 0.9 * f;
-            let p = Vec3::new(c.x + lean.x + ang.cos() * rad, gy + 0.3 + f * tall, c.y + lean.y + ang.sin() * rad);
+            let f = (r1 + t * (0.13 + 0.05 * r2)).rem_euclid(1.0);
+            let rad = girth * (0.42 + 2.1 * f.powf(1.3)) * (0.85 + 0.3 * r3) * (1.0 + 0.22 * (f * 15.0 - t * 2.2).sin());
+            let ang = (j % 2) as f32 * TAU * 0.5 + (r2 - 0.5) * 1.7 + f * 8.0 - t * 4.2;
+            let q = spine(f);
+            let p = Vec3::new(q.x + ang.cos() * rad, gy + 0.25 + f * tall, q.y + ang.sin() * rad);
             if !v.sees(p) {
                 continue;
             }
-            let size = 1.0 + 2.6 * f + r3 * 0.6;
-            let a = life * 0.42 * sstep(0.0, 0.07, f) * (1.0 - f.powf(2.2)) * (0.7 + 0.3 * r3);
-            let tangent = Vec3::new(-ang.sin(), 0.35, ang.cos()) * size * 1.5;
-            out.push(sprite(p, size, [col[0], col[1], col[2], a], tangent, Vec3::ZERO, r1 * 9.0 + r2, WISP));
+            let a = life * 0.6 * sstep(0.0, 0.04, f) * (1.0 - f).powf(0.7) * (0.55 + 0.45 * r3);
+            let [r, g, b] = shaded(ang, 0.98, 0.44);
+            let tangent = Vec3::new(ang.sin(), -0.3, -ang.cos()) * (0.8 + 1.7 * f);
+            out.push(sprite(p, 0.6 + 1.3 * f + r3 * 0.35, [r, g, b, a], tangent, Vec3::ZERO, r1 * 9.0 + r2, WISP));
         }
         // The skirt: sand thrown outward along the ground.
-        for j in 0..n / 4 {
+        for j in 0..n / 3 {
             let (r1, r2) = (h(i + j, 31), h(i + j, 32));
-            let f = (r1 + v.time * 0.35).rem_euclid(1.0);
-            let rad = girth * (0.8 + 4.5 * f);
-            let ang = r2 * TAU + v.time * 2.4;
+            let f = (r1 + t * 0.3).rem_euclid(1.0);
+            let rad = girth * (0.7 + 4.4 * f);
+            let ang = r2 * TAU - t * 2.0 - f * 1.5;
             let (x, z) = (c.x + ang.cos() * rad, c.y + ang.sin() * rad);
-            let p = Vec3::new(x, v.ground(x, z) + 0.4 + f * 0.6, z);
-            let a = life * 0.36 * (1.0 - f) * sstep(0.0, 0.1, f);
-            let tangent = Vec3::new(-ang.sin(), 0.0, ang.cos()) * (2.5 + 2.0 * f);
-            out.push(sprite(p, 1.6 + 2.0 * f, [col[0], col[1], col[2], a], tangent, Vec3::ZERO, r1 * 5.0 + r2, WISP));
+            let p = Vec3::new(x, v.ground(x, z) + 0.25 + f * 0.5, z);
+            let [r, g, b] = shaded(ang, 0.98, 0.3);
+            let tangent = Vec3::new(-ang.sin(), 0.0, ang.cos()) * (1.5 + 2.0 * f);
+            out.push(sprite(p, 0.9 + 1.7 * f, [r, g, b, life * 0.46 * (1.0 - f) * sstep(0.0, 0.1, f)], tangent, Vec3::ZERO, r1 * 5.0 + r2, WISP));
         }
         // Grit and scraps whirled round it.
         for j in 0..n / 5 {
@@ -493,11 +520,6 @@ fn devils(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], k: f32, low: bool) {
             out.push(card(p, Vec3::new(ang.cos(), (v.time * 7.0 + r3 * 9.0).sin(), ang.sin()), v.time * 9.0 + r1 * 20.0, len, len * 0.7, tone));
         }
     }
-}
-
-/// A soft lit puff (kicked-up snow, sand or soot).
-pub fn puff(p: Vec3, size: f32, col: [f32; 4], seed: f32) -> Sprite {
-    sprite(p, size, col, Vec3::ZERO, Vec3::ZERO, seed, WISP)
 }
 
 /// What lies loose on a map's ground, for the terrain shader and for what
@@ -531,11 +553,17 @@ impl Cover {
 
 static TRAIL_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Where units have crossed the ground: a map-wide grid of two bytes a cell
-/// that the terrain shader reads. The first is fresh tracks, pressed into the
-/// snow, leaves or sand and filled in again by the wind over a couple of
-/// minutes. The second is wear: each pass adds a little and it mends very
-/// slowly, so the routes armies keep taking show as faint beaten paths.
+/// Paint adds up, each time by less.
+fn more(was: f32, k: f32) -> f32 {
+    was + (255.0 - was) * k
+}
+
+/// What the match has done to the ground: a map-wide grid of four bytes a cell
+/// that the shaders read. The first is not used: fresh tracks are too fine for
+/// it (tracks.rs). The second is wear and dirt over metres: each pass adds a
+/// little and it mends very slowly. The third is soot and oil. The fourth is
+/// where vehicles went, which stays for a quarter of an hour and darkens where
+/// many cross.
 #[derive(Default)]
 pub struct Trail {
     map: String,
@@ -544,6 +572,8 @@ pub struct Trail {
     ver: u64,
     fade: f32,
     mend: f32,
+    turn: u32,
+    dice: u32,
     since: f32,
     dirty: bool,
 }
@@ -553,38 +583,103 @@ impl Trail {
 
     /// Start afresh on a new map.
     pub fn begin(&mut self, map: &str) {
-        if self.map != map || self.data.len() != Self::SIZE * Self::SIZE {
+        if self.map != map || self.data.len() != Self::SIZE * Self::SIZE * 4 {
             self.map = map.to_owned();
-            self.data = vec![0; Self::SIZE * Self::SIZE * 2];
+            self.data = vec![0; Self::SIZE * Self::SIZE * 4];
             self.mend = 0.0;
             self.dirty = true;
             self.since = 1.0;
         }
     }
 
-    /// Press a round mark of radius `r` metres at (x, z) on a map `half`
-    /// metres from centre to edge; `depth` 0-1.
-    pub fn press(&mut self, half: f32, x: f32, z: f32, r: f32, depth: f32) {
+    /// Nothing has happened here yet.
+    pub fn clear(&mut self) {
+        self.data.fill(0);
+        self.dirty = true;
+    }
+
+    /// Wear the ground `r` metres round (x, z) on a map `half` metres from
+    /// centre to edge; `depth` 0-1, `run` metres gone since the last.
+    pub fn press(&mut self, half: f32, x: f32, z: f32, r: f32, depth: f32, run: f32) {
         if self.data.is_empty() {
             return;
         }
         let n = Self::SIZE as f32;
         let k = n / (half * 2.0);
-        let (cx, cz, rr) = ((x + half) * k, (z + half) * k, (r * k).max(0.8));
-        let top = depth.clamp(0.0, 1.0) * 255.0;
+        let (cx, cz, rr) = ((x + half) * k, (z + half) * k, (r * k).max(1.5));
+        // A pass is many small steps: what each leaves is rounded up or down by chance.
+        self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let dice = (self.dice >> 16) as f32 / 65536.0;
+        let add = |was: u8, k: f32| was.saturating_add((k + dice) as u8);
         for pz in (cz - rr - 1.0).floor().max(0.0) as usize..=((cz + rr + 1.0).ceil().min(n - 1.0).max(0.0) as usize) {
             for px in (cx - rr - 1.0).floor().max(0.0) as usize..=((cx + rr + 1.0).ceil().min(n - 1.0).max(0.0) as usize) {
                 let d = ((px as f32 + 0.5 - cx).powi(2) + (pz as f32 + 0.5 - cz).powi(2)).sqrt();
-                let val = (top * (1.0 - sstep(rr * 0.55, rr + 0.7, d))) as u8;
-                let at = (pz * Self::SIZE + px) * 2;
-                if val > self.data[at] {
-                    // A fresh pass over ground that had recovered wears it.
-                    if self.data[at] < 150 && val >= 150 {
-                        self.data[at + 1] = self.data[at + 1].saturating_add(if depth > 0.8 { 7 } else { 4 });
-                    }
-                    self.data[at] = val;
-                    self.dirty = true;
+                let at = (pz * Self::SIZE + px) * 4;
+                let k = depth * (1.0 - sstep(rr * 0.3, rr + 0.7, d)) * run;
+                if k <= 0.0 {
+                    continue;
                 }
+                self.data[at + 1] = add(self.data[at + 1], k * 4.0);
+                self.data[at + 3] = add(self.data[at + 3], k * 9.0).min(235).max(self.data[at + 3]);
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Soot where something burnt at (x, z), `r` metres out. However much burns
+    /// there, the ground stays lighter than the hulls and people on it.
+    pub fn burn(&mut self, half: f32, x: f32, z: f32, r: f32) {
+        self.blot(half, [x, z], r, 2, |was, k| was.max(255.0 * k.min(0.42)), |d| 0.62 * (1.0 - d * d));
+    }
+
+    /// Dirt trodden and driven round a building's walls, most of all where it
+    /// is gone in and out of, with oil spilt there.
+    pub fn lived_in(&mut self, half: f32, s: &crate::bases::Site) {
+        let (sn, c) = s.yaw.sin_cos();
+        let at = |x: f32, z: f32| [s.x + x * c + z * sn, s.z - x * sn + z * c];
+        let front = if s.back { -s.hz } else { s.hz };
+        let k = if s.done { 1.0 } else { 0.5 };
+        let (cx, cz) = (s.x, s.z);
+        // Bare along the walls, then patches that thin out over ten metres.
+        self.paint(half, [cx, cz], s.hx.hypot(s.hz) + 11.0, 1, more, |wx, wz| {
+            let (dx, dz) = (wx - cx, wz - cz);
+            let out = ((dx * c - dz * sn).abs() - s.hx).max(0.0).hypot(((dx * sn + dz * c).abs() - s.hz).max(0.0));
+            let n = crate::dressing::vnoise(wx * 0.17, wz * 0.17, 67) * 0.55 + crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.3 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.15;
+            (1.0 - out / 11.0 + (n - 0.5) * 2.0).clamp(0.0, 1.0) * (1.0 - out / 11.0).max(0.0).sqrt() * 0.75 * k
+        });
+        if s.done && s.yard {
+            self.blot(half, at(0.0, front), s.hx * 0.9 + 1.5, 1, more, |d| 0.4 * (1.0 - d));
+            for (n, out) in [(1, 0.6), (2, 2.6), (3, -0.5)] {
+                let h = |j: u32| crate::dressing::hash(s.x * 3.1 + n as f32, s.z * 1.7, j);
+                let p = at((h(61) - 0.5) * s.hx * 1.3, front + out * front.signum());
+                self.blot(half, p, 0.9 + 1.3 * h(62), 2, more, |d| 0.5 * (1.0 - d));
+            }
+        }
+    }
+
+    /// Lay a ragged patch on one of the grid's bytes; `k` by distance, 0 to 1.
+    fn blot(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, on: impl Fn(f32, f32) -> f32, k: impl Fn(f32) -> f32) {
+        self.paint(half, [x, z], r * 1.3, byte, on, |wx, wz| {
+            let n = crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.6 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.4;
+            let d = (wx - x).hypot(wz - z) / r + (n - 0.5) * 0.6;
+            if d < 1.0 { k(d.max(0.0)) * (0.7 + 0.6 * n) } else { 0.0 }
+        });
+    }
+
+    /// Paint one of the bytes within `r` metres; `k` by place, 0 to 1, `on`
+    /// what comes of it on what is there.
+    fn paint(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, on: impl Fn(f32, f32) -> f32, k: impl Fn(f32, f32) -> f32) {
+        if self.data.is_empty() {
+            return;
+        }
+        let per = Self::SIZE as f32 / (half * 2.0);
+        let cell = |v: f32| ((v + half) * per).clamp(0.0, Self::SIZE as f32 - 1.0) as usize;
+        for pz in cell(z - r)..=cell(z + r) {
+            for px in cell(x - r)..=cell(x + r) {
+                let (wx, wz) = ((px as f32 + 0.5) / per - half, (pz as f32 + 0.5) / per - half);
+                let b = &mut self.data[(pz * Self::SIZE + px) * 4 + byte];
+                *b = on(f32::from(*b), k(wx, wz).clamp(0.0, 1.0)) as u8;
+                self.dirty = true;
             }
         }
     }
@@ -600,18 +695,24 @@ impl Trail {
             if mend {
                 self.mend = 0.0;
             }
-            for c in self.data.chunks_exact_mut(2) {
-                if c[0] > 0 {
-                    c[0] -= 1;
-                    self.dirty = true;
+            self.turn = (self.turn + 1) % 6;
+            let old = self.turn == 0;
+            for c in self.data.chunks_exact_mut(4) {
+                let was = u32::from_ne_bytes([c[0], c[1], c[2], c[3]]);
+                if was == 0 {
+                    continue;
                 }
-                if mend && c[1] > 0 {
-                    c[1] -= 1;
-                    self.dirty = true;
+                if old {
+                    c[3] = c[3].saturating_sub(1);
                 }
+                if mend {
+                    c[1] = c[1].saturating_sub(1);
+                    c[2] = c[2].saturating_sub(1);
+                }
+                self.dirty |= was != u32::from_ne_bytes([c[0], c[1], c[2], c[3]]);
             }
         }
-        if self.dirty && self.since > 0.08 {
+        if self.dirty && self.since > 0.12 {
             self.out = std::sync::Arc::new(self.data.clone());
             self.ver = TRAIL_VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             self.dirty = false;

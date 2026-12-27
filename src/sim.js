@@ -1,16 +1,16 @@
-import { CS, DMG, F, GENERALS, U, B, POW, DIFF, RANKS, CHOICE, KIT, DOCS, RANK_XP, DIG, STRAIN, MARK_COST, VP, hasReq, mod, costOf, timeOf, UPGS } from './data.js';
+import { CS, DMG, F, GENERALS, U, B, POW, DIFF, RANKS, CHOICE, KIT, DOCS, RANK_XP, DIG, STRAIN, MARK_COST, VP, hasReq, mayField, mod, costOf, timeOf, UPGS } from './data.js';
 import { buildMap, mapById } from './maps.js';
 import { TAU, HP, clamp, angDiff, turnTo, mkRng, Heap, hyp, hyp3 } from './util.js';
 import { aiInit, aiStep } from './ai.js';
 
 export const DT = 1 / 30;
 const NOP = () => { }, NOFX = new Proxy({}, { get: () => NOP });
-const SLOT = (b, i) => ({ x: b.x + (i % 2 ? 2.3 : -.6), z: b.z - 5.76 + i * 3.84, rot: -HP });
+const SLOT = (b, i) => { const [x, z, f] = b.def.stands[i]; return { x: b.x + x, z: b.z + z, rot: f * Math.PI / 12 }; };
 const TUR = { tank: 1, ifv: 1, spg: 1 };
 export const isAir = e => !!e.def.fly && e.h > 1.5;
 const canW = (w, t) => !!w && (isAir(t) ? !!w.aa : w.ag !== false) && DMG[w.type][t.def.armor] > 0;
 const d2 = (a, b) => hyp(a.x - b.x, a.z - b.z);
-const atB = (e, b) => Math.max(Math.abs(e.x - b.x), Math.abs(e.z - b.z)) < b.r + 4.5;
+const atB = (e, b) => { const w = b.def.deep ? b.def.size : b.r, d = b.def.deep || b.r; return Math.max(Math.abs(e.x - b.x) - w, Math.abs(e.z - b.z) - d) < 4.5; };
 
 export function createGame(cfg, fx) {
   const M = buildMap(mapById(cfg.map)), N = M.N, HALF = M.HALF, FN = N >> 1;
@@ -152,18 +152,18 @@ export function createGame(cfg, fx) {
   }
 
   /* ---------- entities ---------- */
-  const fpOf = (def, x, z) => { const s = def.size, x0 = Math.round((x + HALF) / CS - s / 2), z0 = Math.round((z + HALF) / CS - s / 2); return [x0, z0, s]; };
-  G.snapB = (def, x, z) => { const s = def.size, f = v => (Math.round((v + HALF) / CS - s / 2) + s / 2) * CS - HALF; return [f(x), f(z)]; };
-  function markB(e, v) { if (e.def.soft) return; if (v && e.def.trap) v = 3; /* tank traps: infantry walk through */ const [x0, z0, s] = fpOf(e.def, e.x, e.z); for (let z = z0; z < z0 + s; z++) for (let x = x0; x < x0 + s; x++) blk[z * N + x] = v; }
+  const fpOf = (def, x, z) => { const s = def.size, d = def.deep || s, x0 = Math.round((x + HALF) / CS - s / 2), z0 = Math.round((z + HALF) / CS - d / 2); return [x0, z0, s, d]; };
+  G.snapB = (def, x, z) => { const f = (v, s) => (Math.round((v + HALF) / CS - s / 2) + s / 2) * CS - HALF; return [f(x, def.size), f(z, def.deep || def.size)]; };
+  function markB(e, v) { if (e.def.soft) return; if (v && e.def.trap) v = 3; /* tank traps: infantry walk through */ const [x0, z0, s, d] = fpOf(e.def, e.x, e.z); for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + s; x++) blk[z * N + x] = v; }
   G.canPlace = (def, x, z, team, margin = 0) => {
-    const [x0, z0, s] = fpOf(def, x, z); let mn = 1e9, mx = -1e9;
-    for (let cz = z0 - margin; cz < z0 + s + margin; cz++) for (let cx = x0 - margin; cx < x0 + s + margin; cx++) {
+    const [x0, z0, s, d] = fpOf(def, x, z); let mn = 1e9, mx = -1e9;
+    for (let cz = z0 - margin; cz < z0 + d + margin; cz++) for (let cx = x0 - margin; cx < x0 + s + margin; cx++) {
       if (cx < 3 || cz < 3 || cx >= N - 3 || cz >= N - 3 || blk[cz * N + cx] !== 0) return false;
-      if (cx >= x0 && cx < x0 + s && cz >= z0 && cz < z0 + s) { const h = M.HT[cz * M.V + cx]; mn = Math.min(mn, h); mx = Math.max(mx, h, M.HT[(cz + 1) * M.V + cx + 1]); }
+      if (cx >= x0 && cx < x0 + s && cz >= z0 && cz < z0 + d) { const h = M.HT[cz * M.V + cx]; mn = Math.min(mn, h); mx = Math.max(mx, h, M.HT[(cz + 1) * M.V + cx + 1]); }
     }
     if (mx - mn > 1.8) return false;
     if (team != null && !G.seenAt(team, x, z)) return false;
-    for (const p of G.piles) if (p.amt > 0 && Math.abs(p.x - x) < s + 4 && Math.abs(p.z - z) < s + 4) return false;
+    for (const p of G.piles) if (p.amt > 0 && Math.abs(p.x - x) < s + 4 && Math.abs(p.z - z) < d + 4) return false;
     if (def.soft) { const h = def.size * CS / 2; for (const b of G.ents) if (b.alive && b.kind === 'bld' && b.def.soft && Math.abs(b.x - x) < h + b.def.size * CS / 2 - .01 && Math.abs(b.z - z) < h + b.def.size * CS / 2 - .01) return false; }   /* mines, wire and sandbags do not mark the ground, so check them one by one */
     return true;
   };
@@ -561,7 +561,7 @@ export function createGame(cfg, fx) {
       if (fly) { e.gx = T.x; e.gz = T.z; stepHeli(e); }
       else {
         const idle = !moving(e) && !(G.t - e.nwT < 1);
-        if ((G.tick + e.id) % 20 === 0 || idle) { if (!e.cgx || hyp(e.cgx - T.x, e.cgz - T.z) > 3 || !moving(e)) { e.cgx = T.x; e.cgz = T.z; reqPath(e, T.x, T.z, T.kind === 'bld' ? Math.ceil(T.def.size / 2) + 1 : 0); } }
+        if ((G.tick + e.id) % 20 === 0 || idle) { if (!e.cgx || hyp(e.cgx - T.x, e.cgz - T.z) > 3 || !moving(e)) { e.cgx = T.x; e.cgz = T.z; reqPath(e, T.x, T.z, T.kind === 'bld' ? Math.ceil(Math.max(T.def.size, T.def.deep || 0) / 2) + 1 : 0); } }
         stepGround(e);
       }
       if (e.tur) { aim(e, T); }
@@ -719,7 +719,7 @@ export function createGame(cfg, fx) {
       const b = (o.drop && G.byId.get(o.drop)) || dropFor(e); if (!b || !b.alive) { o.drop = 0; step(); return; }
       o.drop = b.id; const dd = d2(e, b);
       if (fly ? dd < b.r + 3 : atB(e, b)) { halt(e); o.st = 3; o.w = 2.5; }
-      else { if (!o.go || (!moving(e) && (G.tick + e.id) % 30 === 0)) { o.go = 1; if (fly) goto(e, b.x, b.z + 1); else reqPath(e, b.x, b.z, Math.ceil(b.def.size / 2) + 1); } step(); }
+      else { if (!o.go || (!moving(e) && (G.tick + e.id) % 30 === 0)) { o.go = 1; if (fly) goto(e, b.x, b.z + 1); else reqPath(e, b.x, b.z, Math.ceil(Math.max(b.def.size, b.def.deep || 0) / 2) + 1); } step(); }
     } else {
       step(); if ((o.w -= DT) <= 0) { const amt = Math.round(e.carry * (pl.ai ? DIFF[pl.ai].inc : 1)); pl.credits += amt; pl.stats.earned += amt; G.fx.cash(e, amt); e.carry = 0; o.st = 0; o.go = 0; o.drop = 0; }
     }
@@ -732,8 +732,8 @@ export function createGame(cfg, fx) {
       if (atB(e, b)) {
         halt(e); e.v = 0; e.rot = turnTo(e.rot, Math.atan2(b.x - e.x, b.z - e.z), 4 * DT); e.work = 1;
         if (o.t === 'build') { const pl = G.players[e.p], k = DT / timeOf(pl, b.def) * (b.fastB || 1) * (pl.ai ? Math.max(1, DIFF[pl.ai].prod) : 1); b.bp += k; b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .9 * k); if (b.bp >= 1) finish(b); }
-        else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .05 * DT);
-      } else { e.work = 0; if (!moving(e)) reqPath(e, b.x, b.z, Math.ceil(b.def.size / 2) + 1); stepGround(e); }
+        else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * (G.t - b.hitT < 5 ? .01 : .05) * DT);   /* a fifth of the speed under fire */
+      } else { e.work = 0; if (!moving(e)) reqPath(e, b.x, b.z, Math.ceil(Math.max(b.def.size, b.def.deep || 0) / 2) + 1); stepGround(e); }
       return;
     }
     e.work = 0;
@@ -770,7 +770,7 @@ export function createGame(cfg, fx) {
     }
     if (T) {
       if (atB(e, T)) { halt(e); e.v = 0; e.work = 1; e.rot = turnTo(e.rot, Math.atan2(T.x - e.x, T.z - e.z), 6 * DT); if ((o.w += DT) >= SWEEP_T) { clearWork(T); o.tg = 0; o.w = 0; o.go = 0; } }
-      else { e.work = 0; if (!moving(e)) reqPath(e, T.x, T.z, Math.ceil(T.def.size / 2) + 1); stepGround(e); }
+      else { e.work = 0; if (!moving(e)) reqPath(e, T.x, T.z, Math.ceil(Math.max(T.def.size, T.def.deep || 0) / 2) + 1); stepGround(e); }
       return;
     }
     /* nothing found yet: walk to the middle of the area, look around a moment, then call it clear */
@@ -802,7 +802,7 @@ export function createGame(cfg, fx) {
     if (!c || !c.alive || !canEnter(e, c)) { setIdle(e); return; }
     const close = c.kind === 'bld' ? atB(e, c) : d2(e, c) < c.r + 3.5 && c.h < 4;
     if (close) { halt(e); e.v = 0; e.in = inKey(c); e.tgt = 0; e.o = { t: 'idle', ax: e.x, az: e.z }; e.x = c.x; e.z = c.z; if (c.def.civ) { c.occ = e.p; c.team = e.team; e.garR = c.def.tall ? 1.3 : 1.1; } else if (c.def.gar) e.garR = c.def.tall ? 1.35 : 1.25; G.fx.enter(e, c); return; }
-    if (c.kind === 'bld') { if (!moving(e)) reqPath(e, c.x, c.z, c.def.civ ? Math.ceil(c.r / CS) + 1 : Math.ceil(c.def.size / 2) + 1); } else if ((G.tick + e.id) % 20 === 0 || !moving(e)) reqPath(e, c.x, c.z);
+    if (c.kind === 'bld') { if (!moving(e)) reqPath(e, c.x, c.z, c.def.civ ? Math.ceil(c.r / CS) + 1 : Math.ceil(Math.max(c.def.size, c.def.deep || 0) / 2) + 1); } else if ((G.tick + e.id) % 20 === 0 || !moving(e)) reqPath(e, c.x, c.z);
     stepGround(e);
   }
   function garFire(b) {
@@ -874,7 +874,7 @@ export function createGame(cfg, fx) {
     if (e.dark && !dark && !e.q.length && pl.has.tech && (G.tick + e.id) % 30 === 0) {
       const f = F[pl.f]; let best = null, bs = 0, air = false;
       for (const q of G.players) if (q.team !== pl.team && q.alive) for (const u of q.units) if (u.def.fly && u.def.w && G.sees(pl.team, u)) { air = true; break; }
-      for (const id of f.trains[d.role] || []) { const ud = U[id], w = f.armyW[id]; if (!w || !ud.w || ud.auton || ud.sup || !hasReq(pl, ud.req) || pl.credits < costOf(pl, ud) + 400) continue; const s = w * (air && ud.tags.includes('aa') ? 3 : 1) / ((pl.cnt[id] || 0) + 1) * (.8 + rng() * .4); if (s > bs) { bs = s; best = ud; } }
+      for (const id of f.trains[d.role] || []) { const ud = U[id], w = f.armyW[id]; if (!w || !ud.w || ud.auton || ud.sup || !mayField(pl, ud) || !hasReq(pl, ud.req) || pl.credits < costOf(pl, ud) + 400) continue; const s = w * (air && ud.tags.includes('aa') ? 3 : 1) / ((pl.cnt[id] || 0) + 1) * (.8 + rng() * .4); if (s > bs) { bs = s; best = ud; } }
       if (best) G.cmd(pl.i, { k: 'train', b: e.id, u: best.id });
     }
     if (e.q.length && !dark) {
@@ -1010,7 +1010,7 @@ export function createGame(cfg, fx) {
       case 'train': {
         const b = G.byId.get(c.b), def = U[c.u]; if (!b || b.p !== pi || !b.done || !def) return false;
         const list = F[pl.f].trains[b.def.role]; if (!list || !list.includes(def.id) || b.q.length >= 9) return false;
-        if (!hasReq(pl, def.req)) return false;
+        if (!mayField(pl, def) || !hasReq(pl, def.req)) return false;
         if (def.bw) { let q = 0; for (const x of pl.blds) for (const it of x.q) q += U[it.id].bw || 0; if (pl.bwUse + q + def.bw > pl.bwCap) { G.ev.push({ k: 'nobw', p: pi }); return false; } }
         const cost = costOf(pl, def); if (pl.credits < cost) { G.ev.push({ k: 'funds', p: pi }); return false; }
         let slot; if (def.jet) { const fs = freeSlot(pl, b); if (!fs || fs[0] !== b) { G.ev.push({ k: 'noslot', p: pi }); return false; } slot = fs[1]; }
@@ -1271,7 +1271,7 @@ export function createGame(cfg, fx) {
       }
       if (d.fort && !(e.v > .5) && !dark) near(e.x, e.z, d.fort, t => { if (t.team === e.team && t.kind === 'unit' && t.def.armor === 'inf' && d2(e, t) < d.fort) t.covT = till; });
       if (e.burnT > G.t && unit) { e.hp -= e.maxHp * .03 * dt; if (e.hp <= 0) { kill(e, G.byId.get(e.burnBy) || null); continue; } }
-      if (d.aura) near(e.x, e.z, d.aura, t => { if (t.p === e.p && t.kind === 'unit' && d2(e, t) < d.aura) t.cmdT = till; });
+      if (d.aura) near(e.x, e.z, d.aura, t => { if (t.p === e.p && (!d.auraAir || t.def.fly) && t.kind === 'unit' && d2(e, t) < d.aura) t.cmdT = till; });
       if (d.heal && !dark) near(e.x, e.z, d.heal.r, t => { if (t.team === e.team && t !== e && t.kind === 'unit' && t.hp < t.maxHp && t.def.tags.includes(d.heal.tag) && d2(e, t) < d.heal.r) { t.hp = Math.min(t.maxHp, t.hp + t.maxHp * d.heal.rate * (d.heal.triage && t.hp < t.maxHp * .4 ? 2 : 1) * dt); G.fx.heal(t); } });
       if (!unit) { if (d.f === 'ashfall' && e.hp < e.maxHp && G.t - e.hitT > 8) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .008 * dt); continue; }
       if (pl.logi && d.role) {

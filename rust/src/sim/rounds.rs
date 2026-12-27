@@ -121,9 +121,12 @@ pub(super) fn aim(
     }
     let (dx, dz) = ai::DIRS[(r1 % 32) as usize];
     let rr = ((f64::from(r2 % 1_000_000) / 1_000_000.0).sqrt() * sp * 1000.0) as i64;
-    let mut x = t.x + (dx * rr as f64) as i32;
-    let mut z = t.z + (dz * rr as f64) as i32;
-    if !guided && t.still_since + 1 >= tick && t.kind == EntityKind::Unit {
+    // A gun that has moved on since its shot (`shift.rs`).
+    let gone = !guided && !marked && t.tac.stood.2 > tick;
+    let (tx, tz) = if gone { (t.tac.stood.0, t.tac.stood.1) } else { (t.x, t.z) };
+    let mut x = tx + (dx * rr as f64) as i32;
+    let mut z = tz + (dz * rr as f64) as i32;
+    if !guided && !gone && t.still_since + 1 >= tick && t.kind == EntityKind::Unit {
         // Led by 0.6 s of the target's current motion.
         let lead = i64::from(t.spec.speed_milli) * 6 / 10;
         x += (i64::from(t.tac.face.0) * lead / 1000) as i32;
@@ -202,6 +205,11 @@ impl Game {
                 }
             }
             let mut struck = false;
+            let gun = self.entities.get(&r.by);
+            // Shells and rockets of guns, not grenades and missiles.
+            let shell = r.by != 0
+                && matches!(r.kind, DamageKind::Arty | DamageKind::Rocket | DamageKind::Thermo)
+                && gun.is_none_or(super::edges::fires::is_arty);
             let hits: Vec<(EntityId, i32)> = self
                 .entities
                 .values()
@@ -221,14 +229,19 @@ impl Game {
                     } else if dd > rad + 1000 {
                         return None;
                     }
+                    let k = hillguns::corrected(self.terrain.as_ref(), gun, t, tick);
                     if t.id == r.target {
-                        Some((t.id, r.damage))
+                        Some((t.id, (i64::from(r.damage) * k / 1000) as i32))
                     } else if r.splash > 0 {
-                        let scale = damage_multiplier_milli(r.kind, t.spec.class);
+                        let scale = if r.by == 0 { battery::bite(t.spec.class) } else { damage_multiplier_milli(r.kind, t.spec.class) };
                         Some((
                             t.id,
                             (i64::from(r.base) * i64::from(scale) / 1000 / 2
                                 * t.perks.taken(r.kind, true)
+                                / 1000
+                                * hillguns::through_earth(t, r.kind)
+                                / 1000
+                                * k
                                 / 1000) as i32,
                         ))
                     } else {
@@ -253,7 +266,8 @@ impl Game {
                 hit_by.insert(id, (r.owner, r.by));
             }
             out.push((r.by, r.target, r.to, struck));
-            if r.fire.0 > 0 {
+            let burns = shell && self.scorch(r.owner, r.to, r.splash);
+            if r.fire.0 > 0 && !burns {
                 self.zones.push(FireZone {
                     x: r.to.0,
                     z: r.to.1,
@@ -261,6 +275,7 @@ impl Game {
                     dps: r.fire.1,
                     until: self.tick + u64::from(r.fire.2) * u64::from(TICKS_PER_SECOND),
                     team: r.team,
+                    scorch: false,
                 });
             }
             self.events.push(GameEvent::RoundLanded {

@@ -1,0 +1,18 @@
+map_size 265 294
+map_glass 18 68 230 280
+map_keys 8 11 215 39
+card_size 468 190
+card_glass 52 44 456 178
+lip 26
+well 14 25 15 152
+pod_size 640 82
+pod_power 20 11 194 55
+pod_money 218 24 412 58
+pod_supply 438 11 616 55
+meter needle
+scan 0
+text f0eee2
+dim b8c4ba
+line 56665f
+gold ffc93f
+glass 0a0d0c

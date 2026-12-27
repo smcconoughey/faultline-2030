@@ -1,0 +1,15 @@
+# Python 3.10 to 3.12 (misaki does not install on 3.13 yet), and ffmpeg.
+numpy
+scipy
+soundfile
+onnx
+onnxruntime
+misaki>=0.9.4
+spacy
+num2words
+addict
+regex
+phonemizer-fork
+espeakng-loader
+# check.py only
+faster-whisper

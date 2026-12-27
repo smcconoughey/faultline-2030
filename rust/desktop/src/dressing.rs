@@ -46,7 +46,7 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
 }
 
 /// The terrain splat at a point: (alt ground, rock, road, pad), 0-1.
-fn splat(w: &World, x: f32, z: f32) -> [f32; 4] {
+pub fn splat(w: &World, x: f32, z: f32) -> [f32; 4] {
     let sp = w.splat_size as f32;
     let px = (((x + w.half) / (w.half * 2.0)) * sp).clamp(0.0, sp - 1.0) as usize;
     let pz = (((z + w.half) / (w.half * 2.0)) * sp).clamp(0.0, sp - 1.0) as usize;
@@ -104,27 +104,35 @@ fn near_road(w: &World, x: f32, z: f32, r: f32, thresh: f32) -> bool {
 /// Ground cover + static world light bulbs returned by `ground_cover`.
 pub struct Cover {
     pub draws: Vec<Draw>,
-    /// Warm streetlamp luminaire bulbs `(x, y, z, radius)` for dynamic PBR lighting.
+    /// Warm streetlamp luminaire bulbs `(x, y, z, brightness)` for dynamic PBR lighting.
     pub lamps: Vec<[f32; 4]>,
 }
 
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
-pub fn ground_cover(w: &World, look: &Look) -> Cover {
+pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
+    let roads = crate::land::joined(id, w);
+    let fields = crate::roadside::fields(w, &roads);
+    let pit = crate::land::works(id);
+    let crags = crate::land::zones(id, "crags");
+    let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();
-    let low = crate::prefs::get().low_graphics;
+    let low = crate::prefs::get().low();
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
-    let grass_hue = crate::looks::hue(look.grass);
-    let leaf_a = crate::looks::hue(look.leaf_a);
-    let leaf_b = crate::looks::hue(look.leaf_b);
+    let grass_hue = |x: f32, z: f32| crate::flora::tuft(look, land.ground(w, x, z), x, z);
     let rock = w.bio_rgb("rock");
     let mut out = Vec::with_capacity(8192);
     let mut lamps: Vec<[f32; 4]> = Vec::with_capacity(128);
+    // Street lamps show only where the sun is low or weak.
+    // In the far north it is low at noon too.
+    let noon = if id == "frozenisles" { 1.35 } else { look.sun_i * look.sun_el.to_radians().sin() };
+    let lit = sstep(1.35, 0.7, noon).max(look.night);
     let mut poles: Vec<(Vec3, Vec3)> = Vec::with_capacity(128);
 
     // Spatial keepout list `(x, z, radius)` for placed solid props so walls,
     // stalls, crates, woodpiles, yard trees, lamps & poles never overlap.
     let mut placed: Vec<(f32, f32, f32)> = Vec::with_capacity(1024);
 
+    let snows = biome != "winter" && crate::view3d::snowline(w) > 0.0;
     let put_xform = |out: &mut Vec<Draw>,
                      id: &str,
                      pos: Vec3,
@@ -132,13 +140,26 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                      rot: Quat,
                      tint: [f32; 4],
                      dust: [f32; 4]| {
-        let Some(mi) = models.get(id) else { return };
+        // Above the snow line stand young spruces and bare twigs, no summer green.
+        let (mut id, mut scale) = (id, scale);
+        if snows && matches!(id, "env:fern_cluster" | "env:fence_wood" | "env:bush" | "env:log" | "env:grass" | "env:grass_patch" | "env:grass_tall") && land.snow(w, pos.x, pos.z) > 0.3 {
+            if id != "env:bush" {
+                return;
+            }
+            id = if hash(pos.x, pos.z, 457) < 0.4 { "tree:snowpine" } else { "tree:dead" };
+            scale *= 0.34;
+        }
+        let Some(mi) = models.get(crate::flora::shrub(id, pos.x, pos.z)) else { return };
         let model = &models.list[mi];
         let m = Mat4::from_scale_rotation_translation(scale, rot, pos);
         for k in 0..model.parts.len() {
             let mut inst = Inst::new(m);
             inst.tint = tint;
-            inst.dust = dust;
+            // Without a colour of its own a thing weathers as the houses do;
+            // small stones stay dark, or they would show as specks.
+            if dust != [0.0; 4] || tint[3] < 2.5 || id.starts_with("rock:") {
+                inst.dust = dust;
+            }
             out.push(Draw {
                 part: model.first + k as u32,
                 inst,
@@ -177,6 +198,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
         w.keepouts
             .iter()
             .any(|&(kx, kz, kr)| (x - kx).hypot(z - kz) < kr + pad)
+            || tilled(x, z)
     };
     let on_deck = |x: f32, z: f32| -> bool {
         w.decks.iter().any(|d| d.at(x, z).is_some())
@@ -198,38 +220,15 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
         .map(String::as_str)
         .filter(|t| *t != "dead")
         .collect();
-    let pick_tree = |k: f32| -> Option<String> {
+    let pick_tree = |k: f32, x: f32, z: f32| -> Option<&'static str> {
         if living_trees.is_empty() {
             return None;
         }
         let ty = living_trees[(k * living_trees.len() as f32) as usize % living_trees.len()];
-        Some(format!("tree:{ty}"))
+        Some(crate::flora::species(w, ty, x, z))
     };
-    let tree_hue = |k: f32| -> [f32; 4] {
-        if k < 0.45 {
-            leaf_a
-        } else if k < 0.82 {
-            leaf_b
-        } else {
-            [
-                (leaf_a[0] + leaf_b[0]) * 0.5,
-                (leaf_a[1] + leaf_b[1]) * 0.5,
-                (leaf_a[2] + leaf_b[2]) * 0.5,
-                (leaf_a[3] + leaf_b[3]) * 0.5,
-            ]
-        }
-    };
-    let bush_hue = |seed_k: f32| -> [f32; 4] {
-        match biome {
-            "desert" => [0.0; 4],
-            _ => {
-                if seed_k < 0.5 {
-                    leaf_a
-                } else {
-                    leaf_b
-                }
-            }
-        }
+    let bush_hue = |k: f32| -> [f32; 4] {
+        if biome == "desert" { [0.0; 4] } else { crate::flora::leaf(look, "bush", k * 900.0, k * 370.0) }
     };
 
     // =========================================================================
@@ -249,7 +248,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
             }
             // Young sapling beside ~45% of adult trees for multi-age forest canopies.
             if !low && hash(tp.x, tp.z, 197) < 0.45 {
-                if let Some(tid) = pick_tree(hash(tp.x, tp.z, 198)) {
+                if let Some(tid) = pick_tree(hash(tp.x, tp.z, 198), tp.x, tp.z) {
                     let ang = hash(tp.x, tp.z, 199) * TAU;
                     let dist = 2.4 + hash(tp.x, tp.z, 200) * 2.5;
                     let sx = tp.x + ang.cos() * dist;
@@ -273,12 +272,12 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                             * Quat::from_rotation_z(lean_z);
                         put_xform(
                             &mut out,
-                            &tid,
+                            &format!("tree:{tid}"),
                             Vec3::new(sx, sy - 0.12, sz),
                             Vec3::new(sc, sc * (0.9 + hash(sx, sz, 207) * 0.25), sc),
                             rot,
                             [v, v, v, 1.0],
-                            tree_hue(hash(sx, sz, 208)),
+                            crate::flora::leaf(look, tid, sx, sz),
                         );
                     }
                 }
@@ -309,11 +308,10 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                 let v = 0.86 + hash(tp.x, tp.z, seed + 4) * 0.28;
                 match biome {
                     "winter" => {
-                        // Clean alpine woodland floor: snow-dusted fallen logs & cut stumps only.
-                        if r < 0.26 {
+                        // Cut stumps only: a log under snow looks like a stray slab.
+                        if r < 0.14 {
                             let s = 0.68 + hash(tp.x, tp.z, seed + 5) * 0.42;
-                            let id = if r < 0.14 { "env:stump" } else { "env:log" };
-                            put(&mut out, id, x, y - 0.06, z, s, 0.9, yaw, [0.95, 0.95, 0.95, 3.0], [0.0; 4]);
+                            put(&mut out, "env:stump", x, y - 0.06, z, s, 0.9, yaw, [0.95, 0.95, 0.95, 3.0], [0.0; 4]);
                         }
                     }
                     "desert" => {
@@ -325,7 +323,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     "tropical" => {
                         if r < 0.55 {
                             let s = 0.95 + hash(tp.x, tp.z, seed + 5) * 0.65;
-                            put(&mut out, "env:fern_cluster", x, y - 0.04, z, s, 0.92 + hash(tp.x, tp.z, seed + 6) * 0.35, yaw, [v, v, v, 1.0], grass_hue);
+                            put(&mut out, "env:fern_cluster", x, y - 0.04, z, s, 0.92 + hash(tp.x, tp.z, seed + 6) * 0.35, yaw, [v, v, v, 1.0], grass_hue(x, z));
                         } else if r < 0.88 {
                             let s = 0.88 + hash(tp.x, tp.z, seed + 5) * 0.65;
                             put(&mut out, "env:bush", x, y - 0.05, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.4, yaw, [v, v, v, 1.0], bush_hue(r));
@@ -340,10 +338,10 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                             put(&mut out, "env:bush", x, y - 0.05, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.38, yaw, [v, v, v, 1.0], bush_hue(r));
                         } else if r < 0.64 {
                             let s = 0.82 + hash(tp.x, tp.z, seed + 5) * 0.54;
-                            put(&mut out, "env:fern_cluster", x, y - 0.04, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.3, yaw, [v, v, v, 1.0], grass_hue);
+                            put(&mut out, "env:fern_cluster", x, y - 0.04, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.3, yaw, [v, v, v, 1.0], grass_hue(x, z));
                         } else if r < 0.86 {
                             let s = 0.92 + hash(tp.x, tp.z, seed + 5) * 0.58;
-                            put(&mut out, "env:grass_patch", x, y - 0.05, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.4, yaw, [v, v, v, 1.0], grass_hue);
+                            put(&mut out, "env:grass_patch", x, y - 0.05, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.4, yaw, [v, v, v, 1.0], grass_hue(x, z));
                         } else {
                             let s = 0.70 + hash(tp.x, tp.z, seed + 5) * 0.42;
                             let id = if r < 0.93 { "env:stump" } else { "env:log" };
@@ -362,7 +360,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
     //    and garden shrubs (zero clipping cars or blocky hedges!).
     // =========================================================================
     {
-        let mut try_place = |x: f32, z: f32, rad: f32, civ_margin: f32, road_rad: f32| -> Option<f32> {
+        let try_place = |placed: &mut Vec<(f32, f32, f32)>, x: f32, z: f32, rad: f32, civ_margin: f32, road_rad: f32| -> Option<f32> {
             if !in_bounds(x, z, 7.0)
                 || in_start(x, z, 54.0)
                 || in_keepout(x, z, rad + 1.0)
@@ -377,7 +375,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
             if y < 0.55 || slope(x, z) > 0.78 {
                 return None;
             }
-            for &(px, pz, pr) in &placed {
+            for &(px, pz, pr) in placed.iter() {
                 let min_d = pr + rad;
                 if (x - px).powi(2) + (z - pz).powi(2) < min_d * min_d {
                     return None;
@@ -397,7 +395,6 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                 c.model.split(':').nth(2).unwrap_or("house")
             };
             let residential = matches!(kind, "house" | "house2" | "apt" | "shop" | "station");
-            let industrial = matches!(kind, "warehouse" | "silo" | "tank" | "containers" | "tower" | "ruin" | "fort");
 
             let yaw_b = -c.rot;
             let q = Quat::from_rotation_y(yaw_b);
@@ -411,7 +408,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
 
             // (a) Ornamental town yard trees (real map tree models at 0.55..0.85 scale!)
             if residential && !low && hash(c.x, c.z, 359) < 0.85 {
-                if let Some(tid) = pick_tree(hash(c.x, c.z, 360)) {
+                if let Some(tid) = pick_tree(hash(c.x, c.z, 360), c.x, c.z) {
                     for corner in 0..4 {
                         let k_c = ((ci + corner) % 4) as i32;
                         let sx = if k_c % 2 == 0 { 1.0 } else { -1.0 };
@@ -419,7 +416,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                         let pos = Vec3::new(c.x, 0.0, c.z)
                             + ux * sx * (hw + 3.4 + hash(c.x, c.z, 362 + corner as u32) * 3.0)
                             + uz * sz * (hd + 3.0 + hash(c.x, c.z, 366 + corner as u32) * 3.0);
-                        if let Some(y) = try_place(pos.x, pos.z, 2.2, 2.2, 2.4) {
+                        if let Some(y) = try_place(&mut placed, pos.x, pos.z, 2.2, 2.2, 2.4) {
                             let sc = 0.58 + hash(pos.x, pos.z, 370) * 0.30;
                             let v = 0.88 + hash(pos.x, pos.z, 371) * 0.24;
                             let lean_x = (hash(pos.x, pos.z, 372) - 0.5) * 0.12;
@@ -429,12 +426,12 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                                 * Quat::from_rotation_z(lean_z);
                             put_xform(
                                 &mut out,
-                                &tid,
+                                &format!("tree:{tid}"),
                                 Vec3::new(pos.x, y - 0.12, pos.z),
                                 Vec3::new(sc, sc * (0.92 + hash(pos.x, pos.z, 376) * 0.22), sc),
                                 rot,
                                 [v, v, v, 1.0],
-                                tree_hue(hash(pos.x, pos.z, 377)),
+                                crate::flora::leaf(look, tid, pos.x, pos.z),
                             );
                             break;
                         }
@@ -461,33 +458,41 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                         }
                     }
                 };
-                let yard_pad = 2.6 + hash(c.x, c.z, 361) * 1.1;
-                let sides_to_try = if h2 < 0.55 { 2 } else { 1 };
-                let s0 = (hash(c.x, c.z, 367) * 4.0) as usize;
-                let mut fenced = 0;
-                for off in 0..4 {
-                    if fenced >= sides_to_try {
-                        break;
-                    }
-                    let side = (s0 + off) % 4;
-                    let (nrm_dir, tan_dir, half_n, half_t, seg_yaw) = match side {
-                        0 => (ux, uz, hw, hd, yaw_b + FRAC_PI_2),
-                        1 => (-ux, uz, hw, hd, yaw_b + FRAC_PI_2),
-                        2 => (uz, ux, hd, hw, yaw_b),
-                        _ => (-uz, ux, hd, hw, yaw_b),
-                    };
-                    let segs = ((half_t * 2.0 + 1.8) / seg_step).floor().clamp(2.0, 4.0) as i32;
-                    let mut placed_any = false;
-                    for si in 0..segs {
-                        let t = (si as f32 - (segs - 1) as f32 * 0.5) * seg_step;
-                        let pos = Vec3::new(c.x, 0.0, c.z) + nrm_dir * (half_n + yard_pad) + tan_dir * t;
-                        if let Some(y) = try_place(pos.x, pos.z, 1.15, 0.75, 1.2) {
-                            put(&mut out, wall_id, pos.x, y - 0.06, pos.z, 1.0, 1.0, seg_yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
-                            placed_any = true;
+                // A yard closed on three sides or not at all; the side towards
+                // the street stays open.
+                let yard_pad = 2.9 + hash(c.x, c.z, 361) * 1.3;
+                let reach = |d: Vec3, half: f32| (1..14).find(|k| near_road(w, c.x + d.x * (half + *k as f32 * 2.0), c.z + d.z * (half + *k as f32 * 2.0), 1.0, 0.16)).unwrap_or(14);
+                let sides = [(ux, uz, hw, hd, yaw_b + FRAC_PI_2), (-ux, uz, hw, hd, yaw_b + FRAC_PI_2), (uz, ux, hd, hw, yaw_b), (-uz, ux, hd, hw, yaw_b)];
+                let front = (0..4).min_by_key(|&k| reach(sides[k].0, sides[k].2)).unwrap_or(0);
+                let mut runs = Vec::new();
+                for (nrm_dir, tan_dir, half_n, half_t, seg_yaw) in (0..4).filter(|&k| k != front && h2 < 0.62).map(|k| sides[k]) {
+                    let len = (half_t + yard_pad) * 2.0;
+                    let segs = (len / seg_step).round().max(2.0);
+                    let mut run = Vec::new();
+                    for si in 0..segs as i32 {
+                        let pos = Vec3::new(c.x, 0.0, c.z) + nrm_dir * (half_n + yard_pad) + tan_dir * ((si as f32 + 0.5) / segs - 0.5) * len;
+                        let clear = in_bounds(pos.x, pos.z, 7.0)
+                            && !in_start(pos.x, pos.z, 54.0)
+                            && !in_keepout(pos.x, pos.z, 2.0)
+                            && !on_deck(pos.x, pos.z)
+                            && !hits_civ(w, pos.x, pos.z, 1.3)
+                            && !near_road(w, pos.x, pos.z, 1.6, 0.16)
+                            && !near_tree(pos.x, pos.z, 1.9)
+                            && !placed.iter().any(|q| (pos.x - q.0).hypot(pos.z - q.1) < q.2 + 1.1)
+                            && w.above(pos.x, pos.z) > 0.55
+                            && slope(pos.x, pos.z) < 0.6;
+                        if clear {
+                            run.push((pos, seg_yaw, len / segs / seg_step));
                         }
                     }
-                    if placed_any {
-                        fenced += 1;
+                    runs.push((run.len() == segs as usize, run));
+                }
+                // Something in the way of it: then there is no wall here.
+                if runs.iter().all(|r| r.0) {
+                    for (pos, seg_yaw, k) in runs.into_iter().flat_map(|r| r.1) {
+                        let y = w.height(pos.x, pos.z) - 0.06;
+                        put_xform(&mut out, wall_id, Vec3::new(pos.x, y, pos.z), Vec3::new(k, 1.0, 1.0), Quat::from_rotation_y(seg_yaw), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                        placed.push((pos.x, pos.z, 1.15));
                     }
                 }
             }
@@ -504,7 +509,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     2 => (Vec3::new(c.x, 0.0, c.z) + uz * (hd + 2.3), yaw_b),
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 2.3), yaw_b + PI),
                 };
-                if let Some(y) = try_place(pos.x, pos.z, 1.65, 0.6, 1.5) {
+                if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.65, 0.6, 1.5) {
                     put(&mut out, "env:market_stall", pos.x, y - 0.04, pos.z, 1.0, 1.0, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
             }
@@ -521,7 +526,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     2 => (Vec3::new(c.x, 0.0, c.z) + uz * (hd + 1.4), yaw_b),
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 1.4), yaw_b + PI),
                 };
-                if let Some(y) = try_place(pos.x, pos.z, 1.15, 0.35, 1.1) {
+                if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.15, 0.35, 1.1) {
                     put(&mut out, "env:woodpile", pos.x, y - 0.04, pos.z, 1.0, 1.0, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
             }
@@ -538,16 +543,14 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     2 => (Vec3::new(c.x, 0.0, c.z) + uz * (hd + 1.55) + ux * slide, yaw_b),
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 1.55) + ux * slide, yaw_b + PI),
                 };
-                if let Some(y) = try_place(pos.x, pos.z, 1.15, 0.4, 1.1) {
+                if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.15, 0.4, 1.1) {
                     let s = 0.88 + hash(c.x, c.z, 409) * 0.28;
                     put(&mut out, "env:crates", pos.x, y - 0.04, pos.z, s, s, yaw + (h0 - 0.5) * 0.3, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
             }
 
-            // (f) Defensive sandbag arcs & concrete Jersey barriers around ruins, forts, industrial yards
-            if industrial && hash(c.x, c.z, 419) < 0.62 {
-                let is_bag = matches!(kind, "ruin" | "fort" | "tower") || h1 < 0.5;
-                let prop_id = if is_bag { "env:sandbags" } else { "env:barrier" };
+            // (f) Sandbags where somebody has held out
+            if matches!(kind, "ruin" | "fort" | "tower") && hash(c.x, c.z, 419) < 0.62 {
                 let side = (hash(c.x, c.z, 421) * 4.0) as usize;
                 let (pos, yaw) = match side {
                     0 => (Vec3::new(c.x, 0.0, c.z) + ux * (hw + 2.4), yaw_b + FRAC_PI_2),
@@ -555,8 +558,8 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     2 => (Vec3::new(c.x, 0.0, c.z) + uz * (hd + 2.4), yaw_b),
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 2.4), yaw_b + PI),
                 };
-                if let Some(y) = try_place(pos.x, pos.z, 1.4, 0.6, 1.3) {
-                    put(&mut out, prop_id, pos.x, y - 0.05, pos.z, 1.05, 1.05, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.4, 0.6, 1.3) {
+                    put(&mut out, "env:sandbags", pos.x, y - 0.05, pos.z, 1.05, 1.05, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
             }
 
@@ -568,7 +571,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     let sx = if (ci + k) % 2 == 0 { 1.0 } else { -1.0 };
                     let sz = if ((ci + k) / 2) % 2 == 0 { 1.0 } else { -1.0 };
                     let pos = Vec3::new(c.x, 0.0, c.z) + ux * sx * (hw + 1.1) + uz * sz * (hd + 0.9);
-                    if let Some(y) = try_place(pos.x, pos.z, 0.85, 0.25, 0.9) {
+                    if let Some(y) = try_place(&mut placed, pos.x, pos.z, 0.85, 0.25, 0.9) {
                         let s = 0.85 + hash(pos.x, pos.z, 431 + k as u32) * 0.45;
                         let v = 0.88 + hash(pos.x, pos.z, 433 + k as u32) * 0.24;
                         put(
@@ -587,6 +590,70 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                 }
             }
         }
+
+        // A few bales side by side at the edge of a farmyard, where they fit.
+        if matches!(biome, "temperate" | "steppe") {
+            for [cx, cz] in crate::cat::map(id).map_or(Vec::new(), |m| crate::land::spots(m, "yards")) {
+                let a0 = hash(cx, cz, 451) * TAU;
+                let mut left = 3;
+                for k in 0..24 {
+                    let a = a0 + k as f32 * 0.21;
+                    let (x, z) = (cx + a.cos() * 11.0, cz + a.sin() * 11.0);
+                    if left > 0 {
+                        if let Some(y) = try_place(&mut placed, x, z, 1.0, 0.9, 2.0) {
+                            put(&mut out, "env:bale", x, y, z, 1.0, 1.0, -a + (hash(x, z, 453) - 0.5) * 0.4, [1.0; 4], [0.0; 4]);
+                            left -= 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Fields, parked cars, boats on the beach.
+    {
+        let mut free = |x: f32, z: f32, rad: f32| {
+            let ok = in_bounds(x, z, 7.0)
+                && !in_start(x, z, 50.0)
+                && !in_keepout(x, z, rad + 0.5)
+                && !on_deck(x, z)
+                && !hits_civ(w, x, z, rad * 0.75)
+                && !near_tree(x, z, rad + 0.3)
+                && slope(x, z) < 0.6
+                && placed.iter().all(|&(px, pz, pr)| (x - px).hypot(z - pz) > pr + rad * 0.8);
+            if ok {
+                placed.push((x, z, rad));
+            }
+            ok
+        };
+        for [x, z, r] in crate::land::roundabouts(id) {
+            // In a works the slab it stands on (bases.rs) runs out to the road.
+            if pit.at(w, x, z) {
+                continue;
+            }
+            let up = w.height(x, z);
+            put_xform(&mut out, "env:island", Vec3::new(x, up, z), Vec3::new(r, 1.0, r), Quat::IDENTITY, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+        }
+        for p in crate::marks::all(id, w) {
+            put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+        }
+        for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
+            put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+        }
+        let tree = |x: f32, z: f32| pick_tree(hash(x, z, 611), x, z);
+        let hedges = land.country.hedges(w, look, &tree, &mut free);
+        // No hedgerow runs through deep snow.
+        let hedges = hedges.into_iter().filter(|p| !snows || land.snow(w, p.at.x, p.at.z) < 0.3);
+        for p in hedges.chain(crate::roadside::shore(w, look, rock, &mut free)) {
+            put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+        }
+        if look.night > 0.0 && w.sea {
+            let bay = crate::moorings::of(w);
+            for p in crate::moorings::props(&bay) {
+                put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+            }
+            lamps.extend(crate::moorings::glow(&bay));
+        }
     }
 
     // =========================================================================
@@ -601,6 +668,62 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
             list.iter()
                 .any(|&(fx, fz, fk)| fk == kind && (x - fx).powi(2) + (z - fz).powi(2) < r2)
         };
+        // A city lights its streets end to end, a lamp to each side in turn.
+        if look.night > 0.0 {
+            for r in roads.iter().filter(|r| r.kind > 0.0) {
+                let (mut run, mut side) = (9.0f32, 1.0f32);
+                for s in r.pts.windows(2) {
+                    let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+                    let len = dx.hypot(dz).max(1e-3);
+                    let (ux, uz) = (dx / len, dz / len);
+                    while run < len {
+                        for turn in [side, -side] {
+                            let off = turn * (r.half + 0.9);
+                            let (x, z) = (s[0][0] + ux * run - uz * off, s[0][1] + uz * run + ux * off);
+                            if !in_bounds(x, z, 4.0)
+                                || in_start(x, z, 40.0)
+                                || in_keepout(x, z, 0.5)
+                                || on_deck(x, z)
+                                || hits_civ(w, x, z, 0.7)
+                                || w.above(x, z) < 0.5
+                                || roads.iter().any(|q| q.edge(x, z) > -0.4)
+                                || near_fixture(&road_fixtures, x, z, 0, 13.0)
+                                || placed.iter().any(|&(qx, qz, qr)| (x - qx).hypot(z - qz) < qr + 0.5)
+                            {
+                                continue;
+                            }
+                            let (tx, tz) = (uz * turn, -ux * turn);
+                            let y = w.height(x, z);
+                            put(&mut out, "env:lamp_lit", x, y - 0.06, z, 1.0, 1.0, tx.atan2(tz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                            lamps.push([x + tx * 1.32, y + 5.25, z + tz * 1.32, look.night]);
+                            road_fixtures.push((x, z, 0));
+                            placed.push((x, z, 0.8));
+                            break;
+                        }
+                        // A young street tree across from it, further back on the busy roads.
+                        let busy = r.half >= 4.2;
+                        let off = r.half + if busy { 2.3 } else { 1.5 };
+                        let (tx, tz) = (s[0][0] + ux * run + uz * side * off, s[0][1] + uz * run - ux * side * off);
+                        let pit = splat(w, tx, tz)[3] > 0.6;
+                        if !low && (!busy || pit) && hash(tx, tz, 541) < 0.7 && in_bounds(tx, tz, 6.0) && !in_start(tx, tz, 48.0) && !hits_civ(w, tx, tz, 1.5) && !roads.iter().any(|q| q.edge(tx, tz) > -1.0)
+                            && !in_keepout(tx, tz, 2.0) && !on_deck(tx, tz) && !near_tree(tx, tz, 2.0) && w.above(tx, tz) > 0.8 && !placed.iter().any(|&(qx, qz, qr)| (tx - qx).hypot(tz - qz) < qr + 1.2) {
+                            if let Some(tid) = pick_tree(hash(tx, tz, 542), tx, tz) {
+                                let y = w.height(tx, tz);
+                                placed.push((tx, tz, 1.2));
+                                let sc = 0.4 + hash(tx, tz, 543) * 0.16;
+                                if pit {
+                                    put(&mut out, "env:tree_pit", tx, y, tz, 1.0, 1.0, ux.atan2(uz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                                }
+                                put(&mut out, &format!("tree:{tid}"), tx, y - 0.08, tz, sc, 1.0, hash(tx, tz, 544) * TAU, [1.0; 4], crate::flora::leaf(look, tid, tx, tz));
+                            }
+                        }
+                        side = -side;
+                        run += 18.0;
+                    }
+                    run -= len;
+                }
+            }
+        }
         let step = if low { 5.5f32 } else { 3.8f32 };
         let n = (w.half * 2.0 / step) as i32;
         for iz in 0..n {
@@ -653,12 +776,23 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                 let yaw_to_road = tx.atan2(tz);
                 let near_town = w.civ.iter().any(|c| (fx - c.x).hypot(fz - c.z) < 42.0);
                 let drop_behind = slope(fx - tx * 2.4, fz - tz * 2.4) > 0.58
-                    || (w.sea && w.height(fx - tx * 3.5, fz - tz * 3.5) < 0.65);
+                    || (w.sea && w.above(fx - tx * 3.5, fz - tz * 3.5) < 0.65);
 
-                if near_town && !near_fixture(&road_fixtures, fx, fz, 0, 21.0) {
+                if look.night > 0.0 {
+                    continue;
+                }
+                // Lamps stand in a town or at works, by a house or a crossing. Tracks and
+                // country roads have none: alone out there one reads as a stray line.
+                let paved = roads.iter().filter(|r| (0.0..1.5).contains(&r.kind)).map(|r| r.edge(fx, fz)).filter(|e| *e > -13.0).collect::<Vec<_>>();
+                let street = paved.iter().any(|e| *e > -2.6);
+                let by = |c: &crate::assets3d::Civ, r: f32| (fx - c.x).hypot(fz - c.z) < c.w.max(c.d) * 0.5 + r;
+                let lamp = street && w.civ.iter().filter(|c| by(c, 26.0)).count() > 2 && (paved.len() > 1 || w.civ.iter().any(|c| by(c, 9.0)));
+                if lamp && !near_fixture(&road_fixtures, fx, fz, 0, 21.0) {
                     put(&mut out, "env:lamp", fx, y - 0.06, fz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                     // Register warm luminaire bulb position directly over road edge for dynamic lighting.
-                    lamps.push([fx + tx * 1.32, y + 5.25, fz + tz * 1.32, 16.5]);
+                    if lit > 0.02 {
+                        lamps.push([fx + tx * 1.32, y + 5.25, fz + tz * 1.32, lit]);
+                    }
                     road_fixtures.push((fx, fz, 0));
                     placed.push((fx, fz, 1.1));
                 } else if drop_behind && !near_fixture(&road_fixtures, fx, fz, 1, 13.0) {
@@ -666,26 +800,19 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     let straight = splat(w, fx + px * 4.5 + tx * 3.4, fz + pz * 4.5 + tz * 3.4)[2] > 0.6
                         && splat(w, fx - px * 4.5 + tx * 3.4, fz - pz * 4.5 + tz * 3.4)[2] > 0.6;
                     if straight {
-                        for bay in [-1i32, 0, 1] {
-                            let bx = fx + px * (bay as f32 * 3.55);
-                            let bz = fz + pz * (bay as f32 * 3.55);
-                            if !in_bounds(bx, bz, 7.0)
-                                || on_deck(bx, bz)
-                                || hits_civ(w, bx, bz, 1.2)
-                                || splat(w, bx, bz)[2] > 0.16
-                            {
-                                continue;
-                            }
-                            let by = w.height(bx, bz);
-                            if by > 0.45 {
-                                put(&mut out, "env:guardrail", bx, by - 0.05, bz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
-                                road_fixtures.push((bx, bz, 1));
-                                placed.push((bx, bz, 0.9));
-                            }
+                        let bays = [-3.55f32, 0.0, 3.55].map(|k| (fx + px * k, fz + pz * k));
+                        // All of it on level ground beside the road, or none.
+                        let level = |x: f32, z: f32| (w.height(x + px * 1.8, z + pz * 1.8) - w.height(x - px * 1.8, z - pz * 1.8)).abs() < 0.35;
+                        let fits = bays.iter().all(|&(x, z)| {
+                            in_bounds(x, z, 7.0) && !on_deck(x, z) && !hits_civ(w, x, z, 1.2) && splat(w, x, z)[2] < 0.16 && w.above(x, z) > 0.45 && level(x, z)
+                        });
+                        for (bx, bz) in bays.into_iter().filter(|_| fits) {
+                            put(&mut out, "env:guardrail", bx, w.height(bx, bz) - 0.05, bz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                            road_fixtures.push((bx, bz, 1));
+                            placed.push((bx, bz, 0.9));
                         }
                     }
-                } else if !near_town && !near_fixture(&road_fixtures, fx, fz, 0, 28.0) {
-                    put(&mut out, "env:pole", fx, y - 0.08, fz, 1.0, 1.0, yaw_to_road + FRAC_PI_2, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                } else if street && !near_town && !near_fixture(&road_fixtures, fx, fz, 0, 28.0) {
                     poles.push((Vec3::new(fx, y + 5.72, fz), Vec3::new(tx, 0.0, tz)));
                     road_fixtures.push((fx, fz, 0));
                     placed.push((fx, fz, 1.1));
@@ -696,7 +823,8 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
             }
         }
         // Connect adjacent roadside utility poles with sagging catenary power lines!
-        if !low && poles.len() >= 2 {
+        let mut wired = vec![false; poles.len()];
+        if poles.len() >= 2 {
             for i in 0..poles.len() {
                 let (pa, na) = poles[i];
                 let mut best: Option<(usize, f32)> = None;
@@ -726,6 +854,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     }
                 }
                 if let Some((j, horiz)) = best {
+                    (wired[i], wired[j]) = (true, true);
                     let pb = poles[j].0;
                     let d = pb - pa;
                     let yaw = d.x.atan2(d.z);
@@ -744,13 +873,21 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                 }
             }
         }
+        // None stands alone without a wire.
+        for ((p, n), _) in poles.iter().zip(&wired).filter(|(_, k)| **k) {
+            put(&mut out, "env:pole", p.x, p.y - 5.8, p.z, 1.0, 1.0, n.x.atan2(n.z) + FRAC_PI_2, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+        }
     }
 
     // =========================================================================
-    // 4. WILD SHRUBS, NATURAL GROVE SAPLINGS & COASTAL PALMS (non-winter)
+    // 4. WILD SHRUBS, NATURAL GROVE SAPLINGS & COASTAL PALMS
     // =========================================================================
-    if biome != "winter" {
-        let bid = if biome == "desert" { "env:desert_bush" } else { "env:bush" };
+    {
+        let bid = match biome {
+            "desert" => "env:desert_bush",
+            "winter" => "tree:dead",
+            _ => "env:bush",
+        };
         let step = if low { 7.4f32 } else { 4.8f32 };
         let n = (w.half * 2.0 / step) as i32;
         for iz in 0..n {
@@ -758,14 +895,17 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                 let (gx, gz) = (ix as f32 * step - w.half, iz as f32 * step - w.half);
                 let thicket = vnoise(gx / 18.0, gz / 18.0, 601) * 0.65
                     + vnoise(gx / 7.0, gz / 7.0, 602) * 0.35;
-                let base_p = match biome {
-                    "desert" => 0.16,
-                    "tropical" => 0.44,
-                    _ => 0.32,
+                // Copses with open ground between them, not an even scatter.
+                let p = match biome {
+                    "desert" => 0.012 + 0.52 * sstep(0.55, 0.70, thicket),
+                    "winter" => 0.02 + 0.62 * sstep(0.55, 0.68, thicket),
+                    "tropical" => 0.05 + 0.72 * sstep(0.48, 0.66, thicket),
+                    _ => 0.02 + 0.74 * sstep(0.54, 0.68, thicket),
                 };
-                if hash(gx, gz, 603) > base_p * sstep(0.26, 0.70, thicket) * 1.9 {
+                if hash(gx, gz, 603) > p {
                     continue;
                 }
+                let copse = thicket > 0.6;
                 let x = gx + (hash(gx, gz, 604) - 0.5) * step * 0.85;
                 let z = gz + (hash(gx, gz, 605) - 0.5) * step * 0.85;
                 if !in_bounds(x, z, 6.0)
@@ -774,15 +914,17 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     || on_deck(x, z)
                     || hits_civ(w, x, z, 1.6)
                     || near_road(w, x, z, 1.6, 0.14)
+                    || pit.at(w, x, z)
+                    || { let (up, bare, _) = crate::land::crag(&crags, w, x, z); up > 0.5 && hash(gx, gz, 616) > 0.35 * (1.0 - bare) }
                 {
                     continue;
                 }
                 let s4 = splat(w, x, z);
-                if s4[1] > 0.52 {
+                if s4[1] > 0.52 || s4[3] > if look.night > 0.0 { 0.3 } else { 0.6 } {
                     continue;
                 }
                 let y = w.height(x, z);
-                if y < (if w.sea { 0.85 } else { 0.65 }) || slope(x, z) > 1.25 {
+                if w.above(x, z) < (if w.sea { 0.85 } else { 0.65 }) || slope(x, z) > 1.25 {
                     continue;
                 }
                 if placed.iter().any(|&(qx, qz, qr)| (x - qx).hypot(z - qz) < qr + 0.9) {
@@ -790,26 +932,38 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                 }
                 let r = hash(gx, gz, 608);
                 // Natural scattered park/countryside saplings & coastal palms!
-                let tree_thresh = if biome == "tropical" { 0.88 } else if biome == "temperate" { 0.93 } else { 1.1 };
+                let tree_thresh = match biome {
+                    "desert" => 1.1,
+                    "winter" if copse => 0.24,
+                    _ if copse => 0.52,
+                    "tropical" => 0.9,
+                    _ => 0.95,
+                };
                 if !low
                     && r > tree_thresh
                     && !near_road(w, x, z, 3.2, 0.12)
                     && !hits_civ(w, x, z, 2.8)
                     && !in_keepout(x, z, 4.5)
-                    && !placed.iter().any(|&(qx, qz, _)| (x - qx).hypot(z - qz) < 8.5)
+                    && !placed.iter().any(|&(qx, qz, _)| (x - qx).hypot(z - qz) < if copse { 3.6 } else { 8.5 })
                 {
-                    if let Some(tid) = pick_tree(hash(gx, gz, 611)) {
+                    if let Some(tid) = pick_tree(hash(gx, gz, 611), gx, gz) {
                         let sc = 0.56 + hash(gx, gz, 612) * 0.34;
                         let v = 0.88 + hash(gx, gz, 613) * 0.24;
                         let rot = Quat::from_rotation_y(hash(gx, gz, 610) * TAU)
                             * Quat::from_rotation_x((hash(gx, gz, 614) - 0.5) * 0.18)
                             * Quat::from_rotation_z((hash(gx, gz, 615) - 0.5) * 0.18);
-                        put_xform(&mut out, &tid, Vec3::new(x, y - 0.12, z), Vec3::splat(sc), rot, [v, v, v, 1.0], tree_hue(r));
+                        put_xform(&mut out, &format!("tree:{tid}"), Vec3::new(x, y - 0.12, z), Vec3::splat(sc), rot, [v, v, v, 1.0], crate::flora::leaf(look, tid, x, z));
                         placed.push((x, z, 2.2));
                         continue;
                     }
                 }
-                let s = 0.78 + hash(gx, gz, 606) * 0.80;
+                // Young spruce stand on the snow; the rest is bare brushwood.
+                let s = match biome {
+                    "winter" => 0.22 + hash(gx, gz, 606) * 0.2,
+                    // Biggest in the middle of its clump.
+                    "desert" => 0.5 + hash(gx, gz, 606) * (0.45 + 0.9 * sstep(0.56, 0.76, thicket)),
+                    _ => 0.78 + hash(gx, gz, 606) * 0.80,
+                };
                 let v = 0.86 + hash(gx, gz, 607) * 0.28;
                 let id = if matches!(biome, "tropical" | "temperate") && r > 0.66 {
                     "env:fern_cluster"
@@ -817,7 +971,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     bid
                 };
                 let hue = if id == "env:fern_cluster" {
-                    grass_hue
+                    grass_hue(x, z)
                 } else {
                     bush_hue(r)
                 };
@@ -843,29 +997,30 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
     {
         let (lush, dry): (&[&str], &[&str]) = match biome {
             "desert" => (
-                &["clutter:dry:a89a68", "env:desert_bush", "clutter:weed:86b050"],
-                &["clutter:dry:a89a68"],
+                &["env:grass_patch", "env:desert_bush"],
+                &["env:grass_patch"],
             ),
-            "winter" => (&["clutter:dry:9a9a8a"], &["clutter:dry:9a9a8a"]),
             "tropical" => (
-                &["env:grass_patch", "env:fern_cluster", "env:wildflowers"],
-                &["env:grass_patch", "clutter:grass:5aa844"],
+                &["env:grass_patch", "env:fern_cluster", "env:grass_patch"],
+                &["env:grass_patch"],
             ),
             "steppe" => (
-                &["env:grass_patch", "env:wildflowers", "clutter:dry:a09060"],
-                &["clutter:dry:a09060"],
+                &["env:grass_patch"],
+                &["env:grass_patch"],
             ),
             _ => (
-                &["env:grass_patch", "env:grass_patch", "env:wildflowers"],
-                &["env:wildflowers", "clutter:dry:a89a68"],
+                &["env:grass_patch"],
+                &["env:grass_patch"],
             ),
         };
         let step = if low { 3.0f32 } else { 2.05f32 };
         let boost = match biome {
-            "winter" => 0.85,
+            "winter" => 0.0,
             "desert" => 1.4,
             _ => 1.75,
         };
+        // Pale seed heads in drifts look like litter on green meadows.
+        let short = matches!(biome, "temperate" | "steppe") && look.night == 0.0;
         let per_cell = (look.tufts / 100.0 * step * step * boost * if low { 0.45 } else { 1.0 }).min(0.96);
         if per_cell > 0.0 {
             let n = (w.half * 2.0 / step) as i32;
@@ -881,14 +1036,23 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     if s4[1] > 0.36 || s4[2] > 0.22 {
                         continue;
                     }
+                    if land.slab(w, x, z) || land.trodden(w, x, z, s4[3]) || pit.at(w, x, z) || crate::land::crag(&crags, w, x, z).1 > 0.35 {
+                        continue;
+                    }
                     let verge_boost = if s4[2] > 0.008 { 1.65 } else { 1.0 };
+                    // A swept city: nothing grows on its pavements.
+                    if look.night > 0.0 && s4[3] > 0.3 {
+                        continue;
+                    }
                     let pad_fade = 1.0 - sstep(0.55, 0.98, s4[3]) * 0.35;
-                    let dens = sstep(0.18, 0.62, drift) * 1.85 * verge_boost * pad_fade;
+                    // Desert tufts keep together and leave the sand between them bare.
+                    let grown = if biome == "desert" { sstep(0.48, 0.68, drift) * 1.25 } else { sstep(0.18, 0.62, drift) * 1.85 };
+                    let dens = grown * verge_boost * pad_fade;
                     if r0 > per_cell * dens {
                         continue;
                     }
                     let y = w.height(x, z);
-                    if y < (if w.sea { 0.72 } else { 0.60 })
+                    if w.above(x, z) < (if w.sea { 0.72 } else { 0.60 })
                         || slope(x, z) > 1.3
                         || !in_bounds(x, z, 6.0)
                         || in_start(x, z, 46.0 + hash(gx, gz, 14) * 12.0)
@@ -898,21 +1062,36 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     {
                         continue;
                     }
+                    // Above the snow line it grows where the snow has thawed.
+                    if land.snow(w, x, z) > 0.12 {
+                        continue;
+                    }
                     let bare = s4[0] > 0.62;
                     let list = if bare { dry } else { lush };
                     let id = list[(hash(gx, gz, 15) * list.len() as f32) as usize % list.len()];
-                    let s = if id == "env:grass_patch" || id == "env:wildflowers" {
-                        0.78 + hash(gx, gz, 16) * 0.68
+                    // Low dry tufts on sand; tall ones there look like loose fronds.
+                    let sand = bare && matches!(biome, "desert" | "tropical");
+                    if sand && biome == "tropical" && hash(gx, gz, 21) < 0.55 {
+                        continue;
+                    }
+                    let id = if id == "env:grass_patch" && !sand { crate::flora::meadow(bare || short, x, z) } else { id };
+                    // Lamps and the moon pick the seed heads out like white teeth.
+                    let id = if look.night > 0.0 && id == "env:grass_tall" { "env:grass_patch" } else { id };
+                    let s = if id.starts_with("env:grass") {
+                        (0.78 + hash(gx, gz, 16) * 0.68) * if sand || biome == "desert" { 0.62 } else { 1.0 }
                     } else if id == "env:desert_bush" {
                         0.55 + hash(gx, gz, 16) * 0.45
                     } else {
                         0.60 + hash(gx, gz, 16) * 0.62
                     };
                     let v = 0.88 + hash(gx, gz, 17) * 0.32;
-                    let hue = if id == "env:desert_bush" || id == "env:wildflowers" {
+                    if let Some(f) = crate::flora::bloom(biome, x, z).filter(|_| !bare && id.starts_with("env:grass")) {
+                        put(&mut out, f, x, y - 0.03, z, 1.0, 0.9 + r0, r0 * 40.0, [1.0; 4], [0.0; 4]);
+                    }
+                    let hue = if id == "env:desert_bush" {
                         [0.0; 4]
                     } else {
-                        grass_hue
+                        grass_hue(x, z)
                     };
                     put(
                         &mut out,
@@ -927,6 +1106,34 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                         hue,
                     );
                 }
+            }
+        }
+    }
+
+    // Fallen rock at the foot of cliffs.
+    {
+        let step = if low { 4.6f32 } else { 2.9f32 };
+        let n = (w.half * 2.0 / step) as i32;
+        for iz in 0..n {
+            for ix in 0..n {
+                let (gx, gz) = (ix as f32 * step - w.half, iz as f32 * step - w.half);
+                let x = gx + (hash(gx, gz, 641) - 0.5) * step;
+                let z = gz + (hash(gx, gz, 642) - 0.5) * step;
+                let y = w.height(x, z);
+                let rise = (0..8).map(|k| { let (s, c) = (k as f32 * TAU / 8.0).sin_cos(); w.height(x + c * 4.0, z + s * 4.0) - y }).fold(0.0, f32::max);
+                // Where a wall runs out beside a ramp there is always some.
+                let low = 0.5 * (1.0 - sstep(4.0, 7.0, rise));
+                let p = sstep(1.8, 3.6, rise) * sstep(0.3, 0.62, vnoise(gx / 11.0, gz / 11.0, 643)).max(low) * 0.62;
+                // And strewn over a bare hilltop.
+                let up = crate::land::crag(&crags, w, x, z).1;
+                let p = p.max(up * 0.34 * sstep(0.4, 0.7, vnoise(gx / 8.0, gz / 8.0, 649)));
+                if hash(gx, gz, 644) > p || y < 0.5 || slope(x, z) > 1.9 || !in_bounds(x, z, 5.0) || in_start(x, z, 40.0) || in_keepout(x, z, 1.5) || on_deck(x, z) || hits_civ(w, x, z, 1.4) || near_road(w, x, z, 1.8, 0.12) {
+                    continue;
+                }
+                let s = 0.28 + hash(gx, gz, 645).powi(3) * (1.15 + 0.7 * up);
+                let v = 0.84 + hash(gx, gz, 646) * 0.3;
+                let id = if s > 0.55 { crate::boulders::id(x, z) } else { ["rock:0", "rock:1", "rock:2"][(hash(gx, gz, 647) * 3.0) as usize % 3] };
+                put(&mut out, id, x, y - s * 0.32, z, s, 0.78, hash(gx, gz, 648) * TAU, [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
             }
         }
     }

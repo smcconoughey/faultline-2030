@@ -43,6 +43,16 @@ impl Game {
         self.players.get(owner).and_then(|p| p.choice.as_deref())
     }
 
+    /// Whether doctrine `o` is one for `owner`'s general, and does anything
+    /// for the units they have.
+    pub fn choice_open(&self, owner: usize, o: &serde_json::Value) -> bool {
+        o["gen"].as_str().is_none_or(|g| g == self.players[owner].general)
+            && (!self.lean(owner)
+                || o["fx"].as_array().is_none_or(|fx| {
+                    fx.iter().any(|x| x["tags"].as_array().is_none_or(|t| self.fields_any(owner, t, x, false)))
+                }))
+    }
+
     /// Pick (or swap) a doctrine.
     pub(crate) fn choose(&mut self, owner: usize, id: &str) -> Result<(), GameError> {
         let faction = self.players[owner].faction.key();
@@ -50,6 +60,7 @@ impl Game {
         let opt = c["opts"]
             .as_array()
             .and_then(|o| o.iter().find(|o| o["id"] == id))
+            .filter(|o| self.choice_open(owner, o))
             .ok_or(GameError::InvalidCommand)?;
         let req = c["req"].as_str().unwrap_or("");
         let swap = c["swap"].as_f64().unwrap_or(0.0);
@@ -113,6 +124,31 @@ impl Game {
         }
         let cost = kit["cost"].as_f64().unwrap_or(0.0) as i32;
         let mut any = false;
+        // A kit made for one unit turns it into a variant of itself.
+        if let (Some(from), Some(to)) = (kit["for"].as_str(), kit["to"].as_str()) {
+            for uid in ids {
+                if self.players[owner].credits < cost {
+                    break;
+                }
+                if !self.entities.get(uid).is_some_and(|e| e.owner == owner && e.kit.is_none() && e.catalog_id.as_deref() == Some(from)) {
+                    continue;
+                }
+                let spec = super::UnitSpec::from_catalog(to).ok_or(GameError::InvalidUnit)?;
+                let mut spec = self.outfit(owner, to, spec);
+                self.doctrine_outfit(owner, to, &mut spec);
+                let perks = self.unit_perks(owner, to);
+                let e = self.entities.get_mut(uid).expect("checked");
+                e.hp = (i64::from(e.hp) * i64::from(spec.hp) / i64::from(e.spec.hp.max(1))).max(1) as i32;
+                e.spec = spec;
+                e.perks = perks;
+                e.catalog_id = Some(to.to_owned());
+                e.kit = Some(id.to_owned());
+                self.players[owner].credits -= cost;
+                self.events.push(GameEvent::KitFitted { id: *uid, owner, kit: id.to_owned() });
+                any = true;
+            }
+            return if any { Ok(()) } else { Err(GameError::InvalidCommand) };
+        }
         for uid in ids {
             if self.players[owner].credits < cost {
                 break;
@@ -162,12 +198,14 @@ impl Game {
             }
             let ch = choices.get(e.owner).and_then(|c| c.as_deref());
             if e.kind == EntityKind::Unit
-                && (e.kit.as_deref() == Some("fix") || ch == Some("log") || e.perks.regen)
+                && (e.kit.as_deref() == Some("fix") || ch == Some("log") || e.perks.regen || unit_def(e).is_some_and(|d| d["mend"].is_i64()))
                 && e.hp < e.spec.hp
                 && tick.saturating_sub(e.hit_at) > 6 * TPS
                 && e.fired_at.is_none_or(|f| tick.saturating_sub(f) > 4 * TPS)
             {
-                e.hp = (e.hp + (e.spec.hp * 12 / 1000).max(1)).min(e.spec.hp);
+                // Operators dress their own wounds, three times as fast.
+                let k = unit_def(e).and_then(|d| d["mend"].as_i64()).unwrap_or(12) as i32;
+                e.hp = (e.hp + (e.spec.hp * k / 1000).max(1)).min(e.spec.hp);
             }
             // Logistics AI: builders and haulers patch themselves up.
             if e.kind == EntityKind::Unit
@@ -197,6 +235,42 @@ pub(crate) struct HitMods {
     pub milli: i64,
     pub stun: u32,
     pub aps: bool,
+    /// Something active protection could stop at all.
+    pub guided: bool,
+}
+
+/// An escort whose active protection also covers the vehicles beside it
+/// (`guard` in data.js, metres).
+pub(crate) struct Guard {
+    id: EntityId,
+    owner: usize,
+    at: (i32, i32),
+    r: i64,
+}
+
+/// The guard that stops a guided hit on `t`: the first one near with its
+/// protection ready.
+pub(crate) fn guard_for(guards: &[Guard], t: &Entity, spent: &[EntityId]) -> Option<EntityId> {
+    if t.kind != EntityKind::Unit || t.spec.class == super::UnitClass::Infantry || super::airborne(t) {
+        return None;
+    }
+    guards
+        .iter()
+        .find(|g| g.owner == t.owner && g.id != t.id && !spent.contains(&g.id) && super::distance_sq(g.at.0, g.at.1, t.x, t.z) < g.r * g.r)
+        .map(|g| g.id)
+}
+
+impl Game {
+    pub(crate) fn aps_guards(&self) -> Vec<Guard> {
+        self.entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit && e.aps_ready <= self.tick && e.emp_ticks == 0 && e.inside.is_none())
+            .filter_map(|e| {
+                let r = unit_def(e)?["guard"].as_f64()?;
+                Some(Guard { id: e.id, owner: e.owner, at: (e.x, e.z), r: (r * 1000.0) as i64 })
+            })
+            .collect()
+    }
 }
 
 pub(crate) fn hit_mods(
@@ -244,6 +318,7 @@ pub(crate) fn hit_mods(
         milli: m,
         stun,
         aps,
+        guided: guided && !tandem,
     }
 }
 

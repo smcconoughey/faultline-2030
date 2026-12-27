@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 12;
+pub const LAN_PROTOCOL: u32 = 21;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -58,6 +58,8 @@ const INBOX_LINES: usize = 8192;
 /// seat may cause per [`RESYNC_WINDOW`] before its seat goes to the computer.
 const RESYNC_BUDGET: usize = 6;
 const RESYNC_WINDOW: Duration = Duration::from_secs(60);
+/// Lobby setups remembered, so a late confirmation of one is not a desync.
+const OLD_SETUPS: usize = 32;
 /// Game-level heartbeat: tick, checksum and ping.
 const HEARTBEAT: Duration = Duration::from_secs(1);
 /// Transport keepalive, sent by the writer thread when it has been idle.
@@ -84,9 +86,19 @@ const COMMAND_BURST: f64 = 60.0;
 const COMMAND_RATE: f64 = 30.0;
 /// Messages handled per connection per poll, so a flood cannot stall a frame.
 const MAX_MESSAGES_PER_POLL: usize = 2048;
-/// A client this many ticks behind the host simulates several ticks per step.
+/// A client this many ticks behind the host, not counting what it holds back
+/// for a shaky line (see [`Pace`]), begins to catch up.
 const CATCH_UP_AFTER: u64 = 2;
+/// Up to this far behind it runs a quarter faster, which nobody notices.
+const CATCH_UP_EASY: u64 = 6;
+/// Up to this far behind it runs at double speed, and beyond at up to
+/// [`CATCH_UP_MAX`] ticks a step.
+const CATCH_UP_DOUBLE: u64 = 30;
 const CATCH_UP_MAX: u64 = 15;
+/// The running match is checked against the host's this often. The checksum
+/// goes over everything there is, so late in a match it costs more than the
+/// tick it checks.
+const CHECK_EVERY: u64 = 15;
 /// Ticks a joining client replays per step call.
 const REPLAY_BATCH: u64 = 900;
 
@@ -170,6 +182,20 @@ impl SeatSetup {
         Self { faction, general: None, team, credits, ai: None, start: None, color: None }
     }
 }
+
+/// What the host puts on a map start in the lobby.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartKind {
+    /// Waits for a person. Still empty when the match starts, it is left out.
+    Open,
+    /// A computer opponent of this difficulty.
+    Ai(u8),
+    /// Nobody begins here.
+    Closed,
+}
+
+/// Team numbers from here up mean "no team": each such seat is on its own.
+pub const NO_TEAM: u8 = 100;
 
 /// How many player colours a seat may pick from (the palette itself lives
 /// with the client; colours are cosmetic and not part of the game state).
@@ -289,7 +315,8 @@ pub struct LanAdvertisement {
 // Transport
 
 enum Wire {
-    Line(Vec<u8>),
+    /// A message, and when it came in (the game may read it a frame later).
+    Line(Vec<u8>, Instant),
     Closed(String),
 }
 
@@ -380,7 +407,7 @@ impl Link {
                             while let Some(pos) = input[start..].iter().position(|b| *b == b'\n') {
                                 let line = &input[start..start + pos];
                                 if !line.is_empty()
-                                    && in_tx.send(Wire::Line(line.to_vec())).is_err()
+                                    && in_tx.send(Wire::Line(line.to_vec(), last)).is_err()
                                 {
                                     return;
                                 }
@@ -477,9 +504,26 @@ struct Peer {
     refilled: Instant,
     /// An observer: joined, but with no seat and no orders.
     watching: bool,
+    /// Takes the state compressed (guests of an older build do not).
+    packed: bool,
     /// An observer's last state recovery (they get at most one per
     /// [`RESYNC_COOLDOWN`]; the match does not pause for them).
     last_resync: Option<Instant>,
+}
+
+impl Seat {
+    /// A new seat, waiting for a person.
+    fn open(now: Instant) -> Self {
+        Self {
+            resume: make_token(),
+            recoveries: VecDeque::new(),
+            connected: false,
+            reserved_until: now,
+            ready: false,
+            lobby_ready: false,
+            ai: None,
+        }
+    }
 }
 
 impl Peer {
@@ -507,6 +551,7 @@ struct SnapshotBuffer {
     total_bytes: usize,
     chunks: usize,
     next_chunk: usize,
+    packed: bool,
     bytes: Vec<u8>,
     ai: Vec<(usize, u64, u8)>,
 }
@@ -620,7 +665,8 @@ pub struct LanHost {
     directory_token: String,
     /// Put the join code in LAN adverts so guests can join with one click.
     pub advertise_code: bool,
-    snapshot_cache: Option<(u64, Arc<Vec<u8>>)>,
+    /// The state at a tick, by whether it is packed.
+    snapshot_cache: [Option<(u64, Arc<Vec<u8>>)>; 2],
     seat_hold: Duration,
     setups: Vec<SeatSetup>,
     /// Each seat's colour, all different (cosmetic: changing one does not
@@ -629,6 +675,9 @@ pub struct LanHost {
     /// Wait for [`LanHost::start`] instead of starting once everyone is in.
     manual_start: bool,
     launch: bool,
+    /// Fingerprints of the last lobby setups, newest last: a guest may still
+    /// confirm one of these while the next is on its way to it.
+    old_setups: VecDeque<u64>,
     /// Shown to guests in the roster.
     host_name: String,
     /// Bumped each time the game is set up again before the start.
@@ -745,15 +794,7 @@ impl LanHost {
             peers: Vec::new(),
             seats: seats
                 .iter()
-                .map(|s| Seat {
-                    resume: make_token(),
-                    recoveries: VecDeque::new(),
-                    connected: false,
-                    reserved_until: now,
-                    ready: false,
-                    lobby_ready: false,
-                    ai: s.ai.map(|level| (0, level.min(3))),
-                })
+                .map(|s| Seat { ai: s.ai.map(|level| (0, level.min(3))), ..Seat::open(now) })
                 .collect(),
             lockstep: Lockstep::default(),
             history: Vec::new(),
@@ -769,12 +810,13 @@ impl LanHost {
             directory_socket: None,
             directory_token: String::new(),
             advertise_code: true,
-            snapshot_cache: None,
+            snapshot_cache: [None, None],
             seat_hold: SEAT_RESERVATION,
             colors: assign_colors(&seats.iter().map(|s| s.color).collect::<Vec<_>>()),
             setups: seats,
             manual_start: false,
             launch: false,
+            old_setups: VecDeque::new(),
             host_name: "Host".into(),
             setup_generation: 0,
             room: make_room(),
@@ -894,8 +936,7 @@ impl LanHost {
     pub fn set_host_name(&mut self, name: &str) {
         self.host_name = clean_name(name);
         if !self.peers.is_empty() {
-            let roster = self.roster();
-            self.broadcast(json!({"type":"roster","roster":roster,"colors":self.colors}));
+            self.send_roster();
         }
     }
     /// The seats as set up (factions, generals, teams, computer seats).
@@ -941,24 +982,42 @@ impl LanHost {
         if self.started || self.game.tick > 0 {
             return Err("the match has already started".into());
         }
-        let resolved: Vec<SeatPlayer> = self
-            .setups
+        let (game, players) = self.build(&self.map_id, &self.setups)?;
+        self.install(game, players);
+        Ok(())
+    }
+
+    /// The match these seats make on `map`.
+    fn build(&self, map: &str, setups: &[SeatSetup]) -> Result<(Game, Vec<SeatPlayer>), String> {
+        let resolved: Vec<SeatPlayer> = setups
             .iter()
             .map(|s| (PlayerConfig { faction: s.faction, team: s.team, starting_credits: s.credits }, s.general.clone().unwrap_or_default(), s.start))
             .collect();
-        let game = setup_game(&self.map_id, self.seed, &resolved, self.rules)?;
-        self.setup_players = game
+        let game = setup_game(map, self.seed, &resolved, self.rules)?;
+        let players = game
             .players
             .iter()
             .zip(&resolved)
             .map(|(p, (cfg, _, start))| (cfg.clone(), p.general.clone(), *start))
             .collect();
+        Ok((game, players))
+    }
+
+    /// Make `game` the lobby's match and send it to everyone.
+    fn install(&mut self, game: Game, players: Vec<SeatPlayer>) {
+        if self.old_setups.len() >= OLD_SETUPS {
+            self.old_setups.pop_front();
+        }
+        self.old_setups.push_back(self.game.fingerprint());
+        self.setup_players = players;
         self.game = game;
+        // The host looks at the new setup before starting it.
+        self.launch = false;
         self.recorder = None;
         self.lockstep = Lockstep::default();
         self.history.clear();
         self.history_bytes = 0;
-        self.snapshot_cache = None;
+        self.snapshot_cache = [None, None];
         self.setup_generation += 1;
         for seat in self.seats.iter_mut() {
             if seat.connected {
@@ -969,10 +1028,212 @@ impl LanHost {
         }
         self.record_event(LanEvent::SetupChanged);
         let hash = self.game.fingerprint();
-        self.broadcast(json!({"type":"setup","players":players_json(&self.setup_players),"rules":self.rules.json(),"ai":ai_json(&self.ai_list()),"setup_hash":hash}));
+        // Seats can move when others open or close, so each guest is told
+        // which one is theirs.
+        for i in 0..self.peers.len() {
+            if self.peers[i].joined() && !self.peers[i].closing {
+                let player = self.peers[i].player.unwrap_or(0);
+                self.queue(i, json!({"type":"setup","map":self.map_id,"player":player,"players":players_json(&self.setup_players),"rules":self.rules.json(),"ai":ai_json(&self.ai_list()),"setup_hash":hash}));
+            }
+        }
         self.broadcast(json!({"type":"replay-end","tick":0,"hash":hash}));
         self.send_roster();
+    }
+
+    /// Replace the map and the seats before the start. Each new seat names
+    /// the old seat it continues (`None`: a new one); the host stays seat 0
+    /// and everyone connected must keep a seat. Nothing changes on an error.
+    fn arrange(&mut self, map: &str, new: Vec<(Option<usize>, SeatSetup)>) -> Result<(), String> {
+        if self.started || self.game.tick > 0 {
+            return Err("the match has already started".into());
+        }
+        if !(2..=MAX_PLAYERS).contains(&new.len()) {
+            return Err("a match needs at least two seats".into());
+        }
+        let (from, mut setups): (Vec<Option<usize>>, Vec<SeatSetup>) = new.into_iter().unzip();
+        if from[0] != Some(0) {
+            return Err("seat 0 is the host".into());
+        }
+        if (1..self.seats.len()).any(|i| self.seats[i].connected && !from.contains(&Some(i))) {
+            return Err("a player is in that seat".into());
+        }
+        for (i, s) in setups.iter_mut().enumerate() {
+            if s.team >= NO_TEAM {
+                s.team = NO_TEAM + i as u8;
+            }
+        }
+        let (game, players) = self.build(map, &setups)?;
+        let now = Instant::now();
+        let mut old: Vec<Option<Seat>> = std::mem::take(&mut self.seats).into_iter().map(Some).collect();
+        self.seats = from
+            .iter()
+            .zip(&setups)
+            .map(|(o, s)| {
+                let mut seat = o.and_then(|o| old.get_mut(o)?.take()).unwrap_or_else(|| Seat::open(now));
+                seat.ai = s.ai.map(|level| (0, level.min(3)));
+                seat
+            })
+            .collect();
+        let colors: Vec<Option<u8>> = from.iter().zip(&setups).map(|(o, s)| o.map_or(s.color, |o| self.colors.get(o).copied())).collect();
+        self.colors = assign_colors(&colors);
+        self.next_sequence = from.iter().map(|o| o.and_then(|o| self.next_sequence.get(o).copied()).unwrap_or(0)).collect();
+        for p in &mut self.peers {
+            p.player = p.player.and_then(|i| from.iter().position(|o| *o == Some(i)));
+        }
+        if self.map_id != map {
+            map.clone_into(&mut self.map_id);
+            // Tell the match service about it at once.
+            self.last_directory_publish = None;
+        }
+        self.setups = setups;
+        self.install(game, players);
         Ok(())
+    }
+
+    /// A fresh seat on `start` of `map`, with a rolled faction.
+    fn new_seat(&self, map: &str, start: u8, ai: Option<u8>) -> SeatSetup {
+        let salt = (self.setup_generation as u32).wrapping_add(17);
+        let faction = Faction::PLAYABLE[seat_roll(self.seed, usize::from(start), salt, Faction::PLAYABLE.len())];
+        let team = crate::data::GameCatalog::embedded()
+            .map(map)
+            .and_then(|d| d["teams"][usize::from(start)].as_u64())
+            .and_then(|t| u8::try_from(t).ok())
+            .filter(|t| *t > 0)
+            .unwrap_or(NO_TEAM);
+        SeatSetup { faction, general: None, team, credits: self.setups[0].credits, ai, start: Some(start), color: None }
+    }
+
+    /// Is a person in this seat? (The host always is.)
+    fn person_in(&self, seat: usize) -> bool {
+        seat == 0 || (self.seats[seat].connected && self.seats[seat].ai.is_none())
+    }
+
+    /// Play on another map. People keep their seats, then computer players
+    /// while there is room; each keeps its start if the map has it. Starts
+    /// left over are open.
+    pub fn set_map(&mut self, map: &str) -> Result<(), String> {
+        if map == self.map_id {
+            return Ok(());
+        }
+        let count = crate::data::GameCatalog::embedded().map_layout(map).ok_or("no such map")?.starts.len().min(MAX_PLAYERS);
+        let people = (0..self.setups.len()).filter(|&i| self.person_in(i)).count();
+        if people > count {
+            return Err(format!("That map has {count} starts, and {people} players are here."));
+        }
+        let mut keep: Vec<usize> = (0..self.setups.len()).filter(|&i| self.person_in(i)).collect();
+        keep.extend((0..self.setups.len()).filter(|&i| !self.person_in(i) && self.setups[i].ai.is_some()));
+        keep.truncate(count);
+        let mut free: std::collections::BTreeSet<u8> = (0..count as u8).collect();
+        // Starts the new map also has first, then the free ones in order.
+        let mut starts: Vec<Option<u8>> = keep.iter().map(|&i| self.setups[i].start.filter(|s| free.remove(s))).collect();
+        for s in starts.iter_mut().filter(|s| s.is_none()) {
+            *s = free.pop_first();
+        }
+        let mut seats: Vec<(Option<usize>, SeatSetup)> =
+            keep.iter().zip(starts).map(|(&i, start)| (Some(i), SeatSetup { start, ..self.setups[i].clone() })).collect();
+        seats.extend(free.into_iter().map(|start| (None, self.new_seat(map, start, None))));
+        // A map made for teams puts everyone on their start's side.
+        if let Some(teams) = crate::data::GameCatalog::embedded().map(map).and_then(|d| d["teams"].as_array()) {
+            for (_, s) in &mut seats {
+                let side = s.start.and_then(|k| teams.get(usize::from(k))?.as_u64());
+                s.team = side.and_then(|t| u8::try_from(t).ok()).filter(|t| *t > 0).unwrap_or(NO_TEAM);
+            }
+        }
+        self.arrange(map, seats)
+    }
+
+    /// Open a map start (0-based) to a person, give it to the computer, or
+    /// close it. A start with a person on it is refused.
+    pub fn set_start_kind(&mut self, start: u8, kind: StartKind) -> Result<(), String> {
+        if usize::from(start) >= self.start_count() {
+            return Err("no such start".into());
+        }
+        let ai = match kind {
+            StartKind::Ai(level) => Some(level.min(3)),
+            StartKind::Open | StartKind::Closed => None,
+        };
+        let at = self.setups.iter().position(|s| s.start == Some(start));
+        if at.is_some_and(|i| self.person_in(i)) {
+            return Err("a player is on that start".into());
+        }
+        let mut seats: Vec<(Option<usize>, SeatSetup)> = self.setups.iter().cloned().enumerate().map(|(i, s)| (Some(i), s)).collect();
+        match (at, kind) {
+            (None, StartKind::Closed) => return Ok(()),
+            (Some(i), StartKind::Closed) => {
+                seats.remove(i);
+            }
+            (Some(i), _) if seats[i].1.ai == ai => return Ok(()),
+            (Some(i), _) => seats[i].1.ai = ai,
+            (None, _) => seats.push((None, self.new_seat(&self.map_id, start, ai))),
+        }
+        let map = self.map_id.clone();
+        self.arrange(&map, seats)
+    }
+
+    /// Give every open seat to a computer player, or close them all.
+    pub fn fill_open_seats(&mut self, ai: Option<u8>) -> Result<(), String> {
+        let seats = (0..self.setups.len())
+            .filter_map(|i| {
+                let mut s = self.setups[i].clone();
+                if !self.person_in(i) && s.ai.is_none() {
+                    s.ai = Some(ai?);
+                }
+                Some((Some(i), s))
+            })
+            .collect();
+        let map = self.map_id.clone();
+        self.arrange(&map, seats)
+    }
+
+    /// Everyone's starting cash.
+    pub fn set_credits(&mut self, credits: i32) -> Result<(), String> {
+        if self.started || self.game.tick > 0 {
+            return Err("the match has already started".into());
+        }
+        if self.setups.iter().all(|s| s.credits == credits) {
+            return Ok(());
+        }
+        for s in &mut self.setups {
+            s.credits = credits;
+        }
+        self.rebuild()
+    }
+
+    /// Seats still waiting for a person.
+    pub fn open_seats(&self) -> usize {
+        (0..self.seats.len()).filter(|&i| !self.person_in(i) && self.seats[i].ai.is_none()).count()
+    }
+
+    /// Why [`Self::start_lobby`] would refuse now, in the player's words.
+    pub fn start_problem(&self) -> Option<&'static str> {
+        let filled: Vec<usize> = (0..self.seats.len()).filter(|&i| self.person_in(i) || self.seats[i].ai.is_some()).collect();
+        if filled.len() < 2 {
+            return Some("Waiting for a player to join. You can also add an AI.");
+        }
+        if filled.iter().all(|&i| self.setups[i].team == self.setups[0].team) {
+            return Some("Everyone is on the same team.");
+        }
+        if (1..self.seats.len()).any(|i| self.seats[i].connected && !self.seats[i].lobby_ready) {
+            return Some("Waiting for everyone to press Ready…");
+        }
+        None
+    }
+
+    /// Start with whoever is here: seats nobody took are left out.
+    pub fn start_lobby(&mut self) -> Result<(), String> {
+        if let Some(why) = self.start_problem() {
+            return Err(why.into());
+        }
+        if self.open_seats() > 0 {
+            self.fill_open_seats(None)?;
+        }
+        self.launch = true;
+        Ok(())
+    }
+
+    /// The host pressed start, and the last guests are getting in sync.
+    pub fn is_launching(&self) -> bool {
+        self.launch && !self.started
     }
 
     /// A guest's own pick in the lobby ("random" is resolved here so every
@@ -1212,7 +1473,7 @@ impl LanHost {
                 }
                 match self.peers[i].link.recv() {
                     None => break,
-                    Some(Wire::Line(line)) => self.handle_message(i, &line),
+                    Some(Wire::Line(line, _)) => self.handle_message(i, &line),
                     Some(Wire::Closed(reason)) => {
                         if self.peers[i].player.is_some() {
                             self.record_event(LanEvent::Disconnected(format!("peer: {reason}")));
@@ -1234,7 +1495,10 @@ impl LanHost {
                 && !self.peers[i].closing
                 && self.peers[i].last_heartbeat.elapsed() >= HEARTBEAT
             {
-                self.queue(i, json!({"type":"heartbeat","tick":self.game.tick,"hash":self.game.fingerprint()}));
+                let inputs: Vec<u32> = self.game.players.iter().map(|p| p.inputs).collect();
+                // While the match runs its ticks carry the checksums.
+                let hash = (!self.running).then(|| self.game.fingerprint());
+                self.queue(i, json!({"type":"heartbeat","tick":self.game.tick,"hash":hash,"inputs":inputs}));
                 self.peers[i].last_heartbeat = Instant::now();
             }
             if self.peers[i].closing {
@@ -1391,8 +1655,8 @@ impl LanHost {
         self.broadcast(frame_value(&frame));
     }
 
-    /// Advance one fixed simulation tick, then announce the authoritative
-    /// checksum. The host and clients must call this on the same 30 Hz clock.
+    /// Advance one fixed simulation tick, then announce it (and now and then
+    /// the authoritative checksum). The host and clients must call this on the same 30 Hz clock.
     pub fn step(&mut self) {
         self.poll();
         if !self.started && self.manual_start && !self.launch {
@@ -1431,9 +1695,12 @@ impl LanHost {
         }
         let ai = self.ai_list();
         advance(&mut self.game, &mut self.lockstep, &ai, &mut self.recorder);
-        self.broadcast(
-            json!({"type":"state","tick":self.game.tick,"hash":self.game.fingerprint()}),
-        );
+        let tick = self.game.tick;
+        self.broadcast(if tick.is_multiple_of(CHECK_EVERY) || self.game.over {
+            json!({"type":"state","tick":tick,"hash":self.game.fingerprint()})
+        } else {
+            json!({"type":"state","tick":tick})
+        });
     }
 
     fn answer_discovery(&mut self) {
@@ -1517,6 +1784,7 @@ impl LanHost {
                 tokens: COMMAND_BURST,
                 refilled: now,
                 watching: false,
+                packed: false,
                 last_resync: None,
             });
         }
@@ -1544,10 +1812,10 @@ impl LanHost {
             return;
         }
         match value["type"].as_str() {
-            Some("ping") => self.queue(
-                index,
-                json!({"type":"pong","tick":self.game.tick,"t":value["t"]}),
-            ),
+            Some("ping") => {
+                note_inputs(&mut self.game, player, &value["inputs"]);
+                self.queue(index, json!({"type":"pong","tick":self.game.tick,"t":value["t"]}));
+            }
             Some("command") => self.handle_command(index, player, &value),
             Some("pick") => self.handle_pick(index, player, &value),
             Some("lobby-ready") => {
@@ -1573,6 +1841,16 @@ impl LanHost {
                 };
                 if let Err(reason) = result {
                     self.queue(index, json!({"type":"error","reason":reason,"recoverable":true}));
+                }
+            }
+            Some("pick-name") => {
+                if !self.spend_token(index) {
+                    self.queue(index, json!({"type":"error","reason":"rate-limited","recoverable":true}));
+                    return;
+                }
+                if !self.started {
+                    self.peers[index].name = clean_name(value["name"].as_str().unwrap_or(""));
+                    self.send_roster();
                 }
             }
             Some("pick-start") => {
@@ -1601,6 +1879,9 @@ impl LanHost {
                 let hash = value["hash"].as_u64().unwrap_or(0);
                 if tick == self.game.tick && hash == self.game.fingerprint() {
                     self.seats[player].ready = true;
+                } else if !self.started && tick == 0 && self.old_setups.contains(&hash) {
+                    // They confirm a setup we have since replaced; the new
+                    // one is on its way to them.
                 } else {
                     self.begin_resync(index);
                 }
@@ -1618,6 +1899,21 @@ impl LanHost {
         }
     }
 
+    /// Take one request from a guest's allowance; false when it is used up.
+    fn spend_token(&mut self, index: usize) -> bool {
+        let peer = &mut self.peers[index];
+        let now = Instant::now();
+        peer.tokens = (peer.tokens
+            + now.duration_since(peer.refilled).as_secs_f64() * COMMAND_RATE)
+            .min(COMMAND_BURST);
+        peer.refilled = now;
+        let ok = peer.tokens >= 1.0;
+        if ok {
+            peer.tokens -= 1.0;
+        }
+        ok
+    }
+
     fn handle_command(&mut self, index: usize, player: usize, value: &Value) {
         let Some(command) = value.get("command").and_then(parse_command) else {
             self.queue(
@@ -1629,20 +1925,7 @@ impl LanHost {
         let reject = |host: &mut Self, reason: &str, sequence: Value| {
             host.queue(index, json!({"type":"error","reason":reason,"sequence":sequence,"expected_sequence":host.next_sequence[player],"recoverable":true}));
         };
-        let allowed = {
-            let peer = &mut self.peers[index];
-            let now = Instant::now();
-            peer.tokens = (peer.tokens
-                + now.duration_since(peer.refilled).as_secs_f64() * COMMAND_RATE)
-                .min(COMMAND_BURST);
-            peer.refilled = now;
-            let ok = peer.tokens >= 1.0;
-            if ok {
-                peer.tokens -= 1.0;
-            }
-            ok
-        };
-        if !allowed {
+        if !self.spend_token(index) {
             reject(self, "rate-limited", value["sequence"].clone());
             return;
         }
@@ -1715,6 +1998,7 @@ impl LanHost {
         if value["type"] != "hello" || value["protocol"].as_u64() != Some(u64::from(LAN_PROTOCOL)) {
             return refuse(self, "protocol-mismatch");
         }
+        self.peers[index].packed = value["packed"] == true;
         if value["code"].as_str() != Some(&self.code) {
             return refuse(self, "join-rejected");
         }
@@ -1859,21 +2143,26 @@ impl LanHost {
     }
 
     /// The serialized current state, shared by every peer that needs it now.
-    fn snapshot_bytes(&mut self) -> Option<Arc<Vec<u8>>> {
-        if let Some((tick, bytes)) = &self.snapshot_cache {
+    fn snapshot_bytes(&mut self, packed: bool) -> Option<Arc<Vec<u8>>> {
+        if let Some((tick, bytes)) = &self.snapshot_cache[usize::from(packed)] {
             if *tick == self.game.tick {
                 return Some(bytes.clone());
             }
         }
         let mut copy = self.game.clone();
         copy.events.clear();
-        let bytes = Arc::new(serde_json::to_vec(&copy).ok()?);
-        self.snapshot_cache = Some((self.game.tick, bytes.clone()));
+        let mut bytes = serde_json::to_vec(&copy).ok()?;
+        if packed {
+            bytes = pack(&bytes)?;
+        }
+        let bytes = Arc::new(bytes);
+        self.snapshot_cache[usize::from(packed)] = Some((self.game.tick, bytes.clone()));
         Some(bytes)
     }
 
     fn send_snapshot(&mut self, index: usize) -> bool {
-        let Some(snapshot) = self.snapshot_bytes() else {
+        let packed = self.peers[index].packed;
+        let Some(snapshot) = self.snapshot_bytes(packed) else {
             self.queue(index, json!({"type":"error","reason":"snapshot-failed"}));
             return false;
         };
@@ -1884,7 +2173,7 @@ impl LanHost {
         let tick = self.game.tick;
         let hash = self.game.fingerprint();
         let chunks = snapshot.len().div_ceil(SNAPSHOT_CHUNK_BYTES);
-        self.queue(index, json!({"type":"snapshot-begin","map":self.map_id,"seed":self.seed,"tick":tick,"hash":hash,"bytes":snapshot.len(),"chunks":chunks,"ai":ai_json(&self.ai_list())}));
+        self.queue(index, json!({"type":"snapshot-begin","map":self.map_id,"seed":self.seed,"tick":tick,"hash":hash,"bytes":snapshot.len(),"chunks":chunks,"packed":packed,"ai":ai_json(&self.ai_list())}));
         for (chunk_index, chunk) in snapshot.chunks(SNAPSHOT_CHUNK_BYTES).enumerate() {
             self.queue(
                 index,
@@ -1977,6 +2266,10 @@ impl LanHost {
         seat.connected = false;
         seat.ready = false;
         seat.lobby_ready = false;
+        if !self.started {
+            // Don't start on whoever joins next.
+            self.launch = false;
+        }
         let now = Instant::now();
         seat.reserved_until = if self.started { now + hold } else { now };
         let takeover = self.started && abandon;
@@ -2079,8 +2372,9 @@ impl Drop for LanHost {
 }
 
 fn clean_name(name: &str) -> String {
-    let name: String = name.chars().filter(|c| !c.is_control()).take(24).collect();
-    if name.trim().is_empty() {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name: String = name.trim().chars().take(24).collect();
+    if name.is_empty() {
         "Commander".into()
     } else {
         name
@@ -2204,7 +2498,7 @@ fn handshake(
     let wait = timeout.max(Duration::from_secs(4));
     stream.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
     stream.set_write_timeout(Some(wait)).map_err(|e| e.to_string())?;
-    let mut hello = json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":name,"resume":resume.unwrap_or("")});
+    let mut hello = json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":name,"resume":resume.unwrap_or(""),"packed":true});
     if watch {
         hello["watch"] = json!(true);
     }
@@ -2287,6 +2581,111 @@ pub struct LanClient {
     events: VecDeque<LanEvent>,
     /// The match as played so far, for a replay.
     recorder: Option<Recorder>,
+    pace: Pace,
+    /// Goes up whenever the host sends the game anew.
+    pub setup_generation: u64,
+}
+
+/// How a client keeps the match flowing over an uneven line.
+///
+/// The host's ticks leave every 33 ms but do not arrive that way: wifi and
+/// lost packets hold some up, and the ones behind them come in all at once.
+/// Running each tick as it arrives shows every one of those delays as a
+/// freeze and a jump. So a client stays as many ticks behind the host as the
+/// line has lately been late, and plays through the next delay from those.
+/// On an even line that is none, and nothing is held back.
+#[derive(Default)]
+struct Pace {
+    /// When recent ticks came in, less when they were due, milliseconds from
+    /// a fixed but arbitrary point.
+    due: VecDeque<f64>,
+    /// The latest tick of each second against the quickest around it,
+    /// milliseconds; the last entry is the second under way.
+    late: VecDeque<f64>,
+    epoch: Option<Instant>,
+    /// Ticks to keep in hand.
+    reserve: u64,
+    /// Steps since the last poll, and the most of late: a slow window takes
+    /// several at once and needs as many at hand.
+    steps: u64,
+    most_steps: u64,
+    /// Polls until `most_steps` may shrink.
+    hold: u32,
+    /// Counts the steps of gentle catching up.
+    beat: u8,
+}
+
+impl Pace {
+    /// Seconds the line is judged by, and the ticks the quickest is looked
+    /// for in (2 s, so a host running slow is not taken for lateness).
+    const WINDOW: usize = 30;
+    const NEAR: usize = 60;
+    /// Never hold back more than this: orders should still feel prompt.
+    const MOST: u64 = 8;
+
+    fn arrived(&mut self, tick: u64, at: Instant) {
+        const TICK_MS: f64 = 1000.0 / crate::sim::TICKS_PER_SECOND as f64;
+        let epoch = *self.epoch.get_or_insert(at);
+        let due = at.saturating_duration_since(epoch).as_secs_f64() * 1000.0 - tick as f64 * TICK_MS;
+        if self.due.len() == Self::NEAR {
+            self.due.pop_front();
+        }
+        self.due.push_back(due);
+        let quickest = self.due.iter().copied().fold(f64::INFINITY, f64::min);
+        if self.late.is_empty() || tick.is_multiple_of(u64::from(crate::sim::TICKS_PER_SECOND)) {
+            if self.late.len() == Self::WINDOW {
+                self.late.pop_front();
+            }
+            self.late.push_back(0.0);
+        }
+        if let Some(worst) = self.late.back_mut() {
+            *worst = worst.max(due - quickest);
+        }
+        // The second worst: a hiccup that does not come back is let pass.
+        let (mut first, mut second) = (0.0f64, 0.0f64);
+        for &ms in &self.late {
+            if ms > first {
+                (first, second) = (ms, first);
+            } else {
+                second = second.max(ms);
+            }
+        }
+        // A few milliseconds are only the threads taking turns.
+        self.reserve = (((second - 8.0) / TICK_MS).ceil().max(0.0) as u64).min(Self::MOST);
+    }
+
+    /// The host's clock stood still: older arrivals say nothing about new ones.
+    fn restart(&mut self) {
+        self.due.clear();
+    }
+
+    fn polled(&mut self) {
+        if self.steps >= self.most_steps {
+            self.most_steps = self.steps;
+            self.hold = 120;
+        } else if self.hold > 0 {
+            self.hold -= 1;
+        } else {
+            self.most_steps -= 1;
+            self.hold = 120;
+        }
+        self.steps = 0;
+    }
+
+    /// How many ticks to run in this step, `behind` the host as we are.
+    fn ticks(&mut self, behind: u64) -> u64 {
+        self.steps += 1;
+        let keep = CATCH_UP_AFTER + self.reserve + self.most_steps.saturating_sub(1).min(4);
+        match behind.saturating_sub(keep) {
+            0 => behind.min(1),
+            over if over <= CATCH_UP_EASY => {
+                self.beat = (self.beat + 1) % 4;
+                1 + u64::from(self.beat == 0)
+            }
+            over if over <= CATCH_UP_DOUBLE => 2,
+            over => over.min(CATCH_UP_MAX),
+        }
+    }
 }
 
 impl LanClient {
@@ -2368,7 +2767,9 @@ impl LanClient {
     /// Take a fresh connection and welcome for our seat.
     fn rejoin(&mut self, stream: Conn, welcome: &Value, path: PathKind) -> Result<(), String> {
         let w = parse_welcome(welcome)?;
-        if w.player != self.player || w.map != self.map_id {
+        // In the lobby the map and our seat may have changed meanwhile.
+        let moved = w.player != self.player || w.map != self.map_id;
+        if moved && self.game.tick > 0 {
             return Err("your seat was given to someone else".into());
         }
         let link = Link::spawn(stream).map_err(|e| e.to_string())?;
@@ -2396,11 +2797,20 @@ impl LanClient {
         if w.snapshot {
             // The host sends the current state next; until then keep ours.
             self.resync_requested = Some(Instant::now());
+            if moved {
+                self.setup_generation += 1;
+                self.game = w.game;
+            }
         } else {
+            self.setup_generation += 1;
             self.game = w.game;
             self.recorder = None;
             self.host_tick = 0;
         }
+        self.player = w.player;
+        self.map_id = w.map;
+        self.rules = w.rules;
+        self.seed = w.seed;
         self.record_event(LanEvent::Reconnected);
         Ok(())
     }
@@ -2627,6 +3037,8 @@ impl LanClient {
             reconnect: None,
             events: VecDeque::new(),
             recorder: None,
+            pace: Pace::default(),
+            setup_generation: 0,
         })
     }
 
@@ -2659,6 +3071,20 @@ impl LanClient {
         self.enqueue(json!({"type":"lobby-ready","ready":ready}));
         Ok(())
     }
+    /// Change our name in the lobby. Everyone hears it from the host, and a
+    /// reconnect uses it too.
+    pub fn set_name(&mut self, name: &str) -> Result<(), String> {
+        if self.observer {
+            return Err("observers have no seat to name".into());
+        }
+        if self.started || self.game.tick > 0 || self.disconnected || self.link.is_none() {
+            return Err("the match has already started".into());
+        }
+        self.name = clean_name(name);
+        self.names.insert(self.player, self.name.clone());
+        self.enqueue(json!({"type":"pick-name","name":self.name}));
+        Ok(())
+    }
     /// Ask to begin at map start `start` (0-based). A start another person
     /// holds is refused; a computer seat on it swaps with us.
     pub fn pick_start(&mut self, start: u8) -> Result<(), String> {
@@ -2684,6 +3110,10 @@ impl LanClient {
         }
         self.enqueue(json!({"type":"pick-color","color":color}));
         Ok(())
+    }
+    /// The difficulty of the computer player in this seat, if it has one.
+    pub fn ai_level(&self, seat: usize) -> Option<u8> {
+        self.ai_seats.iter().find(|a| a.0 == seat).map(|a| a.2)
     }
     /// Has this seat pressed Ready in the lobby? (The host always has.)
     pub fn is_ready(&self, seat: usize) -> bool {
@@ -2754,15 +3184,16 @@ impl LanClient {
             for _ in 0..MAX_MESSAGES_PER_POLL * 4 {
                 match link.recv() {
                     None => break,
-                    Some(Wire::Line(line)) => lines.push(line),
+                    Some(Wire::Line(line, at)) => lines.push((line, at)),
                     Some(Wire::Closed(reason)) => {
                         lost = Some(reason);
                         break;
                     }
                 }
             }
-            for line in lines {
-                self.handle(&line);
+            self.pace.polled();
+            for (line, at) in lines {
+                self.handle(&line, at);
                 if self.disconnected {
                     return;
                 }
@@ -2788,7 +3219,8 @@ impl LanClient {
         }
         if self.last_ping.elapsed() >= HEARTBEAT {
             let t = self.epoch.elapsed().as_millis() as u64;
-            self.enqueue(json!({"type":"ping","t":t,"tick":self.game.tick}));
+            let inputs = self.game.players.get(self.player).filter(|_| !self.observer).map(|p| p.inputs);
+            self.enqueue(json!({"type":"ping","t":t,"tick":self.game.tick,"inputs":inputs}));
             self.last_ping = now;
         }
     }
@@ -2803,6 +3235,7 @@ impl LanClient {
         }
         self.started = false;
         self.snapshot = None;
+        self.pace.restart();
         let now = Instant::now();
         self.reconnect = Some(Reconnect {
             since: now,
@@ -2913,7 +3346,7 @@ impl LanClient {
         self.request_resync();
     }
 
-    fn handle(&mut self, bytes: &[u8]) {
+    fn handle(&mut self, bytes: &[u8], at: Instant) {
         let Ok(v) = serde_json::from_slice::<Value>(bytes) else {
             return;
         };
@@ -2953,6 +3386,7 @@ impl LanClient {
             }
             Some("pause") => {
                 self.started = false;
+                self.pace.restart();
                 let (tick, _) = tick_hash(&v);
                 self.host_tick = self.host_tick.max(tick);
                 let reason = v["reason"].as_str().unwrap_or("paused").to_owned();
@@ -2983,6 +3417,7 @@ impl LanClient {
                     total_bytes: bytes,
                     chunks,
                     next_chunk: 0,
+                    packed: v["packed"].as_bool().unwrap_or(false),
                     bytes: Vec::with_capacity(bytes),
                     ai: parse_ai(&v["ai"], self.game.players.len()),
                 });
@@ -3014,6 +3449,12 @@ impl LanClient {
             Some("state") | Some("heartbeat") => {
                 let (tick, hash) = tick_hash(&v);
                 self.note_host_tick(tick, hash);
+                if v["type"] == "state" {
+                    self.pace.arrived(tick, at);
+                }
+                for (i, n) in v["inputs"].as_array().into_iter().flatten().enumerate() {
+                    note_inputs(&mut self.game, i, n);
+                }
             }
             Some("pong") => {
                 if let Some(t) = v["t"].as_u64() {
@@ -3064,13 +3505,19 @@ impl LanClient {
                 }
             }
             Some("setup") => {
-                // The lobby changed: same map and seed, new seats.
+                // The lobby changed: same seed; the map, the seats and which
+                // seat is ours may all be new.
                 if self.started || self.game.tick > 0 {
                     return;
                 }
+                let map = v["map"].as_str().unwrap_or(&self.map_id).to_owned();
+                let player = v["player"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(self.player);
                 let built = parse_players(&v["players"]).and_then(|players| {
+                    if player >= players.len() {
+                        return Err("invalid seat".into());
+                    }
                     let rules = MatchRules::parse(&v["rules"]);
-                    let game = setup_game(&self.map_id, self.seed, &players, rules)?;
+                    let game = setup_game(&map, self.seed, &players, rules)?;
                     if v["setup_hash"].as_u64() != Some(game.fingerprint()) {
                         return Err("this copy of the game does not match the host's version".into());
                     }
@@ -3078,7 +3525,10 @@ impl LanClient {
                 });
                 match built {
                     Ok((game, rules, count)) => {
+                        self.setup_generation += 1;
                         self.game = game;
+                        self.map_id = map;
+                        self.player = player;
                         self.recorder = None;
                         self.rules = rules;
                         self.ai_seats = parse_ai(&v["ai"], count);
@@ -3139,7 +3589,13 @@ impl LanClient {
         let complete =
             snapshot.next_chunk == snapshot.chunks && snapshot.bytes.len() == snapshot.total_bytes;
         let game = complete
-            .then(|| serde_json::from_slice::<Game>(&snapshot.bytes).ok())
+            .then(|| {
+                if snapshot.packed {
+                    serde_json::from_slice::<Game>(&unpack(&snapshot.bytes)?).ok()
+                } else {
+                    serde_json::from_slice::<Game>(&snapshot.bytes).ok()
+                }
+            })
             .flatten();
         let Some(game) =
             game.filter(|g| g.tick == snapshot.tick && g.fingerprint() == snapshot.hash)
@@ -3154,7 +3610,17 @@ impl LanClient {
             self.request_resync();
             return;
         };
-        self.game = game;
+        let same = game.tick >= self.game.tick;
+        self.setup_generation += 1;
+        let old = std::mem::replace(&mut self.game, game);
+        if same {
+            // An older host's state comes without the counts for the report.
+            for (p, o) in self.game.players.iter_mut().zip(&old.players) {
+                p.inputs = p.inputs.max(o.inputs);
+                p.orders = [p.orders[0].max(o.orders[0]), p.orders[1].max(o.orders[1])];
+                p.out_at = p.out_at.or(o.out_at.filter(|_| p.defeated));
+            }
+        }
         if let Some(r) = &mut self.recorder {
             r.jumped(&self.game);
         }
@@ -3183,7 +3649,7 @@ impl LanClient {
     }
 
     /// Advance the simulation toward the host. Call on the 30 Hz clock; a
-    /// client that fell behind catches up several ticks per call.
+    /// client that fell behind catches up, gently if it can (see [`Pace`]).
     pub fn step(&mut self) {
         if self.snapshot.is_some() || self.reconnect.is_some() || self.disconnected {
             return;
@@ -3212,12 +3678,7 @@ impl LanClient {
         if !self.started || self.resync_requested.is_some() {
             return;
         }
-        let behind = self.host_tick.saturating_sub(self.game.tick);
-        let n = if behind > CATCH_UP_AFTER {
-            behind.min(CATCH_UP_MAX)
-        } else {
-            behind.min(1)
-        };
+        let n = self.pace.ticks(self.host_tick.saturating_sub(self.game.tick));
         for _ in 0..n {
             self.advance_one();
             if self.resync_requested.is_some() {
@@ -3360,6 +3821,22 @@ fn frame_size(f: &CommandFrame) -> usize {
     frame_value(f).to_string().len() + 1
 }
 
+/// Compress a state: the match waits while a player is sent one, and it
+/// shrinks to a small part of its size.
+fn pack(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    z.write_all(bytes).ok()?;
+    z.finish().ok()
+}
+
+/// Undo [`pack`], up to the size a state may have.
+fn unpack(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let most = MAX_SNAPSHOT_BYTES as u64;
+    flate2::read::ZlibDecoder::new(bytes).take(most + 1).read_to_end(&mut out).ok()?;
+    (out.len() <= MAX_SNAPSHOT_BYTES).then_some(out)
+}
+
 fn base64_encode(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
@@ -3477,6 +3954,16 @@ pub(crate) fn random_u64() -> u64 {
     hasher.finish()
 }
 
+/// A seat's click count as another machine reports it. It only shows in the
+/// after-action report; older versions do not send it.
+fn note_inputs(game: &mut Game, player: usize, n: &Value) {
+    // Nobody clicks thirty times a second for long.
+    let most = game.tick + 60;
+    if let (Some(n), Some(p)) = (n.as_u64(), game.players.get_mut(player)) {
+        p.inputs = p.inputs.max(n.min(most) as u32);
+    }
+}
+
 fn command_value(c: &Command) -> Value {
     match c {
         Command::Move { ids, x, z } => json!({"k":"move","ids":ids,"x":x,"z":z}),
@@ -3517,8 +4004,14 @@ fn command_value(c: &Command) -> Value {
             upgrade_id,
         } => json!({"k":"upgrade","building":building,"upgrade_id":upgrade_id}),
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
+        Command::UnloadAt { ids, x, z } => json!({"k":"unload-at","ids":ids,"x":x,"z":z}),
+        Command::AutoTroops { ids, on } => json!({"k":"auto-troops","ids":ids,"on":on}),
+        Command::Lock { ids, on } => json!({"k":"lock","ids":ids,"on":on}),
+        Command::Patrol { ids, on } => json!({"k":"patrol","ids":ids,"on":on}),
+        Command::Edge { ids, at, target, on } => json!({"k":"edge","ids":ids,"at":at,"target":target,"on":on}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
+        Command::RallyPad { pad, x, z } => json!({"k":"rallypad","pad":pad,"x":x,"z":z}),
         Command::Sell { building } => json!({"k":"sell","building":building}),
         Command::Dark { building } => json!({"k":"dark","building":building}),
         Command::Firebase { building, to } => json!({"k":"firebase","building":building,"to":to}),
@@ -3539,6 +4032,7 @@ fn command_value(c: &Command) -> Value {
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
         Command::Clear { ids, x, z } => json!({"k":"clear","ids":ids,"x":x,"z":z}),
         Command::FireAt { ids, x, z } => json!({"k":"fire-at","ids":ids,"x":x,"z":z}),
+        Command::Shell { site, target, at } => json!({"k":"shell","site":site,"target":target,"at":at}),
         Command::Bridge { ids, bridge, repair } => json!({"k":"bridge","ids":ids,"bridge":bridge,"repair":repair}),
         Command::Queue { cmd } => json!({"k":"queue","cmd":command_value(cmd)}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
@@ -3644,6 +4138,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             ids: ids()??,
             target: u32_value(&v["target"])?,
         },
+        "rallypad" => Command::RallyPad {
+            pad: u32_value(&v["pad"])?,
+            x: x()?,
+            z: z()?,
+        },
         "rally" => Command::Rally {
             building: u32_value(&v["building"])?,
             x: x()?,
@@ -3663,6 +4162,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             ids: ids()??,
             x: x()?,
             z: z()?,
+        },
+        "shell" => Command::Shell {
+            site: u32_value(&v["site"])?,
+            target: if v["target"].is_null() { None } else { Some(u32_value(&v["target"])?) },
+            at: if v["at"].is_null() { None } else { Some((i32_value(&v["at"][0])?, i32_value(&v["at"][1])?)) },
         },
         "bridge" => Command::Bridge {
             ids: ids()??,
@@ -3713,6 +4217,18 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             ids: ids()??,
             person: u32_value(&v["person"])?,
         },
+        "lock" => Command::Lock {
+            ids: ids()??,
+            on: v["on"].as_bool()?,
+        },
+        "patrol" => Command::Patrol {
+            ids: ids()??,
+            on: v["on"].as_bool()?,
+        },
+        "auto-troops" => Command::AutoTroops {
+            ids: ids()??,
+            on: v["on"].as_bool()?,
+        },
         "disguise" => Command::Disguise {
             ids: ids()??,
             on: v["on"].as_bool()?,
@@ -3728,6 +4244,21 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         },
         "pmark" => Command::MarkPower {
             power_id: v["id"].as_str()?.to_owned(),
+        },
+        "unload-at" => Command::UnloadAt {
+            ids: ids()??,
+            x: x()?,
+            z: z()?,
+        },
+        "edge" => Command::Edge {
+            ids: ids()??,
+            at: match v["at"].as_array() {
+                Some(a) if a.len() == 2 => Some((i32_value(&a[0])?, i32_value(&a[1])?)),
+                Some(_) => return None,
+                None => None,
+            },
+            target: if v["target"].is_null() { None } else { Some(u32_value(&v["target"])?) },
+            on: v["on"].as_bool()?,
         },
         "unload" => Command::Unload {
             carrier: u32_value(&v["carrier"])?,
@@ -3781,6 +4312,7 @@ fn parse_any_command(v: &Value) -> Option<Command> {
                     },
                     splash_milli: 0,
                     min_range_milli: 0,
+                    hill_milli: 0,
                     burst: 1,
                     burst_gap_ticks: 0,
                     aa: true,
@@ -3801,6 +4333,8 @@ fn parse_any_command(v: &Value) -> Option<Command> {
                     secondary_splash_milli: 0,
                     secondary_aa: false,
                     secondary_ag: false,
+                    secondary_hard: false,
+                    secondary_soft: None,
                 },
             }
         }
@@ -3811,6 +4345,62 @@ fn parse_any_command(v: &Value) -> Option<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Play 60 s of ticks arriving `late(tick)` ms late and return, for the
+    /// last 30 s, how often the client had nothing to run and the most ticks
+    /// it ran at once.
+    fn play(late: impl Fn(u64) -> u64) -> (u32, u64, Pace) {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let (mut pace, mut game, mut host, mut arrived) = (Pace::default(), 0u64, 0u64, 0u64);
+        let (mut dry, mut most) = (0, 0);
+        for step in 1..=1800u64 {
+            let now = step * 1000 / 30;
+            pace.polled();
+            while host < step {
+                // In order: a late tick holds up the ones behind it.
+                let due = arrived.max((host + 1) * 1000 / 30 + late(host + 1));
+                if due > now {
+                    break;
+                }
+                arrived = due;
+                host += 1;
+                pace.arrived(host, at(due));
+            }
+            let n = pace.ticks(host - game);
+            game += n;
+            if step > 900 {
+                dry += u32::from(n == 0);
+                most = most.max(n);
+            }
+        }
+        (dry, most, pace)
+    }
+
+    #[test]
+    fn an_even_line_holds_nothing_back() {
+        let (dry, most, pace) = play(|_| 0);
+        assert_eq!((dry, most, pace.reserve), (0, 1, 0));
+    }
+
+    #[test]
+    fn a_line_that_stalls_now_and_then_plays_evenly() {
+        // Every four seconds something is lost and comes 200 ms later.
+        let (dry, most, pace) = play(|t| if t % 120 == 0 { 200 } else { t * 7 % 20 });
+        assert_eq!(dry, 0);
+        assert!(most <= 2, "{most} ticks at once");
+        assert!((5..=8).contains(&pace.reserve), "holds back {}", pace.reserve);
+    }
+
+    #[test]
+    fn a_packed_state_comes_back_whole_and_small() {
+        let g = Game::new_on_map(Config { seed: 1, half_extent_milli: 1, players: vec![PlayerConfig { faction: Faction::PLAYABLE[0], team: 0, starting_credits: 5000 }; 2] }, "dustdevil").unwrap();
+        let raw = serde_json::to_vec(&g).unwrap();
+        let packed = pack(&raw).unwrap();
+        assert!(packed.len() * 3 < raw.len(), "{} of {}", packed.len(), raw.len());
+        assert!(unpack(&packed).unwrap() == raw);
+        assert!(unpack(&packed[..packed.len() / 2]).is_none());
+    }
 
     #[test]
     fn network_commands_round_trip_and_debug_spawns_do_not() {
@@ -3835,6 +4425,8 @@ mod tests {
                 x: -3,
                 z: 8,
             },
+            Command::Shell { site: 2, target: Some(7), at: None },
+            Command::Shell { site: 2, target: None, at: Some((-5, 9)) },
             Command::Aim {
                 ids: vec![1, 2],
                 x: 4,
@@ -3904,6 +4496,12 @@ mod tests {
                 ids: vec![3, 4],
                 target: 12,
             },
+            Command::UnloadAt { ids: vec![12, 13], x: 5, z: -6 },
+            Command::AutoTroops { ids: vec![12, 13], on: true },
+            Command::Lock { ids: vec![12, 13], on: true },
+            Command::Patrol { ids: vec![12, 13], on: true },
+            Command::Edge { ids: vec![12, 13], at: Some((5, -6)), target: None, on: true },
+            Command::Edge { ids: vec![14], at: None, target: Some(9), on: false },
             Command::Unload {
                 carrier: 12,
                 one: None,

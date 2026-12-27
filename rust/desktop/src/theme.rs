@@ -15,7 +15,9 @@ pub const PAN: Color32 = hex(0x131a22);
 pub const PAN2: Color32 = hex(0x1b2530);
 pub const LINE: Color32 = hex(0x2c3a48);
 pub const TX: Color32 = hex(0xdfe7ee);
-pub const DIM: Color32 = hex(0x8a9aaa);
+/// Secondary text. Lifted from the CSS #8a9aaa so small print keeps a
+/// 7:1 contrast on the panels.
+pub const DIM: Color32 = hex(0x9fafbf);
 pub const GOLD: Color32 = hex(0xffd040);
 pub const OK: Color32 = hex(0x4ade80);
 pub const MID: Color32 = hex(0xfacc15);
@@ -39,21 +41,121 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t.clamp(0.0, 1.0)).round() as u8;
     Color32::from_rgba_unmultiplied(l(ar, br), l(ag, bg), l(ab, bb), l(aa, ba))
 }
-/// Hex string from the catalog (`"#6fa8dc"`).
-pub fn css(s: &str) -> Color32 {
-    u32::from_str_radix(s.trim_start_matches('#'), 16).map_or(ACC, hex)
+/// A side's colour as text: the dark ones lifted until they read on a panel.
+pub fn lifted(c: Color32) -> Color32 {
+    let l = (0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b())) / 255.0;
+    mix(c, Color32::WHITE, ((0.56 - l) / (1.0 - l)).max(0.0))
 }
 pub fn hp_col(k: f32) -> Color32 {
     if k > 0.6 {
-        OK
+        ok()
     } else if k > 0.3 {
-        MID
+        mid()
     } else {
-        BAD
+        bad()
     }
 }
 
-/// Font weights the CSS uses. Segoe UI on Windows, bundled Inter elsewhere.
+/* ---------- color vision ---------- */
+
+pub const VISIONS: [&str; 4] = ["Standard", "Deuteranopia (red-green)", "Protanopia (red-green)", "Tritanopia (blue-yellow)"];
+
+/// Player colors for each preset after the first, in the order the catalog's
+/// are used. Picked by search for the widest gaps under simulation of that
+/// kind of color blindness (Machado 2009, full severity; CIEDE2000): the
+/// nearest two of the first eight are 17 or more apart, of all twelve 14 or
+/// more. The catalog's own come within 1.3, 3.3 and 6.5.
+#[rustfmt::skip]
+const PALETTES: [[(&str, u32); 12]; 3] = [
+    [("Blue", 0x2f7de1), ("Yellow", 0xecec14), ("Crimson", 0xc81438), ("Cyan", 0x14ecec), ("Sage", 0x5ca480), ("Cobalt", 0x1414ec),
+     ("Magenta", 0xec14a4), ("Forest", 0x145c38), ("Lilac", 0xc880ec), ("Plum", 0x803880), ("Mint", 0xc8ecc8), ("Orange", 0xec8038)],
+    [("Blue", 0x2f7de1), ("Yellow", 0xecec14), ("Brown", 0x803814), ("Cyan", 0x38ecec), ("Peach", 0xeca480), ("Olive", 0x5c8014),
+     ("Crimson", 0xec145c), ("Indigo", 0x5c38a4), ("Mint", 0xc8ecc8), ("Teal", 0x14a4a4), ("Pine", 0x14805c), ("Pink", 0xeca4ec)],
+    [("Blue", 0x2f7de1), ("Red", 0xec1414), ("Cream", 0xd4eca4), ("Olive", 0x5c5c14), ("Magenta", 0xec38ec), ("Indigo", 0x5c14c8),
+     ("Gold", 0xecc814), ("Green", 0x5cec38), ("Lilac", 0xc8a4ec), ("Moss", 0x80a45c), ("Bronze", 0xa48014), ("Plum", 0x80385c)],
+];
+
+static VISION: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static SHAPES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_vision(v: u8, shapes: bool) {
+    VISION.store(v, std::sync::atomic::Ordering::Relaxed);
+    SHAPES.store(shapes, std::sync::atomic::Ordering::Relaxed);
+}
+fn vision() -> usize {
+    usize::from(VISION.load(std::sync::atomic::Ordering::Relaxed))
+}
+/// Whether shapes should say what colors say.
+pub fn shapes() -> bool {
+    SHAPES.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// The preset's player colors, or none for the catalog's own.
+pub fn palette() -> Option<&'static [(&'static str, u32); 12]> {
+    vision().checked_sub(1).and_then(|v| PALETTES.get(v))
+}
+/// A color that carries meaning (good, warning, hostile, allied), as the
+/// color vision preset shows it.
+pub fn sig(v: u32) -> Color32 {
+    let k = match v {
+        0x4ade80 | 0x66ff99 | 0x3dff7a | 0x7dffa8 => 0,
+        0xfacc15 | 0xff9944 | 0xd8c060 | 0xf0a040 => 1,
+        0xf05545 | 0xff5544 | 0xff3b2f | 0xff5a40 | 0xff6a50 | 0xff4030 | 0xff6040 | 0xff5540 => 2,
+        0x4db8ff => 3,
+        _ => return hex(v),
+    };
+    match vision() {
+        1 | 2 => hex([0x4da6ff, 0xffe04a, 0xe8590c, 0xffffff][k]),
+        3 => hex([0x2fd9b0, 0xffe04a, 0xff4d5e, 0xffffff][k]),
+        _ => LOOK.get().and_then(|l| [l.good, l.warn, l.bad].get(k).copied()).unwrap_or(hex(v)),
+    }
+}
+pub fn ok() -> Color32 {
+    sig(0x4ade80)
+}
+pub fn mid() -> Color32 {
+    sig(0xfacc15)
+}
+pub fn bad() -> Color32 {
+    sig(0xf05545)
+}
+pub fn alarm() -> Color32 {
+    sig(0xff4030)
+}
+
+/// The outline of side `k`'s mark, `r` in size: 0 is your own.
+pub fn side_mark(k: usize, c: Pos2, r: f32) -> Vec<Pos2> {
+    let at = |pts: &[(f32, f32)]| pts.iter().map(|(x, y)| c + Vec2::new(x * r, y * r)).collect();
+    let round = |n: usize| (0..n).map(|i| c + Vec2::angled(i as f32 / n as f32 * std::f32::consts::TAU) * r).collect();
+    match k {
+        0 => at(&[(-0.85, -0.85), (0.85, -0.85), (0.85, 0.85), (-0.85, 0.85)]),
+        1 => round(12),
+        2 => at(&[(-1.15, -0.9), (1.15, -0.9), (0.0, 1.15)]),
+        3 => at(&[(0.0, -1.25), (1.25, 0.0), (0.0, 1.25), (-1.25, 0.0)]),
+        4 => at(&[(0.0, -1.15), (1.15, 0.9), (-1.15, 0.9)]),
+        5 => round(6),
+        6 => at(&[(-1.3, -0.5), (1.3, -0.5), (1.3, 0.5), (-1.3, 0.5)]),
+        _ => at(&[(-0.5, -1.3), (0.5, -1.3), (0.5, 1.3), (-0.5, 1.3)]),
+    }
+}
+/// A side mark, filled, with a dark edge.
+pub fn paint_mark(p: &Painter, k: usize, c: Pos2, r: f32, col: Color32) {
+    p.add(Shape::convex_polygon(side_mark(k, c, r + 1.4), Color32::BLACK, Stroke::NONE));
+    p.add(Shape::convex_polygon(side_mark(k, c, r), col, Stroke::NONE));
+}
+/// Notches where a health bar changes color.
+pub fn hp_notches(p: &Painter, bar: Rect) {
+    if shapes() {
+        for k in [0.3, 0.6] {
+            let x = bar.left() + bar.width() * k;
+            p.line_segment([Pos2::new(x, bar.top()), Pos2::new(x, bar.bottom())], Stroke::new(1.0, Color32::WHITE));
+        }
+    }
+}
+
+/// Font weights. The game always draws with its bundled Inter (and
+/// JetBrains Mono for key caps), so text looks the same on every platform
+/// and every Steam machine. Body text is Inter Medium: light text on dark
+/// panels reads thin at Regular weight.
 #[derive(Clone, Copy)]
 pub enum W {
     Regular,
@@ -63,7 +165,68 @@ pub enum W {
     Black,
     Mono,
 }
+
+/// Player's text size from Options, in thousandths (1000 = standard).
+static TEXT_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1000);
+pub fn set_text_scale(k: f32) {
+    let k = if k.is_finite() { k.clamp(0.9, 1.4) } else { 1.0 };
+    TEXT_SCALE.store((k * 1000.0).round() as u32, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn text_scale() -> f32 {
+    TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
+}
+
+/// Point size actually drawn for a design size. Small print is lifted
+/// toward 13 px (9 px labels draw at about 10.7, 12 px body at 12.6), so
+/// nothing in the game is set below a comfortable reading size; then the
+/// player's Text size option scales everything.
+pub fn readable(size: f32) -> f32 {
+    let lifted = if size < 13.0 { size + (13.0 - size) * 0.42 } else { size };
+    (lifted * text_scale() * 2.0).round() / 2.0
+}
+
+/// What a nation's console (`crate::skin`) puts in place of the colours above
+/// while its screen is drawn. Its text is set in the narrow face of data plates.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub tx: Color32,
+    pub dim: Color32,
+    pub line: Color32,
+    pub gold: Color32,
+    pub good: Color32,
+    pub warn: Color32,
+    pub bad: Color32,
+}
+thread_local! {
+    static LOOK: std::cell::Cell<Option<Look>> = const { std::cell::Cell::new(None) };
+}
+pub fn set_look(l: Option<Look>) {
+    LOOK.set(l);
+}
+pub fn tx() -> Color32 {
+    LOOK.get().map_or(TX, |l| l.tx)
+}
+pub fn dim() -> Color32 {
+    LOOK.get().map_or(DIM, |l| l.dim)
+}
+pub fn line() -> Color32 {
+    LOOK.get().map_or(LINE, |l| l.line)
+}
+pub fn gold() -> Color32 {
+    LOOK.get().map_or(GOLD, |l| l.gold)
+}
+
 pub fn font(w: W, size: f32) -> FontId {
+    let size = readable(size);
+    if LOOK.get().is_some() {
+        let name = match w {
+            W::Regular => "p500",
+            W::Semi => "p600",
+            _ => "p700",
+        };
+        // It is drawn smaller than Inter.
+        return FontId::new((size * 2.2).round() / 2.0, FontFamily::Name(name.into()));
+    }
     let name = match w {
         W::Regular => return FontId::proportional(size),
         W::Mono => "mono",
@@ -77,41 +240,18 @@ pub fn font(w: W, size: f32) -> FontId {
 
 pub fn install_fonts(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
-    let mut add = |name: &str, data: FontData| {
-        defs.font_data.insert(name.into(), Arc::new(data));
+    let mut add = |name: &str, bytes: &'static [u8]| {
+        defs.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
     };
-    let system = |files: &[&str]| -> Option<Vec<u8>> {
-        files.iter().find_map(|f| std::fs::read(f).ok())
-    };
-    let win = |f: &str| format!("C:\\Windows\\Fonts\\{f}");
-    let pick = |files: &[String], bundled: &'static [u8]| -> FontData {
-        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
-        system(&refs).map_or(FontData::from_static(bundled), FontData::from_owned)
-    };
-    add(
-        "w400",
-        pick(&[win("segoeui.ttf")], include_bytes!("../assets/fonts/Inter-Regular.otf")),
-    );
-    add(
-        "w600",
-        pick(&[win("seguisb.ttf")], include_bytes!("../assets/fonts/Inter-SemiBold.otf")),
-    );
-    add(
-        "w700",
-        pick(&[win("segoeuib.ttf")], include_bytes!("../assets/fonts/Inter-Bold.otf")),
-    );
-    add(
-        "w800",
-        pick(&[win("segoeuib.ttf")], include_bytes!("../assets/fonts/Inter-ExtraBold.otf")),
-    );
-    add(
-        "w900",
-        pick(&[win("seguibl.ttf")], include_bytes!("../assets/fonts/Inter-Black.otf")),
-    );
-    add(
-        "mono",
-        pick(&[win("consolab.ttf")], include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf")),
-    );
+    add("w500", include_bytes!("../assets/fonts/Inter-Medium.otf"));
+    add("w600", include_bytes!("../assets/fonts/Inter-SemiBold.otf"));
+    add("w700", include_bytes!("../assets/fonts/Inter-Bold.otf"));
+    add("w800", include_bytes!("../assets/fonts/Inter-ExtraBold.otf"));
+    add("w900", include_bytes!("../assets/fonts/Inter-Black.otf"));
+    add("mono", include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"));
+    add("p500", include_bytes!("../assets/fonts/BarlowSemiCondensed-500.ttf"));
+    add("p600", include_bytes!("../assets/fonts/BarlowSemiCondensed-600.ttf"));
+    add("p700", include_bytes!("../assets/fonts/BarlowSemiCondensed-700.ttf"));
     let fallback: Vec<String> = defs
         .families
         .get(&FontFamily::Proportional)
@@ -122,11 +262,31 @@ pub fn install_fonts(ctx: &egui::Context) {
         v.extend(fallback.iter().cloned());
         v
     };
-    defs.families.insert(FontFamily::Proportional, fam("w400"));
+    defs.families.insert(FontFamily::Proportional, fam("w500"));
+    defs.families.insert(FontFamily::Monospace, fam("mono"));
     for n in ["w600", "w700", "w800", "w900", "mono"] {
         defs.families.insert(FontFamily::Name(n.into()), fam(n));
     }
+    for (n, spare) in [("p500", "w500"), ("p600", "w600"), ("p700", "w700")] {
+        let mut v = fam(n);
+        v.insert(1, spare.into());
+        defs.families.insert(FontFamily::Name(n.into()), v);
+    }
     ctx.set_fonts(defs);
+}
+
+/// Sizes for egui's own widgets (sliders, combo boxes, text fields and
+/// dialogs), matched to the hand-drawn screens and the Text size option.
+pub fn install_text_styles(style: &mut egui::Style) {
+    use egui::TextStyle as T;
+    style.text_styles = [
+        (T::Small, FontId::proportional(readable(12.0))),
+        (T::Body, FontId::proportional(readable(14.5))),
+        (T::Button, FontId::proportional(readable(14.5))),
+        (T::Heading, FontId::new(readable(20.0), FontFamily::Name("w800".into()))),
+        (T::Monospace, FontId::monospace(readable(13.0))),
+    ]
+    .into();
 }
 
 /// `--u`, `--gap` and `--bar` from the media queries.
@@ -135,28 +295,34 @@ pub struct Sizes {
     pub u: f32,
     pub gap: f32,
     pub bar: f32,
+    /// Side of the minimap, and width of the selection card.
+    pub mini: f32,
+    pub info: f32,
     pub portrait: bool,
 }
 pub fn sizes(width: f32) -> Sizes {
-    let (u, gap) = if width >= 1900.0 {
-        (76.0, 5.0)
+    let (u, gap, mini, info) = if width >= 1900.0 {
+        (76.0, 5.0, 220.0, 470.0)
     } else if width <= 1240.0 {
-        (52.0, 4.0)
+        (52.0, 4.0, 150.0, 290.0)
     } else if width <= 1500.0 {
-        (60.0, 5.0)
+        (60.0, 5.0, 178.0, 370.0)
     } else {
-        (66.0, 5.0)
+        (66.0, 5.0, 196.0, 420.0)
     };
     Sizes {
         u,
         gap,
         bar: 2.0 * u + gap + 16.0,
+        mini,
+        info,
         portrait: width > 1240.0,
     }
 }
 
 /* ---------- text ---------- */
 
+#[derive(Clone)]
 pub struct Txt {
     pub text: String,
     pub font: FontId,
@@ -166,6 +332,8 @@ pub struct Txt {
     pub upper: bool,
     pub max_width: f32,
     pub rows: usize,
+    /// Rows centred under each other.
+    pub centred: bool,
 }
 pub fn txt(text: &str, font: FontId, color: Color32) -> Txt {
     Txt {
@@ -176,11 +344,21 @@ pub fn txt(text: &str, font: FontId, color: Color32) -> Txt {
         upper: false,
         max_width: f32::INFINITY,
         rows: 1,
+        centred: false,
     }
 }
 impl Txt {
+    /// Letter spacing in em. Wide tracking makes small capitals hard to
+    /// read, so it is capped by size: 0.06 em under 13 px, 0.1 em under 22.
     pub fn spaced(mut self, em: f32) -> Self {
-        self.spacing = em;
+        let cap = if self.font.size < 13.0 {
+            0.06
+        } else if self.font.size < 22.0 {
+            0.1
+        } else {
+            em
+        };
+        self.spacing = em.min(cap);
         self
     }
     pub fn upper(mut self) -> Self {
@@ -207,6 +385,9 @@ impl Txt {
                 font_id: self.font.clone(),
                 extra_letter_spacing: self.spacing * self.font.size,
                 color: self.color,
+                // Wrapped paragraphs get open leading; single lines and
+                // two-line captions in buttons and tiles keep a tight box.
+                line_height: (self.rows > 1 && self.max_width >= 160.0).then_some(self.font.size * 1.38),
                 ..Default::default()
             },
         );
@@ -216,6 +397,9 @@ impl Txt {
             break_anywhere: false,
             overflow_character: Some('…'),
         };
+        if self.centred {
+            job.halign = egui::Align::Center;
+        }
         ctx.fonts_mut(|f| f.layout_job(job))
     }
     /// Paint at `pos` aligned by `align`; returns the rect it covers.
@@ -228,7 +412,8 @@ impl Txt {
             size.x -= self.spacing * self.font.size;
         }
         let r = align.anchor_size(pos, size);
-        p.galley(r.min, g, self.color);
+        // A centred galley is laid out around its own zero.
+        p.galley(r.min - g.rect.min.to_vec2(), g, self.color);
         r
     }
     pub fn size(&self, ctx: &egui::Context) -> Vec2 {
@@ -239,6 +424,34 @@ impl Txt {
         s
     }
 }
+/// A caption for a button or tile `w` wide: two lines, broken only at
+/// spaces. The type steps down a little so its longest word fits and nothing
+/// is cut; a name still too long for two lines gets a third.
+pub fn caption(text: &str, weight: W, size: f32, color: Color32, w: f32, ctx: &egui::Context) -> Txt {
+    let mut f = font(weight, size);
+    loop {
+        let widest = text.split_whitespace().map(|word| txt(word, f.clone(), color).size(ctx).x).fold(0.0, f32::max);
+        let rows = txt(text, f.clone(), color).width(w).rows(9).galley(ctx).rows.len();
+        if (widest <= w && (rows <= 2 || (rows == 3 && f.size <= 10.0))) || f.size <= 6.5 {
+            let mut t = txt(text, f, color).width(w).rows(rows.clamp(1, 3));
+            t.centred = true;
+            return t;
+        }
+        f.size -= 0.5;
+    }
+}
+
+/// One line of text no wider than `w`: steps the size down (as far as
+/// 60%) until it fits.
+pub fn fit_line(t: Txt, w: f32, ctx: &egui::Context) -> Txt {
+    let design = t.font.size;
+    let mut t = t;
+    while t.size(ctx).x > w && t.font.size > design * 0.6 {
+        t.font.size -= 0.5;
+    }
+    t
+}
+
 /// Text with a soft dark outline (`text-shadow: 0 1px 3px #000`).
 pub fn paint_shadowed(p: &Painter, t: &Txt, pos: Pos2, align: Align2) -> Rect {
     let s = Txt {
@@ -479,16 +692,6 @@ pub fn tb_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> bool {
 }
 pub fn tb_width(ctx: &egui::Context, label: &str) -> f32 {
     txt(label, font(W::Regular, 11.0), TX).spaced(0.08).upper().size(ctx).x + 26.0
-}
-/// Money as the buttons show it: $950, $1.2k, $12.5k.
-pub fn money(c: i32) -> String {
-    if c < 1000 {
-        format!("${c}")
-    } else {
-        let k = (c as f64 / 1000.0 * 100.0).round() / 100.0;
-        let s = format!("{k}");
-        format!("${s}k")
-    }
 }
 /// 12,345
 pub fn thousands(v: i64) -> String {

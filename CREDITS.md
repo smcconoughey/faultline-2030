@@ -1,6 +1,6 @@
 # Photo credits
 
-Unit, building and power portraits are cropped from photographs on Wikimedia Commons. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release.
+Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK, and the two howitzer portraits, which come from DVIDS. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release. Alpha stand-ins from press pictures are listed separately in `rust/desktop/assets/portraits/PLACEHOLDERS.md`. The portraits of the six reinforcement pad vehicles (LAV-25, Viking, Sprut-SD, ZBD-03, Kumsong tractor, Safir 106) and of the British, Russian and Chinese howitzer positions are not photographs: they were rendered from the game's own models (the vehicles by `tools/portraits.cjs`).
 
 | Portrait | File on Commons | License | Credit |
 |---|---|---|---|
@@ -210,7 +210,7 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | b_rifle | [EXERCISE SABER STRIKE 2026 (9740448).jpg](https://commons.wikimedia.org/wiki/File%3AEXERCISE_SABER_STRIKE_2026_%289740448%29.jpg) | Public domain | U.S. Army Reserve photo by 1st Sgt. Austin Berner |
 | b_typhoon | [B-52 executes strategic mission over CENTCOM (8904926).jpg](https://commons.wikimedia.org/wiki/File%3AB-52_executes_strategic_mission_over_CENTCOM_%288904926%29.jpg) | Public domain | U.S. Air Force photo by Master Sgt. Chris Hibben |
 | b_archer | [Dynamic Front 25 - British Army Archer Self-Propelled Howitzer (8761377).jpg](https://commons.wikimedia.org/wiki/File%3ADynamic_Front_25_-_British_Army_Archer_Self-Propelled_Howitzer_%288761377%29.jpg) | Public domain | U.S. Army photo by Spc. Elijah Magana |
-| b_dragonfire | [Laser Weapon System aboard USS Ponce (ASB(I)-15) in November 2014 (01).JPG](https://commons.wikimedia.org/wiki/File%3ALaser_Weapon_System_aboard_USS_Ponce_%28ASB%28I%29-15%29_in_November_2014_%2801%29.JPG) | Public domain | U.S. Navy photo by John F. Williams |
+| b_dragonfire | [DragonFire laser directed energy weapon, dragon_fire.jpg](https://www.gov.uk/government/news/advanced-future-military-laser-achieves-uk-first) | Open Government Licence v3.0 | Ministry of Defence, Crown copyright |
 | b_sniper | [British Sniper (8052016).jpg](https://commons.wikimedia.org/wiki/File%3ABritish_Sniper_%288052016%29.jpg) | Public domain | U.S. Army photo by Cpl. Eric Perez |
 | b_sas | [US Navy 020413-N-5362A-013 U.S. Navy SEALs (SEa, Air, Land) operate Desert Patrol Vehicles (DPV) while preparing for an upcoming mission.jpg](https://commons.wikimedia.org/wiki/File%3AUS_Navy_020413-N-5362A-013_U.S._Navy_SEALs_%28SEa%2C_Air%2C_Land%29_operate_Desert_Patrol_Vehicles_%28DPV%29_while_preparing_for_an_upcoming_mission.jpg) | Public domain | U.S. Navy photo by Photographer's Mate 1st Class Arlo Abrahamson. |
 | b_protector | [210421-N-FC670-106.jpg](https://commons.wikimedia.org/wiki/File%3A210421-N-FC670-106.jpg) | Public domain | https://www.navy.mil/Resources/Photo-Gallery/igphoto/2002626533/ |
@@ -244,11 +244,42 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | b_gas | [Kanchurinsko-Musinsky underground gas storage complex in Bashkortostan, Russia.jpg](https://commons.wikimedia.org/wiki/File%3AKanchurinsko-Musinsky_underground_gas_storage_complex_in_Bashkortostan%2C_Russia.jpg) | CC BY 4.0 | Централизованный информационный портал Республики Башкортостан |
 | b_pit | [Coal mine in Inner Mongolia 002.jpg](https://commons.wikimedia.org/wiki/File%3ACoal_mine_in_Inner_Mongolia_002.jpg) | CC BY 2.0 | Herry Lawford |
 | b_uor | [British Lance Cpl helps keep Army rolling along (6635149).jpg](https://commons.wikimedia.org/wiki/File%3ABritish_Lance_Cpl_helps_keep_Army_rolling_along_%286635149%29.jpg) | Public domain | U.S. Army photo by Sgt. Alexandra Shea |
+| b_hillgun_coalition | [M777 Howitzer](https://www.dvidshub.net/image/7443925/m777-howitzer) on DVIDS | Public domain | Photo by Laura Buchta, U.S. Army Contracting Command |
+| b_hillgun_ashfall | [ANA soldiers provide safety through delivery of artillery fires](https://www.dvidshub.net/image/983106/ana-soldiers-provide-safety-through-delivery-artillery-fires) on DVIDS | Public domain | U.S. Army photo by Sgt. Mark VanGerpen, 2nd Brigade Combat Team, 10th Mountain Division Public Affairs |
 
 ## Ground and surface textures
 
 Terrain, rock, road and concrete materials in `tex/` are packed from photo-scanned sets published by Poly Haven (polyhaven.com) under CC0. `tools/fetch_textures.py` lists the set ids and rebuilds the files.
 
+## Leaves and grass
+
+`rust/desktop/assets/tex/leaf.rgba.gz` (leaves, boughs, grass and corn on every map) is laid out by `tools/leaf_atlas.py` from photo-scanned twigs and plants published by Poly Haven under CC0. Palm frond, dry brush and paddle leaf are painted by `src/leaves.js`.
+
+| Set | Title | Author | Source | Licence |
+|---|---|---|---|---|
+| fir_tree_01 | Fir Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fir_tree_01 | CC0 |
+| pine_tree_01 | Pine Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/pine_tree_01 | CC0 |
+| fern_02 | Fern 02 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fern_02 | CC0 |
+| shrub_04 | Shrub 04 | Rico Cilliers | https://polyhaven.com/a/shrub_04 | CC0 |
+| searsia_lucida | Searsia Lucida | James Ray Cock, Jenelle van Heerden | https://polyhaven.com/a/searsia_lucida | CC0 |
+| shrub_02 | Shrub 02 | Rico Cilliers | https://polyhaven.com/a/shrub_02 | CC0 |
+| island_tree_01 | Island Tree 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/island_tree_01 | CC0 |
+| grass_medium_01 | Grass Medium 01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/grass_medium_01 | CC0 |
+
 ## Map shorelines
 
 - Wake Island (`src/coasts/wake.js`): traced from "Wake Island from ISS" (ISS033-E-7873), NASA Expedition 33 crew, public domain, https://commons.wikimedia.org/wiki/File:Wake_Island_from_ISS.jpg
+- San Francisco Bay (`src/coasts/sf.js`): traced from TIGER/Line 2023 area water for Alameda, Marin, San Francisco and San Mateo counties, US Census Bureau, public domain, https://www2.census.gov/geo/tiger/TIGER2023/AREAWATER/
+
+## Lettering on the consoles
+
+The metalwork of the match screen (`rust/desktop/assets/skins`) is drawn by the scripts in `tools/skins`; no photographs or outside pictures are in it. The lettering on it is set in these typefaces, all under the SIL Open Font License 1.1 (license texts in `tools/skins/fonts`). The font files are not in the repository; each script says which one it needs.
+
+| Console | Typeface | Copyright |
+|---|---|---|
+| United States, Ashfall Front | Saira Stencil One | 2019 The Saira Stencil Project Authors (https://github.com/Omnibus-Type/Saira) |
+| United Kingdom | National Park | 2025 The National Park Project Authors (https://github.com/benhoepner/National-Park) |
+| China | Noto Sans SC | 2014-2021 Adobe |
+| Russia | Oswald | 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont) |
+| North Korea | Do Hyeon | 2018 The Do Hyeon Project Authors |
+| North Korea | Nanum Pen Script | 2010 NHN Corporation |

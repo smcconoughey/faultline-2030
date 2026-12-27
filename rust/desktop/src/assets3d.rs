@@ -14,13 +14,16 @@ static MODELS_GZ: &[u8] = include_bytes!("../assets/models.bin.gz");
 pub static SKIN_GZ: &[u8] = include_bytes!("../assets/tex/skin.rgba.gz");
 pub static LEAF_GZ: &[u8] = include_bytes!("../assets/tex/leaf.rgba.gz");
 pub static SURF_A_GZ: &[u8] = include_bytes!("../assets/tex/surf_a.rgba.gz");
+pub static GRIME_GZ: &[u8] = include_bytes!("../assets/tex/grime.rgba.gz");
 pub static SURF_N_GZ: &[u8] = include_bytes!("../assets/tex/surf_n.rgba.gz");
 
 /// Per-surface triplanar scale (`SURF_SCALE` in surfaces.js).
-pub const SURF_SCALE: [f32; 11] = [0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5];
+pub const SURF_SCALE: [f32; 12] = [0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5, 0.38];
 
 fn gunzip(b: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
+    // The stream ends with its unpacked size.
+    let size = b.last_chunk().map_or(0, |n| u32::from_le_bytes(*n));
+    let mut out = Vec::with_capacity(size as usize);
     GzDecoder::new(b).read_to_end(&mut out).expect("embedded asset is valid gzip");
     out
 }
@@ -50,6 +53,28 @@ impl<'a> Rd<'a> {
     fn f32(&mut self) -> f32 {
         f32::from_le_bytes(self.take(4).try_into().unwrap())
     }
+    fn varint(&mut self) -> u32 {
+        let (mut v, mut k) = (0, 0);
+        loop {
+            let b = self.u8();
+            v |= u32::from(b & 127) << k;
+            if b < 128 {
+                return v;
+            }
+            k += 7;
+        }
+    }
+    /// Indices stored as the distance back from the next unseen vertex
+    /// (`packIdx` in tools/lods.js).
+    fn indices(&mut self, n: usize, out: &mut Vec<u32>, map: impl Fn(u32) -> u32) {
+        let mut next = 0;
+        out.extend((0..n).map(|_| {
+            let d = self.varint();
+            let i = next - d;
+            next += u32::from(d == 0);
+            map(i)
+        }));
+    }
     fn str(&mut self) -> String {
         let n = self.u32() as usize;
         String::from_utf8_lossy(self.take(n)).into_owned()
@@ -68,7 +93,9 @@ pub struct ModelVertex {
     /// team mask, camo mask, metalness, emissive (sway on foliage).
     pub mat: [u8; 4],
     pub uv: [u16; 2],
-    /// 0 plain, 1 skin atlas, 2 leaf card, 3+s building surface s.
+    /// 0 plain, 1 skin atlas, 2 leaf card, 3+s building surface s. The rest,
+    /// `nrm`'s fourth and, on 0 and surfaces, `uv` say where on its panel this
+    /// corner lies (see `wear`).
     pub kind: [u8; 4],
 }
 
@@ -90,6 +117,10 @@ pub struct Model {
     pub top: f32,
     /// Horizontal radius.
     pub radius: f32,
+    /// Its body from above, without turret or gun: half width, back, front.
+    pub foot: [f32; 3],
+    /// Half sizes of the slab a building is set on, zero without one.
+    pub slab: [f32; 2],
 }
 impl Model {
     pub fn part(&self, name: &str) -> Option<usize> {
@@ -104,67 +135,305 @@ pub struct Models {
     pub by_id: HashMap<String, usize>,
     /// Every part of every model: (first index, index count, base vertex).
     pub flat: Vec<(u32, u32, i32)>,
+    /// Its two simplified levels: (first index, index count) into the same
+    /// vertices.
+    pub lods: Vec<[(u32, u32); 2]>,
+    /// How far, metres, each level is off the full model.
+    pub errs: Vec<[f32; 2]>,
+    /// A sphere round each part.
+    pub balls: Vec<(Vec3, f32)>,
+    /// Figures split at the joints, and which one starts at each part.
+    pub figures: Vec<Figure>,
+    pub figure_at: Vec<Option<u16>>,
+    /// The parts that turn as rotors or propellers.
+    pub rotors: HashMap<u32, crate::rotor::Rotor>,
+}
+
+/// A person in several parts, with stand-ins for some of them joined up in
+/// the pose as modelled: for anyone small on screen who is close to it.
+pub struct Figure {
+    pub parts: usize,
+    /// Widest join first.
+    pub joins: Vec<Join>,
+}
+pub struct Join {
+    /// Entry in `Models::flat`, drawn with the transform of the first member.
+    pub part: u32,
+    /// Its parts, counted from the figure's first, and where each sits from
+    /// the first member.
+    pub members: Vec<(usize, Vec3)>,
 }
 impl Models {
-    pub fn get(&self, id: &str) -> Option<usize> {
-        self.by_id.get(id).copied()
+    /// Index range and base vertex of a part at a level of detail (0 full).
+    pub fn mesh(&self, part: u32, level: u8) -> (u32, u32, i32) {
+        let (first, count, base) = self.flat[part as usize];
+        match level {
+            0 => (first, count, base),
+            l => {
+                let (first, count) = self.lods[part as usize][l as usize - 1];
+                (first, count, base)
+            }
+        }
     }
+    fn sized(vertices: usize, indices: usize) -> Self {
+        Self {
+            vertices: Vec::with_capacity(vertices),
+            indices: Vec::with_capacity(indices),
+            list: Vec::new(),
+            by_id: HashMap::new(),
+            flat: Vec::new(),
+            lods: Vec::new(),
+            errs: Vec::new(),
+            balls: Vec::new(),
+            figures: Vec::new(),
+            figure_at: Vec::new(),
+            rotors: HashMap::new(),
+        }
+    }
+    /// Join up the parts of every figure, from their smallest versions.
+    fn join_figures(&mut self) {
+        self.figure_at.resize(self.flat.len(), None);
+        for k in 0..self.list.len() {
+            let m = &self.list[k];
+            if m.meta.get("rig").is_none() {
+                continue;
+            }
+            // What a crew carries comes and goes: never joined.
+            let whole: Vec<&str> = m.parts.iter().map(|p| p.name.as_str()).filter(|n| !matches!(*n, "gear" | "slung" | "finL" | "finR")).collect();
+            let upper: Vec<&str> = whole.iter().copied().filter(|n| !n.starts_with("leg") && !n.starts_with("shin")).collect();
+            let sets: Vec<Vec<(usize, Vec3)>> = [whole, upper, vec!["legL", "shinL"], vec!["legR", "shinR"]]
+                .iter()
+                .filter_map(|names| {
+                    let at: Vec<usize> = names.iter().filter_map(|n| m.part(n)).collect();
+                    let root = m.parts[*at.first()?].pivot;
+                    (at.len() > 1).then(|| at.iter().map(|&i| (i, m.parts[i].pivot - root)).collect())
+                })
+                .collect();
+            let (first, parts) = (m.first, m.parts.len());
+            let joins = sets
+                .into_iter()
+                .map(|members| {
+                    let (from, base) = (self.indices.len() as u32, self.vertices.len() as i32);
+                    let mut new: HashMap<i32, u32> = HashMap::new();
+                    for &(i, off) in &members {
+                        let (at, n, b) = self.mesh(first + i as u32, 2);
+                        for j in at..at + n {
+                            let v = b + self.indices[j as usize] as i32;
+                            let to = *new.entry(v).or_insert_with(|| {
+                                let mut c = self.vertices[v as usize];
+                                c.pos = (Vec3::from(c.pos) + off).into();
+                                self.vertices.push(c);
+                                (self.vertices.len() as i32 - 1 - base) as u32
+                            });
+                            self.indices.push(to);
+                        }
+                    }
+                    let n = self.indices.len() as u32 - from;
+                    self.flat.push((from, n, base));
+                    self.lods.push([(from, n); 2]);
+                    self.errs.push(self.errs[first as usize]);
+                    Join { part: self.flat.len() as u32 - 1, members }
+                })
+                .collect();
+            self.figure_at[first as usize] = Some(self.figures.len() as u16);
+            self.figures.push(Figure { parts, joins });
+        }
+        self.figure_at.resize(self.flat.len(), None);
+    }
+    /// Take over the models of another pack.
+    fn append(&mut self, m: Models) {
+        let (v, i, p, n) = (self.vertices.len() as i32, self.indices.len() as u32, self.flat.len() as u32, self.list.len());
+        self.vertices.extend_from_slice(&m.vertices);
+        self.indices.extend_from_slice(&m.indices);
+        self.flat.extend(m.flat.iter().map(|f| (f.0 + i, f.1, f.2 + v)));
+        self.lods.extend(m.lods.iter().map(|l| l.map(|l| (l.0 + i, l.1))));
+        self.errs.extend(m.errs);
+        self.balls.extend(m.balls);
+        self.by_id.extend(m.by_id.into_iter().map(|(k, at)| (k, at + n)));
+        self.list.extend(m.list.into_iter().map(|mut m| {
+            m.first += p;
+            for part in &mut m.parts {
+                part.first += i;
+                part.base += v;
+            }
+            m
+        }));
+    }
+    /// Spheres of the parts that have none yet, and full models standing in
+    /// for the levels of those made here rather than at export.
+    fn balls(&mut self) {
+        for (k, &(first, count, base)) in self.flat.iter().enumerate().skip(self.balls.len()) {
+            if k >= self.lods.len() {
+                self.lods.push([(first, count); 2]);
+                self.errs.push([0.0; 2]);
+            }
+            let used = &self.indices[first as usize..(first + count) as usize];
+            let Some(&end) = used.iter().max() else {
+                self.balls.push((Vec3::ZERO, 0.0));
+                continue;
+            };
+            let vs = &self.vertices[base as usize..][..=end as usize];
+            let (lo, hi) = vs.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), v| (a.min(v.pos.into()), b.max(v.pos.into())));
+            let c = (lo + hi) * 0.5;
+            let r = vs.iter().map(|v| c.distance_squared(v.pos.into())).fold(0.0, f32::max).sqrt();
+            self.balls.push((c, r));
+        }
+    }
+    pub fn get(&self, id: &str) -> Option<usize> {
+        self.by_id.get(id).copied().or_else(|| {
+            // A house that isn't packed yet: one of its sisters.
+            let (kind, _) = id.strip_prefix("civ:")?.split_once(|c: char| c.is_ascii_digit())?;
+            (0..4).find_map(|k| self.by_id.get(&format!("civ:{kind}{k}:0")).copied())
+        })
+    }
+}
+
+/// Read a run of models (`exportModels` in tools/rust-geo-entry.js).
+fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
+    let mut r = Rd { b: raw, at: 0 };
+    let mut out = Models::sized(nv, ni);
+    while r.at < raw.len() {
+        let id = r.str();
+        let mut meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
+        crate::wear::chimneys(&id, &mut meta);
+        let np = r.u16() as usize;
+        let errs = [r.f32(), r.f32()];
+        let first_part = out.flat.len() as u32;
+        let mut parts = Vec::with_capacity(np);
+        let (mut top, mut radius) = (0.0f32, 0.0f32);
+        let mut foot = [0.0f32; 3];
+        let mut slab = [0.0f32; 2];
+        for _ in 0..np {
+            let name = r.str();
+            let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
+            let parent = r.i16();
+            let scale = r.f32();
+            let nv = r.u32() as usize;
+            let base = out.vertices.len() as i32;
+            // Vertices come by column, each byte as its change from the
+            // vertex before.
+            let cols: Vec<&[u8]> = (0..24).map(|_| r.take(nv)).collect();
+            let mut v = [0u8; 24];
+            // Parts hang off their parent's pivot: their world origin is
+            // `pivot`, so the model-space point is local + pivot.
+            out.vertices.extend((0..nv).map(|i| {
+                for (b, c) in v.iter_mut().zip(&cols) {
+                    *b = b.wrapping_add(c[i]);
+                }
+                let q = |o: usize| i16::from_le_bytes([v[o], v[o + 1]]) as f32 * scale;
+                let pos = [q(0), q(2), q(4)];
+                top = top.max(pos[1] + pivot.y);
+                radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
+                if name == "body" {
+                    foot = [foot[0].max(pos[0].abs()), foot[1].min(pos[2]), foot[2].max(pos[2])];
+                    // Only slabs reach this far into the ground.
+                    if (-2.3..-1.9).contains(&pos[1]) {
+                        slab = [slab[0].max(pos[0].abs()), slab[1].max(pos[2].abs())];
+                    }
+                }
+                ModelVertex {
+                    pos,
+                    nrm: [v[6] as i8, v[7] as i8, v[8] as i8, 0],
+                    col: [v[10], v[11], v[12], v[17]],
+                    mat: [v[13], v[14], v[15], v[16]],
+                    uv: [u16::from_le_bytes([v[18], v[19]]), u16::from_le_bytes([v[20], v[21]])],
+                    kind: [v[9], 0, 0, 0],
+                }
+            }));
+            let first = out.indices.len() as u32;
+            let ni = r.u32() as usize;
+            r.indices(ni, &mut out.indices, |i| i);
+            let marks = crate::wear::part(&id, &name, &meta, &mut out.vertices[base as usize..], &out.indices[first as usize..]);
+            let laid: Vec<u32> = (0..marks.len()).flat_map(|k| [0, 1, 2, 0, 2, 3].map(|c| (nv + k * 4 + c) as u32)).collect();
+            out.vertices.extend(marks.iter().flatten());
+            out.indices.extend(&laid);
+            let ni = ni + laid.len();
+            out.flat.push((first, ni as u32, base));
+            // Simplified levels: which of the part's vertices they use,
+            // then triangles on those.
+            out.lods.push([0, 1].map(|l| {
+                let n = r.u32();
+                let mut last = 0u32;
+                let used: Vec<u32> = (0..r.varint())
+                    .map(|_| {
+                        let d = r.varint();
+                        last = last.wrapping_add(if d & 1 == 1 { (d / 2 + 1).wrapping_neg() } else { d / 2 });
+                        last
+                    })
+                    .collect();
+                let first = out.indices.len() as u32;
+                r.indices(n as usize, &mut out.indices, |i| used[i as usize]);
+                if l == 0 {
+                    out.indices.extend(&laid);
+                }
+                (first, out.indices.len() as u32 - first)
+            }));
+            out.errs.push(errs);
+            parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
+        }
+        let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
+        out.by_id.insert(id, out.list.len());
+        out.list.push(Model { parts, first: first_part, meta, top, radius, foot, slab });
+    }
+    out.balls();
+    out
 }
 
 pub fn models() -> &'static Models {
     static M: OnceLock<Models> = OnceLock::new();
     M.get_or_init(|| {
-        let raw = gunzip(MODELS_GZ);
-        let mut r = Rd { b: &raw, at: 4 };
-        let n = r.u32() as usize;
-        let mut out = Models { vertices: Vec::new(), indices: Vec::new(), list: Vec::with_capacity(n), by_id: HashMap::new(), flat: Vec::new() };
-        for _ in 0..n {
-            let id = r.str();
-            let meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
-            let np = r.u16() as usize;
-            let first_part = out.flat.len() as u32;
-            let mut parts = Vec::with_capacity(np);
-            let (mut top, mut radius) = (0.0f32, 0.0f32);
-            for _ in 0..np {
-                let name = r.str();
-                let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
-                let parent = r.i16();
-                let scale = r.f32();
-                let nv = r.u32() as usize;
-                let ni = r.u32() as usize;
-                let base = out.vertices.len() as i32;
-                // Parts hang off their parent's pivot: their world origin is
-                // `pivot`, so the model-space point is local + pivot.
-                for _ in 0..nv {
-                    let v = r.take(24);
-                    let q = |o: usize| i16::from_le_bytes([v[o], v[o + 1]]) as f32 * scale;
-                    let pos = [q(0), q(2), q(4)];
-                    top = top.max(pos[1] + pivot.y);
-                    radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
-                    out.vertices.push(ModelVertex {
-                        pos,
-                        nrm: [v[6] as i8, v[7] as i8, v[8] as i8, 0],
-                        col: [v[10], v[11], v[12], v[17]],
-                        mat: [v[13], v[14], v[15], v[16]],
-                        uv: [u16::from_le_bytes([v[18], v[19]]), u16::from_le_bytes([v[20], v[21]])],
-                        kind: [v[9], 0, 0, 0],
-                    });
-                }
-                let first = out.indices.len() as u32;
-                let idx = r.take(ni * 4);
-                out.indices.extend(idx.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
-                out.flat.push((first, ni as u32, base));
-                parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
-            }
-            let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
-            out.by_id.insert(id, out.list.len());
-            out.list.push(Model { parts, first: first_part, meta, top, radius });
+        let t0 = std::time::Instant::now();
+        // A few gzip streams of whole models, unpacked side by side.
+        let mut r = Rd { b: crate::tour::asset("models.bin.gz", MODELS_GZ), at: 4 };
+        let heads: Vec<[usize; 3]> = (0..r.u32()).map(|_| [0; 3].map(|_| r.u32() as usize)).collect();
+        let packs: Vec<(&'static [u8], [usize; 3])> = heads.iter().map(|&h| (r.take(h[0]), h)).collect();
+        let done: Vec<Models> = std::thread::scope(|s| {
+            let jobs: Vec<_> = packs.iter().map(|&(b, [_, nv, ni])| s.spawn(move || unpack(&gunzip(b), nv, ni))).collect();
+            jobs.into_iter().map(|j| j.join().expect("embedded models are valid")).collect()
+        });
+        let mut out = Models::sized(heads.iter().map(|h| h[1]).sum(), heads.iter().map(|h| h[2]).sum());
+        for m in done {
+            out.append(m);
         }
+        plain_roofs(&mut out);
         crate::trenches::add_models(&mut out);
+        crate::edges::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
+        crate::marks::add_models(&mut out);
+        crate::homes::add_models(&mut out);
+        crate::boulders::add_models(&mut out);
+        crate::city::add_models(&mut out);
+        crate::scaffold::add_models(&mut out);
+        out.balls();
+        crate::rubble::add_models(&mut out);
+        // Levels for the ones made here, then the bare hubs, the joined
+        // figures and their spheres.
+        out.balls();
+        crate::rotor::split(&mut out);
+        out.join_figures();
+        out.balls();
+        if crate::meter::on() {
+            eprintln!("models: {} vertices, {} indices, {:.0} ms", out.vertices.len(), out.indices.len(), t0.elapsed().as_secs_f32() * 1000.0);
+        }
         out
     })
+}
+
+/// The lit cyan strip round the plant on a round tower's roof looks like a
+/// selection frame: it is a plain kerb.
+fn plain_roofs(m: &mut Models) {
+    let parts: Vec<(usize, usize, i32)> = m.by_id.iter().filter(|(id, _)| id.starts_with("civ:") && id.contains(":high2:")).flat_map(|(_, &k)| &m.list[k].parts).map(|p| (p.first as usize, p.count as usize, p.base)).collect();
+    for (first, count, base) in parts {
+        for i in first..first + count {
+            let v = &mut m.vertices[(m.indices[i] as i32 + base) as usize];
+            let [r, g, b, _] = v.col;
+            if v.mat[3] > 90 && b > 150 && g > 140 && r < 140 {
+                v.col = [0x6c, 0x73, 0x76, 200];
+                v.mat[3] = 0;
+            }
+        }
+    }
 }
 
 /// A decoded RGBA texture (one or more layers).
@@ -223,6 +492,8 @@ pub struct World {
     pub civ: Vec<Civ>,
     /// Bridge decks.
     pub decks: Vec<Deck>,
+    /// Water standing above the sea (`canal.rs`).
+    pub pools: Vec<crate::canal::Pool>,
     /// Start positions (x, z), where bases grow: ground cover keeps off them.
     pub starts: Vec<(f32, f32)>,
     /// Neutral map objectives & supply piles (x, z, clear_radius): props keep off them.
@@ -242,12 +513,14 @@ pub struct Deck {
     pub len: f32,
     /// Half the deck's width.
     pub half: f32,
+    /// Height of the span.
+    pub top: f32,
     /// Height at the foot of the ramp before the first end and after the last.
     pub feet: [f32; 2],
 }
 
 impl Deck {
-    fn new(w: &World, b: &[f32; 5]) -> Self {
+    fn new(w: &World, b: &[f32; 5], top: f32) -> Self {
         let (dx, dz) = (b[2] - b[0], b[3] - b[1]);
         let len = dx.hypot(dz).max(1.0);
         let (dir, half) = ((dx / len, dz / len), b[4] / 2.0);
@@ -258,14 +531,14 @@ impl Deck {
                 .iter()
                 .map(|k| w.height(b[0] + dir.0 * s - dir.1 * k * half, b[1] + dir.1 * s + dir.0 * k * half))
                 .fold(f32::MAX, f32::min);
-            (low - 0.05).clamp(0.0, DECK_TOP)
+            (low - 0.05).clamp(0.0, top)
         };
-        Self { a: (b[0], b[1]), dir, len, half, feet: [foot(-RAMP), foot(len + RAMP)] }
+        Self { a: (b[0], b[1]), dir, len, half, top, feet: [foot(-RAMP), foot(len + RAMP)] }
     }
     /// Deck height `s` metres along from the first end (ramps lie outside the span).
     pub fn level(&self, s: f32) -> f32 {
         let (foot, k) = if s < 0.0 { (self.feet[0], -s / RAMP) } else { (self.feet[1], (s - self.len) / RAMP) };
-        DECK_TOP + (foot - DECK_TOP) * k.clamp(0.0, 1.0)
+        self.top + (foot - self.top) * k.clamp(0.0, 1.0)
     }
     /// Deck height over a point, if the span or one of its ramps is there.
     pub fn at(&self, x: f32, z: f32) -> Option<f32> {
@@ -280,14 +553,16 @@ const DECK_TOP: f32 = faultline_core::terrain::DECK_HEIGHT as f32;
 /// Whether a civilian model is one of the garrisonable buildings (the core
 /// sim has a `civ_<type>` entity for it).
 pub fn civ_enterable(model: &str) -> bool {
-    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station"))
+    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| crate::cat::cat().building(&format!("civ_{t}")).is_some())
 }
 
-/// The ruin that a civilian model leaves: same style, variant and snow.
+/// The ruin that a civilian model leaves: same style, variant and snow; the
+/// high ones all leave the one with columns and floors.
 pub fn ruin_of(model: &str, w: &World) -> String {
     let p: Vec<&str> = model.split(':').collect();
     if p.len() == 5 {
-        format!("civ:{}:ruin:{}:{}", p[1], p[3], p[4])
+        let v = if matches!(p[2], "high1" | "high2" | "high3" | "pyramid" | "twist" | "sail" | "twins" | "condo" | "pointtower" | "banktower" | "office" | "midrise") { "2" } else { p[3] };
+        format!("civ:{}:ruin:{v}:{}", p[1], p[4])
     } else {
         format!("civ:{}:ruin:1:{}", w.info["bio"]["civ"].as_str().unwrap_or("town"), u8::from(w.ice))
     }
@@ -317,6 +592,15 @@ impl World {
     }
     pub fn bio_f(&self, key: &str) -> f32 {
         self.info["bio"][key].as_f64().unwrap_or(1.0) as f32
+    }
+    /// Height of the bridge at a point, or of the nearest one.
+    pub fn deck_top(&self, x: f32, z: f32) -> f32 {
+        let off = |d: &Deck| {
+            let (px, pz) = (x - d.a.0, z - d.a.1);
+            let s = (px * d.dir.0 + pz * d.dir.1).clamp(0.0, d.len);
+            (px - d.dir.0 * s).hypot(pz - d.dir.1 * s)
+        };
+        self.decks.iter().min_by(|a, b| off(a).total_cmp(&off(b))).map_or(DECK_TOP, |d| d.top)
     }
     /// Smooth ground height, like `M.getH`.
     pub fn height(&self, x: f32, z: f32) -> f32 {
@@ -360,12 +644,12 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
         "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake",
-        "frozenisles"
+        "frozenisles", "falkenjoch", "sanfrancisco", "dustdevil2", "tripoint2", "crossroads2", "deathvalley", "panama"
     )
 }
 
 pub fn world(id: &str) -> Option<World> {
-    let raw = gunzip(world_gz(id)?);
+    let raw = gunzip(crate::tour::asset(&format!("{id}.world.gz"), world_gz(id)?));
     let mut r = Rd { b: &raw, at: 4 };
     let info: Value = serde_json::from_str(&r.str()).ok()?;
     let n = info["N"].as_u64()? as usize;
@@ -373,7 +657,10 @@ pub fn world(id: &str) -> Option<World> {
     let half = info["HALF"].as_f64()? as f32;
     let ht = (0..v * v).map(|_| r.i16() as f32 / 100.0).collect();
     let splat_size = r.u32();
-    let splat = r.take((splat_size * splat_size * 4) as usize).to_vec();
+    let mut splat = r.take((splat_size * splat_size * 4) as usize).to_vec();
+    crate::land::bare_yards(id, &mut splat, splat_size as usize, half);
+    let pools = crate::canal::pools(id);
+    crate::canal::pave(&pools, &mut splat, splat_size as usize, half);
     let place = |r: &mut Rd| Place { x: r.f32(), y: r.f32(), z: r.f32(), s: r.f32(), rot: r.f32() };
     let nt = r.u32() as usize;
     let trees = (0..nt).map(|_| (r.u8(), place(&mut r))).collect();
@@ -403,7 +690,9 @@ pub fn world(id: &str) -> Option<World> {
     let tree_types = info["trees"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let sea = info["sea"].as_bool().unwrap_or(false);
     let ice = info["bio"]["ice"].as_bool().unwrap_or(false);
-    let mut w = World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, decks: Vec::new(), starts: Vec::new(), keepouts: Vec::new() };
-    w.decks = bridges.iter().map(|b| Deck::new(&w, b)).collect();
+    let mut w = World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, decks: Vec::new(), pools, starts: Vec::new(), keepouts: Vec::new() };
+    crate::canal::deepen(&mut w);
+    let tops = crate::cat::map(id).map(|m| m["sector"]["bridges"].as_array().cloned().unwrap_or_default()).unwrap_or_default();
+    w.decks = bridges.iter().enumerate().map(|(i, b)| Deck::new(&w, b, tops.get(i).and_then(|t| t["top"].as_f64()).map_or(DECK_TOP, |t| t as f32))).collect();
     Some(w)
 }

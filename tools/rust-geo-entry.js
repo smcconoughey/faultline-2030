@@ -2,9 +2,13 @@
 // and every map with the browser game's own code and packs them for the
 // Rust desktop client (rust/desktop/assets).
 import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { serialize, deserialize } from 'node:v8';
 import { unitModel } from '../src/models_units.js';
 import { bldModel } from '../src/models_bld.js';
-import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, scrapPile, chuteModel, planeModel } from '../src/models_world.js';
+import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, scrapPile, chuteModel } from '../src/models_world.js';
+import { TREES } from '../src/trees.js';
 import { U, B } from '../src/data.js';
 import { MAPS, BIOMES, buildMap } from '../src/maps.js';
 import { mkRng, clamp } from '../src/util.js';
@@ -12,9 +16,19 @@ import MEANS from '../tex/manifest.json';
 import NAVAL from '../rust/data/naval.json';
 import BONUS from '../rust/data/bonus.json';
 import AIRSHIPS from '../rust/data/airships.json';
+import { bridgeModel } from '../src/bridge.js';
+import { CITY_PROPS } from '../src/models_city.js';
+import { CANAL_PROPS } from '../src/models_canal.js';
+import AUTO from '../rust/data/autonomous.json';
 import { airshipModel } from '../src/units/airships.js';
+import { autoUnit, autoBuilding } from '../src/units/autonomous.js';
 import { shipModel } from '../src/units/naval.js';
 import { navalYardModel } from '../src/units/ports.js';
+import { personModel, NPEOPLE } from '../src/units/people.js';
+import { POWERS, powersModel } from '../src/units/powers_models.js';
+import { birdModel, BIRDKINDS } from '../src/units/wildlife.js';
+import { slim, bakeAO } from './ao.js';
+import { lodErrors, simplify, packVerts, packFull, packLod } from './lods.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -37,28 +51,6 @@ function crateModel() {
   const back = dome.clone(); back.index.array.reverse(); const bn = back.attributes.normal; for (let i = 0; i < bn.count; i++) bn.setXYZ(i, -bn.getX(i), -bn.getY(i), -bn.getZ(i));
   const chute = solid([[dome, 0xe9e2cf], [back, 0xe9e2cf], ...lines]);
   return { parts: [{ name: 'body', geo: body }, { name: 'chute', geo: chute }] };
-}
-/* one 6 m bay of a low two-lane concrete causeway bridge, 9 m wide, deck top at y = 0, running along x:
-   slab on four precast girders, kerbs with a post-and-rail parapet, a pipeline slung along one side;
-   'pier' is a pile bent (cap beam on four piles, the outer pair battered) stained below the tide line */
-function bridgeModel() {
-  const CONC = 0xb9b5aa, CONC2 = 0xa29e93, ASPH = 0x4b4c50, RAIL = 0xd4d1c6, WEED = 0x4f5747, bx = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  const L = [[bx(6.04, .3, 9), CONC, 0, -.15], [bx(6.04, .05, 7.4), ASPH, 0, .015], [bx(.1, .02, 7.4), 0x2c2d30, -2.95, .045]];
-  for (const z of [-3.5, -1.2, 1.2, 3.5]) L.push([bx(6.04, .5, .5), CONC2, 0, -.55, z]);
-  for (const s of [-1, 1]) {
-    L.push([bx(6.04, .22, .8), CONC, 0, .11, s * 4.1], [bx(6.04, .14, .16), RAIL, 0, .95, s * 4.28], [bx(6.04, .12, .14), RAIL, 0, .6, s * 4.28]);
-    for (const x of [-2, 0, 2]) L.push([bx(.26, .82, .26), RAIL, x, .63, s * 4.28]);
-    L.push([bx(6.04, .012, .12), 0xe4e0d2, 0, .046, s * 3.45], [bx(6.04, .012, .1), 0xd9b43a, 0, .046, s * .13]);
-  }
-  const pipe = new THREE.CylinderGeometry(.13, .13, 6.04, 8); pipe.rotateZ(Math.PI / 2);
-  L.push([pipe, 0x7f8a8c, 0, -.52, 4.32], [bx(.12, .5, .3), 0x5a5e60, 2, -.5, 4.36], [bx(.12, .5, .3), 0x5a5e60, -2, -.5, 4.36]);
-  const P = [[bx(1.0, .5, 8.8), CONC, 0, -1.05]];
-  for (const [z, tilt] of [[-3.6, .09], [-1.25, 0], [1.25, 0], [3.6, -.09]]) {
-    const up = new THREE.CylinderGeometry(.3, .3, .4, 8), low = new THREE.CylinderGeometry(.33, .33, 5.5, 8);
-    up.translate(0, -.2, 0); low.translate(0, -3.1, 0); up.rotateX(tilt); low.rotateX(tilt);
-    P.push([up, CONC2, 0, -1.25, z], [low, WEED, 0, -1.25, z]);
-  }
-  return { parts: [{ name: 'body', geo: solid(L) }, { name: 'pier', geo: solid(P) }] };
 }
 /* rally flag (rallyM in render.js) */
 function rallyModel() {
@@ -117,7 +109,7 @@ const CLUTTER = {
 };
 
 /* one geometry part as indexed, quantised vertices (24 bytes each) */
-function part(w, name, pivot, parent, geo, kindOf) {
+function part(name, pivot, parent, geo, kindOf) {
   const P = geo.attributes.position, Nm = geo.attributes.normal, C = geo.attributes.color, M = geo.attributes.aMat, R = geo.attributes.aRough, UV = geo.attributes.uv;
   let mx = 1e-3; for (let i = 0; i < P.count; i++) mx = Math.max(mx, Math.abs(P.getX(i)), Math.abs(P.getY(i)), Math.abs(P.getZ(i)));
   const scale = mx / 32000, map = new Map(), verts = [], idx = new Uint32Array(geo.index ? geo.index.count : P.count);
@@ -139,16 +131,32 @@ function part(w, name, pivot, parent, geo, kindOf) {
     const key = b.toString('latin1'); let j = map.get(key); if (j === undefined) { j = verts.length; verts.push(b); map.set(key, j); } return j;
   };
   for (let k = 0; k < idx.length; k++) idx[k] = vi(geo.index ? geo.index.getX(k) : k);
-  w.str(name); w.f32(pivot[0]); w.f32(pivot[1]); w.f32(pivot[2]); w.i16(parent); w.f32(scale);
-  w.u32(verts.length); w.u32(idx.length); w.raw(Buffer.concat(verts)); w.raw(idx);
+  return { name, pivot, parent, scale, verts, idx };
+}
+/* a part and its two simplified levels */
+function writePart(w, p, errs) {
+  w.str(p.name); for (const v of p.pivot) w.f32(v); w.i16(p.parent); w.f32(p.scale);
+  w.u32(p.verts.length); w.raw(packVerts(p.verts));
+  w.u32(p.idx.length); w.raw(packFull(p.idx));
+  const tris = [p.idx.length / 3];
+  for (const e of errs) { const l = simplify(p, e); w.u32(l.length); w.raw(packLod(l)); tris.push(l.length / 3); }
+  return tris;
 }
 /* vertex kind: 0 plain, 1 skin atlas uv, 2 leaf card (uv in aMat.xy), 3 + s building surface s */
 const kindModel = geo => i => { const uv = geo.attributes.uv; if (!uv) return 0; const x = uv.getX(i), y = uv.getY(i); return x > -.5 ? 1 : y >= 0 ? 3 + Math.round(y) : 0; };
 const kindTree = geo => i => (geo.attributes.aMat.getZ(i) > .5 ? 2 : 0);
 
-export function exportModels() {
-  const w = new W(), list = [];
-  const model = (id, m) => list.push([id, m.meta || {}, m.parts.map(p => [p.name, p.pivot || [0, 0, 0], p.parent, p.geo]), kindModel]);
+/* fingerprint of a model as built, before shade and detail levels */
+function stamp(salt, [id, meta, parts, kind, ao]) {
+  const h = createHash('sha1').update(JSON.stringify([salt, id, meta, kind === kindTree, ao && ao[1], parts.map(p => p.slice(0, 3))]));
+  const add = a => { if (!a) return; a = a.data?.array || a.array; h.update(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)); };
+  for (const p of parts) { for (const k of Object.keys(p[3].attributes).sort()) { h.update(k); add(p[3].attributes[k]); } add(p[3].index); }
+  return h.digest('hex');
+}
+/* cache: { dir, salt }, packed models kept from the last export */
+export function exportModels(cache) {
+  const list = [], partsOf = m => m.parts.map(p => [p.name, p.pivot || [0, 0, 0], p.parent, p.geo]);
+  const model = (id, m, ao) => list.push([id, m.meta || {}, partsOf(m), kindModel, ao && [m, ao]]);
   const geo = (id, g, kind) => list.push([id, {}, [['body', [0, 0, 0], null, g]], kind]);
   for (const [id, d] of Object.entries(U)) model('u:' + id, unitModel(d));
   for (const [id, d] of Object.entries(B)) model('b:' + id, bldModel(d));
@@ -156,39 +164,71 @@ export function exportModels() {
   for (const [id, d] of Object.entries(NAVAL.units)) model('u:' + id, shipModel({ ...d, id }));
   /* airships (rust/data/airships.json): Atlant-B bombardment airship, spy balloon */
   for (const [id, d] of Object.entries(AIRSHIPS.units)) model('u:' + id, airshipModel({ ...d, id }));
+  /* the crewless force (rust/data/autonomous.json) */
+  for (const [id, d] of Object.entries(AUTO.units)) { const m = autoUnit({ ...(d.base ? AUTO.units[d.base] : {}), ...d, id }); model('u:' + id, slim(m, m.meta.rig ? .0007 : .0016), d.naval ? { eps: .024, edge: .2 } : { ground: !d.fly }); }
+  for (const [id, d] of Object.entries(AUTO.buildings)) model('b:' + id, slim(autoBuilding({ ...d, id }), .004), { ground: 1 });
   for (const f of Object.keys(NAVAL.names)) model(`b:${f}_navalyard`, navalYardModel({ id: `${f}_navalyard`, f, size: NAVAL.building.size }));
-  const trees = new Set(); for (const b of Object.values(BIOMES)) for (const [t] of b.trees) trees.add(t);
-  for (const t of trees) geo('tree:' + t, treeGeo(t), kindTree);
+  for (const t of Object.keys(TREES)) geo('tree:' + t, treeGeo(t), kindTree);
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
   for (const [id, d] of Object.entries(BONUS.buildings)) model('b:' + id, bonusModel(id, d.size));
+  for (let k = 0; k < NPEOPLE; k++) model('civ:person' + k, personModel(k));
+  for (const k of BIRDKINDS) model('life:' + k, birdModel(k));
   model('prop:bridge', bridgeModel());
+  for (const [k, make] of Object.entries({ ...CITY_PROPS, ...CANAL_PROPS })) model('prop:' + k, make());
   model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
   /* civilian buildings used by the maps (exportMaps runs first and lists them), each with its grey foundation slab */
   for (const [id, [style, type, v, snow, cw, cd]] of CIV) {
     const m = civModel(style, type, cw, cd, v, snow), slab = solid([[new THREE.BoxGeometry(cw - .6, 3, cd - .6), 0x77736a, 0, -1.4]]);
     model(id, { meta: m.meta, parts: [...m.parts, { name: 'found', geo: slab }] });
   }
-  for (const k of ['bomber', 'cargo', 'jet']) { try { model('plane:' + k, planeModel(k)); } catch { /* not every kind exists */ } }
-  w.raw(Buffer.from('FLM1')); w.u32(list.length);
-  for (const [id, meta, parts, kind] of list) {
-    w.str(id); w.str(JSON.stringify(meta)); w.u16(parts.length);
-    const names = parts.map(p => p[0]);
-    for (const [name, pivot, parent, g] of parts) part(w, name, pivot, parent ? names.indexOf(parent) : -1, g, kind(g));
+  /* aircraft and weapons of the commander powers */
+  for (const k of Object.keys(POWERS)) model('pw:' + k, powersModel(k));
+  /* packed as a few separate gzip streams of whole models, so the game can unpack them side by side */
+  const tris = [0, 0, 0], done = []; let fresh = 0;
+  for (const row of list) {
+    const [id, meta, , kind, ao] = row, file = cache && `${cache.dir}/${stamp(cache.salt, row)}`; let d;
+    if (file) try { d = deserialize(readFileSync(file)); } catch { /* not kept yet */ }
+    if (!d) {
+      const parts = ao ? partsOf(bakeAO(...ao)) : row[2], names = parts.map(p => p[0]); fresh++;
+      const built = parts.map(([name, pivot, parent, g]) => part(name, pivot, parent ? names.indexOf(parent) : -1, g, kind(g))), errs = lodErrors(built);
+      const m = new W(), n = [0, 0, 0];
+      m.str(id); m.str(JSON.stringify(meta)); m.u16(parts.length); for (const e of errs) m.f32(e);
+      for (const p of built) writePart(m, p, errs).forEach((t, k) => { n[k] += t; });
+      d = { data: m.out(), verts: built.reduce((a, p) => a + p.verts.length, 0), n };
+      if (file) writeFileSync(file, serialize(d));
+    }
+    d.n.forEach((t, k) => { tris[k] += t; }); done.push({ data: Buffer.from(d.data), verts: d.verts, idx: 3 * (d.n[0] + d.n[1] + d.n[2]) });
   }
-  return { bytes: gzipSync(w.out(), { level: 9 }), count: list.length };
+  const CHUNKS = 4, total = done.reduce((a, d) => a + d.data.length, 0), chunks = Array.from({ length: CHUNKS }, () => []); let at = 0;
+  for (const d of done) { chunks[Math.min(CHUNKS - 1, Math.floor(at / total * CHUNKS))].push(d); at += d.data.length; }
+  const w = new W(), gz = chunks.map(c => gzipSync(Buffer.concat(c.map(d => d.data)), { level: 9 }));
+  w.raw(Buffer.from('FLM2')); w.u32(CHUNKS);
+  chunks.forEach((c, k) => { w.u32(gz[k].length); w.u32(c.reduce((a, d) => a + d.verts, 0)); w.u32(c.reduce((a, d) => a + d.idx, 0)); });
+  for (const g of gz) w.raw(g);
+  return { bytes: w.out(), count: list.length, fresh, tris };
 }
 
-const CIV = new Map();
-export function exportMaps() {
+export const CIV = new Map();
+/* model of a civilian building, noting it and its ruin for exportModels */
+function civId(c, bio) {
+  const v = c.type === 'fort' ? 1 : c.seed % 4, snow = !!bio.ice, ruin = `civ:${bio.civ}:ruin:${v}:${+snow}`; let id = 'b:civ_fort';
+  if (c.type !== 'fort') { id = `civ:${bio.civ}:${c.type}:${v}:${+snow}`; if (!CIV.has(id)) CIV.set(id, [bio.civ, c.type, v, snow, c.w, c.d]); }
+  /* what it leaves when destroyed (R.civRuin) */
+  if (!CIV.has(ruin)) CIV.set(ruin, [bio.civ, 'ruin', v, snow, c.w, c.d]);
+  return id;
+}
+/* houses: only note which buildings the maps use */
+export function exportMaps(only = '', houses = false) {
   const out = [];
-  for (const def of MAPS) {
+  for (const def of MAPS.filter(m => !only || m.id === only)) {
     const M = buildMap(def, { decks: true }), bio = M.bio, N = M.N, V = M.V, HALF = M.HALF, w = new W();
+    if (houses) { for (const c of M.civ) civId(c, bio); continue; }
     const tx = bio.tex, lids = [tx.base, tx.alt, tx.rock, tx.grass, 'asphalt_02', 'concrete_floor_worn_001'], lcol = [bio.base, bio.alt, bio.rock, bio.grass, bio.road, bio.pad];
     const means = lids.map(id => MEANS[id] || [.5, .5, .5]);
     const trees = [...new Set(M.trees.map(t => t.type))];
     const cl = CLUTTER[def.biome] || [['grass', 0x7aa84a, 1]];
-    const info = { id: def.id, biome: def.biome, sea: !!(def.sea || def.ocean), N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)) };
+    const info = { id: def.id, biome: def.biome, sea: !!(def.sea || def.ocean), N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)), ...(M.lots.length && { lots: M.lots.map(l => [l.type, +l.x.toFixed(2), +l.z.toFixed(2), +l.rot.toFixed(4), l.w, l.d]) }) };
     w.raw(Buffer.from('FLW1')); w.str(JSON.stringify(info));
     const ht = new Int16Array(V * V); for (let i = 0; i < V * V; i++) ht[i] = Math.round(clamp(M.HT[i], -300, 300) * 100); w.raw(ht);
     const sp = M.buildSplat(); w.u32(sp.SP); w.raw(sp.data);
@@ -196,7 +236,7 @@ export function exportMaps() {
     w.u32(M.rocks.length); for (const r of M.rocks) for (const v of [r.x, r.y, r.z, r.s, r.rot]) w.f32(v);
     /* ground clutter, the same clumps the browser plants on medium quality */
     const cr = mkRng((def.seed || 1) * 7 + 3), SP = sp.SP, dens = cl.reduce((a, c) => a + c[2], 0), lists = cl.map(() => []);
-    const at = (x, z) => { const px = clamp(Math.floor((x + HALF) / (HALF * 2) * SP), 0, SP - 1), pz = clamp(Math.floor((z + HALF) / (HALF * 2) * SP), 0, SP - 1), i = (pz * SP + px) * 4; return sp.data[i] < 150 && sp.data[i + 1] < 50 && sp.data[i + 2] < 60 && sp.data[i + 3] < 40; };
+    const at = (x, z) => { if (M.inFarm(x, z, .5)) return false; const px = clamp(Math.floor((x + HALF) / (HALF * 2) * SP), 0, SP - 1), pz = clamp(Math.floor((z + HALF) / (HALF * 2) * SP), 0, SP - 1), i = (pz * SP + px) * 4; return sp.data[i] < 150 && sp.data[i + 1] < 50 && sp.data[i + 2] < 60 && sp.data[i + 3] < 40; };
     for (let c = 0, nc = Math.round(HALF * HALF * .05 * dens); c < nc; c++) {
       const cx = cr.range(-HALF + 6, HALF - 6), cz = cr.range(-HALF + 6, HALF - 6); if (!at(cx, cz)) continue;
       let k = 0, pick = cr() * dens; while (k < cl.length - 1 && (pick -= cl[k][2]) > 0) k++;
@@ -206,12 +246,7 @@ export function exportMaps() {
     /* civilian buildings: model id and placement (the browser draws them at y - .15, turned by -rot) */
     w.u32(M.civ.length);
     for (const c of M.civ) {
-      let id = 'b:civ_fort';
-      const v = c.type === 'fort' ? 1 : c.seed % 4, snow = !!bio.ice, ruin = `civ:${bio.civ}:ruin:${v}:${+snow}`;
-      if (c.type !== 'fort') { id = `civ:${bio.civ}:${c.type}:${v}:${+snow}`; if (!CIV.has(id)) CIV.set(id, [bio.civ, c.type, v, snow, c.w, c.d]); }
-      /* what it leaves when destroyed (R.civRuin) */
-      if (!CIV.has(ruin)) CIV.set(ruin, [bio.civ, 'ruin', v, snow, c.w, c.d]);
-      w.str(id); for (const v of [c.x, c.y, c.z, c.rot, c.w, c.d]) w.f32(v);
+      w.str(civId(c, bio)); for (const v of [c.x, c.y, c.z, c.rot, c.w, c.d]) w.f32(v);
     }
     /* bridge spans: straight runs of deck, end to end and width */
     const spans = []; for (const b of M.bridges || []) for (let i = 1; i < b.pts.length; i++) spans.push([...b.pts[i - 1], ...b.pts[i], b.w]);

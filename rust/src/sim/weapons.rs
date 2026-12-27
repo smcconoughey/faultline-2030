@@ -46,7 +46,7 @@ pub(super) fn ramp(e: &mut Entity, target: EntityId) -> i64 {
 
 impl Game {
     fn sees_unit(&self, team: u8, t: &Entity) -> bool {
-        (!self.fog || self.vision.visible(team, t.x, t.z)) && !self.hidden(team, t)
+        (!self.fog || self.vision.shows(team, t)) && !self.hidden(team, t)
     }
 
     /// Raider grenades: launched as a short lobbed round.
@@ -67,7 +67,15 @@ impl Game {
             let team = self.players[e.owner].team;
             let mut best: Option<(i64, EntityId)> = None;
             for t in self.entities.values() {
-                if t.hp <= 0 || t.inside.is_some() || self.players[t.owner].team == team {
+                if (t.x - e.x).abs().max((t.z - e.z).abs()) >= 10_000
+                    || t.hp <= 0
+                    || t.inside.is_some()
+                    || self.players[t.owner].team == team
+                {
+                    continue;
+                }
+                let d = hypot(i64::from(t.x - e.x), i64::from(t.z - e.z));
+                if d <= 3000 || d >= 10_000 || best.is_some_and(|b| d >= b.0) {
                     continue;
                 }
                 let ok = match t.kind {
@@ -77,12 +85,9 @@ impl Game {
                 if !ok || !self.sees_unit(team, t) {
                     continue;
                 }
-                let d = hypot(i64::from(t.x - e.x), i64::from(t.z - e.z));
-                if d > 3000 && d < 10_000 && best.is_none_or(|b| d < b.0) {
-                    best = Some((d, t.id));
-                }
+                best = Some((d, t.id));
             }
-            if let Some((d, t)) = best {
+            if let Some((d, t)) = best.filter(|_| !self.lies_low(e)) {
                 shots.push((e.id, e.owner, team, (e.x, e.z), t, d));
             }
         }
@@ -414,13 +419,15 @@ impl Game {
                     let same = self.players[t.owner].team == team;
                     let fits = match key {
                         "fort" => t.spec.class == UnitClass::Infantry,
-                        "aura" => t.owner == e.owner,
+                        "aura" => t.owner == e.owner && (d["auraAir"].is_null() || airborne(t)),
                         "cloak" => !airborne(t),
                         "spoof" => unit_def(t)
                             .is_some_and(|td| td["auton"].is_array() || json_truthy(&td["auto"])),
                         _ => true,
                     };
-                    if same == mine && fits && t.id != e.id && near(r, t) {
+                    let shrugs = matches!(key, "jam" | "spoof")
+                        && (t.tac.proof_until > tick || (key == "spoof" && self.shielded(t)));
+                    if same == mine && fits && !shrugs && t.id != e.id && near(r, t) {
                         list.push(t.id);
                     }
                 }
@@ -470,9 +477,11 @@ impl Game {
             }
         }
         for id in spoof {
+            // Robots of a networked force only lose the network.
+            let smart = self.entities.get(&id).is_some_and(|t| self.smart(t.owner));
             if let Some(t) = self.entities.get_mut(&id) {
                 t.tac.spoof_until = till;
-                if !airborne(t) {
+                if !airborne(t) && !smart {
                     t.order = Order::Idle;
                     t.path.clear();
                     t.path_target = None;

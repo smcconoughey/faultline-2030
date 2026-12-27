@@ -17,10 +17,21 @@ flate2 = "1"
 cpal = "0.15"
 lewton = "0.10"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", default-features = false }
+
 [profile.dev]
 incremental = false
 
 [profile.release]
-lto = "thin"
+# Cross-crate LTO doubled the build and made nothing measurably faster.
+lto = false
 codegen-units = 1
-panic = "abort"
+# An error in one frame or thread is caught and reported (prefs::guarded).
+panic = "unwind"
+
+# Our own crates are most of a release build; one unit each leaves cores idle.
+[profile.release.package.faultline-core]
+codegen-units = 16
+[profile.release.package.faultline-desktop]
+codegen-units = 16

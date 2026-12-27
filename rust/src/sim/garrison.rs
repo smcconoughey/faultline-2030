@@ -6,7 +6,11 @@
 //! - garrisons (`gar`): armed infantry and medics man bunkers, pillboxes and
 //!   towers, with 25% more range (35% from a tower);
 //! - transports (`carry`): the Valor lifts infantry and small vehicles (a
-//!   vehicle takes its riders' seats too); nobody fires from inside;
+//!   vehicle takes its riders' seats too); nobody fires from inside, except
+//!   that the first `doors` riflemen aboard sit at the open doors, half on
+//!   either side, and shoot in flight;
+//! - ropes (`ropes`): passengers slide down one after the other while the
+//!   helicopter hangs still;
 //! - workings (`gar` with `work`): any infantry go down the Korean mine
 //!   and earn there; nobody fires from it, and if it falls they are buried;
 //! - tunnels (`net`): every Ashfall tunnel opens onto one shared network per
@@ -19,6 +23,7 @@
 //! Civilian buildings (`civ_*`, see `civ.rs`) can be entered while empty
 //! or held by the same player.
 use super::*;
+use crate::terrain::Foot;
 
 /// `inside` value for units in their owner's tunnel network. Entity ids
 /// start at 1, so 0 never names a real carrier.
@@ -75,6 +80,11 @@ fn seat_cost(carrier: Option<&serde_json::Value>, d: &serde_json::Value) -> i32 
     } else {
         slots(d)
     }
+}
+
+/// Seats `u` takes in `c`, with whoever rides in it.
+pub(super) fn seats_for(u: &Entity, c: &Entity) -> i32 {
+    def(u).map_or(0, |d| seat_cost(def(c), d))
 }
 
 /// Whether the entity can hold units at all.
@@ -153,6 +163,8 @@ impl Game {
             || e.kind != EntityKind::Unit
             || e.inside.is_some()
             || (c.kind == EntityKind::Building && c.construction.is_some())
+            // A night raid's Little Birds leave the map without anybody.
+            || self.raids.iter().any(|r| r.birds.contains(&c.id))
         {
             return false;
         }
@@ -175,7 +187,8 @@ impl Game {
             }
         } else if num(cd, "gar") > 0 {
             i32::from(is_inf(d) && (num(cd, "work") > 0 || d["w"].is_object() || d["heal"].is_object()))
-        } else if num(cd, "ride") > 0 {
+        } else if num(cd, "ride") > 0 || num(cd, "ropes") > 0 {
+            // No vehicle goes down a rope.
             i32::from(is_inf(d))
         } else if num(cd, "carry") > 0 {
             seat_cost(cd, d)
@@ -188,6 +201,25 @@ impl Game {
             0
         };
         need > 0 && self.seats_used(c) + need <= capacity(c)
+    }
+
+    /// Who gets into `c` when nobody is named: soldiers with nothing to do
+    /// within `reach`, those who can shoot from its doors first, then the
+    /// nearest. Seats of people already on their way in stay theirs, and only
+    /// those that are `ok` count.
+    pub fn men_for(&self, c: &Entity, reach: i32, ok: impl Fn(&Entity) -> bool) -> Vec<EntityId> {
+        let coming = self.entities.values().filter(|u| u.owner == c.owner && u.order == (Order::Enter { target: c.id })).count() as i32;
+        let free = (capacity(c) - self.seats_used(c) - coming).max(0) as usize;
+        let mut men: Vec<(bool, i64, EntityId)> = self
+            .entities
+            .values()
+            .filter(|u| u.owner == c.owner && u.kind == EntityKind::Unit && u.hp > 0 && u.order == Order::Idle && u.mission.is_none() && !u.tac.raid)
+            .filter(|u| distance_sq(u.x, u.z, c.x, c.z) <= i64::from(reach) * i64::from(reach) && ok(u))
+            .filter(|u| def(u).is_some_and(|d| is_inf(d) && d["role"] != "builder") && self.can_enter(u, c))
+            .map(|u| (u.spec.damage_kind != DamageKind::Bullet || u.spec.damage <= 0, distance_sq(u.x, u.z, c.x, c.z), u.id))
+            .collect();
+        men.sort_unstable();
+        men.into_iter().take(free).map(|m| m.2).collect()
     }
 
     pub(crate) fn order_enter(
@@ -228,6 +260,7 @@ impl Game {
             return Err(GameError::InvalidCommand);
         }
         for id in any {
+            let target = self.way_in(id, target);
             let e = self.entities.get_mut(&id).expect("validated");
             e.order = Order::Enter { target };
             e.resume = None;
@@ -258,7 +291,8 @@ impl Game {
         }
         let (mut cx, mut cz) = (c.x, c.z);
         let mut r = (def(c).and_then(|d| d["r"].as_f64()).unwrap_or(2.0) * 1000.0) as i32;
-        if naval::is_naval(c) {
+        let landing = naval::is_naval(c);
+        if landing {
             // A landing craft lowers its ramp onto the beach beside it.
             let Some(beach) = self.beach_near(cx, cz) else {
                 return Err(GameError::InvalidCommand);
@@ -274,10 +308,44 @@ impl Game {
         if out.is_empty() {
             return Err(GameError::InvalidCommand);
         }
+        // Over open water only swimmers get off, the others at the nearest shore.
+        let out = match self.shore_for(c, &out) {
+            Some((x, z)) => {
+                let c = self.entities.get_mut(&carrier).expect("checked");
+                c.tac.ashore = Some((x, z, one));
+                c.order = Order::Move { x, z };
+                c.resume = None;
+                out.into_iter().filter(|id| commandos::foot_of(&self.entities[id]) == Foot::Fins).collect()
+            }
+            None => out,
+        };
+        let c = &self.entities[&carrier];
+        if airborne(c) && num(def(c), "ropes") > 0 {
+            let first = c.tac.hover_until.max(self.tick + 1);
+            let mut n = 0;
+            for id in out {
+                let u = self.entities.get_mut(&id).expect("aboard");
+                if u.tac.rope_at == 0 {
+                    u.tac.rope_at = first + n * ROPE_GAP;
+                    n += 1;
+                }
+            }
+            if n > 0 {
+                self.entities.get_mut(&carrier).expect("checked").tac.hover_until = first + n * ROPE_GAP;
+            }
+            return Ok(());
+        }
         for (i, id) in out.into_iter().enumerate() {
             let (dx, dz) = RING[i % RING.len()];
             let reach = r + 2000 + (i / RING.len()) as i32 * 1000;
             self.place_out(id, cx + dx * reach / 1000, cz + dz * reach / 1000, false);
+            if landing && self.smart(owner) {
+                // Robots get to work on the beach they were put on.
+                let doc = self.entities[&id].catalog_id.as_deref().and_then(|u| self.first_doc(owner, u));
+                if let Some(e) = self.entities.get_mut(&id).filter(|e| e.mission.is_none()) {
+                    e.mission = doc.and_then(|d| autonomy::mission(if d == "fleet" { "hold" } else { d }, (e.x, e.z)));
+                }
+            }
             self.events.push(GameEvent::Exited { id, carrier });
         }
         Ok(())
@@ -291,13 +359,67 @@ impl Game {
         (!t.bridge_cell(bx, bz)).then(|| t.cell_center(bx, bz))
     }
 
+    /// The nearest ground for `out` to stand on when their helicopter hangs over
+    /// open water; `None` when they can get off where it is.
+    fn shore_for(&self, c: &Entity, out: &[EntityId]) -> Option<(i32, i32)> {
+        let t = self.terrain.as_ref().filter(|_| airborne(c))?;
+        let foot = out.iter().filter_map(|id| self.entities.get(id)).map(commandos::foot_of).filter(|&f| f != Foot::Fins).min_by_key(|&f| f == Foot::Boots)?;
+        let (cx, cz) = t.world_cell(c.x, c.z);
+        if !t.water_cell(cx, cz) || t.nearest_walkable(cx, cz, foot, 2).is_some() {
+            return None;
+        }
+        t.nearest_walkable(cx, cz, foot, t.n as i32).map(|(x, z)| t.cell_center(x, z))
+    }
+
+    /// Send loaded helicopters with ropes to (x, z), to let everyone down there.
+    pub(crate) fn unload_at(&mut self, owner: usize, ids: &[EntityId], x: i32, z: i32) -> Result<(), GameError> {
+        let h = self.half_extent_milli;
+        let (x, z) = (x.clamp(-h, h), z.clamp(-h, h));
+        let going: Vec<EntityId> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.entities.get(id).is_some_and(|c| c.owner == owner && airborne(c) && num(def(c), "ropes") > 0 && !self.occupants(c).is_empty()))
+            .filter(|&id| !self.raids.iter().any(|r| r.chinook == Some(id)))
+            .collect();
+        if going.is_empty() {
+            return Err(GameError::InvalidCommand);
+        }
+        for id in going {
+            let c = self.entities.get_mut(&id).expect("listed");
+            c.tac.ashore = Some((x, z, None));
+            c.order = Order::Move { x, z };
+            c.resume = None;
+        }
+        Ok(())
+    }
+
+    /// Helicopters on their way to a place or a shore with people to let out there. Any
+    /// other order calls it off.
+    pub(crate) fn land_ashore(&mut self) {
+        let due: Vec<(EntityId, usize, bool, Option<EntityId>)> = self
+            .entities
+            .values()
+            .filter_map(|e| {
+                let (x, z, one) = e.tac.ashore?;
+                let there = distance_sq(e.x, e.z, x, z) < 2500 * 2500;
+                let coming = matches!(e.order, Order::Move { x: mx, z: mz } if (mx, mz) == (x, z));
+                (there || !coming).then_some((e.id, e.owner, there, one))
+            })
+            .collect();
+        for (id, owner, there, one) in due {
+            let e = self.entities.get_mut(&id).expect("listed");
+            e.tac.ashore = None;
+            if there {
+                e.order = Order::Idle;
+                self.unload(owner, id, one).ok();
+            }
+        }
+    }
+
     /// Put a unit back on the map at the nearest free cell to (x, z) (JS
     /// `placeOut`); `hurt` costs it 40% of its health.
-    fn place_out(&mut self, id: EntityId, x: i32, z: i32, hurt: bool) {
-        let infantry = self
-            .entities
-            .get(&id)
-            .is_some_and(|u| u.spec.class == UnitClass::Infantry);
+    pub(super) fn place_out(&mut self, id: EntityId, x: i32, z: i32, hurt: bool) {
+        let foot = self.entities.get(&id).map_or(Foot::Wheels, commandos::foot_of);
         let h = self.half_extent_milli;
         let (mut x, mut z) = (x.clamp(-h, h), z.clamp(-h, h));
         if let Some(t) = self.terrain.as_ref() {
@@ -315,7 +437,7 @@ impl Game {
                         if gx < 0 || gz < 0 || gx >= t.n as i32 || gz >= t.n as i32 {
                             continue;
                         }
-                        if !walkable_with_buildings(t, &grid, need, gx, gz, infantry) {
+                        if !walkable_with_buildings(t, &grid, need, gx, gz, foot) {
                             continue;
                         }
                         let (wx, wz) = t.cell_center(gx, gz);
@@ -339,6 +461,9 @@ impl Game {
             u.z = z;
             u.inside = None;
             u.fire_from = 0;
+            u.tac.door = 0;
+            u.tac.rope_at = 0;
+            u.tac.swimming = false;
             u.order = Order::Idle;
             u.resume = None;
             u.leash = None;
@@ -414,11 +539,14 @@ impl Game {
         }
     }
 
-    /// Keep everyone inside at their carrier's position and mend units in
-    /// tunnels.
+    /// Keep everyone inside at their carrier's position, some of them at its
+    /// doors, and mend units in tunnels.
     pub(crate) fn update_occupants(&mut self) {
         let heal = self.tick % u64::from(TICKS_PER_SECOND) == 0;
-        let positions: Vec<(EntityId, i32, i32)> = self
+        let mut taken: BTreeMap<EntityId, i32> = BTreeMap::new();
+        let mut laden: BTreeSet<EntityId> = BTreeSet::new();
+        let mut roping = Vec::new();
+        let positions: Vec<(EntityId, i32, i32, Option<u8>)> = self
             .entities
             .values()
             .filter_map(|u| {
@@ -427,13 +555,42 @@ impl Game {
                     return None;
                 }
                 let c = self.entities.get(&c)?;
-                Some((u.id, c.x, c.z))
+                if u.tac.rope_at > 0 && self.tick >= u.tac.rope_at {
+                    let (x, z) = autoload::way_out(c, u.id);
+                    roping.push((u.id, c.id, x, z));
+                }
+                if num(def(c), "benches") > 0 {
+                    laden.insert(c.id);
+                }
+                let doors = num(def(c), "doors");
+                let door = (doors > 0).then(|| {
+                    // Rocket teams stay in: the backblast would fill the cabin.
+                    let n = taken.entry(c.id).or_default();
+                    if *n >= doors || u.spec.damage_kind != DamageKind::Bullet || u.spec.damage <= 0 || !airborne(c) {
+                        return 0;
+                    }
+                    *n += 1;
+                    1 + (*n % 2) as u8
+                });
+                Some((u.id, c.x, c.z, door))
             })
             .collect();
-        for (id, x, z) in positions {
+        for u in self.entities.values_mut().filter(|u| u.tac.laden || laden.contains(&u.id)) {
+            u.tac.laden = laden.contains(&u.id);
+        }
+        for (id, x, z, door) in positions {
             let u = self.entities.get_mut(&id).expect("listed");
             u.x = x;
             u.z = z;
+            if let Some(door) = door {
+                u.tac.door = door;
+                u.fire_from = if door > 0 { 1000 } else { 0 };
+            }
+        }
+        for (i, (id, carrier, x, z)) in roping.into_iter().enumerate() {
+            let (dx, dz) = RING[(id as usize + i) % RING.len()];
+            self.place_out(id, x + dx, z + dz, false);
+            self.events.push(GameEvent::Exited { id, carrier });
         }
         if heal {
             // Nobody stays inside a carrier that is gone or changed hands.
@@ -461,6 +618,21 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// Whom the helicopter `e` sits in is shooting at, if he has a shot at them
+    /// from his door that is worth taking.
+    pub(super) fn called(&self, e: &Entity, snapshot: &BTreeMap<EntityId, Entity>) -> Option<EntityId> {
+        let c = snapshot.get(&e.inside?).filter(|c| e.tac.door > 0 && num(def(c), "strafe") > 0)?;
+        let Order::Attack { target } = c.order else { return None };
+        let t = snapshot.get(&target).filter(|t| t.hp > 0 && t.inside.is_none())?;
+        let dd = (distance_sq(e.x, e.z, t.x, t.z) as f64).sqrt();
+        (e.spec.main_hits(t)
+            && damage_multiplier_milli(e.spec.damage_kind, t.spec.class) >= 300
+            && door_bears(e, c, t)
+            && dd <= elevation::range_vs(self.terrain.as_ref(), e, t, f64::from(e.spec.range_milli))
+            && elevation::clear_shot(self.terrain.as_ref(), e, t))
+        .then_some(target)
     }
 
     /// What happens to the people inside a carrier that was just destroyed:
@@ -519,8 +691,21 @@ impl Game {
     }
 }
 
+/// Whether someone at `carrier`'s door can swing round to `target`: anything
+/// on that side, and a little across the nose and the tail.
+pub(crate) fn door_bears(rider: &Entity, carrier: &Entity, target: &Entity) -> bool {
+    let (fx, fz) = (i64::from(carrier.tac.face.0), i64::from(carrier.tac.face.1));
+    let (dx, dz) = (i64::from(target.x - carrier.x), i64::from(target.z - carrier.z));
+    let across = dz * fx - dx * fz;
+    let across = if rider.tac.door == 1 { -across } else { across };
+    across >= -300 * isqrt((dx * dx + dz * dz) as u64) as i64
+}
+
+/// Ticks between two people on the rope: eight are down in two seconds.
+const ROPE_GAP: u64 = 7;
+
 /// Eight unit directions (thousandths), used to spread unloaded units.
-const RING: [(i32, i32); 8] = [
+pub(super) const RING: [(i32, i32); 8] = [
     (1000, 0),
     (707, 707),
     (0, 1000),

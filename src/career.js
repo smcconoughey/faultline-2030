@@ -53,7 +53,7 @@ const CON = [
   { id: 'win', t: () => 'Win a match', n: [1], xp: () => 600 },
   { id: 'wins', t: n => `Win ${n} matches`, n: [3, 5], xp: n => n * 400 },
   { id: 'winf', t: (n, a) => `Win a match as the ${F[a].name}`, n: [1], arg: () => pick(Object.keys(F)), xp: () => 900 },
-  { id: 'winmap', t: (n, a) => `Win on ${mapById(a).name}`, n: [1], arg: () => pick(MAPS.filter(m => m.players <= 4)).id, xp: () => 900 },
+  { id: 'winmap', t: (n, a) => `Win on ${mapById(a).name}`, n: [1], arg: () => pick(MAPS.filter(m => m.players <= 4 && !m.old)).id, xp: () => 900 },
   { id: 'winhard', t: () => 'Beat a Hard or Brutal bot', n: [1], xp: () => 1200 },
   { id: 'blitz', t: () => 'Win in under 15 minutes', n: [1], xp: () => 1000 },
   { id: 'fortress', t: () => 'Win without losing a building', n: [1], xp: () => 1400 },

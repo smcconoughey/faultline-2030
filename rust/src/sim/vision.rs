@@ -5,7 +5,12 @@
 //! see right now and what it has ever seen. Every unit, every finished
 //! building and every building site with progress reveals a disc of its
 //! catalog sight radius. Ground units on high ground see further
-//! (`elevation::sight_mult`: +5% per unit above the plain, up to +30%). Vision is refreshed every 8 ticks, like the JS game.
+//! (`elevation::sight_over`: +5% per unit above the map's plain, up to +30%). Vision is refreshed every 8 ticks, like the JS game.
+//!
+//! From below nobody sees what stands on top of a mountain: a ground viewer
+//! takes in cells up to [`BLIND_UP`] above its own feet. Aircraft and scans
+//! see everything, aircraft over the mountain are seen, and whoever fires
+//! from up there shows itself for [`FLASH_SECS`].
 //!
 //! Not ported yet: jamming (sight x0.6), stealth/infiltration/ghillie hiding,
 //! timed reveals from powers and exposed players.
@@ -16,6 +21,82 @@ use serde::{Deserialize, Serialize};
 pub const VISION_CELL: i32 = 4;
 /// Ticks between vision refreshes.
 pub const VISION_TICKS: u64 = 8;
+/// How far above itself a viewer on the ground can see onto level ground.
+pub const BLIND_UP: f64 = 6.0;
+/// Ground lower than this is always seen: the hills of the gentler maps.
+const PEAK: f32 = 9.1;
+/// How long a shot from a mountain gives the shooter away.
+pub const FLASH_SECS: u64 = 5;
+
+/// Height of the ground units stand on in each vision cell, worked out
+/// again whenever the terrain changes. Bare rock counts as low.
+#[derive(Clone, Debug, Default)]
+struct Relief {
+    revision: Option<u32>,
+    cells: Vec<f32>,
+    /// Highest cell of each row, and of all.
+    tops: Vec<f32>,
+    top: f32,
+    /// The ground it was worked out from.
+    heights: Vec<f32>,
+    blockers: Vec<u8>,
+}
+
+// Follows from the terrain, so it never tells two games apart.
+impl PartialEq for Relief {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for Relief {}
+
+impl Relief {
+    fn refresh(&mut self, t: &crate::terrain::TerrainMap, size: usize) {
+        if self.revision == Some(t.revision) && self.cells.len() == size * size {
+            return;
+        }
+        self.revision = Some(t.revision);
+        let (heights, blockers) = (t.heights(), t.blockers());
+        let known = self.cells.len() == size * size && self.heights.len() == heights.len() && self.blockers.len() == blockers.len();
+        if !known {
+            self.cells = vec![0.0; size * size];
+            self.tops = vec![0.0; size];
+        }
+        for z in 0..size {
+            // Mostly it is a few trees that fell: only their rows.
+            let (h, b) = (row(heights, t.n + 1, z, 3), row(blockers, t.n, z, 2));
+            if known && self.heights[h.clone()] == heights[h] && self.blockers[b.clone()] == blockers[b] {
+                continue;
+            }
+            self.tops[z] = 0.0;
+            for x in 0..size {
+                self.cells[z * size + x] = 0.0;
+                let mut low = f32::MAX;
+                for (cx, cz) in [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| (x * 2 + a, z * 2 + b)) {
+                    if matches!(t.blocker(cx, cz), Some(0 | 3 | 4 | 6)) {
+                        let (a, b) = t.cell_relief(cx as i32, cz as i32);
+                        low = low.min((a + b) / 2.0);
+                    }
+                }
+                if low > PEAK && low < f32::MAX {
+                    self.cells[z * size + x] = low;
+                    self.tops[z] = self.tops[z].max(low);
+                }
+            }
+        }
+        self.top = self.tops.iter().fold(0.0, |a, b| a.max(*b));
+        self.heights.clear();
+        self.heights.extend_from_slice(heights);
+        self.blockers.clear();
+        self.blockers.extend_from_slice(blockers);
+    }
+}
+
+/// Where the ground under row `z` of the vision cells lies in a grid of `wide`.
+fn row<T>(of: &[T], wide: usize, z: usize, rows: usize) -> std::ops::Range<usize> {
+    let end = ((z * 2 + rows) * wide).min(of.len());
+    (z * 2 * wide).min(end)..end
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct TeamVision {
@@ -23,6 +104,10 @@ pub struct TeamVision {
     pub now: Vec<u64>,
     /// Cells ever seen, one bit per cell.
     pub seen: Vec<u64>,
+    /// Cells in sight but too high above every viewer: only what flies
+    /// there is seen. Empty until a mountain gets in the way.
+    #[serde(default)]
+    pub veiled: Vec<u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -31,6 +116,10 @@ pub struct Vision {
     pub size: usize,
     pub half_extent_milli: i32,
     pub teams: BTreeMap<u8, TeamVision>,
+    #[serde(skip)]
+    pub(super) rims: hillguns::Rims,
+    #[serde(skip)]
+    relief: Relief,
 }
 
 fn bit(words: &[u64], i: usize) -> bool {
@@ -44,6 +133,8 @@ impl Vision {
         Self {
             size,
             half_extent_milli,
+            rims: hillguns::Rims::default(),
+            relief: Relief::default(),
             teams: teams
                 .into_iter()
                 .map(|t| {
@@ -52,6 +143,7 @@ impl Vision {
                         TeamVision {
                             now: vec![0; words],
                             seen: vec![0; words],
+                            veiled: Vec::new(),
                         },
                     )
                 })
@@ -74,6 +166,24 @@ impl Vision {
         self.teams.get(&team).is_some_and(|v| bit(&v.now, i))
     }
 
+    /// Whether `team` sees where the entity is: from below, what flies over
+    /// a mountain but not what stands on it.
+    pub fn shows(&self, team: u8, e: &Entity) -> bool {
+        let i = self.cell(e.x, e.z);
+        self.teams
+            .get(&team)
+            .is_some_and(|v| bit(&v.now, i) || (bit(&v.veiled, i) && airborne(e)))
+    }
+
+    /// Light up the one cell at (x, z) for `team`.
+    fn flash(&mut self, team: u8, x: i32, z: i32) {
+        let i = self.cell(x, z);
+        if let Some(v) = self.teams.get_mut(&team) {
+            v.now[i / 64] |= 1 << (i % 64);
+            v.seen[i / 64] |= 1 << (i % 64);
+        }
+    }
+
     pub fn explored(&self, team: u8, x: i32, z: i32) -> bool {
         let i = self.cell(x, z);
         self.teams.get(&team).is_some_and(|v| bit(&v.seen, i))
@@ -88,26 +198,51 @@ impl Vision {
             .map_or((false, false), |v| (bit(&v.now, i), bit(&v.seen, i)))
     }
 
-    /// Reveal a disc of radius `r_milli` around (x, z) for `team`.
-    fn stamp(&mut self, team: u8, x: i32, z: i32, r_milli: f64) {
+    /// Reveal a disc of radius `r_milli` around (x, z) for `team`, but not
+    /// ground units stand on higher than `cap`.
+    fn stamp(&mut self, team: u8, x: i32, z: i32, r_milli: f64, cap: f32) {
         let size = self.size as i64;
         let half = i64::from(self.half_extent_milli);
         let rc = ((r_milli / 1000.0 / f64::from(VISION_CELL)).round() as i64).max(1);
         let cx = (i64::from(x) + half).div_euclid(i64::from(VISION_CELL) * 1000);
         let cz = (i64::from(z) + half).div_euclid(i64::from(VISION_CELL) * 1000);
+        let blind = self.relief.top > cap;
         let Some(v) = self.teams.get_mut(&team) else {
             return;
         };
-        for dz in -rc..=rc {
-            for dx in -rc..=rc {
-                if dx * dx + dz * dz > rc * rc + rc {
+        if blind && v.veiled.is_empty() {
+            v.veiled = vec![0; v.now.len()];
+        }
+        let mut wide = rc;
+        for dz in (0..=rc).flat_map(|d| [d, -d]).skip(1) {
+            while wide * wide + dz * dz > rc * rc + rc {
+                wide -= 1;
+            }
+            let az = cz + dz;
+            let (from, to) = ((cx - wide).max(0), (cx + wide).min(size - 1));
+            if az < 0 || az >= size || from > to {
+                continue;
+            }
+            let (from, to) = ((az * size + from) as usize, (az * size + to) as usize);
+            if !blind || self.relief.tops[az as usize] <= cap {
+                for w in from / 64..=to / 64 {
+                    let mut bits = u64::MAX;
+                    if w == from / 64 {
+                        bits &= u64::MAX << (from % 64);
+                    }
+                    if w == to / 64 {
+                        bits &= u64::MAX >> (63 - to % 64);
+                    }
+                    v.now[w] |= bits;
+                    v.seen[w] |= bits;
+                }
+                continue;
+            }
+            for k in from..=to {
+                if self.relief.cells[k] > cap {
+                    v.veiled[k / 64] |= 1 << (k % 64);
                     continue;
                 }
-                let (ax, az) = (cx + dx, cz + dz);
-                if ax < 0 || az < 0 || ax >= size || az >= size {
-                    continue;
-                }
-                let k = (az * size + ax) as usize;
                 v.now[k / 64] |= 1 << (k % 64);
                 v.seen[k / 64] |= 1 << (k % 64);
             }
@@ -123,9 +258,15 @@ impl Game {
         }
         for v in self.vision.teams.values_mut() {
             v.now.iter_mut().for_each(|w| *w = 0);
+            v.veiled.iter_mut().for_each(|w| *w = 0);
+        }
+        if let Some(t) = &self.terrain {
+            self.vision.relief.refresh(t, self.vision.size);
         }
         let catalog = crate::data::GameCatalog::embedded();
+        let table = self.table_level();
         let mut stamps = Vec::new();
+        let mut mults: BTreeMap<(usize, &str), f64> = BTreeMap::new();
         for e in self.entities.values() {
             let active = e.kind == EntityKind::Unit
                 || e.construction.as_ref().is_none_or(|c| c.ticks_done > 0);
@@ -149,9 +290,9 @@ impl Game {
                 None
             };
             let team = self.players[e.owner].team;
-            let mut sight = height.map_or(sight, |h| sight * super::elevation::sight_mult(h));
-            if let Some(d) = def {
-                sight *= self.sight_mult(e.owner, d);
+            let mut sight = height.map_or(sight, |h| sight * super::elevation::sight_over(h, table));
+            if let (Some(d), Some(id)) = (def, e.catalog_id.as_deref()) {
+                sight *= *mults.entry((e.owner, id)).or_insert_with(|| self.sight_mult(e.owner, d));
             }
             if Game::scout_kit(e) {
                 sight *= 1.35;
@@ -162,13 +303,57 @@ impl Game {
             if let Some(s) = self.covert_sight(e) {
                 sight = sight.max(s);
             }
-            stamps.push((team, e.x, e.z, sight));
+            // A scout quadcopter goes up while its vehicle stands (`quad`).
+            let quad = def
+                .and_then(|d| d["quad"].as_f64())
+                .filter(|_| super::abilities::quad_up(e, self.tick) >= 1.0 && e.jam_until <= self.tick);
+            if let Some(s) = quad {
+                sight = sight.max(s * 1000.0);
+            }
+            let cap = if airborne(e) || quad.is_some() {
+                f32::MAX
+            } else {
+                (self.terrain.as_ref().map_or(0.0, |t| super::elevation::ground(t, e.x, e.z)) + BLIND_UP) as f32
+            };
+            stamps.push((team, e.x, e.z, sight, cap));
         }
+        stamps.extend(self.site_sight());
+        stamps.extend(self.radars().map(|(p, x, z)| (self.players[p].team, x, z, super::strongholds::RADAR_SIGHT, f32::MAX)));
         for r in &self.reveals {
-            stamps.push((r.team, r.x, r.z, f64::from(r.r)));
+            stamps.push((r.team, r.x, r.z, f64::from(r.r), f32::MAX));
         }
-        for (team, x, z, r) in stamps {
-            self.vision.stamp(team, x, z, r);
+        for (team, x, z, r, cap) in stamps {
+            self.vision.stamp(team, x, z, r, cap);
+        }
+        self.watch_from_rims();
+        if self.vision.relief.top <= 0.0 {
+            return;
+        }
+        // Shots from a mountain: seen by those who look that way, and by
+        // whoever is being shot at.
+        let quiet = FLASH_SECS * u64::from(TICKS_PER_SECOND);
+        let mut flashes = Vec::new();
+        for e in self.entities.values() {
+            let k = self.vision.cell(e.x, e.z);
+            if e.fired_at.is_none_or(|f| self.tick.saturating_sub(f) > quiet)
+                || airborne(e)
+                || self.vision.relief.cells[k] <= 0.0
+            {
+                continue;
+            }
+            let own = self.players[e.owner].team;
+            let shot = match e.order {
+                Order::Attack { target } => self.entities.get(&target).map(|t| self.players[t.owner].team),
+                _ => None,
+            };
+            for (&team, v) in &self.vision.teams {
+                if team != own && (bit(&v.veiled, k) || shot == Some(team)) {
+                    flashes.push((team, e.x, e.z));
+                }
+            }
+        }
+        for (team, x, z) in flashes {
+            self.vision.flash(team, x, z);
         }
     }
 
@@ -177,7 +362,7 @@ impl Game {
     pub fn sees(&self, team: u8, e: &Entity) -> bool {
         self.players.get(e.owner).is_some_and(|p| p.team == team)
             || (e.inside.is_none()
-                && (!self.fog || self.vision.size == 0 || self.vision.visible(team, e.x, e.z)) && !self.hidden(team, e))
+                && (!self.fog || self.vision.size == 0 || self.vision.shows(team, e)) && !self.hidden(team, e))
     }
 
     /// Whether `team` sees the point now. Always true with fog off.

@@ -23,7 +23,6 @@
 use super::*;
 
 const TPS: u64 = TICKS_PER_SECOND as u64;
-pub(crate) const PADS: u8 = 4;
 
 fn def(e: &Entity) -> Option<&'static serde_json::Value> {
     abilities::unit_def(e)
@@ -42,13 +41,19 @@ pub fn airborne(e: &Entity) -> bool {
     e.spec.class == UnitClass::Aircraft && !e.parked
 }
 
-/// Where pad `i` of an airfield is (JS `SLOT`).
-pub(crate) fn pad(b: &Entity, i: u8) -> (i32, i32) {
-    let i = i32::from(i);
-    (
-        b.x + if i % 2 == 1 { 2300 } else { -600 },
-        b.z - 5760 + i * 3840,
-    )
+fn stands(b: &Entity) -> Option<&'static Vec<serde_json::Value>> {
+    def(b)?["stands"].as_array()
+}
+
+/// Where stand `i` of an airfield is and the facing a jet parks at (JS
+/// `SLOT`); both turn with the building.
+pub fn stand(b: &Entity, i: u8) -> (i32, i32, u8) {
+    let Some(s) = stands(b).and_then(|s| s.get(usize::from(i))) else {
+        return (b.x, b.z, b.facing);
+    };
+    let at = |k: usize| (s[k].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
+    let (x, z) = footprint::Footprint::new(b.x, b.z, 0, b.facing).world(at(0), at(1));
+    (x, z, (s[2].as_u64().unwrap_or(0) as u8 + b.facing) % footprint::FACINGS)
 }
 
 fn hypot(dx: i32, dz: i32) -> i64 {
@@ -86,7 +91,7 @@ fn orbit_r(e: &Entity, r: i32) -> i32 {
 pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     let (dx, dz) = (f64::from(x - e.x), f64::from(z - e.z));
     let l = (dx * dx + dz * dz).sqrt();
-    let speed = f64::from(e.spec.speed_milli.max(0));
+    let speed = f64::from(e.spec.speed_milli.max(0)) * pace(e);
     let step = speed / f64::from(TICKS_PER_SECOND);
     let (mut hx, mut hz) = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
     let fresh = hx * hx + hz * hz < 0.25;
@@ -114,7 +119,8 @@ pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     // Final approach to a pad, or a kamikaze's terminal dive (which also
     // pitches down onto the target, so it can pull a harder turn).
     let k = if agile {
-        4.0
+        // Beside the pad already: tighter still, or it would circle it for ever.
+        if l < 10_000.0 { 10.0 } else { 4.0 }
     } else if kamikaze && l < 2.0 * r && matches!(e.order, Order::Attack { .. }) {
         2.5
     } else {
@@ -123,22 +129,50 @@ pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     // Radians per tick, as the small step along the turn circle.
     let rate = step / r * k;
     let dot = hx * wx + hz * wz;
-    let cross = hx * wz - hz * wx;
-    if dot >= 1.0 - rate * rate / 2.0 {
-        // Within one tick's turn: line up.
-        (hx, hz) = (wx, wz);
-    } else {
-        // Turn toward the side the point is on (left when dead behind).
-        let side = if cross >= 0.0 { 1.0 } else { -1.0 };
-        let (nx, nz) = (hx - hz * side * rate, hz + hx * side * rate);
-        let n = (nx * nx + nz * nz).sqrt();
-        (hx, hz) = (nx / n, nz / n);
-    }
+    (hx, hz) = turned((hx, hz), (wx, wz), rate);
     // A point inside the turn circle can't be reached by turning: count it
     // reached once it is close and off to the side, rather than circling it.
     let beside = dot < 0.5 && l < r * 0.9;
     fly_on(e, hx, hz, speed);
     beside && !agile && !kamikaze
+}
+
+/// The heading `h` turned toward `w` by at most `rate` radians.
+fn turned((hx, hz): (f64, f64), (wx, wz): (f64, f64), rate: f64) -> (f64, f64) {
+    if hx * wx + hz * wz >= 1.0 - rate * rate / 2.0 {
+        // Within one tick's turn: line up.
+        return (wx, wz);
+    }
+    // Toward the side the point is on (left when dead behind).
+    let side = if hx * wz - hz * wx >= 0.0 { 1.0 } else { -1.0 };
+    let (nx, nz) = (hx - hz * side * rate, hz + hx * side * rate);
+    let n = (nx * nx + nz * nz).sqrt();
+    (nx / n, nz / n)
+}
+
+/// Turn the nose toward `w` by at most `rate` radians.
+pub(super) fn point(e: &mut Entity, w: (f64, f64), rate: f64) {
+    let h = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
+    let (hx, hz) = if e.wing == (0, 0) { w } else { turned(h, w, rate) };
+    e.wing = ((hx * 1000.0).round() as i16, (hz * 1000.0).round() as i16);
+    e.tac.face = e.wing;
+}
+
+/// How much of its speed it flies: a lead waits for its wingmen.
+pub(super) fn pace(e: &Entity) -> f64 {
+    if e.tac.pace == 0 { 1.0 } else { f64::from(e.tac.pace) / 100.0 }
+}
+
+/// One tick toward (x, z) at `speed`, turning `k` times as hard as usual.
+pub(super) fn steer(e: &mut Entity, x: f64, z: f64, speed: f64, k: f64) {
+    let (dx, dz) = (x - f64::from(e.x), z - f64::from(e.z));
+    let l = (dx * dx + dz * dz).sqrt().max(1.0);
+    let w = (dx / l, dz / l);
+    let h = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
+    let rate = speed / f64::from(TICKS_PER_SECOND) / f64::from(turn_radius(e)) * k;
+    // Fresh from the works it has no heading yet.
+    let (hx, hz) = if e.wing == (0, 0) { w } else { turned(h, w, rate) };
+    fly_on(e, hx, hz, speed);
 }
 
 /// Set the heading to (hx, hz) and fly one tick along it at `speed`.
@@ -221,7 +255,7 @@ impl Game {
                         .is_some_and(|d| json_truthy(&d["jet"]))
                 })
                 .count();
-            let free: Vec<u8> = (0..PADS).filter(|i| !used.contains(i)).collect();
+            let free: Vec<u8> = (0..stands(b).map_or(0, |s| s.len() as u8)).filter(|i| !used.contains(i)).collect();
             if free.len() > queued {
                 return Some((b.id, free[0]));
             }
@@ -265,11 +299,11 @@ impl Game {
         }
         let owner = e.owner;
         let pad_for = self.free_pad(owner, producer);
-        let at = pad_for.and_then(|(b, i)| self.entities.get(&b).map(|b| pad(b, i)));
+        let at = pad_for.and_then(|(b, i)| self.entities.get(&b).map(|b| stand(b, i)));
         let e = self.entities.get_mut(&id).expect("checked");
-        if let (Some(home), Some((x, z))) = (pad_for, at) {
+        if let (Some(home), Some((x, z, _))) = (pad_for, at) {
             e.home = Some(home);
-            e.parked = true;
+            e.parked = !never_parks(e);
             e.x = x;
             e.z = z;
         }
@@ -319,6 +353,49 @@ pub(crate) enum Flight {
     Orders,
 }
 
+/// What guns still do to an aircraft that throws out flares, percent; `None`
+/// for one without any.
+pub(super) fn dodges(e: &Entity) -> Option<i64> {
+    if !airborne(e) {
+        return None;
+    }
+    if is_jet(e) {
+        return Some(55);
+    }
+    let d = def(e).filter(|d| tactics::has(&d["flares"]))?;
+    Some(d["nimble"].as_f64().map_or(100, |k| (k * 100.0).round() as i64))
+}
+
+/// Ticks between two bursts of flares, and how long a burst draws off every
+/// missile. A jet is too fast for more than one at a time.
+pub(super) fn flare_ticks(e: &Entity) -> (u64, u64) {
+    match def(e).and_then(|d| d["flares"].as_f64()) {
+        Some(s) if !is_jet(e) => ((s * TPS as f64) as u64, TPS * 7 / 5),
+        _ => (96, 0),
+    }
+}
+
+/// Helicopters that circle what they shoot at (`strafe`, metres), nose on it
+/// all the time, at half their speed. Too far out or too close they hurry.
+fn strafe(e: &mut Entity, t: &Entity) {
+    let Some(r) = def(e).and_then(|d| d["strafe"].as_f64()) else { return };
+    let big = if t.kind == EntityKind::Building && !e.tac.laden { 3000.0 } else { 0.0 };
+    let r = r * 1000.0 + big;
+    let (dx, dz) = (f64::from(e.x - t.x), f64::from(e.z - t.z));
+    let l = (dx * dx + dz * dz).sqrt();
+    if l > r * 2.0 || l < 1.0 {
+        return;
+    }
+    let (ux, uz) = (dx / l, dz / l);
+    let round = if e.id % 2 == 0 { 1.0 } else { -1.0 };
+    let out = ((r - l) / 1500.0).clamp(-3.0, 3.0);
+    let (vx, vz) = (ux * out - uz * round, uz * out + ux * round);
+    let pace = if out.abs() > 2.0 { 1.0 } else { 0.5 };
+    let step = f64::from(e.spec.speed_milli) * pace / TPS as f64 / (vx * vx + vz * vz).sqrt();
+    e.pending_move = Some((e.x + (vx * step).round() as i32, e.z + (vz * step).round() as i32));
+    e.tac.face = ((-ux * 1000.0) as i16, (-uz * 1000.0) as i16);
+}
+
 /// Per-tick jet and fixed-wing behaviour before the order handling.
 /// `teams` maps owners to teams.
 #[allow(clippy::too_many_arguments)]
@@ -329,13 +406,16 @@ pub(crate) fn fly(
     vision: &Vision,
     fog: bool,
     tick: u64,
-    hq: Option<(i32, i32)>,
+    hqs: &[(i32, i32)],
 ) -> Flight {
     if e.kind != EntityKind::Unit || e.spec.class != UnitClass::Aircraft {
         return Flight::Orders;
     }
+    if edges::air::behind(e) {
+        return Flight::Done;
+    }
     if is_jet(e) {
-        return jet(e, snapshot, teams, vision, fog, tick, hq);
+        return jet(e, snapshot, teams, vision, fog, tick, hqs);
     }
     if is_fixed_wing(e) {
         let kamikaze = e.spec.damage_kind == DamageKind::Kamikaze;
@@ -367,8 +447,37 @@ pub(crate) fn fly(
             }
             _ => e.orbit = None,
         }
+    } else if let Order::Attack { target } = e.order {
+        if let Some(t) = snapshot.get(&target) {
+            strafe(e, t);
+        }
     }
     Flight::Orders
+}
+
+/// Big aircraft use an airfield without ever landing on it (`aloft`).
+fn never_parks(e: &Entity) -> bool {
+    def(e).is_some_and(|d| json_truthy(&d["aloft"]))
+}
+
+/// On its pad, or circling over it with nothing to do.
+pub(crate) fn at_home(e: &Entity) -> bool {
+    e.parked || (never_parks(e) && matches!(e.order, Order::Idle))
+}
+
+/// One tick of rearming and mending at the airfield.
+fn service(e: &mut Entity, tick: u64) {
+    if e.ammo < e.max_ammo {
+        e.rearm += 1;
+        let need = def(e).and_then(|d| d["rearm"].as_f64()).map_or(42, |s| (s * TPS as f64) as u16);
+        if e.rearm >= need {
+            e.rearm = 0;
+            e.ammo += 1;
+        }
+    }
+    if e.hp < e.spec.hp && tick % TPS == 0 {
+        e.hp = (e.hp + (e.spec.hp * 4 / 100).max(1)).min(e.spec.hp);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -379,7 +488,7 @@ fn jet(
     vision: &Vision,
     fog: bool,
     tick: u64,
-    hq: Option<(i32, i32)>,
+    hqs: &[(i32, i32)],
 ) -> Flight {
     let home = e.home.and_then(|(b, i)| {
         snapshot
@@ -393,18 +502,13 @@ fn jet(
             e.home = None;
             return Flight::Done;
         };
-        (e.x, e.z) = pad(b, i);
+        let (x, z, f) = stand(b, i);
+        (e.x, e.z) = (x, z);
+        // Noses out toward the runway, ready to go.
+        let (s, c) = footprint::trig(f);
+        e.wing = (s as i16, c as i16);
         e.path.clear();
-        if e.ammo < e.max_ammo {
-            e.rearm += 1;
-            if e.rearm >= 42 {
-                e.rearm = 0;
-                e.ammo += 1;
-            }
-        }
-        if e.hp < e.spec.hp && tick % TPS == 0 {
-            e.hp = (e.hp + (e.spec.hp * 4 / 100).max(1)).min(e.spec.hp);
-        }
+        service(e, tick);
         let busy = !matches!(e.order, Order::Idle);
         if busy && e.ammo > 0 {
             e.parked = false;
@@ -427,7 +531,7 @@ fn jet(
                     t.hp > 0
                         && t.inside.is_none()
                         && teams[t.owner] != team
-                        && (!fog || vision.visible(team, t.x, t.z))
+                        && (!fog || vision.shows(team, t))
                         && e.spec.can_hit(t)
                 })
                 .filter_map(|t| {
@@ -459,8 +563,8 @@ fn jet(
         e.order = Order::Idle;
         e.resume = None;
         let Some((b, i)) = home else {
-            // No pad to go to: circle the headquarters until fuel runs out.
-            let (cx, cz) = hq.unwrap_or((e.x, e.z));
+            // No pad to go to: circle the nearest headquarters until fuel runs out.
+            let (cx, cz) = hqs.iter().copied().min_by_key(|&(x, z)| distance_sq(e.x, e.z, x, z)).unwrap_or((e.x, e.z));
             let (x, z) = orbit_point(e, cx, cz, 22_000);
             move_toward(e, x, z);
             e.loiter += 1;
@@ -469,7 +573,16 @@ fn jet(
             }
             return Flight::Done;
         };
-        let (px, pz) = pad(b, i);
+        // Too big for a pad: it reloads and mends circling over its airfield.
+        if never_parks(e) {
+            let (x, z) = orbit_point(e, b.x, b.z, 30_000);
+            move_toward(e, x, z);
+            if hypot(b.x - e.x, b.z - e.z) < 42_000 {
+                service(e, tick);
+            }
+            return Flight::Done;
+        }
+        let (px, pz, _) = stand(b, i);
         let near = hypot(px - e.x, pz - e.z) < i64::from(turn_radius(e)) * 2;
         wing_step(e, px, pz, near);
         if hypot(px - e.x, pz - e.z) < 3500 {

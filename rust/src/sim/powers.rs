@@ -115,12 +115,27 @@ pub enum Effect {
         at: Option<(i32, i32)>,
         attack_move: bool,
     },
+    /// A trained unit comes down at the rally point (`edges/air.rs`).
+    Jump { owner: usize, unit: String, x: i32, z: i32 },
     DroneStrike {
         owner: usize,
         team: u8,
         x: i32,
         z: i32,
         r: i32,
+        /// Six lighter Brimstones, vehicles first, instead of three Hellfires.
+        #[serde(default)]
+        six: bool,
+    },
+    /// One missile of a salvo that sorts its own targets: it takes the most
+    /// valuable enemy still standing in the area when it arrives.
+    Sorted {
+        team: u8,
+        x: i32,
+        z: i32,
+        r: i32,
+        dmg: i32,
+        mk: u8,
     },
     Jam {
         team: u8,
@@ -159,6 +174,9 @@ pub struct FireZone {
     pub dps: i32,
     pub until: u64,
     pub team: u8,
+    /// Left by Volkova's guns: patches close together are one.
+    #[serde(default)]
+    pub scorch: bool,
 }
 
 /// An area a team sees for a while (recon).
@@ -234,7 +252,86 @@ pub(super) fn hypot(dx: i64, dz: i64) -> i64 {
     isqrt((dx * dx + dz * dz) as u64) as i64
 }
 
+/// A stick of bombs walked across the target, or a line charge thrown out in
+/// front (`from`): blasts `step` apart along the line of flight, `gap` seconds
+/// between them, the first after `fall`.
+pub(super) fn line_of_blasts(
+    e: &Entity,
+    t: &Entity,
+    line: &serde_json::Value,
+    w: UnitSpec,
+    team: u8,
+    tick: u64,
+) -> Vec<Pending> {
+    let num = |k: &str, d: f64| line[k].as_f64().unwrap_or(d);
+    let (n, step) = (line["n"].as_u64().unwrap_or(8) as i32, num("step", 3.0) * 1000.0);
+    let (dx, dz) = (f64::from(t.x - e.x), f64::from(t.z - e.z));
+    let l = (dx * dx + dz * dz).sqrt().max(1.0);
+    let (ux, uz) = (dx / l, dz / l);
+    // Centred on the target, unless it starts at the vehicle.
+    let first = match line["from"].as_f64() {
+        Some(f) => f * 1000.0,
+        None => l - step * f64::from(n - 1) / 2.0,
+    };
+    let dmg = (i64::from(w.damage) * i64::from(field::rank_damage(e)) / 1000) as i32;
+    (0..n)
+        .map(|i| {
+            let d = first + step * f64::from(i);
+            Pending {
+                at: tick + seconds(num("fall", 1.0) + f64::from(i) * num("gap", 0.1)).max(1),
+                effect: Effect::Blast {
+                    x: e.x + (ux * d) as i32,
+                    z: e.z + (uz * d) as i32,
+                    r: w.splash_milli,
+                    dmg,
+                    kind: w.damage_kind,
+                    team,
+                    falloff: 600,
+                    burn: None,
+                    mk: 0,
+                    pd: 0,
+                },
+            }
+        })
+        .collect()
+}
+
 impl Game {
+    /// Airborne vehicles skip the drive: an aircraft takes them to the rally
+    /// point and they come down on parachutes, if their side can see it and
+    /// there is ground to land on.
+    pub(super) fn drop_in(&mut self, owner: usize, unit: &str, rally: Option<(i32, i32)>) -> bool {
+        const FLIGHT: f64 = 6.0;
+        let Some((x, z)) = rally else { return false };
+        let Some(d) = catalog().unit(unit) else { return false };
+        let jump = self.jumps(owner, d);
+        if jump.is_none() && !json_truthy(&d["para"]) {
+            return false;
+        }
+        let secs = jump.unwrap_or(FLIGHT);
+        let team = self.players[owner].team;
+        let seen = !self.fog || self.vision.size == 0 || self.vision.visible(team, x, z);
+        let land = self.terrain.as_ref().is_none_or(|t| {
+            let (cx, cz) = t.world_cell(x, z);
+            t.walkable_cell(cx, cz, false) && !t.bridge_cell(cx, cz)
+        });
+        if !seen || !land {
+            return false;
+        }
+        let unit = unit.to_owned();
+        // The picture puts a lone canopy 3.5 m beside the point it is given.
+        let to = if jump.is_some() { self.landing((x, z), d) } else { (x, z) };
+        let at = if jump.is_some() { (to.0 - 3500, to.1) } else { to };
+        self.events.push(GameEvent::Dropping { owner, unit_id: unit.clone(), at, secs: secs as u32 });
+        self.later(
+            secs,
+            match jump {
+                Some(_) => Effect::Jump { owner, unit, x: to.0, z: to.1 },
+                None => Effect::Reinforce { owner, units: vec![unit], x, z, at: Some((x, z)), attack_move: false },
+            },
+        );
+        true
+    }
     /// Generals of a faction, in catalog order.
     pub fn generals_of(faction: Faction) -> Vec<String> {
         let g = catalog().raw()["generals"].as_object();
@@ -248,7 +345,9 @@ impl Game {
     /// Give every player a general by seat and set up their power slots.
     pub(crate) fn init_generals(&mut self) {
         for i in 0..self.players.len() {
-            let gens = Self::generals_of(self.players[i].faction);
+            // A general with their own roster has to be picked.
+            let mut gens = Self::generals_of(self.players[i].faction);
+            gens.retain(|g| catalog().raw()["forces"].get(g).is_none());
             if let Some(g) = gens.get(i % gens.len().max(1)) {
                 let g = g.clone();
                 self.set_general_slots(i, &g);
@@ -265,10 +364,15 @@ impl Game {
             .into_iter()
             .flatten()
             .enumerate()
-            .filter_map(|(i, v)| Some((v.as_str()?.to_owned(), i as u8)))
+            .filter_map(|(i, v)| {
+                let id = v.as_str()?;
+                // What a general is picked for is there from the first rank.
+                let tier = c.power(id).and_then(|p| p["tier"].as_u64()).map_or(i as u8, |t| t as u8);
+                Some((id.to_owned(), tier))
+            })
             .collect();
         ids.extend(
-            c.faction(faction.key())
+            if self.no_openings { c.whole_force(faction.key(), general) } else { c.force(faction.key(), general) }
                 .and_then(|f| f["powers"].as_array())
                 .into_iter()
                 .flatten()
@@ -305,28 +409,66 @@ impl Game {
         {
             return Err(GameError::InvalidConfig);
         }
+        let before = &self.force(owner)["opening"]["units"];
         self.set_general_slots(owner, general);
+        if *before != self.force(owner)["opening"]["units"] {
+            self.swap_opening(owner);
+        }
         Ok(())
+    }
+
+    /// The card of a power as `owner`'s general has it: whoever goes without
+    /// the units it calls in has other ones there (`calls` in data.js).
+    pub fn power_card(&self, owner: usize, id: &str) -> Option<&'static serde_json::Value> {
+        if self.lean(owner) {
+            let own = &catalog().raw()["calls"][&self.players[owner].general][id];
+            if own.is_object() {
+                return Some(own);
+            }
+        }
+        catalog().power(id)
     }
 
     /// Whether a power cannot be used yet (JS `pl.locked`).
     pub fn power_locked(&self, owner: usize, slot: &PowerSlot) -> bool {
-        let p = &self.players[owner];
+        // Nobody to give the order while the commander is a prisoner.
+        if self.players[owner].captive_until > self.tick {
+            return true;
+        }
         // No base, no fire support.
         let based = self.entities.values().any(|e| {
             e.owner == owner && e.kind == EntityKind::Building && e.construction.is_none() && !civ::is_civ(e)
         });
-        if !based {
-            return true;
-        }
+        !based || self.slot_locked(owner, slot, |role| self.has_completed_role(owner, role))
+    }
+
+    /// The same with a base standing; `has` tells which roles are built.
+    fn slot_locked(&self, owner: usize, slot: &PowerSlot, has: impl Fn(&str) -> bool) -> bool {
+        let p = &self.players[owner];
         match catalog().power(&slot.id).and_then(|d| d["gate"].as_str()) {
-            Some(gate) => !self.has_completed_role(owner, gate),
+            Some(gate) => !has(gate),
             None => {
                 !p.researched_powers.get(&slot.id).copied().unwrap_or(false)
                     || slot.tier > p.rank
-                    || (slot.tier >= 2 && !self.has_completed_role(owner, "tech"))
+                    || (slot.tier >= 2 && !has("tech"))
             }
         }
+    }
+
+    /// Per player, whether a base stands and the roles of all finished buildings.
+    fn standing(&self) -> Vec<(bool, BTreeSet<&'static str>)> {
+        let mut out = vec![(false, BTreeSet::new()); self.players.len()];
+        for e in self.entities.values() {
+            if e.kind != EntityKind::Building || e.construction.is_some() {
+                continue;
+            }
+            let Some(o) = out.get_mut(e.owner) else { continue };
+            o.0 |= !civ::is_civ(e);
+            if let Some(role) = e.catalog_id.as_deref().and_then(|id| catalog().building(id)?["role"].as_str()) {
+                o.1.insert(role);
+            }
+        }
+        out
     }
 
     /// Whether `owner` is researching `id` anywhere.
@@ -349,8 +491,12 @@ impl Game {
             * general_mod(&p.general, "cost", def, None)
             * faction_mod(p.faction, "cost", def, None)
             * self.opening_mod(owner, "cost", def)
+            * self.scale(owner, def)
             * heavy;
-        ((c / 10.0).round() * 10.0) as i32
+        // The last headquarters a player may hold costs more.
+        let last = |id| def["max"].as_u64().is_some_and(|max| self.owned_count(owner, id) + 1 >= max);
+        let extra = def["extra"].as_f64().filter(|_| def["id"].as_str().is_some_and(last)).unwrap_or(0.0);
+        (((c + extra) / 10.0).round() * 10.0) as i32
     }
 
     /// Build time in seconds for a player (JS `timeOf`).
@@ -485,6 +631,7 @@ impl Game {
                 || u["f"] != p.faction.key()
                 || p.upgrades.contains(id)
                 || u["bld"] != role
+                || !self.upgrade_open(owner, u)
                 || self.upgrade_blocker(owner, u).is_some()
             {
                 return Err(GameError::InvalidCommand);
@@ -534,9 +681,7 @@ impl Game {
     /// Experience, ranks, power recharge, research and delayed effects.
     pub(crate) fn update_generals(&mut self) {
         self.pd_vs_strikes();
-        let relay: Vec<bool> = (0..self.players.len())
-            .map(|i| self.has_completed_role(i, "relay"))
-            .collect();
+        let standing = self.standing();
         let uplink = self.uplink_steps();
         for i in 0..self.players.len() {
             if self.players[i].defeated {
@@ -554,13 +699,14 @@ impl Game {
                 self.events.push(GameEvent::RankUp { owner: i, rank });
             }
             let low = self.players[i].low_power;
-            let step = if relay[i] && !low { 5 } else { 4 } + uplink[i];
+            let (based, built) = &standing[i];
+            let step = if built.contains("relay") && !low { 5 } else { 4 } + uplink[i];
             let slots = self.players[i].powers.clone();
             for (k, s) in slots.iter().enumerate() {
                 let gated = catalog()
                     .power(&s.id)
                     .is_some_and(|d| d.get("gate").is_some_and(|v| !v.is_null()));
-                let locked = self.power_locked(i, s);
+                let locked = !based || self.slot_locked(i, s, |role| built.contains(role));
                 let slot = &mut self.players[i].powers[k];
                 if gated {
                     if locked {
@@ -652,7 +798,7 @@ impl Game {
         }
     }
 
-    fn later(&mut self, secs: f64, effect: Effect) {
+    pub(super) fn later(&mut self, secs: f64, effect: Effect) {
         let at = self.tick + seconds(secs).max(1);
         self.pending.push(Pending { at, effect });
     }
@@ -735,12 +881,12 @@ impl Game {
         }
     }
 
-    fn random(&mut self) -> f64 {
+    pub(super) fn random(&mut self) -> f64 {
         f64::from(self.rng.next_u32()) / 4_294_967_296.0
     }
 
     /// A random direction from the 32-direction table (JS `rng() * TAU`).
-    fn random_dir(&mut self) -> (f64, f64) {
+    pub(super) fn random_dir(&mut self) -> (f64, f64) {
         DIRS[((self.random() * 32.0) as usize).min(31)]
     }
 
@@ -776,12 +922,16 @@ impl Game {
                 }
                 let edge = 1000 - i64::from(falloff) * dd.max(0) / i64::from(r);
                 let armor = i64::from(damage_multiplier_milli(kind, t.spec.class));
-                Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000) as i32))
+                Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000 * self.in_pit(t) / 1000) as i32))
             })
             .collect();
+        let tick = self.tick;
         for (id, amount) in hits {
             if let Some(t) = self.entities.get_mut(&id) {
-                t.hp = t.hp.saturating_sub(amount);
+                t.hp = t.hp.saturating_sub(edges::armor::shrug(t, amount));
+                if amount > 0 {
+                    t.hit_at = tick;
+                }
             }
         }
     }
@@ -804,13 +954,15 @@ impl Game {
                 self.breach(team, x, z, r, mk);
                 self.events.push(GameEvent::Blast { at: (x, z), r, kind });
                 if let Some((r, dps, secs)) = burn {
-                    self.zones.push(FireZone {
+                    let scorch = self.is_scorch(team, dps);
+                    self.ignite(FireZone {
                         x,
                         z,
                         r,
                         dps,
                         until: self.tick + secs as u64 * TPS,
                         team,
+                        scorch,
                     });
                 }
             }
@@ -842,10 +994,22 @@ impl Game {
                 at,
                 attack_move,
             } => {
-                let ids = self.reinforce(owner, &units, at);
+                let ids = self.reinforce(owner, &units, at, (x, z));
                 if attack_move && !ids.is_empty() {
                     let _ = self.command(owner, Command::AttackMove { ids, x, z });
                 }
+            }
+            Effect::Jump { owner, unit, x, z } => self.touch_down(owner, &unit, (x, z)),
+            Effect::Sorted { team, x, z, r, dmg, mk } => {
+                let best = self
+                    .entities
+                    .values()
+                    .filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team && !airborne(t))
+                    .filter(|t| hypot(i64::from(t.x - x), i64::from(t.z - z)) <= i64::from(r + radius_of(t)))
+                    .filter_map(|t| Some((abilities::unit_def(t)?["cost"].as_f64()? as i64, std::cmp::Reverse(t.id), t.x, t.z)))
+                    .max();
+                let (x, z) = best.map_or((x, z), |b| (b.2, b.3));
+                self.apply_effect(Effect::Blast { x, z, r: 4500, dmg, kind: DamageKind::Missile, team, falloff: 600, burn: None, mk, pd: 1 });
             }
             Effect::DroneStrike {
                 owner,
@@ -853,6 +1017,7 @@ impl Game {
                 x,
                 z,
                 r,
+                six,
             } => {
                 let mut ts: Vec<(i32, EntityId, i32, i32)> = self
                     .entities
@@ -864,11 +1029,12 @@ impl Game {
                             && t.spec.class != UnitClass::Aircraft
                             && distance_sq(t.x, t.z, x, z) < i64::from(r).pow(2)
                     })
-                    .map(|t| (t.spec.cost, t.id, t.x, t.z))
+                    .map(|t| (t.spec.cost + if six && matches!(t.spec.class, UnitClass::LightVehicle | UnitClass::HeavyVehicle) { 100_000 } else { 0 }, t.id, t.x, t.z))
                     .collect();
                 ts.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
                 let _ = owner;
-                for i in 0..3 {
+                let (n, gap, dmg) = if six { (6, 0.3, 300) } else { (3, 0.5, 480) };
+                for i in 0..n {
                     let (tx, tz) = match ts.get(i % ts.len().max(1)) {
                         Some(&(_, _, tx, tz)) => (tx, tz),
                         None => (
@@ -877,12 +1043,12 @@ impl Game {
                         ),
                     };
                     self.later(
-                        i as f64 * 0.5 + 0.75,
+                        i as f64 * gap + 0.75,
                         Effect::Blast {
                             x: tx,
                             z: tz,
                             r: 4000,
-                            dmg: 480,
+                            dmg,
                             kind: DamageKind::Missile,
                             team,
                             falloff: 600,
@@ -894,8 +1060,10 @@ impl Game {
                 }
             }
             Effect::Jam { team, x, z, r } => {
+                self.hush_batteries(team, x, z, r, 15);
                 let until = self.tick + 30 * TPS;
                 let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+                let smart: Vec<bool> = (0..teams.len()).map(|p| self.smart(p)).collect();
                 for t in self.entities.values_mut() {
                     if teams[t.owner] == team || t.hp <= 0 {
                         continue;
@@ -913,7 +1081,13 @@ impl Game {
                         if drone {
                             t.hp = 0;
                         } else {
-                            t.jam_until = until;
+                            if t.tac.proof_until <= self.tick {
+                                t.jam_until = until;
+                            }
+                            // Networked robots lose their link.
+                            if smart[t.owner] && d.is_some_and(|d| d["auton"].is_array()) {
+                                t.tac.spoof_until = t.tac.spoof_until.max(until);
+                            }
                         }
                     } else if t.construction.is_none()
                         && d.is_some_and(|d| d["neutral"].is_null())
@@ -1003,23 +1177,16 @@ impl Game {
         self.events.push(GameEvent::BuildingTurned { id, from, to });
     }
 
-    /// Bring catalog units near the headquarters (or around `at`), like
-    /// the JS `reinforce`.
+    /// Bring catalog units in around `at`, else at the headquarters nearest
+    /// to where they are wanted, like the JS `reinforce`.
     fn reinforce(
         &mut self,
         owner: usize,
         units: &[String],
         at: Option<(i32, i32)>,
+        to: (i32, i32),
     ) -> Vec<EntityId> {
-        let hq = self
-            .entities
-            .values()
-            .find(|e| {
-                e.owner == owner
-                    && e.kind == EntityKind::Building
-                    && abilities::unit_def(e).is_some_and(|d| d["role"] == "hq")
-            })
-            .map(|e| (e.x, e.z, radius_of(e)));
+        let hq = self.nearest_hq(owner, to.0, to.1).map(|e| (e.x, e.z, radius_of(e)));
         let Some((cx, cz, ring)) = at.map(|(x, z)| (x, z, -1500)).or(hq) else {
             return Vec::new();
         };
@@ -1052,6 +1219,9 @@ impl Game {
                 Some(unit.clone()),
                 None,
             ) {
+                if let Some(ms) = self.first_doc(owner, unit).filter(|_| self.smart(owner)).and_then(|d| autonomy::mission(d, (x, z))) {
+                    self.entities.get_mut(&id).expect("just made").mission = Some(ms);
+                }
                 ids.push(id);
             }
         }
@@ -1087,15 +1257,7 @@ impl Game {
         let edge = self.half_extent_milli - 8000;
         let (x, z) = (x.clamp(-edge, edge), z.clamp(-edge, edge));
         let team = self.players[owner].team;
-        let hq = self
-            .entities
-            .values()
-            .find(|e| {
-                e.owner == owner
-                    && e.kind == EntityKind::Building
-                    && abilities::unit_def(e).is_some_and(|d| d["role"] == "hq")
-            })
-            .map_or((x - 1000, z), |e| (e.x, e.z));
+        let hq = self.nearest_hq(owner, x, z).map_or((x - 1000, z), |e| (e.x, e.z));
         let (ca, sa) = {
             let (dx, dz) = (f64::from(x - hq.0), f64::from(z - hq.1));
             let len = (dx * dx + dz * dz).sqrt();
@@ -1119,7 +1281,11 @@ impl Game {
             burn,
         };
         let (fx, fz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
+        let own = self.power_card(owner, id).and_then(|p| p["units"].as_array());
         let units = |list: &[(&str, usize)]| -> Vec<String> {
+            if let Some(own) = own {
+                return own.iter().flat_map(|u| std::iter::repeat_n(u[0].as_str().unwrap_or("").to_owned(), u[1].as_u64().unwrap_or(0) as usize)).collect();
+            }
             list.iter()
                 .flat_map(|(u, n)| std::iter::repeat_n(u.to_string(), *n))
                 .collect()
@@ -1173,18 +1339,19 @@ impl Game {
                     _ => (20, 110, 4.0, 1.5, 0.3),
                 };
                 let rr = f64::from(r) / 1000.0;
+                let burn = self.scorches(owner, (br * 1000.0) as i32).filter(|_| id == "barrage");
                 for i in 0..n {
                     let (dx, dz) = self.random_dir();
                     let d = self.random().sqrt() * rr;
-                    let e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Bomb, None);
+                    let e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Bomb, burn);
                     self.later(start + f64::from(i) * gap + 1.1, e);
                 }
             }
-            "scudstrike" | "tomahawk" | "dongfeng" | "hgv" | "stormshadow" | "kalibr" | "iskander"
+            "scudstrike" | "rodong" | "tomahawk" | "dongfeng" | "hgv" | "stormshadow" | "kalibr" | "iskander"
             | "hwasong" | "oreshnik" | "stormsalvo" | "hwasongsalvo" => {
                 // (count, base offset, random offset, delay gap, flight, dmg, radius, burn)
                 let (n, base, rnd, gap, flight, dmg, br, burn) = match id {
-                    "scudstrike" => (3, 3.0, 5.0, 0.8, 5.0, 520, 9.0, None),
+                    "scudstrike" | "rodong" => (3, 3.0, 5.0, 0.8, 5.0, 520, 9.0, None),
                     "tomahawk" => (4, 2.0, 6.0, 0.45, 3.2, 340, 6.0, None),
                     "dongfeng" => (2, 3.0, 4.0, 1.1, 5.0, 750, 10.0, None),
                     "stormshadow" => (3, 2.0, 5.0, 0.5, 3.4, 380, 6.0, None),
@@ -1279,6 +1446,7 @@ impl Game {
                     x,
                     z,
                     r,
+                    six: id == "brimstone",
                 },
             ),
             "repair" => {
@@ -1293,6 +1461,30 @@ impl Game {
             "airdrop" => {
                 let list = units(&[("c_abrams", 2), ("c_bradley", 1)]);
                 self.later(3.4, reinforce(list, Some((x, z)), false));
+            }
+            "arsenal" => {
+                let list = units(&[("c_ripsaw", 4), ("c_ultra", 1)]);
+                self.later(3.4, reinforce(list, Some((x, z)), false));
+            }
+            "barracuda" => {
+                for i in 0..6 {
+                    self.later(3.0 + f64::from(i) * 0.5, Effect::Sorted { team, x, z, r, dmg: 420, mk });
+                }
+            }
+            "firmware" => {
+                let until = self.tick + 20 * TPS;
+                for e in self.entities.values_mut().filter(|e| {
+                    e.owner == owner
+                        && e.kind == EntityKind::Unit
+                        && distance_sq(e.x, e.z, x, z) < i64::from(r).pow(2)
+                        && abilities::unit_def(e).is_some_and(|d| d["auton"].is_array())
+                }) {
+                    e.tac.proof_until = until;
+                    e.tac.rush_until = e.tac.rush_until.max(until);
+                    e.tac.spoof_until = 0;
+                    e.jam_until = 0;
+                    e.emp_ticks = 0;
+                }
             }
             "reserve" => {
                 self.apply_effect(reinforce(units(&[("m_t90", 3), ("m_btr", 2)]), None, true))
@@ -1351,31 +1543,12 @@ impl Game {
                 Some((x, z)),
                 false,
             )),
+            "nightraid" => self.start_raid(owner, (x, z), r, mk)?,
+            "thunder" => self.thunder_run(owner, x, z, r)?,
+            "tanker" => self.call_tanker(owner, (x, z), r, def["secs"].as_u64().unwrap_or(75) as u32)?,
             "blackout" | "heist" => {
-                let (secs, extra) = if id == "blackout" {
-                    (25, true)
-                } else {
-                    (10, false)
-                };
-                let hit: Vec<(EntityId, usize)> = self
-                    .entities
-                    .values()
-                    .filter(|t| {
-                        t.kind == EntityKind::Building
-                            && self.players[t.owner].team != team
-                            && (extra
-                                || abilities::unit_def(t).is_none_or(|d| d["role"] != "derrick"))
-                            && hypot(i64::from(t.x - x), i64::from(t.z - z))
-                                < i64::from(r + radius_of(t))
-                    })
-                    .map(|t| (t.id, t.owner))
-                    .collect();
-                let mut robbed = BTreeSet::new();
-                for (t, victim) in hit {
-                    let e = self.entities.get_mut(&t).expect("listed");
-                    e.emp_ticks = e.emp_ticks.max(secs * TICKS_PER_SECOND);
-                    robbed.insert(victim);
-                }
+                let grid = id == "blackout";
+                let robbed = self.lights_out(team, x, z, r, if grid { 25 } else { 10 }, grid);
                 if id == "heist" {
                     let mut got = 0;
                     for q in robbed {
@@ -1443,6 +1616,7 @@ impl Game {
                     at: (x, z),
                 },
             ),
+            "tot" => self.time_on_target(owner, x, z, r)?,
             "decoys" => {
                 let key = format!("{}_decoy", self.players[owner].faction.key());
                 let (Some(d), Some(spec)) = (
@@ -1570,6 +1744,30 @@ impl Game {
             z,
         });
         Ok(())
+    }
+
+    /// Shut down the enemy buildings within `r` of (x, z), and the oil
+    /// derricks too if asked; returns whose they were.
+    pub(super) fn lights_out(&mut self, team: u8, x: i32, z: i32, r: i32, secs: u32, derricks: bool) -> BTreeSet<usize> {
+        self.hush_batteries(team, x, z, r, secs);
+        let hit: Vec<(EntityId, usize)> = self
+            .entities
+            .values()
+            .filter(|t| {
+                t.kind == EntityKind::Building
+                    && self.players[t.owner].team != team
+                    && (derricks || abilities::unit_def(t).is_none_or(|d| d["role"] != "derrick"))
+                    && hypot(i64::from(t.x - x), i64::from(t.z - z)) < i64::from(r + radius_of(t))
+            })
+            .map(|t| (t.id, t.owner))
+            .collect();
+        let mut owners = BTreeSet::new();
+        for (t, victim) in hit {
+            let e = self.entities.get_mut(&t).expect("listed");
+            e.emp_ticks = e.emp_ticks.max(secs * TICKS_PER_SECOND);
+            owners.insert(victim);
+        }
+        owners
     }
 
     /// Whether `team` may turn building `t` with the terror power.

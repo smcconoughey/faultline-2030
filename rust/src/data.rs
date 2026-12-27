@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
 const EMBEDDED_CATALOG: &str = include_str!("../data/catalog.json");
@@ -22,10 +24,46 @@ const EMBEDDED_AIRSHIPS: &str = include_str!("../data/airships.json");
 const EMBEDDED_TECH: &str = include_str!("../data/unit_upgrades.json");
 /// Civilians and covert assets (see [`merge_covert`]).
 const EMBEDDED_COVERT: &str = include_str!("../data/covert.json");
+/// Gen. Hegseth's robots, buildings and roster (see [`merge_autonomous`]).
+const EMBEDDED_AUTONOMOUS: &str = include_str!("../data/autonomous.json");
 
 #[derive(Clone, Debug)]
 pub struct GameCatalog {
     raw: Value,
+}
+
+/// Nothing may depend on the order such a map runs in.
+pub(crate) type Quick<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
+type ById = Quick<&'static str, &'static Value>;
+
+struct Index {
+    units: ById,
+    buildings: ById,
+}
+
+/// FNV-1a: quick for short ids.
+pub(crate) struct Fnv(u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    fn write_i64(&mut self, n: i64) {
+        self.0 = (self.0.rotate_left(23) ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,6 +96,31 @@ pub struct MapLayout {
     pub derricks: Vec<MapPoint>,
     pub refineries: Vec<MapPoint>,
     pub strongpoints: Vec<MapPoint>,
+    pub ports: Vec<MapPoint>,
+    pub landmarks: Vec<MapPoint>,
+    pub depots: Vec<MapPoint>,
+    pub heavyguns: Vec<MapPoint>,
+    pub pads: Vec<MapPoint>,
+    #[serde(default)]
+    pub airheads: Vec<MapPoint>,
+    #[serde(default)]
+    pub batteries: Vec<MapPoint>,
+    #[serde(default)]
+    pub radars: Vec<MapPoint>,
+    #[serde(default)]
+    pub hospitals: Vec<MapPoint>,
+    #[serde(default)]
+    pub armsworks: Vec<MapPoint>,
+    #[serde(default)]
+    pub bunkers: Vec<MapPoint>,
+    #[serde(default)]
+    pub banks: Vec<MapPoint>,
+    #[serde(default)]
+    pub lockhouses: Vec<MapPoint>,
+    /// Credits every two seconds from a kind of site, where this map pays
+    /// something else than the others.
+    #[serde(default)]
+    pub pays: std::collections::BTreeMap<String, i32>,
 }
 
 impl MapLayout {
@@ -81,12 +144,39 @@ impl MapLayout {
             derricks: Vec::new(),
             refineries: Vec::new(),
             strongpoints: Vec::new(),
+            ports: Vec::new(),
+            landmarks: Vec::new(),
+            depots: Vec::new(),
+            heavyguns: Vec::new(),
+            pads: Vec::new(),
+            airheads: Vec::new(),
+            batteries: Vec::new(),
+            radars: Vec::new(),
+            hospitals: Vec::new(),
+            armsworks: Vec::new(),
+            bunkers: Vec::new(),
+            banks: Vec::new(),
+            lockhouses: Vec::new(),
+            pays: value["pays"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_i64()? as i32))).collect(),
         };
         layout.starts = expand_points(sector, center, "starts", symmetry, false);
         layout.supply_piles = expand_points(sector, center, "piles", symmetry, true);
         layout.derricks = expand_points(sector, center, "derricks", symmetry, true);
         layout.refineries = expand_points(sector, center, "refineries", symmetry, true);
         layout.strongpoints = expand_points(sector, center, "forts", symmetry, true);
+        layout.ports = expand_points(sector, center, "ports", symmetry, true);
+        layout.landmarks = expand_points(sector, center, "landmarks", symmetry, true);
+        layout.depots = expand_points(sector, center, "depots", symmetry, true);
+        layout.heavyguns = expand_points(sector, center, "heavyguns", symmetry, true);
+        layout.pads = expand_points(sector, center, "pads", symmetry, true);
+        layout.airheads = expand_points(sector, center, "airheads", symmetry, true);
+        layout.batteries = expand_points(sector, center, "batteries", symmetry, true);
+        layout.radars = expand_points(sector, center, "radars", symmetry, true);
+        layout.hospitals = expand_points(sector, center, "hospitals", symmetry, true);
+        layout.armsworks = expand_points(sector, center, "armsworks", symmetry, true);
+        layout.bunkers = expand_points(sector, center, "bunkers", symmetry, true);
+        layout.banks = expand_points(sector, center, "banks", symmetry, true);
+        layout.lockhouses = expand_points(sector, center, "lockhouses", symmetry, true);
         (layout.starts.len() == layout.players).then_some(layout)
     }
 }
@@ -95,7 +185,7 @@ impl MapLayout {
 /// only. `f64::sin_cos` comes from the platform's C library and may round
 /// differently on Windows, macOS and Linux, which would put map features a
 /// hair apart and desync mixed LAN games.
-fn turn(k: usize, n: usize) -> (f64, f64) {
+pub(crate) fn turn(k: usize, n: usize) -> (f64, f64) {
     let base = match n {
         0 | 1 => return (0.0, 1.0),
         2 => (0.0, -1.0),
@@ -167,12 +257,12 @@ fn round50(v: f64) -> f64 {
 
 /// Merge the Rust-side tech file into a parsed catalog:
 ///
-/// - `units`: two upgrades per unit, `uu_<unit>_1` and `uu_<unit>_2`, listed
-///   under `unitUpgrades[faction]` and in `upgradesById`. Each applies only
-///   to that unit (`unit` field). Tier I is bought where the unit is built;
-///   tier II also needs tier I (`needs`) and the faction's advanced building
-///   (`req`: `advanced[faction]`). Cost and time scale with the unit's cost
-///   unless the entry gives them.
+/// - `units`: upgrades for single units, `uu_<unit>_<tier>`, listed under
+///   `unitUpgrades[faction]` and in `upgradesById`. Each applies only to that
+///   unit (`unit` field) and is bought where the unit is built. Tier II also
+///   needs the faction's advanced building (`req`: `advanced[faction]`), and
+///   tier I when the unit has one (`needs`). Cost and time scale with the
+///   unit's cost unless the entry gives them.
 /// - `faction`: extra faction-wide upgrades, appended to `upgrades[faction]`.
 /// - `patch`: fields merged into existing upgrades (prerequisite chains).
 pub fn merge_tech(raw: &mut Value, tech: &Value) {
@@ -182,18 +272,24 @@ pub fn merge_tech(raw: &mut Value, tech: &Value) {
         for (unit, tiers) in units {
             let Some(def) = raw["units"].get(unit) else { continue };
             let f = def["f"].as_str().unwrap_or("").to_owned();
-            let bld = tech["bld"][unit].as_str().map(str::to_owned).or_else(|| {
-                raw["factions"][&f]["trains"].as_object().and_then(|t| {
+            let trained_at = |side: &Value| {
+                side["trains"].as_object().and_then(|t| {
                     t.iter()
                         .find(|(_, ids)| ids.as_array().is_some_and(|a| a.iter().any(|v| v == unit)))
                         .map(|(role, _)| role.clone())
                 })
-            });
+            };
+            let bld = tech["bld"][unit]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| trained_at(&raw["factions"][&f]))
+                .or_else(|| raw["forces"].as_object()?.values().filter(|s| s["key"] == f.as_str()).find_map(trained_at));
             let Some(bld) = bld else { continue };
             let unit_cost = def["cost"].as_f64().unwrap_or(500.0);
+            let mut last = None;
             for (i, t) in tiers.as_array().into_iter().flatten().enumerate() {
                 let Some(mut u) = t.as_object().cloned() else { continue };
-                let tier = i as u64 + 1;
+                let tier = u.get("tier").and_then(Value::as_u64).unwrap_or(i as u64 + 1);
                 let id = format!("uu_{unit}_{tier}");
                 let (k, lo, hi, t0) = if tier == 1 { (0.8, 300.0, 1400.0, 20.0) } else { (1.25, 500.0, 2200.0, 30.0) };
                 let cost = u.get("cost").and_then(Value::as_f64).unwrap_or_else(|| round50((unit_cost * k).clamp(lo, hi)));
@@ -206,8 +302,10 @@ pub fn merge_tech(raw: &mut Value, tech: &Value) {
                 u.insert("cost".into(), cost.into());
                 u.insert("time".into(), time.into());
                 u.entry("tags").or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(needs) = last.replace(id.clone()) {
+                    u.insert("needs".into(), Value::String(needs));
+                }
                 if tier > 1 {
-                    u.insert("needs".into(), format!("uu_{unit}_{}", tier - 1).into());
                     if let Some(adv) = tech["advanced"][&f].as_str() {
                         u.insert("req".into(), adv.into());
                     }
@@ -250,6 +348,116 @@ pub fn merge_tech(raw: &mut Value, tech: &Value) {
     }
     raw["upgradesById"] = Value::Object(by_id);
     raw["unitUpgrades"] = Value::Object(unit_ups);
+}
+
+/// Copy every field of `from` into the object `into`.
+fn lay_over(into: &mut Value, from: &Value) {
+    if let (Some(into), Some(from)) = (into.as_object_mut(), from.as_object()) {
+        for (k, v) in from {
+            into.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+/// Merge a general with their own roster (`autonomous.json`).
+fn merge_autonomous(raw: &mut Value, auto: &Value) {
+    // Everything here belongs to this general alone.
+    let gen = auto["general"].as_object().and_then(|g| g.keys().next()).cloned().unwrap_or_default();
+    for (id, u) in auto["units"].as_object().into_iter().flatten() {
+        let mut def = u["base"].as_str().map_or_else(|| serde_json::json!({}), |b| raw["units"][b].clone());
+        lay_over(&mut def, u);
+        def["id"] = id.clone().into();
+        def["gen"] = gen.clone().into();
+        raw["units"][id] = def;
+    }
+    for (id, b) in auto["buildings"].as_object().into_iter().flatten() {
+        let mut def = serde_json::json!({ "f": "coalition", "kind": "bld", "armor": "bld", "tags": ["bld"], "sight": 26 });
+        lay_over(&mut def, b);
+        def["id"] = id.clone().into();
+        def["r"] = def["size"].clone();
+        def["gen"] = gen.clone().into();
+        raw["buildings"][id] = def;
+    }
+    for (id, p) in auto["powers"].as_object().into_iter().flatten() {
+        let mut def = p.clone();
+        def["id"] = id.clone().into();
+        raw["powers"][id] = def;
+    }
+    let (kits, docs) = (auto["kits"].clone(), auto["docs"].clone());
+    lay_over(&mut raw["kits"], &kits);
+    lay_over(&mut raw["autonomousOrders"], &docs);
+    for (id, more) in auto["addDocs"].as_object().into_iter().flatten() {
+        if let (Some(list), Some(more)) = (raw["units"][id]["auton"].as_array_mut(), more.as_array()) {
+            list.extend(more.iter().cloned());
+        }
+    }
+    for (id, g) in auto["general"].as_object().into_iter().flatten() {
+        let f = g["f"].as_str().unwrap_or("coalition").to_owned();
+        if let Some(opts) = raw["choices"][&f]["opts"].as_array_mut() {
+            opts.push(auto["doctrine"].clone());
+        }
+        let mut force = raw["factions"][&f].clone();
+        for (k, v) in auto["force"].as_object().into_iter().flatten() {
+            match k.as_str() {
+                "names" => lay_over(&mut force["names"], v),
+                _ => force[k.as_str()] = v.clone(),
+            }
+        }
+        raw["generals"][id] = g.clone();
+        if !raw["forces"].is_object() {
+            raw["forces"] = serde_json::json!({});
+        }
+        raw["forces"][id] = force;
+    }
+}
+
+/// The roster of every general who goes `without` some of the nation's units
+/// (data.js): the nation's own entry minus those, kept as `rosters[general]`.
+/// `without` also takes building roles that would have nothing to do. Runs
+/// last, once every other file has added its units.
+fn add_rosters(raw: &mut Value) {
+    let mut rosters = serde_json::Map::new();
+    for (id, g) in raw["generals"].as_object().into_iter().flatten() {
+        let Some(gone) = g["without"].as_array().filter(|w| !w.is_empty()) else { continue };
+        let Some(mut force) = g["f"].as_str().and_then(|f| raw["factions"].get(f)).cloned() else { continue };
+        // What no other general of the nation goes without comes first, behind the
+        // line infantry, so a unit keeps its key from one general to the next.
+        let rare: Vec<&Value> = raw["generals"]
+            .as_object()
+            .into_iter()
+            .flat_map(|all| all.values())
+            .filter(|o| o["f"] == g["f"])
+            .flat_map(|o| o["without"].as_array().into_iter().flatten())
+            .collect();
+        for list in force["trains"].as_object_mut().into_iter().flat_map(|t| t.values_mut()).filter_map(Value::as_array_mut) {
+            list.retain(|u| !gone.contains(u) && raw["units"][u.as_str().unwrap_or("")]["gen"].as_str().is_none_or(|o| o == id));
+            if let Some((_, rest)) = list.split_first_mut() {
+                rest.sort_by_key(|u| rare.contains(&&*u) || raw["units"][u.as_str().unwrap_or("")]["gen"].is_string());
+            }
+        }
+        if let Some(b) = force["builds"].as_array_mut() {
+            b.retain(|r| !gone.contains(r));
+        }
+        for b in force["bos"].as_array_mut().into_iter().flatten().filter_map(Value::as_array_mut) {
+            b.retain(|r| !gone.contains(r));
+        }
+        if let Some(p) = force["powers"].as_array_mut() {
+            p.retain(|p| !gone.contains(&raw["powers"][p.as_str().unwrap_or("")]["bld"]));
+        }
+        lay_over(&mut force["opening"], &g["opening"]);
+        rosters.insert(id.clone(), force);
+    }
+    raw["rosters"] = Value::Object(rosters);
+    // The general's own cards of powers, laid over the shared ones.
+    let mut calls = serde_json::Map::new();
+    for (id, g) in raw["generals"].as_object().into_iter().flatten() {
+        for (p, own) in g["calls"].as_object().into_iter().flatten() {
+            let mut card = raw["powers"][p.as_str()].clone();
+            lay_over(&mut card, own);
+            calls.entry(id.clone()).or_insert_with(|| serde_json::json!({}))[p.as_str()] = card;
+        }
+    }
+    raw["calls"] = Value::Object(calls);
 }
 
 impl GameCatalog {
@@ -298,6 +506,9 @@ impl GameCatalog {
             let air: Value =
                 serde_json::from_str(EMBEDDED_AIRSHIPS).expect("airships.json must be valid JSON");
             merge_airships(&mut c.raw, &air);
+            let auto: Value =
+                serde_json::from_str(EMBEDDED_AUTONOMOUS).expect("autonomous.json must be valid JSON");
+            merge_autonomous(&mut c.raw, &auto);
             let tech: Value =
                 serde_json::from_str(EMBEDDED_TECH).expect("unit_upgrades.json must be valid JSON");
             merge_tech(&mut c.raw, &tech);
@@ -307,6 +518,7 @@ impl GameCatalog {
             let covert: Value =
                 serde_json::from_str(EMBEDDED_COVERT).expect("covert.json must be valid JSON");
             merge_covert(&mut c.raw, &covert);
+            add_rosters(&mut c.raw);
             add_france(&mut c.raw);
             c
         })
@@ -327,16 +539,55 @@ impl GameCatalog {
         self.raw["factions"].get(id)
     }
 
+    /// What a side actually fields: its general's own roster if they have
+    /// one (`forces`), what they keep of the faction's (`rosters`), otherwise
+    /// the faction's entry.
+    pub fn force(&self, faction: &str, general: &str) -> Option<&Value> {
+        self.raw["rosters"].get(general).or_else(|| self.whole_force(faction, general))
+    }
+
+    /// The same with nothing held back: scripted missions.
+    pub fn whole_force(&self, faction: &str, general: &str) -> Option<&Value> {
+        self.raw["forces"].get(general).or_else(|| self.faction(faction))
+    }
+
+    /// The building a force (from [`Self::force`]) puts up for `role`.
+    pub fn force_building(&self, force: &Value, role: &str) -> Option<&Value> {
+        match force["bld"][role].as_str() {
+            Some(id) => self.building(id),
+            None => self.building(&format!("{}_{role}", force["key"].as_str()?)),
+        }
+    }
+
     pub fn general(&self, id: &str) -> Option<&Value> {
         self.raw["generals"].get(id)
     }
 
     pub fn unit(&self, id: &str) -> Option<&Value> {
-        self.raw["units"].get(id)
+        match self.index() {
+            Some(i) => i.units.get(id).copied(),
+            None => self.raw["units"].get(id),
+        }
     }
 
     pub fn building(&self, id: &str) -> Option<&Value> {
-        self.raw["buildings"].get(id)
+        match self.index() {
+            Some(i) => i.buildings.get(id).copied(),
+            None => self.raw["buildings"].get(id),
+        }
+    }
+
+    /// The definitions of the embedded catalog by id. A step of the
+    /// simulation looks up thousands of them.
+    fn index(&self) -> Option<&'static Index> {
+        static INDEX: OnceLock<Index> = OnceLock::new();
+        let all = Self::embedded();
+        std::ptr::eq(self, all).then(|| {
+            INDEX.get_or_init(|| {
+                let of = |kind: &str| all.raw[kind].as_object().into_iter().flatten().map(|(id, d)| (id.as_str(), d)).collect();
+                Index { units: of("units"), buildings: of("buildings") }
+            })
+        })
     }
 
     pub fn upgrade(&self, id: &str) -> Option<&Value> {

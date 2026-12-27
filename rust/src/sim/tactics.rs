@@ -69,6 +69,12 @@ pub struct Tactics {
     /// Jets: when the next flare is ready.
     #[serde(default)]
     pub flare_ready: u64,
+    /// Helicopters: the flares in the air draw off this launcher's missiles
+    /// until then.
+    #[serde(default)]
+    pub flare_until: u64,
+    #[serde(default)]
+    pub flare_for: EntityId,
     /// Shots of the current burst already fired.
     #[serde(default)]
     pub salvo: u16,
@@ -97,12 +103,33 @@ pub struct Tactics {
     /// Command vehicle aura: 10% less damage, reloads 15% faster.
     #[serde(default)]
     pub cmd_until: u64,
+    /// An F-47 leads this uncrewed jet: see `wingmen.rs`.
+    #[serde(default)]
+    pub lead_until: u64,
+    /// The lead it flies beside, and on which side.
+    #[serde(default)]
+    pub seat: Option<(EntityId, i8)>,
+    /// A lead easing off for its wingmen, percent of its speed (0: flat out).
+    #[serde(default)]
+    pub pace: u8,
+    /// Rolling to this place after a shot, then back on that target: see
+    /// `shift.rs`.
+    #[serde(default)]
+    pub shift: Option<(EntityId, i32, i32)>,
+    #[serde(default)]
+    pub shifts: u8,
+    /// Where it fired from, and until when the reply still goes there.
+    #[serde(default)]
+    pub stood: (i32, i32, u64),
     /// Jammer van concealment.
     #[serde(default)]
     pub cloak_until: u64,
     /// Control link spoofed (autonomous units stop).
     #[serde(default)]
     pub spoof_until: u64,
+    /// Firmware Push: jamming has no effect.
+    #[serde(default)]
+    pub proof_until: u64,
     /// Cyber specialist: building it holds the takeover link on.
     #[serde(default)]
     pub hk: u32,
@@ -143,6 +170,59 @@ pub struct Tactics {
     pub clear_stall: u32,
     #[serde(default)]
     pub clear_best: i64,
+    /// Aboard a helicopter, shooting from its door: 1 the left one, 2 the right one.
+    #[serde(default)]
+    pub door: u8,
+    /// When it is this passenger's turn on the rope (0: stays aboard), and how
+    /// long the helicopter hangs still for them.
+    #[serde(default)]
+    pub rope_at: u64,
+    #[serde(default)]
+    pub hover_until: u64,
+    /// Told to let people out over open water: the shore it flies to first,
+    /// and the one passenger meant, if not all.
+    #[serde(default)]
+    pub ashore: Option<(i32, i32, Option<EntityId>)>,
+    /// Somebody sits on the benches outside, so its own guns are off.
+    #[serde(default)]
+    pub laden: bool,
+    /// See `commandos.rs`: work done on this target, ticks, when the next
+    /// charge is ready, and whether it is in the water.
+    #[serde(default)]
+    pub work_on: EntityId,
+    #[serde(default)]
+    pub work: u32,
+    #[serde(default)]
+    pub c4_ready: u64,
+    #[serde(default)]
+    pub swimming: bool,
+    /// See `autoload.rs`: the setting and what the carrier is doing about it;
+    /// when the player last gave this unit an order, and whether it is to stay
+    /// where that leaves it.
+    #[serde(default)]
+    pub auto: Option<Box<super::autoload::Auto>>,
+    #[serde(default)]
+    pub told: u64,
+    #[serde(default)]
+    pub stay: bool,
+    /// Locked where it stands: see `lock.rs`.
+    #[serde(default)]
+    pub lock: bool,
+    /// The patrol it is with, 0 for none: see `patrol.rs`.
+    #[serde(default)]
+    pub patrol: u32,
+    /// No faster than this on its rounds, so that they stay together.
+    #[serde(default)]
+    pub march: i32,
+    /// Badly hit and on its way to be repaired: see `limp.rs`.
+    #[serde(default)]
+    pub limp: Option<super::limp::Limp>,
+    /// Its part in its general's ability: see `edges.rs`.
+    #[serde(default)]
+    pub edge: Option<Box<super::edges::Edge>>,
+    /// Flies for a night raid and takes no other orders.
+    #[serde(default)]
+    pub raid: bool,
 }
 
 impl Tactics {
@@ -185,11 +265,16 @@ pub(super) struct Spot {
     pub cyber: Vec<bool>,
     pub prec: Vec<bool>,
     pub teams: Vec<u8>,
+    /// Reach of air defense against each player's low-flying helicopters.
+    pub low: Vec<i64>,
 }
 
 fn bit(team: u8) -> u32 {
     1u32 << (team.min(31))
 }
+
+/// The most [`Spot::link_range`] can come to, and a little over.
+pub(super) const MOST_LINK: f64 = 1.2 * 1.1 * 1.25 + 0.01;
 
 impl Spot {
     pub fn painted(&self, id: EntityId, team: u8) -> bool {
@@ -212,7 +297,21 @@ impl Spot {
         if d.is_some_and(|d| has(&d["hull"])) && self.tick.saturating_sub(src.still_since) > 3 * TPS {
             r = r * 1100 / 1000;
         }
-        r
+        if src.tac.lead_until > self.tick {
+            r = r * wingmen::LED_RANGE / 1000;
+        }
+        r * self.low_reach(src, t) / 1000
+    }
+
+    /// What of its reach (thousandths) `src` keeps against `t` flying low.
+    pub fn low_reach(&self, src: &Entity, t: &Entity) -> i64 {
+        let low = self.low[t.owner];
+        let hides = low < 1000
+            && airborne(t)
+            && src.spec.class != UnitClass::Aircraft
+            && abilities::unit_def(t).is_some_and(|d| tagged(d, "heli"))
+            && abilities::unit_def(src).is_some_and(|d| d["role"] == "aa" || tagged(d, "aa") || d["w"]["ag"] == false);
+        if hides { low } else { 1000 }
     }
 
     /// Extra damage (thousandths) and stun ticks for one hit, on top of
@@ -233,6 +332,9 @@ impl Spot {
             {
                 m = m * 800 / 1000;
             }
+        }
+        if src.tac.lead_until > tick {
+            m = m * wingmen::LED_DAMAGE / 1000;
         }
         let team = self.teams[src.owner];
         // Anything your side marked itself (scouts, snipers, scans) is
@@ -275,9 +377,14 @@ pub(super) fn facing(t: &Entity, x: i32, z: i32) -> bool {
 impl Game {
     /// Teams with a powered Comms Relay.
     fn relay_teams(&self) -> u32 {
+        let catalog = crate::data::GameCatalog::embedded();
         let mut m = 0;
-        for (i, p) in self.players.iter().enumerate() {
-            if !p.defeated && !p.low_power && self.has_completed_role(i, "relay") {
+        for e in self.entities.values() {
+            if e.kind != EntityKind::Building || e.construction.is_some() {
+                continue;
+            }
+            let relay = e.catalog_id.as_deref().and_then(|id| catalog.building(id)).is_some_and(|b| b["role"] == "relay");
+            if let Some(p) = self.players.get(e.owner).filter(|p| relay && !p.defeated && !p.low_power) {
                 m |= bit(p.team);
             }
         }
@@ -290,7 +397,11 @@ impl Game {
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
         let mut painted = BTreeMap::new();
         let mut marked = BTreeMap::new();
+        let mut cyber = vec![false; self.players.len()];
         for e in self.entities.values() {
+            if e.kind == EntityKind::Building && e.construction.is_none() {
+                cyber[e.owner] |= abilities::unit_def(e).is_some_and(|d| abilities::fact(d, "cyber", |d| d["role"] == "cyber"));
+            }
             let mut own = 0u32;
             if e.tac.gps_until > tick {
                 continue;
@@ -317,11 +428,10 @@ impl Game {
         }
         Spot {
             tick,
+            low: self.low_flight(),
             painted,
             marked,
-            cyber: (0..self.players.len())
-                .map(|i| self.has_completed_role(i, "cyber"))
-                .collect(),
+            cyber,
             prec: self
                 .players
                 .iter()
@@ -331,10 +441,14 @@ impl Game {
         }
     }
 
-    /// Whether the Comms Relay of `team` reports long-range fire anywhere it
+    /// The teams whose Comms Relay reports long-range fire anywhere they
     /// cannot see.
-    pub(super) fn relay_hears(&self, team: u8) -> bool {
-        self.relay_teams() & bit(team) != 0
+    pub(super) fn relays_hearing(&self) -> Vec<u8> {
+        let on = self.relay_teams();
+        let mut t: Vec<u8> = self.players.iter().map(|p| p.team).filter(|&t| on & bit(t) != 0).collect();
+        t.sort_unstable();
+        t.dedup();
+        t
     }
 
     /// A disguised VBIED is not picked as a target from further than its
@@ -346,6 +460,10 @@ impl Game {
         let tick = self.tick;
         if t.detected.iter().any(|&(tm, u)| tm == team && u > tick) || t.tac.painted_by(team, tick)
         {
+            return false;
+        }
+        // Opening fire gives it away for a while.
+        if t.fired_at.is_some_and(|f| tick.saturating_sub(f) < 5 * TPS) {
             return false;
         }
         distance_sq(sx, sz, t.x, t.z) > ((r * 1000.0) as i64).pow(2)
@@ -379,6 +497,7 @@ impl Game {
         enum Aura {
             Paint,
             Ecm,
+            AirEcm,
             Gps,
             Radar,
         }
@@ -411,6 +530,9 @@ impl Game {
             }
             if let Some(r) = d["ecm"].as_f64() {
                 auras.push((Aura::Ecm, team, e.x, e.z, (r * 1000.0) as i64));
+            }
+            if let Some(r) = d["airecm"].as_f64() {
+                auras.push((Aura::AirEcm, team, e.x, e.z, (r * 1000.0) as i64));
             }
             if let Some(r) = d["gps"].as_f64() {
                 auras.push((Aura::Gps, team, e.x, e.z, (r * 1000.0) as i64));
@@ -459,9 +581,10 @@ impl Game {
                     continue;
                 }
                 match kind {
-                    Aura::Ecm if tt == *team && t.kind == EntityKind::Unit => {
+                    Aura::Ecm if tt == *team && t.kind == EntityKind::Unit && !airborne(t) => {
                         t.tac.ecm_until = till
                     }
+                    Aura::AirEcm if tt == *team && airborne(t) => t.tac.ecm_until = till,
                     Aura::Gps if tt == *team && t.kind == EntityKind::Unit && !airborne(t) => {
                         t.tac.gps_until = till
                     }
@@ -565,16 +688,7 @@ impl Game {
             let mark = sat["mark"].as_f64().unwrap_or(0.0) as u64;
             let hqs: Vec<(i32, i32)> = (0..self.players.len())
                 .filter(|&i| !self.players[i].defeated && self.players[i].team != team)
-                .filter_map(|i| {
-                    self.entities
-                        .values()
-                        .find(|b| {
-                            b.owner == i
-                                && b.kind == EntityKind::Building
-                                && abilities::unit_def(b).is_some_and(|d| d["role"] == "hq")
-                        })
-                        .map(|b| (b.x, b.z))
-                })
+                .flat_map(|i| self.headquarters(i).map(|b| (b.x, b.z)))
                 .collect();
             for &(x, z) in &hqs {
                 self.reveals.push(Reveal {

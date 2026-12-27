@@ -106,7 +106,7 @@ export function createRenderer(host, quality = 'high', safe = false) {
   const gy = (x, z) => Math.max(M.getH(x, z), 0);
   const vis = (x, z) => !G || R.spectate || G.seesAt(myTeam, x, z);
   fx.ground = gy;
-  const matFor = (p, f, bld) => { const k = p + '_' + f + (bld ? 'b' : ''); let m = mats.get(k); if (!m) { const fa = F[f] || NEUTRAL, pl = G.players[p]; m = makeMat({ paint: fa.paint, team: pl ? COLORS[pl.color].hex : 0xa0a0a0, dust: R.dust, dusty: R.dusty, tri: bld ? { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .22, amt: .5 } : null }); mats.set(k, m); } return m; };
+  const matFor = (p, f, bld) => { const k = p + '_' + f + (bld ? 'b' : ''); let m = mats.get(k); if (!m) { const fa = F[f] || NEUTRAL, pl = G.players[p]; m = makeMat({ paint: fa.paint, pat: fa.pat, team: pl ? COLORS[pl.color].hex : 0xa0a0a0, dust: R.dust, dusty: R.dusty, tri: bld ? { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .22, amt: .5 } : null }); mats.set(k, m); } return m; };
 
   /* ---------- world ---------- */
   function buildWorld() {
@@ -278,9 +278,9 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     const def = e.def, bld = e.kind === 'bld', g = assemble(bld ? bldModel(def) : unitModel(def), matFor(e.p, def.f, bld));
     const v = { e, g, parts: g.userData.parts, meta: g.userData.meta || {}, bld, pitch: 0, roll: 0, fireT: -9, mz: 0, el: 0, anim: Math.random() * 10, p: e.p, done: bld ? e.done : true, gy: gy(e.x, e.z), disc: false, sx: -1e4, sy: 0, sr: 0 };
     if (bld) {
-      if (!def.net && !def.mine && !def.bait && !def.field && !def.trap) { const s = def.size * CS, f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(s - .2, 4, s - .2); f.position.y = -1.95; f.receiveShadow = true; g.add(f); }
+      if (!def.net && !def.mine && !def.bait && !def.field && !def.trap) { const s = def.size * CS, d = (def.deep || def.size) * CS, f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(s - .2, 4, d - .2); f.position.y = -1.95; f.receiveShadow = true; g.add(f); }
       g.position.set(e.x, e.gh, e.z);
-      if (!e.done) { v.bm = makeMat({ paint: (F[def.f] || NEUTRAL).paint, team: COLORS[G.players[e.p].color].hex, build: true }); setMat(g, v.bm); }
+      if (!e.done) { v.bm = makeMat({ paint: (F[def.f] || NEUTRAL).paint, pat: (F[def.f] || NEUTRAL).pat, team: COLORS[G.players[e.p].color].hex, build: true }); setMat(g, v.bm); }
     }
     v.inf = !!v.meta.inf; v.mh = v.meta.mh || v.meta.h || 2;
     if (def.mk === 'heli') g.scale.setScalar(def.role ? .68 : .8); else if (def.mk === 'jet') g.scale.setScalar(.85);
@@ -353,7 +353,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (!v.inf) { v.pitch = lerp(v.pitch, -Math.atan2(hx * s + hz * c, 2 * r), Math.min(1, dt * 8)); v.roll = lerp(v.roll, Math.atan2(hx * c - hz * s, 2 * r), Math.min(1, dt * 8)); }
       g.position.set(x, ground + h, z); g.rotation.set(v.pitch, rot, v.roll, 'YXZ');
       if (e.drop) { if (!v.chute) { v.chute = assemble(chuteModel(), matFor(e.p, d.f)); g.add(v.chute); } } else if (v.chute) { g.remove(v.chute); v.chute = null; }
-      if (v.inf) { const w = e.v > .5 ? Math.sin(t * 11 + v.anim) * .6 : 0; P.legL.rotation.x = w; P.legR.rotation.x = -w; const dg = G.dug(e); if (dg && !v.dig) g.add(v.dig = digMesh()); else if (!dg && v.dig) { g.remove(v.dig); v.dig = null; } }
+      if (v.inf) { const go = e.v > .5 ? 1 : 0, ph = t * 11 + v.anim, w = Math.sin(ph) * .6 * go, bend = Math.cos(ph) * .9 * go; P.legL.rotation.x = w; P.legR.rotation.x = -w; if (P.shinL) { P.shinL.rotation.x = Math.max(0, -bend); P.shinR.rotation.x = Math.max(0, bend); } if (P.armL) { P.armL.rotation.x = -w * .7 * m.rig.swing[0]; P.armR.rotation.x = w * .7 * m.rig.swing[1]; } const dg = G.dug(e); if (dg && !v.dig) g.add(v.dig = digMesh()); else if (!dg && v.dig) { g.remove(v.dig); v.dig = null; } }
       else if (e.v > 5 && Math.random() < dt * 5 && M.fieldAt(M.fRoad, x, z) > 1) { const b = M.bio.base; fx.puff(x - s * r, ground + .3, z - c * r, 1.2, b[0] / 255, b[1] / 255, b[2] / 255, .22, 1.1, .5); }
       if (e.work && Math.random() < dt * 4) fx.spark(x + s * (r + .6), ground + .8, z + c * (r + .6), 2);
     }
@@ -467,7 +467,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   let ghost = null, ghostDef = null; const ghostMat = new THREE.MeshBasicMaterial({ color: 0x66ff99, transparent: true, opacity: .42, depthWrite: false });
   const gfoot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-HP), new THREE.MeshBasicMaterial({ color: 0x66ff99, transparent: true, opacity: .3, depthWrite: false })); gfoot.visible = false; gfoot.renderOrder = 5; scene.add(gfoot);
   R.setGhost = def => { if (ghost) { scene.remove(ghost); ghost = null; } ghostDef = def; gfoot.visible = false; if (def) { ghost = assemble(bldModel(def), ghostMat, false); ghost.visible = false; scene.add(ghost); } };
-  R.ghostAt = (x, z, ok) => { if (!ghost) return; const [sx, sz] = G.snapB(ghostDef, x, z), s = ghostDef.size * CS, y = gy(sx, sz); ghost.visible = gfoot.visible = true; ghost.position.set(sx, y + .1, sz); gfoot.position.set(sx, y + .25, sz); gfoot.scale.set(s, 1, s); ghostMat.color.setHex(ok ? 0x66ff99 : 0xff5544); gfoot.material.color.setHex(ok ? 0x66ff99 : 0xff5544); };
+  R.ghostAt = (x, z, ok) => { if (!ghost) return; const [sx, sz] = G.snapB(ghostDef, x, z), s = ghostDef.size * CS, y = gy(sx, sz); ghost.visible = gfoot.visible = true; ghost.position.set(sx, y + .1, sz); gfoot.position.set(sx, y + .25, sz); gfoot.scale.set(s, 1, (ghostDef.deep || ghostDef.size) * CS); ghostMat.color.setHex(ok ? 0x66ff99 : 0xff5544); gfoot.material.color.setHex(ok ? 0x66ff99 : 0xff5544); };
   const reticle = new THREE.Mesh(new THREE.RingGeometry(.94, 1, 64).rotateX(-HP), new THREE.MeshBasicMaterial({ color: 0xff5540, transparent: true, opacity: .85, depthTest: false, depthWrite: false })); reticle.visible = false; reticle.renderOrder = 20; scene.add(reticle);
   R.setReticle = (r, x, z, col = 0xff5540) => { reticle.visible = r > 0; if (r > 0) { reticle.scale.set(r, 1, r); reticle.position.set(x, gy(x, z) + .6, z); reticle.material.color.setHex(col); } };
   const rallyM = new THREE.Group(); { const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, 3.4, 5), new THREE.MeshBasicMaterial({ color: 0xdddddd })); pole.position.y = 1.7; const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.4, .8), new THREE.MeshBasicMaterial({ color: 0xffd040, side: THREE.DoubleSide })); fl.position.set(.7, 3, 0); rallyM.add(pole, fl); rallyM.visible = false; scene.add(rallyM); }
@@ -671,7 +671,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
        the GPU is a needless driver risk, and textures already freed from JS after their first upload broke there) */
     if (!cr) { cr = { rt: new THREE.WebGLRenderTarget(240, 180, { type: THREE.HalfFloatType, samples: 4 }), out: new THREE.WebGLRenderTarget(240, 180), pass: new OutputPass(), px: new Uint8Array(240 * 180 * 4), cv: document.createElement('canvas'), s: new THREE.Scene(), c: new THREE.PerspectiveCamera(30, 4 / 3, .5, 400) }; cr.cv.width = 240; cr.cv.height = 180; cr.s.add(new THREE.HemisphereLight(0xdfeaff, 0x55483a, 1.5)); const d = new THREE.DirectionalLight(0xfff0d8, 3); d.position.set(4, 8, 6); cr.s.add(d); const fl = new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-HP), new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 1 })); cr.s.add(fl); cr.s.background = new THREE.Color(0x2a323c); }
     const white = fowU.fowTex.value, wt = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); wt.needsUpdate = true; fowU.fowTex.value = wt;
-    const bld = def.kind === 'bld', fa = F[def.f] || NEUTRAL, mat = makeMat({ paint: fa.paint, team: COLORS[G && G.players[me] ? G.players[me].color : 0].hex, tri: bld ? null : null }), g = assemble(bld ? bldModel(def) : unitModel(def), mat, false);
+    const bld = def.kind === 'bld', fa = F[def.f] || NEUTRAL, mat = makeMat({ paint: fa.paint, pat: fa.pat, team: COLORS[G && G.players[me] ? G.players[me].color : 0].hex, tri: bld ? null : null }), g = assemble(bld ? bldModel(def) : unitModel(def), mat, false);
     g.rotation.y = bld ? -.6 : -.75; if (g.userData.parts.cargo) g.userData.parts.cargo.visible = false; cr.s.add(g);
     const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), rad = Math.max(sz.x, sz.y * 1.3, sz.z) * .5 + .3, D = rad / Math.tan(15 * Math.PI / 180) * .82;
     if (def.fly) g.position.y += rad * .2; cr.c.position.set(c.x + D * .5, c.y + D * .42 + (def.fly ? rad * .2 : 0), c.z + D * .78); cr.c.lookAt(c.x, c.y + (def.fly ? rad * .2 : 0), c.z);

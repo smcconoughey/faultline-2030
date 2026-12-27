@@ -130,11 +130,13 @@ impl Command {
             | Command::Capture { ids, .. }
             | Command::Haul { ids, .. }
             | Command::Enter { ids, .. }
+            | Command::UnloadAt { ids, .. }
             | Command::Sweep { ids, .. }
             | Command::Convert { ids, .. }
             | Command::Sabotage { ids, .. }
             | Command::Mission { ids, .. }
             | Command::FireAt { ids, .. }
+            | Command::Patrol { ids, .. }
             | Command::Aim { ids, .. } => ids,
             Command::Construct { builders, .. } | Command::Work { builders, .. } => builders,
             _ => &[],
@@ -302,6 +304,8 @@ impl Game {
                     && e.order == Order::Idle
                     && e.resume.is_none()
                     && e.tac.queue.is_empty()
+                    && !autoload::busy(e)
+                    && !limp::away(e)
             })
             .map(|e| e.id)
             .collect();

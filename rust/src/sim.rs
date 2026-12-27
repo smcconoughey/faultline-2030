@@ -2,8 +2,14 @@ use serde::{Deserialize, Serialize};
 
 mod abilities;
 mod aircraft;
+pub use abilities::quad_up;
 pub use aircraft::airborne;
 mod ai;
+mod levels;
+mod threat;
+mod holdings;
+mod waves;
+mod ways;
 mod garrison;
 mod powers;
 pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
@@ -11,27 +17,49 @@ mod vision;
 mod field;
 mod bonus;
 mod doctrine;
+mod playbook;
 mod fieldworks;
 pub use fieldworks::{Dig, DigStage, Trench};
 mod economy;
 mod autonomy;
+pub mod fleet;
 mod cargo;
+pub mod landpad;
+pub mod limp;
 mod losses;
 mod civ;
+mod commandos;
+mod crew;
+pub mod raid;
+pub mod sorties;
 mod defense;
 mod motion;
 pub mod naval;
 mod logistics;
+mod hq;
 pub mod elevation;
+pub mod hillguns;
 mod tactics;
 pub mod orders;
 mod rounds;
+pub mod battery;
+mod strongholds;
+mod walls;
 mod scrap;
 mod tow;
 mod weapons;
+mod leash;
+mod lock;
+pub mod patrol;
+mod shift;
+pub mod autoload;
+pub mod edges;
+mod wingmen;
 pub mod covert;
 mod airships;
 pub mod bridges;
+mod canal;
+mod digest;
 pub mod fireat;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
@@ -40,11 +68,12 @@ mod opening;
 pub mod footprint;
 pub use upgrades::Perks;
 pub use rounds::Round;
+pub use battery::{BatteryState, Gun};
 pub use scrap::Wreck;
 pub use tactics::{Tactics, MARKED_TAKEN, MARK_AFTER_SECS, MARK_COST};
 pub use civ::CivSlot;
 pub use losses::{Downed, Rubble};
-pub use autonomy::Mission;
+pub use autonomy::{is_hive_truck, Mission};
 pub use economy::{Strain, StrategicPoints, STRAIN_DEPOT};
 pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
@@ -54,7 +83,8 @@ fn fog_default() -> bool {
     true
 }
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use crate::terrain::Foot;
 
 /// Most units one order may move: a whole late-game army fits.
 pub const MAX_ORDER_IDS: usize = 400;
@@ -227,8 +257,19 @@ pub struct UnitSpec {
     pub secondary_aa: bool,
     #[serde(default)]
     pub secondary_ag: bool,
+    /// The second mount is the one for tanks and buildings.
+    #[serde(default)]
+    pub secondary_hard: bool,
+    /// What the second mount is for although the main one could do it too: a
+    /// helicopter's gun for soldiers.
+    #[serde(default)]
+    pub secondary_soft: Option<UnitClass>,
     pub splash_milli: i32,
     pub min_range_milli: i32,
+    /// Dug in to fire downhill (see `hillguns.rs`): how far the dead ground
+    /// grows for each unit of height. 0 for everything else.
+    #[serde(default)]
+    pub hill_milli: i32,
     pub burst: u16,
     pub burst_gap_ticks: u32,
     pub aa: bool,
@@ -264,8 +305,11 @@ impl UnitSpec {
             secondary_splash_milli: 0,
             secondary_aa: false,
             secondary_ag: false,
+            secondary_hard: false,
+            secondary_soft: None,
             splash_milli: 0,
             min_range_milli: 0,
+            hill_milli: 0,
             burst: 1,
             burst_gap_ticks: 0,
             aa: true,
@@ -298,8 +342,11 @@ impl UnitSpec {
             secondary_splash_milli: 0,
             secondary_aa: false,
             secondary_ag: false,
+            secondary_hard: false,
+            secondary_soft: None,
             splash_milli: 0,
             min_range_milli: 0,
+            hill_milli: 0,
             burst: 1,
             burst_gap_ticks: 0,
             aa: false,
@@ -343,13 +390,24 @@ impl UnitSpec {
         self.main_hits(t) || self.second_hits(t)
     }
 
+    /// A gun beside a mortar covers what is too close for the mortar.
+    fn guards_close(&self) -> bool {
+        self.min_range_milli > 0 && self.secondary_damage > 0 && !self.secondary_hard
+    }
+
     /// The mount to use on `t`: the main weapon, unless only the second one
     /// can hurt it or reach it from here.
     pub(crate) fn armed_for(&self, t: &Entity, dist_sq: i64) -> Self {
         let main = self.main_hits(t);
+        // Out of the main weapon's reach, or too close for it.
         let beyond = dist_sq > i64::from(self.range_milli).pow(2)
-            && self.secondary_range_milli > self.range_milli;
-        if !self.second_hits(t) || (main && !beyond) {
+            && self.secondary_range_milli > self.range_milli
+            || self.guards_close() && dist_sq < i64::from(self.min_range_milli).pow(2);
+        let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
+        // Also against soldiers with missiles of their own: closing in and being
+        // done with them costs less than a long exchange.
+        let soft = self.secondary_soft == Some(t.spec.class);
+        if !self.second_hits(t) || (main && !beyond && !hard && !soft) {
             return *self;
         }
         Self {
@@ -358,7 +416,7 @@ impl UnitSpec {
             reload_ticks: self.secondary_reload_ticks,
             damage_kind: self.secondary_damage_kind,
             splash_milli: self.secondary_splash_milli,
-            min_range_milli: 0,
+            min_range_milli: if hard { self.min_range_milli } else { 0 },
             burst: 1,
             burst_gap_ticks: 0,
             aa: self.secondary_aa,
@@ -447,6 +505,7 @@ impl UnitSpec {
             damage_kind,
             splash_milli,
             min_range_milli: (weapon["minRange"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
+            hill_milli: (weapon["hill"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
             burst: weapon["burst"].as_u64().unwrap_or(1).clamp(1, 255) as u16,
             burst_gap_ticks: (weapon["burstGap"].as_f64().unwrap_or(0.0)
                 * f64::from(TICKS_PER_SECOND))
@@ -482,12 +541,18 @@ impl UnitSpec {
             secondary_splash_milli: (alt["splash"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
             secondary_aa: alt["aa"].as_bool().unwrap_or(false),
             secondary_ag: alt["ag"].as_bool().unwrap_or(true),
+            secondary_hard: tactics::has(&alt["hard"]),
+            secondary_soft: match alt["soft"].as_str() {
+                Some("inf") => Some(UnitClass::Infantry),
+                Some("light") => Some(UnitClass::LightVehicle),
+                _ => None,
+            },
         };
         spec.valid().then_some(spec)
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     Idle,
     Move {
@@ -554,6 +619,9 @@ pub struct Construction {
     pub ticks_done: u32,
     pub ticks_required: u32,
     pub cost_paid: i32,
+    /// Trees or rock still stand on the site: they go first.
+    #[serde(default)]
+    pub rough: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -569,7 +637,92 @@ pub struct ProductionItem {
 pub enum ObjectiveKind {
     Derrick,
     Refinery,
+    /// Container terminal: money, and repairs for ships nearby.
+    Port,
+    /// A place everybody knows: strategic points only.
+    Landmark,
+    /// Data centre: the city's derrick.
+    Depot,
+    /// Heavy guns that shell enemies round them for their holder.
+    HeavyGun,
+    /// Landing pad: a heavy vehicle of the holder's nation every so often.
+    Pad,
+    // What these do for their holder is in strongholds.rs.
+    Airhead,
+    Battery,
+    Radar,
+    Hospital,
+    Armsworks,
+    Bunker,
+    Bank,
+    Lockhouse,
 }
+
+impl ObjectiveKind {
+    /// Catalogue id of the site.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Derrick => "derrick",
+            Self::Refinery => "refinery",
+            Self::Port => "port",
+            Self::Landmark => "landmark",
+            Self::Depot => "depot",
+            Self::HeavyGun => "heavygun",
+            Self::Pad => "landpad",
+            Self::Airhead => "airhead",
+            Self::Battery => "battery",
+            Self::Radar => "radar",
+            Self::Hospital => "hospital",
+            Self::Armsworks => "armsworks",
+            Self::Bunker => "bunker",
+            Self::Bank => "bank",
+            Self::Lockhouse => "lockhouse",
+        }
+    }
+    /// Kept clear of buildings round the middle, in milli-units.
+    pub(crate) fn clear(self) -> i64 {
+        match self {
+            Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad => 7000,
+            Self::Airhead => 11_000,
+            Self::Armsworks => 9000,
+            Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank | Self::Lockhouse => 6000,
+            _ => 4000,
+        }
+    }
+    /// Radius (milli), seconds to capture, credits every two seconds.
+    fn terms(self) -> (i32, u32, i32) {
+        match self {
+            Self::Derrick => (2200, 5, 25),
+            Self::Refinery => (6600, 10, 90),
+            Self::Port => (5000, 8, 60),
+            Self::Landmark => (3500, 6, 0),
+            Self::Depot => (3500, 5, 25),
+            Self::HeavyGun => (6000, 12, 0),
+            Self::Pad => (6000, 8, 0),
+            Self::Airhead => (7000, 10, 0),
+            Self::Armsworks => (6000, 10, 0),
+            Self::Battery | Self::Bunker => (4500, 8, 0),
+            Self::Radar | Self::Hospital => (4500, 6, 0),
+            Self::Bank => (4500, 10, 150),
+            Self::Lockhouse => (5200, 8, 75),
+        }
+    }
+    /// One soldier takes a free one, but it takes [`SQUAD`] to get it off
+    /// whoever holds it.
+    pub fn takes_squad(self) -> bool {
+        matches!(self, Self::HeavyGun | Self::Pad)
+    }
+}
+
+/// Soldiers it takes to capture a held battery or pad, and the seconds they
+/// need. More are faster.
+pub const SQUAD: u32 = 3;
+const SQUAD_SECS: u32 = 20;
+/// How far past its own range a unit left standing goes for a target, and for
+/// one that shoots at somebody this near to it, milli-units.
+const EAGER: f64 = 10_000.0;
+const HELP: f64 = 24_000.0;
+const NEIGHBOUR: i64 = 22_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Objective {
@@ -586,6 +739,30 @@ pub struct Objective {
     pub income: i32,
     pub income_ticks: u32,
     pub owner: Option<usize>,
+    /// A battery's guns (see `battery.rs`).
+    #[serde(default)]
+    pub guns: Option<Gun>,
+    /// Ticks towards the next delivery, and how many there were
+    /// (strongholds.rs).
+    #[serde(default)]
+    pub timer: u32,
+    #[serde(default)]
+    pub flights: u32,
+    /// The gun on a battery while somebody holds it.
+    #[serde(default)]
+    pub gun: Option<EntityId>,
+}
+
+impl Objective {
+    /// It takes a squad to capture this one now.
+    pub fn held_by_squad(&self) -> bool {
+        self.owner.is_some() && self.kind.takes_squad()
+    }
+    fn change_hands(&mut self, owner: Option<usize>) {
+        self.owner = owner;
+        self.capture_ticks = 0;
+        self.capture_ticks_required = TICKS_PER_SECOND * if self.held_by_squad() { SQUAD * SQUAD_SECS } else { self.kind.terms().1 };
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -851,6 +1028,56 @@ pub struct Player {
     /// moved: its production and income handicaps come from it.
     #[serde(default)]
     pub bot: Option<u8>,
+    /// `AutoTroops` as last set for each type of carrier; new ones go by it.
+    #[serde(default)]
+    pub auto_troops: BTreeMap<String, bool>,
+    /// Units produced so far by type (economies of scale, see `fleet.rs`).
+    #[serde(default)]
+    pub built: BTreeMap<String, u32>,
+    /// For the after-action report only, so not in the fingerprint: clicks
+    /// and hotkeys of the person in this seat, as their own machine counted
+    /// them, and the orders carried out for a person and for a computer.
+    #[serde(default)]
+    pub inputs: u32,
+    #[serde(default)]
+    pub orders: [u32; 2],
+    /// Tick this player was knocked out.
+    #[serde(default)]
+    pub out_at: Option<u64>,
+    /// Value lost to each other player's weapons so far.
+    #[serde(default)]
+    pub hurt_by: BTreeMap<usize, i64>,
+    /// When enemies last stood at their buildings or sites, and for how many
+    /// bots they have been the target so far (`threat.rs`).
+    #[serde(default)]
+    pub pressed_at: u64,
+    #[serde(default)]
+    pub hunted: u32,
+    /// When enemies last stood in their base itself, when a bot last set out
+    /// for it, and how often one has: people get their attacks by turns.
+    #[serde(default)]
+    pub door_at: u64,
+    #[serde(default)]
+    pub called_at: u64,
+    /// A night raid took the commander: no powers until then.
+    #[serde(default)]
+    pub captive_until: u64,
+    #[serde(default)]
+    pub calls: u32,
+    /// Supply trucks bots have shot lately, the tick of the last one, and
+    /// until when bots leave the rest alone.
+    #[serde(default)]
+    pub trucks_shot: (u32, u64),
+    #[serde(default)]
+    pub trucks_safe: u64,
+}
+
+impl Player {
+    /// Actions so far: a person's clicks and hotkeys (or orders, when nobody
+    /// told us the clicks), a computer's orders.
+    pub fn actions(&self) -> u32 {
+        self.inputs.max(self.orders[0]).saturating_add(self.orders[1])
+    }
 }
 
 /// Where a player was last attacked (JS `pl.alert`), milli-units.
@@ -962,9 +1189,34 @@ pub enum Command {
         carrier: EntityId,
         one: Option<EntityId>,
     },
+    /// Fly there and let everyone down by rope.
+    UnloadAt { ids: Vec<EntityId>, x: i32, z: i32 },
+    /// Carriers that load idle soldiers and set them down under fire by themselves.
+    AutoTroops { ids: Vec<EntityId>, on: bool },
+    /// Hold these units where they are, or let them go again (`lock.rs`).
+    Lock { ids: Vec<EntityId>, on: bool },
+    /// Roam the map, keeping out of fights they would lose (`patrol.rs`).
+    Patrol { ids: Vec<EntityId>, on: bool },
+    /// What only these units' general can do (`edges.rs`): at a place, against
+    /// a target, or switched on and off, whichever the ability wants.
+    Edge {
+        ids: Vec<EntityId>,
+        #[serde(default)]
+        at: Option<(i32, i32)>,
+        #[serde(default)]
+        target: Option<EntityId>,
+        #[serde(default)]
+        on: bool,
+    },
     /// Where a building's new units gather.
     Rally {
         building: EntityId,
+        x: i32,
+        z: i32,
+    },
+    /// Where the vehicles landed at a reinforcement pad drive to.
+    RallyPad {
+        pad: u32,
         x: i32,
         z: i32,
     },
@@ -1077,6 +1329,13 @@ pub enum Command {
         x: i32,
         z: i32,
     },
+    /// Give a heavy battery you hold its target: an enemy, a spot of ground,
+    /// or neither to let the crew choose again.
+    Shell {
+        site: u32,
+        target: Option<EntityId>,
+        at: Option<(i32, i32)>,
+    },
 }
 
 /// Construction sites a builder can hold queued behind its current job.
@@ -1110,10 +1369,10 @@ pub enum PlaceBlock {
     Edge,
     /// Water, cliffs or other ground nothing can be built on.
     Ground,
-    /// Trees, fallen trees or rock a dozer can clear first.
-    Clearable,
     /// The team has never seen that ground.
     Unexplored,
+    /// Another headquarters of the player's is too near.
+    Headquarters,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1132,6 +1391,8 @@ pub enum GameError {
     InvalidUnit,
     InvalidMapTerrain,
     PowerUnavailable,
+    /// None of the player's guns reaches the spot.
+    OutOfReach,
 }
 
 /// Mulberry32, with exactly specified wrapping semantics.
@@ -1178,6 +1439,10 @@ pub struct Game {
     /// Memory of the computer opponents, by seat.
     #[serde(default)]
     pub bots: BTreeMap<usize, BotMemory>,
+    /// What a bot asked for and was refused, by seat: how often in a row and
+    /// until which second it leaves that alone.
+    #[serde(default)]
+    pub refused: BTreeMap<usize, BTreeMap<String, (u32, f64)>>,
     /// Fog of war per team. Empty for games without a map.
     #[serde(default)]
     pub vision: Vision,
@@ -1236,6 +1501,24 @@ pub struct Game {
     /// Scripted missions turn the nations' openings off (`clear_openings`).
     #[serde(default)]
     pub no_openings: bool,
+    /// Strike plans of robotic forces, by seat (see `fleet.rs`).
+    #[serde(default)]
+    pub fleets: BTreeMap<usize, fleet::Fleet>,
+    /// Clocks of the reinforcement pads by site, and the helicopters out for
+    /// them (see `landpad.rs`).
+    #[serde(default)]
+    pub pads: BTreeMap<u32, landpad::Pad>,
+    #[serde(default)]
+    pub lifts: Vec<landpad::Lift>,
+    /// Night raids under way (see `raid.rs`).
+    #[serde(default)]
+    pub raids: Vec<raid::Raid>,
+    /// Units roaming by themselves (see `patrol.rs`).
+    #[serde(default)]
+    pub patrols: Vec<patrol::Patrol>,
+    /// What the generals' own abilities keep track of (see `edges.rs`).
+    #[serde(default)]
+    pub edges: edges::Edges,
     next_id: EntityId,
 }
 
@@ -1256,6 +1539,8 @@ pub enum GameEvent {
         #[serde(default)]
         round: u32,
     },
+    /// A heavy battery fired one shell; it flies as a [`Round`].
+    BatteryFired { site: u32, owner: usize, barrel: u8, from: (i32, i32), to: (i32, i32), flight: u32, round: u32 },
     /// Point defense shot a round down.
     RoundDown { round: u32, at: (i32, i32) },
     /// A round came down; `hit` when it struck what it was aimed at.
@@ -1275,8 +1560,14 @@ pub enum GameEvent {
     BridgeRebuilt { bridge: u32, at: (i32, i32), owner: Option<usize> },
     /// An empty civilian building was shelled into a ruin (see `fireat.rs`).
     CivRuined { id: EntityId, at: (i32, i32), catalog_id: Option<String> },
+    /// `by` put a charge on `target`; it goes off in so many ticks.
+    ChargeSet { by: EntityId, target: EntityId, at: (i32, i32), ticks: u32 },
     /// A power's bomb or charge went off.
     Blast { at: (i32, i32), r: i32, kind: DamageKind },
+    /// One of Kahn's cars or buildings went up; a `Blast` comes with it.
+    Bombed { id: EntityId, at: (i32, i32), r: i32, building: bool },
+    /// A drone left one of the houses Rahl's infantry holds.
+    HiveLaunch { house: EntityId, at: (i32, i32) },
     /// A civilian was won over and became `agent`.
     Converted { by: EntityId, agent: EntityId, at: (i32, i32), role: Role },
     /// A saboteur's charge went off on `target`.
@@ -1386,6 +1677,8 @@ pub enum GameEvent {
         splash_milli: i32,
     },
     /// A supply flight is on its way to a drop zone.
+    /// A strike group broke off a fight it was losing.
+    Withdrawing { owner: usize, at: (i32, i32) },
     CargoInbound {
         owner: usize,
         zone: EntityId,
@@ -1397,6 +1690,16 @@ pub enum GameEvent {
         amount: i32,
         at: (i32, i32),
     },
+    /// A helicopter set out for a reinforcement pad.
+    LiftInbound { owner: usize, pad: u32 },
+    /// It set its vehicle down.
+    LiftLanded { owner: usize, pad: u32, id: EntityId, unit_id: String, at: (i32, i32) },
+    /// It was shot down with the vehicle still on the sling.
+    LiftLost { owner: usize, pad: u32, unit_id: String, at: (i32, i32) },
+    /// The pad was lost before it got there: it turned back.
+    LiftTurned { owner: usize, pad: u32 },
+    /// Something `owner`'s night raid does, and where (see `raid.rs`).
+    Raid { owner: usize, at: (i32, i32), beat: raid::Beat },
     /// A unit left the map (supply flights).
     Departed {
         id: EntityId,
@@ -1473,6 +1776,26 @@ pub enum GameEvent {
         team: u8,
         pct: u8,
     },
+    /// An airborne vehicle is on its way to its rally point by air; it lands
+    /// in `secs` seconds.
+    Dropping {
+        owner: usize,
+        unit_id: String,
+        at: (i32, i32),
+        secs: u32,
+    },
+    /// A transport is on its way to a held airfield with a squad
+    /// (strongholds.rs).
+    Airlanding {
+        owner: usize,
+        at: (i32, i32),
+    },
+    /// A held tank works finished a tank.
+    RolledOut {
+        owner: usize,
+        unit_id: String,
+        at: (i32, i32),
+    },
     /// A supply crate is parachuting in.
     CrateDropped {
         id: u32,
@@ -1516,6 +1839,20 @@ pub enum GameEvent {
     LowPower {
         owner: usize,
         active: bool,
+    },
+    /// A tank drove over something: 0 a soldier, 1 a vehicle, 2 a wall or field work.
+    Crushed {
+        by: EntityId,
+        at: (i32, i32),
+        what: u8,
+    },
+    /// Back from the regiment (`edges/armor.rs`): `id` is what `was` before.
+    Returned {
+        owner: usize,
+        id: EntityId,
+        was: EntityId,
+        unit_id: String,
+        at: (i32, i32),
     },
     UnitProduced {
         owner: usize,
@@ -1603,6 +1940,20 @@ impl Game {
                     logi: false,
                     alert: None,
                     bot: None,
+                    auto_troops: BTreeMap::new(),
+                    built: BTreeMap::new(),
+                    inputs: 0,
+                    orders: [0; 2],
+                    out_at: None,
+                    hurt_by: BTreeMap::new(),
+                    pressed_at: 0,
+                    hunted: 0,
+                    door_at: 0,
+                    called_at: 0,
+                    captive_until: 0,
+                    calls: 0,
+                    trucks_shot: (0, 0),
+                    trucks_safe: 0,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -1616,6 +1967,7 @@ impl Game {
             over: false,
             win_team: None,
             bots: BTreeMap::new(),
+            refused: BTreeMap::new(),
             vision: Vision::default(),
             fog: true,
             pending: Vec::new(),
@@ -1636,6 +1988,12 @@ impl Game {
             bridges: Vec::new(),
             bridge_falls: Vec::new(),
             no_openings: false,
+            fleets: BTreeMap::new(),
+            pads: BTreeMap::new(),
+            lifts: Vec::new(),
+            raids: Vec::new(),
+            patrols: Vec::new(),
+            edges: edges::Edges::default(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1677,22 +2035,40 @@ impl Game {
         for (kind, points) in [
             (ObjectiveKind::Derrick, map.derricks.iter()),
             (ObjectiveKind::Refinery, map.refineries.iter()),
+            (ObjectiveKind::Port, map.ports.iter()),
+            (ObjectiveKind::Landmark, map.landmarks.iter()),
+            (ObjectiveKind::Depot, map.depots.iter()),
+            (ObjectiveKind::HeavyGun, map.heavyguns.iter()),
+            (ObjectiveKind::Pad, map.pads.iter()),
+            (ObjectiveKind::Airhead, map.airheads.iter()),
+            (ObjectiveKind::Battery, map.batteries.iter()),
+            (ObjectiveKind::Radar, map.radars.iter()),
+            (ObjectiveKind::Hospital, map.hospitals.iter()),
+            (ObjectiveKind::Armsworks, map.armsworks.iter()),
+            (ObjectiveKind::Bunker, map.bunkers.iter()),
+            (ObjectiveKind::Bank, map.banks.iter()),
+            (ObjectiveKind::Lockhouse, map.lockhouses.iter()),
         ] {
             for point in points {
-                let refinery = kind == ObjectiveKind::Refinery;
+                let (radius, secs, income) = kind.terms();
+                let income = map.pays.get(kind.id()).copied().unwrap_or(income);
                 let id = game.objectives.len() as u32;
                 game.objectives.push(Objective {
                     id,
                     kind,
                     x: (point.x * 1000.0).round() as i32,
                     z: (point.z * 1000.0).round() as i32,
-                    radius: if refinery { 6600 } else { 2200 },
+                    radius,
                     capture_ticks: 0,
-                    capture_ticks_required: TICKS_PER_SECOND * if refinery { 10 } else { 5 },
+                    capture_ticks_required: TICKS_PER_SECOND * secs,
                     capture_by: None,
-                    income: if refinery { 90 } else { 25 },
+                    income,
                     income_ticks: 0,
                     owner: None,
+                    guns: None,
+                    timer: 0,
+                    flights: 0,
+                    gun: None,
                 });
             }
         }
@@ -1707,6 +2083,14 @@ impl Game {
         }
         game.map = Some(map);
         game.terrain = Some(terrain.clone());
+        for i in 0..game.objectives.len() {
+            let o = &game.objectives[i];
+            if o.kind == ObjectiveKind::HeavyGun {
+                let gun = game.new_gun(o.x, o.z);
+                game.objectives[i].guns = Some(gun);
+            }
+        }
+        game.raise_walls(map_id);
         game.grade_civ_sites();
         game.init_bridges();
         game.vision = Vision::new(
@@ -1747,9 +2131,7 @@ impl Game {
                 None,
             )?;
 
-            let faction_def = crate::data::GameCatalog::embedded()
-                .faction(faction)
-                .ok_or(GameError::InvalidConfig)?;
+            let faction_def = game.force(player);
             let builder_id = faction_def["builder"]
                 .as_str()
                 .ok_or(GameError::InvalidConfig)?
@@ -1952,13 +2334,39 @@ impl Game {
         if owner >= self.players.len() {
             return Err(GameError::InvalidPlayer);
         }
+        // Units a mission script puts down are nobody's orders.
+        let counts = !cmd.is_debug();
+        let wish = if self.players[owner].bot.is_some() { cmd.wish() } else { None };
+        if wish.as_ref().is_some_and(|w| self.left_alone(owner, w)) {
+            return Err(GameError::InvalidCommand);
+        }
+        let meant = if counts && self.players[owner].bot.is_none() { self.meant_by(&cmd) } else { Vec::new() };
+        let done = self.take_order(owner, cmd);
+        if done.is_ok() {
+            self.note_orders(owner, meant);
+        }
+        if let Some(w) = wish {
+            self.bot_answer(owner, w, done);
+        }
+        if done.is_ok() && counts {
+            let p = &mut self.players[owner];
+            p.orders[usize::from(p.bot.is_some())] += 1;
+        }
+        done
+    }
+
+    fn take_order(&mut self, owner: usize, cmd: Command) -> Result<(), GameError> {
         if let Command::Queue { cmd } = cmd {
+            self.end_patrol(owner, cmd.replaces_queue_of());
             return self.queue_order(owner, *cmd);
         }
+        self.end_patrol(owner, cmd.replaces_queue_of());
         // A plain order replaces the units' queued waypoints.
+        let tick = self.tick;
         for id in cmd.replaces_queue_of() {
             if let Some(e) = self.entities.get_mut(id).filter(|e| e.owner == owner) {
                 e.tac.orders.clear();
+                edges::air::told(e, tick);
             }
         }
         self.command_inner(owner, cmd)
@@ -2046,8 +2454,16 @@ impl Game {
                 upgrade_id,
             } => self.order_research(owner, building, &upgrade_id, true),
             Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
+            // The helicopters of a night raid know when to let their men out.
+            Command::Unload { carrier, .. } if self.raids.iter().any(|r| r.chinook == Some(carrier)) => Err(GameError::InvalidCommand),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
+            Command::UnloadAt { ids, x, z } => self.unload_at(owner, &ids, x, z),
+            Command::AutoTroops { ids, on } => self.auto_troops(owner, &ids, on),
+            Command::Lock { ids, on } => self.order_lock(owner, &ids, on),
+            Command::Patrol { ids, on } => self.order_patrol(owner, &ids, on),
+            Command::Edge { ids, at, target, on } => self.order_edge(owner, &ids, at, target, on),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
+            Command::RallyPad { pad, x, z } => self.rally_pad(owner, pad, x, z),
             Command::Sell { building } => self.sell(owner, building),
             Command::Choose { id } => self.choose(owner, &id),
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
@@ -2070,6 +2486,7 @@ impl Game {
             }
             Command::Clear { ids, x, z } => self.order_clear(owner, &ids, x, z),
             Command::Bridge { ids, bridge, repair } => self.order_bridge(owner, &ids, bridge, repair),
+            Command::Shell { site, target, at } => self.order_battery(owner, site, target, at),
             Command::FireAt { ids, x, z } => {
                 self.cancel_covert_jobs(&ids);
                 self.order_fire_at(owner, &ids, x, z)
@@ -2109,9 +2526,15 @@ impl Game {
                     Command::ActivatePower { .. } => unreachable!(),
                     Command::Enter { .. }
                     | Command::Unload { .. }
+                    | Command::UnloadAt { .. }
+                    | Command::AutoTroops { .. }
+                    | Command::Lock { .. }
+                    | Command::Patrol { .. }
+                    | Command::Edge { .. }
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
+                    | Command::RallyPad { .. }
                     | Command::Sell { .. }
                     | Command::Choose { .. }
                     | Command::Kit { .. }
@@ -2129,6 +2552,7 @@ impl Game {
                     | Command::Clear { .. }
                     | Command::Bridge { .. }
                     | Command::FireAt { .. }
+                    | Command::Shell { .. }
                     | Command::Queue { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
@@ -2201,6 +2625,11 @@ impl Game {
                     }
                     _ => BTreeMap::new(),
                 };
+                let smart = self.smart(owner);
+                let foe = match order {
+                    Order::Attack { target } => self.entities.get(&target).map(|t| (t.x, t.z)),
+                    _ => None,
+                };
                 for id in ids {
                     // Units inside a carrier take orders only through it.
                     if let Some(entity) = self
@@ -2230,8 +2659,16 @@ impl Game {
                         entity.sweep = None;
                         entity.tac.hold_face = (0, 0);
                         entity.tac.queue.clear();
-                        if order == Order::Idle {
+                        // Robots of a robotic force drop their standing order
+                        // for a direct one; others go back to it.
+                        if order == Order::Idle || smart {
                             entity.mission = None;
+                        }
+                        if autonomy::is_hive_truck(entity) {
+                            entity.rezone_hive(foe);
+                        }
+                        if let Some(f) = self.fleets.get_mut(&owner) {
+                            f.posts.remove(&id);
                         }
                         entity.resume = None;
                         entity.leash = None;
@@ -2384,10 +2821,14 @@ impl Game {
             return Err(GameError::InvalidBuilding);
         }
         let role = def["role"].as_str().ok_or(GameError::InvalidBuilding)?;
-        let faction_def = catalog.faction(faction).ok_or(GameError::InvalidBuilding)?;
+        let faction_def = self.force(owner);
+        // The role's own building for this force (a general may swap some).
         let buildable = faction_def["builds"]
             .as_array()
-            .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
+            .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)))
+            && faction_def["bld"][role].as_str().is_none_or(|id| id == building_id)
+            && def["gen"].as_str().is_none_or(|g| g == self.players[owner].general)
+            && !json_truthy(&def["up"]);
         // Engineers' field works (F[f].eng in data.js).
         let field_work = json_truthy(&def["field"])
             && faction_def["eng"]
@@ -2395,21 +2836,11 @@ impl Game {
                 .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
         let buildable = buildable && !field_work;
         if let Some(max) = def["max"].as_u64() {
-            let n = self
-                .entities
-                .values()
-                .filter(|e| e.owner == owner && e.catalog_id.as_deref() == Some(building_id))
-                .count();
-            if n as u64 >= max {
+            if self.owned_count(owner, building_id) >= max {
                 return Err(GameError::InvalidBuilding);
             }
         }
-        let has_hq = self.entities.values().any(|e| {
-            e.owner == owner
-                && e.kind == EntityKind::Building
-                && e.catalog_id.as_deref() == Some(building_id)
-        });
-        if !(buildable || field_work || (role == "hq" && !has_hq)) {
+        if !(buildable || field_work || role == "hq") {
             return Err(GameError::InvalidBuilding);
         }
         if let Some(up) = def.get("needUp") {
@@ -2464,11 +2895,15 @@ impl Game {
         if rot >= footprint::FACINGS {
             return Err(GameError::InvalidCommand);
         }
-        let Some(facing) = self.placement_facing(def, x, z, rot) else {
+        let flat = self.placement_facing(def, x, z, rot);
+        let Some(facing) = flat.or_else(|| Some(self.placement_rough(def, x, z, rot)?.0)) else {
             return Err(GameError::InvalidCommand);
         };
         // Like canPlace(def, x, z, team) in sim.js: only on explored ground.
         if !self.explored(self.players[owner].team, x, z) {
+            return Err(GameError::InvalidCommand);
+        }
+        if self.hq_too_near(owner, def, x, z) {
             return Err(GameError::InvalidCommand);
         }
         // Ashfall rubble: half price, twice as fast.
@@ -2513,6 +2948,7 @@ impl Game {
                     ticks_done: 0,
                     ticks_required,
                     cost_paid: cost,
+                    rough: flat.is_none(),
                 }),
                 production: Vec::new(),
                 path: Vec::new(),
@@ -2586,7 +3022,9 @@ impl Game {
                 facing,
             },
         );
-        self.grade_pad(target);
+        if flat.is_some() {
+            self.grade_pad(target);
+        }
         Ok((target, eligible))
     }
 
@@ -2661,15 +3099,12 @@ impl Game {
         let role = building_def["role"]
             .as_str()
             .ok_or(GameError::InvalidBuilding)?;
-        let faction = catalog
-            .faction(self.players[owner].faction.key())
-            .ok_or(GameError::InvalidConfig)?;
-        let trainable = faction["trains"]
+        let trainable = self.force(owner)["trains"]
             .get(role)
             .and_then(serde_json::Value::as_array)
             .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(unit_id)));
         let unit_def = catalog.unit(unit_id).ok_or(GameError::InvalidUnit)?;
-        if !trainable || !self.requirements_met(owner, unit_def.get("req")) {
+        if !trainable || !self.may_field(owner, unit_def) || !self.requirements_met(owner, unit_def.get("req")) {
             return Err(GameError::InvalidUnit);
         }
         if producer.production.len() >= 9 {
@@ -2677,9 +3112,15 @@ impl Game {
         }
         if let Some(bw) = unit_def["bw"].as_f64() {
             let (cap, used) = self.bandwidth(owner);
+            // A robotic force may outgrow its network: the extra units only
+            // defend (see `fleet.rs`).
             if used + bw as i32 > cap {
-                self.events.push(GameEvent::NoBandwidth { owner });
-                return Err(GameError::InvalidCommand);
+                if self.choice(owner) != Some("auto") {
+                    self.events.push(GameEvent::NoBandwidth { owner });
+                }
+                if !self.smart(owner) {
+                    return Err(GameError::InvalidCommand);
+                }
             }
         }
         if json_truthy(&unit_def["jet"])
@@ -2743,9 +3184,7 @@ impl Game {
             if self.players[owner].defeated {
                 continue;
             }
-            let trains = catalog
-                .faction(self.players[owner].faction.key())
-                .and_then(|f| f.get("trains"));
+            let trains = self.force(owner).get("trains");
             let (mut hq, mut builder, mut produce) = (false, false, false);
             let mut marks = Vec::new();
             for e in self.entities.values().filter(|e| e.owner == owner) {
@@ -2788,6 +3227,7 @@ impl Game {
         }
         for owner in out {
             self.players[owner].defeated = true;
+            self.players[owner].out_at = Some(self.tick);
             self.players[owner].exposed = false;
             if self.players[owner].faction.surrenders() {
                 self.events.push(GameEvent::Surrendered { owner });
@@ -2813,8 +3253,7 @@ impl Game {
             }
             for objective in &mut self.objectives {
                 if objective.owner == Some(owner) {
-                    objective.owner = None;
-                    objective.capture_ticks = 0;
+                    objective.change_hands(None);
                 }
             }
         }
@@ -2841,9 +3280,14 @@ impl Game {
         &self,
         snapshot: &BTreeMap<EntityId, Entity>,
         spot: &tactics::Spot,
+        blocked: &BuildingGrid,
     ) -> Vec<(EntityId, EntityId, Order, Option<(i32, i32, i32)>)> {
         let catalog = crate::data::GameCatalog::embedded();
+        let spoken = self.spoken_for(snapshot);
+        let spared = self.last_builders();
         let mut found = Vec::new();
+        // What each team could shoot at, looked up once for all its units.
+        let mut marks: BTreeMap<u8, Vec<&Entity>> = BTreeMap::new();
         for e in snapshot.values() {
             if e.kind != EntityKind::Unit
                 || e.spec.damage <= 0
@@ -2852,7 +3296,9 @@ impl Game {
                 || e.parked
                 || e.sweep.is_some()
                 || e.tac.covert.disguised
-                || (matches!(e.order, Order::Idle) && aircraft::is_jet(e))
+                || (matches!(e.order, Order::Idle) && (aircraft::is_jet(e) || self.lies_low(e) || limp::away(e)))
+                // The strike plan picks these drones' targets.
+                || (aircraft::is_fixed_wing(e) && e.mission.as_ref().is_some_and(|m| m.doc == "fleet"))
             {
                 continue;
             }
@@ -2862,6 +3308,12 @@ impl Game {
                 0
             }));
             if let Some(c) = e.inside {
+                if let Some(target) = self.called(e, snapshot) {
+                    if !matches!(e.order, Order::Attack { target: t } if t == target) {
+                        found.push((e.id, target, Order::Idle, None));
+                    }
+                    continue;
+                }
                 let firing = e.fire_from > 0
                     && matches!(e.order, Order::Idle)
                     && snapshot.get(&c).is_some_and(|c| c.inside.is_none());
@@ -2881,7 +3333,7 @@ impl Game {
             let (cx, cz, reach, leash, resume) = match e.order {
                 Order::Idle if e.inside.is_some() => (e.x, e.z, range, None, Order::Idle),
                 // Manning a trench: fire from it, don't leave it to chase.
-                Order::Idle if e.dig.trench.is_some() => (e.x, e.z, range, None, Order::Idle),
+                Order::Idle if e.dig.trench.is_some() || e.tac.lock => (e.x, e.z, range, None, Order::Idle),
                 Order::AttackMove { x, z } => (
                     e.x,
                     e.z,
@@ -2891,10 +3343,12 @@ impl Game {
                 ),
                 Order::Idle => {
                     let limit = (range + 14_000.0) as i32;
+                    // In ambush it lets them come: driving up would give it away.
+                    let waits = arty || abilities::unit_def(e).is_some_and(|d| tactics::has(&d["ambush"]));
                     (
                         e.x,
                         e.z,
-                        if arty { range } else { range.max(sight * 0.9) },
+                        if waits { range } else { range.max(sight * 0.9) },
                         Some((e.x, e.z, limit)),
                         Order::Move { x: e.x, z: e.z },
                     )
@@ -2906,50 +3360,83 @@ impl Game {
                     Some((x, z, radius)),
                     Order::Guard { x, z, radius },
                 ),
-                Order::Move { x, z } if e.inside.is_none() && !airborne(e) && turreted(e) => {
+                // Big guns stop to fire, all but those built to shoot rolling.
+                Order::Move { x, z } if e.inside.is_none() && !airborne(e) && turreted(e) && (!arty || abilities::unit_def(e).is_some_and(|d| tactics::has(&d["rolls"]))) => {
                     (e.x, e.z, f64::from(e.spec.range_milli), None, Order::Move { x, z })
                 }
                 _ => continue,
             };
             let team = self.players[e.owner].team;
+            let bot = self.bots.contains_key(&e.owner);
+            let cabin = e.inside.filter(|_| e.tac.door > 0).and_then(|c| snapshot.get(&c));
             let mut best: Option<(f64, EntityId)> = None;
-            for t in snapshot.values() {
-                if t.hp <= 0
-                    || t.inside.is_some()
-                    || self.players[t.owner].team == team
-                    || !self.sees(team, t)
-                    // Wire and sandbags are cleared by engineers, not shot at.
-                    || (t.kind == EntityKind::Building
-                        && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
+            // Left standing it drives up to vehicles and soldiers just out of
+            // its reach, and farther to whoever shoots at a neighbour.
+            let eager = matches!(e.order, Order::Idle) && leash.is_some() && !arty && !airborne(e) && !abilities::unit_def(e).is_some_and(|d| tactics::has(&d["ambush"]));
+            let helps = |t: &Entity| {
+                let at = match t.order {
+                    Order::Attack { target } => snapshot.get(&target),
+                    _ => None,
+                };
+                at.is_some_and(|v| self.players.get(v.owner).is_some_and(|p| p.team == team) && distance_sq(v.x, v.z, e.x, e.z) < NEIGHBOUR.pow(2))
+            };
+            let more = |t: &Entity, d: f64| {
+                eager
+                    && !airborne(t)
+                    && ((t.kind == EntityKind::Unit && d < range + EAGER) || (d < range + HELP && helps(t)))
+            };
+            let marks = marks.entry(team).or_insert_with(|| {
+                let open = |t: &&Entity| {
+                    t.hp > 0
+                        && t.inside.is_none()
+                        && self.players[t.owner].team != team
+                        && !self.climbing(team, t.id)
+                        && self.sees(team, t)
+                        // Wire and sandbags are cleared by engineers, not shot at.
+                        && !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
+                };
+                snapshot.values().filter(open).collect()
+            });
+            for &t in marks.iter() {
+                let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
+                // Farther than any link or mountain could make it reach.
+                if from_centre > reach * tactics::MOST_LINK
+                    && distance_sq(e.x, e.z, t.x, t.z) as f64 > (range * tactics::MOST_LINK * elevation::MOST_REACH).powi(2)
                 {
                     continue;
                 }
-                let hittable = e.spec.can_hit(t);
-                if !hittable || !naval::may_hit(e, t) {
+                if (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t)) || (bot && spared.contains(&t.id)) {
                     continue;
                 }
-                let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
-                if from_centre > reach * spot.link_range(e, t) as f64 / 1000.0
+                let hittable = e.spec.can_hit(t);
+                if !hittable || !naval::may_hit(e, t) || cabin.is_some_and(|c| !garrison::door_bears(e, c, t)) {
+                    continue;
+                }
+                let terrain = self.terrain.as_ref();
+                let link = spot.link_range(e, t) as f64 / 1000.0;
+                // From a mountain a unit reaches further than it looks for targets.
+                if (from_centre > reach * link
+                    && !elevation::commands(terrain, e, t, range * link)
+                    && !more(t, from_centre))
                     || self.disguised(team, e.x, e.z, t)
                 {
                     continue;
                 }
                 let dd = (distance_sq(e.x, e.z, t.x, t.z) as f64).sqrt();
-                if dd < f64::from(e.spec.min_range_milli) {
+                if dd < f64::from(e.spec.min_range_milli) && !(e.spec.guards_close() && e.spec.second_hits(t)) {
                     continue;
                 }
                 // High ground: a garrison can only take shots it has, in
                 // its (height-stretched) range and over the crest; units
                 // that can move prefer targets they can already hit.
-                let terrain = self.terrain.as_ref();
                 let clear = elevation::clear_shot(terrain, e, t);
-                if e.inside.is_some()
+                if (e.inside.is_some() || lock::fixed(e))
                     && (!clear || dd > elevation::range_vs(terrain, e, t, range))
                 {
                     continue;
                 }
                 if let Some((ax, az, limit)) = leash {
-                    if (distance_sq(ax, az, t.x, t.z) as f64).sqrt() > f64::from(limit) {
+                    if (distance_sq(ax, az, t.x, t.z) as f64).sqrt() > f64::from(limit) && !more(t, from_centre) {
                         continue;
                     }
                 }
@@ -2960,7 +3447,7 @@ impl Game {
                 // is already shooting at us (`thr` in sim.js acquire).
                 let threat = t.spec.damage > 0
                     && t.spec.can_hit(e);
-                if abilities::unit_def(t).is_some_and(|d| json_truthy(&d["bait"])) {
+                if abilities::unit_def(t).is_some_and(|d| json_truthy(&d["bait"])) || edges::fires::is_dummy(t) {
                     score *= 0.5;
                 } else if t.kind == EntityKind::Building {
                     score *= if t.spec.damage <= 0 { 2.2 } else if threat { 1.0 } else { 1.5 };
@@ -2972,17 +3459,33 @@ impl Game {
                 if matches!(t.order, Order::Attack { target } if target == e.id) {
                     score *= 0.75;
                 }
+                // Door gunners help with what the helicopter was sent at.
+                if cabin.is_some_and(|c| matches!(c.order, Order::Attack { target } if target == t.id)) {
+                    score *= 0.3;
+                }
                 if t.hp * 100 < t.spec.hp * 35 {
                     score *= 0.85;
                 }
                 if !clear {
                     score *= 1.6;
                 }
-                if best.is_none_or(|(s, _)| score < s) {
+                // Networked robots spread their fire instead of overkilling.
+                if !spoken.is_empty() && spoken.get(&(e.owner, t.id)).is_some_and(|d| *d >= i64::from(t.hp)) {
+                    score *= 2.0;
+                }
+                // Over a cliff only what it can hit from here or from the edge.
+                if best.is_none_or(|(s, _)| score < s)
+                    && (!elevation::across_cliff(terrain, e, t, range * link)
+                        || (!matches!(e.order, Order::Move { .. })
+                            && e.dig.trench.is_none()
+                            && !lock::fixed(e)
+                            && over_the_edge(terrain, blocked, e, t, range * link, elevation::STEP_UP).is_some_and(|v| v.1)))
+                {
                     best = Some((score, t.id));
                 }
             }
             if let Some((_, target)) = best {
+                let leash = leash.map(|(x, z, limit)| (x, z, if eager { limit.max((range + HELP) as i32 + 6000) } else { limit }));
                 found.push((e.id, target, resume, leash));
             }
         }
@@ -3006,6 +3509,8 @@ impl Game {
                 || t.owner == src.owner
                 || self.players[src.owner].team == team
                 || aircraft::is_fixed_wing(t)
+                || limp::away(t)
+                || lock::fixed(t)
                 || abilities::unit_def(t).is_some_and(|d| {
                     d["role"].as_str().is_some_and(|r| !r.is_empty()) || json_truthy(&d["auton"])
                 })
@@ -3015,7 +3520,12 @@ impl Game {
             let can_hit = t.spec.damage > 0
                 && t.emp_ticks == 0
                 && t.spec.can_hit(src)
-                && naval::may_hit(t, src);
+                && naval::may_hit(t, src)
+                && (!elevation::across_cliff(self.terrain.as_ref(), t, src, f64::from(t.spec.range_milli))
+                    || self.terrain.as_ref().is_some_and(|m| {
+                        let inf = t.spec.class == UnitClass::Infantry;
+                        elevation::vantage(Some(m), t, src, f64::from(t.spec.range_milli), elevation::STEP_UP, |cx, cz| m.walkable_cell(cx, cz, inf)).is_some()
+                    }));
             let seen = self.sees(team, src);
             let (sx, sz, range) = (src.x, src.z, t.spec.range_milli);
             let order = t.order.clone();
@@ -3095,19 +3605,66 @@ impl Game {
         })
     }
 
+    /// Whether `owner`'s general has this unit at all (`gen` in the catalog).
+    /// Scripted missions and armies without a general have the whole roster,
+    /// signature units aside.
+    pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
+        if self.lean(owner) {
+            let general = crate::data::GameCatalog::embedded().general(&self.players[owner].general);
+            if general.and_then(|g| g["without"].as_array()).is_some_and(|w| w.contains(&def["id"])) {
+                return false;
+            }
+        }
+        let Some(g) = def["gen"].as_str() else { return true };
+        // A general with a force of his own fields whatever it lists.
+        if self.smart(owner) {
+            let trains = self.force(owner)["trains"].as_object();
+            return g == self.players[owner].general || trains.is_some_and(|t| t.values().any(|l| l.as_array().is_some_and(|l| l.contains(&def["id"]))));
+        }
+        let mine = self.players[owner].general.as_str();
+        let signature = || crate::data::GameCatalog::embedded().general(g).is_some_and(|g| g["sig"] == def["id"]);
+        mine == g || ((mine.is_empty() || self.no_openings) && !signature())
+    }
+
+    /// Whether `owner` may start another one: the right general, and under
+    /// the limit for units an army has only so many of (`one`).
+    pub fn may_field(&self, owner: usize, def: &serde_json::Value) -> bool {
+        if !self.commands(owner, def) || def["id"].as_str().is_some_and(|id| self.left_alone(owner, id)) {
+            return false;
+        }
+        let (Some(max), Some(id)) = (def["one"].as_u64(), def["id"].as_str()) else {
+            return true;
+        };
+        let have: usize = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && !edges::fires::is_dummy(e))
+            .map(|e| {
+                usize::from(e.kind == EntityKind::Unit && e.catalog_id.as_deref() == Some(id))
+                    + e.production.iter().filter(|p| p.unit_id == id).count()
+            })
+            .sum();
+        (have as u64) < max
+    }
+
     pub fn requirements_met(&self, owner: usize, requirement: Option<&serde_json::Value>) -> bool {
         let Some(requirement) = requirement else {
             return true;
         };
+        // A solar farm is a power plant too, and a force without a barracks
+        // meets that requirement with its factory.
+        let no_barracks = self.force(owner)["trains"].get("barracks").is_none();
+        let has = |role: &str| {
+            self.has_completed_role(owner, role)
+                || (role == "power" && self.has_completed_role(owner, "solar"))
+                || (role == "barracks" && no_barracks && self.has_completed_role(owner, "factory"))
+        };
         if let Some(role) = requirement.as_str() {
-            return self.has_completed_role(owner, role);
+            return has(role);
         }
-        requirement.as_array().is_some_and(|roles| {
-            roles
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .any(|role| self.has_completed_role(owner, role))
-        })
+        requirement
+            .as_array()
+            .is_some_and(|roles| roles.iter().filter_map(serde_json::Value::as_str).any(has))
     }
 
     /// Whether a building fits at (x, z) unturned: on the map, on walkable
@@ -3120,60 +3677,52 @@ impl Game {
     /// ends up with, or `None` where it cannot stand. Naval yards turn so
     /// their pier runs out over the water: `rot`'s side when it can.
     pub fn placement_facing(&self, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<u8> {
+        self.facing_on(def, x, z, rot, false)
+    }
+
+    /// The same for ground with trees or rock on it that the builder clears
+    /// before it builds, and the ticks one dozer takes over that.
+    pub fn placement_rough(&self, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<(u8, u32)> {
+        if naval::is_yard(def) {
+            return None;
+        }
+        let facing = self.facing_on(def, x, z, rot, true)?;
+        let ticks = self.rough_ticks(&footprint::Footprint::at(def, x, z, facing))?;
+        Some((facing, ticks))
+    }
+
+    fn facing_on(&self, def: &serde_json::Value, x: i32, z: i32, rot: u8, rough: bool) -> Option<u8> {
         let rot = rot % footprint::FACINGS;
         let facing = if naval::is_yard(def) {
             naval::yard_facing(self.terrain.as_ref()?, def, x, z, rot)?
         } else {
             rot
         };
-        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
-        (!self.blocks_resources(half, x, z) && self.fits_ground_facing(def, x, z, facing))
+        (!self.blocks_resources(&footprint::Footprint::at(def, x, z, facing)) && self.fits_ground_facing(def, x, z, facing, rough))
             .then_some(facing)
     }
 
     /// [`Self::can_place_building`] without the resource check (start bases).
     fn fits_ground(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
-        self.fits_ground_facing(def, x, z, 0)
+        self.fits_ground_facing(def, x, z, 0, false)
     }
 
-    fn fits_ground_facing(&self, def: &serde_json::Value, x: i32, z: i32, facing: u8) -> bool {
-        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
-        let foot = footprint::Footprint::new(x, z, half, facing);
-        let reach = foot.extent().min(i64::from(i32::MAX)) as i32;
-        if x.unsigned_abs().saturating_add(reach as u32) > self.half_extent_milli as u32
-            || z.unsigned_abs().saturating_add(reach as u32) > self.half_extent_milli as u32
+    fn fits_ground_facing(&self, def: &serde_json::Value, x: i32, z: i32, facing: u8, rough: bool) -> bool {
+        let foot = footprint::Footprint::at(def, x, z, facing);
+        let (ex, ez) = foot.spans();
+        if x.unsigned_abs().saturating_add(ex as u32) > self.half_extent_milli as u32
+            || z.unsigned_abs().saturating_add(ez as u32) > self.half_extent_milli as u32
         {
             return false;
         }
         if let Some(terrain) = &self.terrain {
-            if naval::is_yard(def) {
-                if !naval::yard_ground_ok(terrain, &foot) {
-                    return false;
-                }
-            } else if foot.square() {
-                let (cx, cz) = terrain.world_cell(x, z);
-                let radius = ((half + 1999) / 2000).max(1);
-                for dz in -radius..=radius {
-                    for dx in -radius..=radius {
-                        if !terrain.buildable_cell(cx + dx, cz + dz) {
-                            return false;
-                        }
-                    }
-                }
+            let ok = if naval::is_yard(def) {
+                naval::yard_ground_ok(terrain, &foot)
             } else {
-                // Turned: every cell the footprint (and a metre round it) touches.
-                let r = ((reach + 1000) / 2000 + 1).max(1);
-                let (cx, cz) = terrain.world_cell(x, z);
-                for dz in -r..=r {
-                    for dx in -r..=r {
-                        let (wx, wz) = terrain.cell_center(cx + dx, cz + dz);
-                        if foot.contains(wx, wz, 1000)
-                            && !terrain.buildable_cell(cx + dx, cz + dz)
-                        {
-                            return false;
-                        }
-                    }
-                }
+                clearing::site_cells(terrain, &foot, |cx, cz| terrain.buildable_cell(cx, cz) || rough && terrain.clearable(cx, cz).is_some())
+            };
+            if !ok {
+                return false;
             }
         }
         self.overlapping_building(&foot).is_none()
@@ -3185,68 +3734,40 @@ impl Game {
             .values()
             .filter(|e| e.kind == EntityKind::Building)
             .find(|e| {
-                let other_half = e
-                    .catalog_id
-                    .as_deref()
-                    .and_then(|id| catalog.building(id))
-                    .and_then(|b| b["size"].as_f64())
-                    .map(|s| (s * 1000.0).round() as i32)
-                    .unwrap_or(0);
-                foot.overlaps(&footprint::Footprint::new(e.x, e.z, other_half, e.facing))
+                let def = e.catalog_id.as_deref().and_then(|id| catalog.building(id));
+                foot.overlaps(&match def {
+                    Some(d) => footprint::Footprint::at(d, e.x, e.z, e.facing),
+                    None => footprint::Footprint::new(e.x, e.z, 0, e.facing),
+                })
             })
             .map(|e| e.id)
     }
 
-    /// Why a building cannot go down at (x, z) facing `rot` for `team`, or
+    /// Why `owner` cannot put a building down at (x, z) facing `rot`, or
     /// `None` where it can: the same checks a build order makes, named.
-    pub fn placement_blocker(&self, team: u8, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<PlaceBlock> {
-        if self.placement_facing(def, x, z, rot).is_some() {
-            return (!self.explored(team, x, z)).then_some(PlaceBlock::Unexplored);
+    pub fn placement_blocker(&self, owner: usize, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<PlaceBlock> {
+        if self.hq_too_near(owner, def, x, z) {
+            return Some(PlaceBlock::Headquarters);
         }
-        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
-        let reach = i64::from(half) + 4000;
-        let near = |px: i32, pz: i32| {
-            (i64::from(px) - i64::from(x)).abs() < reach && (i64::from(pz) - i64::from(z)).abs() < reach
-        };
-        if self.piles.iter().any(|p| p.amount > 0 && near(p.x, p.z)) {
-            return Some(PlaceBlock::Supply);
-        }
-        if self.objectives.iter().any(|o| near(o.x, o.z)) {
-            return Some(PlaceBlock::Site);
+        if self.placement_facing(def, x, z, rot).is_some() || self.placement_rough(def, x, z, rot).is_some() {
+            return (!self.explored(self.players[owner].team, x, z)).then_some(PlaceBlock::Unexplored);
         }
         let facing = rot % footprint::FACINGS;
-        let foot = footprint::Footprint::new(x, z, half, facing);
+        let foot = footprint::Footprint::at(def, x, z, facing);
+        if self.piles.iter().any(|p| p.amount > 0 && foot.contains(p.x, p.z, 4000)) {
+            return Some(PlaceBlock::Supply);
+        }
+        if self.objectives.iter().any(|o| foot.contains(o.x, o.z, o.kind.clear())) {
+            return Some(PlaceBlock::Site);
+        }
         if let Some(id) = self.overlapping_building(&foot) {
             return Some(PlaceBlock::Building(id));
         }
-        let reach = foot.extent().min(i64::from(i32::MAX)) as u32;
-        if x.unsigned_abs().saturating_add(reach) > self.half_extent_milli as u32
-            || z.unsigned_abs().saturating_add(reach) > self.half_extent_milli as u32
+        let (ex, ez) = foot.spans();
+        if x.unsigned_abs().saturating_add(ex as u32) > self.half_extent_milli as u32
+            || z.unsigned_abs().saturating_add(ez as u32) > self.half_extent_milli as u32
         {
             return Some(PlaceBlock::Edge);
-        }
-        // Only trees or rock in the way: a dozer can clear it first.
-        if let Some(t) = self.terrain.as_ref().filter(|_| !naval::is_yard(def)) {
-            let r = ((foot.extent().min(i64::from(i32::MAX)) as i32 + 1000) / 2000 + 1).max(1);
-            let (cx, cz) = t.world_cell(x, z);
-            let mut clearable = false;
-            let mut other = false;
-            for dz in -r..=r {
-                for dx in -r..=r {
-                    let (wx, wz) = t.cell_center(cx + dx, cz + dz);
-                    if !foot.contains(wx, wz, 1000) || t.buildable_cell(cx + dx, cz + dz) {
-                        continue;
-                    }
-                    if t.clearable(cx + dx, cz + dz).is_some() {
-                        clearable = true;
-                    } else {
-                        other = true;
-                    }
-                }
-            }
-            if clearable && !other {
-                return Some(PlaceBlock::Clearable);
-            }
         }
         Some(PlaceBlock::Ground)
     }
@@ -3258,6 +3779,7 @@ impl Game {
             return;
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
+        SEARCH_LEFT.set(SEARCH_BUDGET);
         // Last player to hit each entity this tick, for kill experience.
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
@@ -3267,13 +3789,26 @@ impl Game {
         self.take_bridge_falls(&mut damage);
         if self.map.is_some() {
             self.update_clearing();
+            self.cut_ways();
             self.update_bridges();
+            self.update_canal();
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
+            self.update_wingmen();
+            self.update_leash();
+            self.update_shift();
+            self.update_autoload();
+            self.update_limp();
+            self.update_patrols();
+            self.update_edges();
+            self.steamroller(&mut damage, &mut hit_by);
+            self.update_fleets();
+            self.watch_pressure();
         }
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
+        let mut laid_off = Vec::new();
         if self.tick % VISION_TICKS == 0 {
             self.update_detection();
             self.update_vision();
@@ -3281,13 +3816,20 @@ impl Game {
         let snapshot = self.entities.clone();
         let civ_spots = self.civ_spots();
         let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
+        let rolled = self.rolled_ground(&snapshot);
         let spot = self.spot();
-        for (id, target, resume, leash) in self.acquire_targets(&snapshot, &spot) {
+        for (id, target, resume, leash) in self.acquire_targets(&snapshot, &spot, &blocked) {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.tac.on_move = matches!(e.order, Order::Move { .. });
                 e.order = Order::Attack { target };
                 e.resume = Some(resume);
                 e.leash = leash;
+            }
+        }
+        for (id, target) in self.hill_targets(&snapshot, &spot) {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.order = target.map_or(Order::Idle, |target| Order::Attack { target });
+                e.resume = target.map(|_| Order::Idle);
             }
         }
         self.refresh_power();
@@ -3304,7 +3846,8 @@ impl Game {
         let mut pd_used: Vec<(EntityId, (i32, i32))> = Vec::new();
         let mut era_events: Vec<EntityId> = Vec::new();
         let mut aps_events: Vec<EntityId> = Vec::new();
-        let mut flares: Vec<EntityId> = Vec::new();
+        let guards = self.aps_guards();
+        let mut flares: Vec<(EntityId, EntityId)> = Vec::new();
         let mut new_zones: Vec<FireZone> = Vec::new();
         let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
         // Logistics strain II and III slow every production line.
@@ -3313,27 +3856,33 @@ impl Game {
         let handicap: Vec<(i64, i64)> = self.players.iter().map(|p| p.bot.map_or((1000, 1000), ai::handicap)).collect();
         let mut burn_events = Vec::new();
         let mut arrivals: Vec<(EntityId, EntityId)> = Vec::new();
+        let held: BTreeSet<EntityId> = snapshot.values().filter_map(|e| e.inside).collect();
+        let (mut jobs, mut flashed) = (Vec::new(), BTreeSet::new());
         // Switchblades to launch, sniper marks and pins, from this tick's fire.
         let mut swb_spawns: Vec<(usize, i32, i32, EntityId, String, u32)> = Vec::new();
         let mut paint_events: Vec<(EntityId, u8, u64)> = Vec::new();
         let mut pin_events: Vec<EntityId> = Vec::new();
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
-        let hqs: Vec<Option<(i32, i32)>> = (0..self.players.len())
-            .map(|i| {
-                snapshot
-                    .values()
-                    .find(|b| {
-                        b.owner == i
-                            && b.kind == EntityKind::Building
-                            && abilities::unit_def(b).is_some_and(|d| d["role"] == "hq")
-                    })
-                    .map(|b| (b.x, b.z))
-            })
-            .collect();
+        let mut hqs: Vec<Vec<(i32, i32)>> = vec![Vec::new(); self.players.len()];
+        for b in snapshot.values().filter(|b| hq::is_hq(b)) {
+            hqs[b.owner].push((b.x, b.z));
+        }
         let haul: Vec<(i64, i64)> = (0..self.players.len()).map(|p| self.haul_mults(p)).collect();
+        // Where each player's haulers can unload.
+        let mut drops: Vec<Vec<&Entity>> = vec![Vec::new(); self.players.len()];
+        for b in snapshot.values().filter(|b| b.kind == EntityKind::Building && b.construction.is_none()) {
+            let role = abilities::unit_def(b).and_then(|d| d["role"].as_str());
+            if role.is_some_and(|r| r == "hq" || r == "depot") {
+                drops[b.owner].push(b);
+            }
+        }
+        // Where everybody stands, in a short list for the guns to go through.
+        let spots: Vec<(EntityId, i32, i32)> = snapshot.values().filter(|e| e.inside.is_none()).map(|e| (e.id, e.x, e.z)).collect();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             entity.tac.scooting = entity.tac.scoot_until > tick;
+            edges::armor::charge(entity, tick);
+            let blocked = edges::armor::ground(entity, &rolled).unwrap_or(&blocked);
             if entity.burn_ticks > 0 {
                 entity.burn_ticks -= 1;
                 if entity.burn_ticks % TICKS_PER_SECOND == 0 {
@@ -3396,7 +3945,7 @@ impl Game {
                 entity.cooldown = entity.cooldown.max(1);
             }
             // Stunned, EMP'd or hacked: guns and tracks stop mid-fight.
-            if entity.emp_ticks > 0 && !airborne(entity) {
+            if (entity.emp_ticks > 0 || leash::cut(entity)) && !airborne(entity) {
                 entity.cooldown = entity.cooldown.max(1);
                 if entity.kind == EntityKind::Unit {
                     entity.path.clear();
@@ -3413,10 +3962,17 @@ impl Game {
                 if !can_fire {
                     entity.order = Order::Idle;
                 }
-                if !matches!(entity.order, Order::Attack { .. }) {
+                let bears = |t: &EntityId| {
+                    entity.tac.door == 0 || snapshot.get(&carrier).zip(snapshot.get(t)).is_none_or(|(c, t)| garrison::door_bears(entity, c, t))
+                };
+                if !matches!(&entity.order, Order::Attack { target } if bears(target)) {
                     entity.order = Order::Idle;
                     continue;
                 }
+            }
+            // People on the ropes: it hangs still.
+            if entity.tac.hover_until > tick {
+                continue;
             }
             if !matches!(entity.order, Order::Attack { .. }) {
                 entity.tac.on_move = false;
@@ -3428,7 +3984,7 @@ impl Game {
                 &self.vision,
                 self.fog,
                 tick,
-                hqs[entity.owner],
+                &hqs[entity.owner],
             ) {
                 continue;
             }
@@ -3444,15 +4000,7 @@ impl Game {
                         let catalog = crate::data::GameCatalog::embedded();
                         let mut afloat = false;
                         let close = if c.kind == EntityKind::Building {
-                            let r = c
-                                .catalog_id
-                                .as_deref()
-                                .and_then(|id| catalog.building(id))
-                                .and_then(|d| d["r"].as_f64())
-                                .unwrap_or(3.0);
-                            let reach = (r * 1000.0 + 4500.0) as i64;
-                            (i64::from(c.x) - i64::from(entity.x)).abs() <= reach
-                                && (i64::from(c.z) - i64::from(entity.z)).abs() <= reach
+                            footprint::beside(c, entity.x, entity.z, 4500)
                         } else {
                             let cd = c.catalog_id.as_deref().and_then(|id| catalog.unit(id));
                             let r = cd.and_then(|d| d["r"].as_f64()).unwrap_or(1.5);
@@ -3552,16 +4100,7 @@ impl Game {
                         {
                             entity.order = Order::Idle;
                         } else {
-                            let dx = i64::from(site.x) - i64::from(entity.x);
-                            let dz = i64::from(site.z) - i64::from(entity.z);
-                            let catalog = crate::data::GameCatalog::embedded();
-                            let radius = site
-                                .catalog_id
-                                .as_deref()
-                                .and_then(|id| catalog.building(id))
-                                .and_then(|def| def["r"].as_f64())
-                                .unwrap_or(3.0);
-                            if dx.abs().max(dz.abs()) <= (radius * 1000.0 + 4500.0) as i64 {
+                            if footprint::beside(site, entity.x, entity.z, 4500) {
                                 builders_working.push((entity.id, target));
                             } else {
                                 move_unit(entity, site.x, site.z, terrain, &blocked);
@@ -3597,16 +4136,16 @@ impl Game {
                                 phase = HaulPhase::ToDropoff;
                             } else if let Some(site) = selected {
                                 pile = Some(site.id);
-                                if distance_sq(entity.x, entity.z, site.x, site.z)
-                                    <= 5_000_i64.pow(2)
-                                {
+                                let (x, z, reach) = logistics::berth(entity, site.x, site.z, 4500, 5000, &snapshot);
+                                if distance_sq(entity.x, entity.z, x, z) <= reach.pow(2) {
                                     phase = HaulPhase::Loading;
                                     ticks_left = load_ticks(40);
                                 } else {
-                                    move_unit(entity, site.x, site.z, terrain, &blocked);
+                                    move_unit(entity, x, z, terrain, &blocked);
                                 }
                             } else {
                                 entity.order = Order::Idle;
+                                laid_off.push(entity.id);
                                 continue;
                             }
                         }
@@ -3636,20 +4175,9 @@ impl Game {
                         }
                         HaulPhase::ToDropoff => {
                             let catalog = crate::data::GameCatalog::embedded();
-                            let base = snapshot
-                                .values()
-                                .filter(|e| {
-                                    e.owner == entity.owner
-                                        && e.kind == EntityKind::Building
-                                        && e.construction.is_none()
-                                })
-                                .filter(|e| {
-                                    e.catalog_id
-                                        .as_deref()
-                                        .and_then(|id| catalog.building(id))
-                                        .and_then(|b| b["role"].as_str())
-                                        .is_some_and(|r| r == "hq" || r == "depot")
-                                })
+                            let base = drops[entity.owner]
+                                .iter()
+                                .copied()
                                 .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z));
                             if let Some(base) = base {
                                 let radius = base
@@ -3658,13 +4186,13 @@ impl Game {
                                     .and_then(|id| catalog.building(id))
                                     .and_then(|b| b["r"].as_f64())
                                     .unwrap_or(4.0);
-                                if distance_sq(entity.x, entity.z, base.x, base.z)
-                                    <= ((radius * 1000.0 + 4500.0) as i64).pow(2)
-                                {
+                                let r = (radius * 1000.0) as i64;
+                                let (x, z, reach) = logistics::berth(entity, base.x, base.z, r + 3500, r + 4500, &snapshot);
+                                if distance_sq(entity.x, entity.z, x, z) <= reach.pow(2) {
                                     phase = HaulPhase::Unloading;
                                     ticks_left = load_ticks(25);
                                 } else {
-                                    move_unit(entity, base.x, base.z, terrain, &blocked);
+                                    move_unit(entity, x, z, terrain, &blocked);
                                 }
                             }
                         }
@@ -3699,12 +4227,24 @@ impl Game {
                     let team = self.players[entity.owner].team;
                     let unseen = entity.resume.is_some()
                         && self.fog
-                        && snapshot.get(&target).is_some_and(|t| !self.vision.visible(team, t.x, t.z));
+                        && snapshot.get(&target).is_some_and(|t| !self.vision.shows(team, t));
                     if leashed || unseen || !snapshot.contains_key(&target) {
                         entity.order = entity.resume.take().unwrap_or(Order::Idle);
                         entity.leash = None;
                         entity.path.clear();
                         entity.path_target = None;
+                        continue;
+                    }
+                    if let Some(job) = snapshot.get(&target).and_then(|t| commandos::job(entity, t, entity.resume.is_none(), &held, tick)) {
+                        let other = &snapshot[&target];
+                        if job == commandos::Job::Storm && commandos::flashed(entity, other) {
+                            flashed.insert(target);
+                        }
+                        if commandos::at_hand(entity, other) {
+                            jobs.push((entity.id, target, job));
+                        } else {
+                            move_unit(entity, other.x, other.z, terrain, &blocked);
+                        }
                         continue;
                     }
                     if let Some(other) = snapshot.get(&target) {
@@ -3726,8 +4266,19 @@ impl Game {
                             range = range * i64::from(entity.fire_from) / 1000;
                         }
                         range = range * spot.link_range(entity, other) / 1000;
+                        if entity.tac.laden {
+                            // Close enough for the men on the benches, who do the shooting.
+                            entity.cooldown = entity.cooldown.max(5);
+                            range = range.min(14_000);
+                        }
                         let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
                         let range = range.max(i64::from(arm.min_range_milli));
+                        let close = hillguns::too_close(terrain, entity, other);
+                        if hillguns::is_hill_gun(entity) && !(close * close..=range * range).contains(&(dx * dx + dz * dz)) {
+                            entity.order = Order::Idle;
+                            entity.resume = None;
+                            continue;
+                        }
                         if (entity.dig.trench.is_some()
                             || (entity.spec.min_range_milli > 0
                                 && matches!(entity.resume, Some(Order::Move { .. }))))
@@ -3739,6 +4290,13 @@ impl Game {
                             entity.leash = None;
                             entity.path.clear();
                             entity.path_target = None;
+                            continue;
+                        }
+                        if entity.tac.lock
+                            && entity.resume == Some(Order::Idle)
+                            && (dx * dx + dz * dz > range * range || !elevation::clear_shot(terrain, entity, other))
+                        {
+                            autoload::halt(entity, Order::Idle, None);
                             continue;
                         }
                         if let Some(Order::Move { x: mx, z: mz }) =
@@ -3753,6 +4311,12 @@ impl Game {
                                 continue;
                             }
                             move_unit(entity, mx, mz, terrain, &blocked);
+                        } else if rolled[entity.owner].is_some()
+                            && !entity.tac.lock
+                            && edges::armor::rolls_on(entity, other)
+                            && terrain.is_some_and(|t| ground_line_clear(t, blocked, path_clearance(entity), entity.x, entity.z, other.x, other.z, commandos::foot_of(entity)))
+                        {
+                            move_unit(entity, other.x, other.z, terrain, blocked);
                         }
                         if dx * dx + dz * dz <= range * range
                             && elevation::clear_shot(terrain, entity, other)
@@ -3771,7 +4335,7 @@ impl Game {
                                     damage_multiplier_milli(weapon.damage_kind, target_class);
                                 if valid_class
                                     && scale > 0
-                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).pow(2)
+                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).max(close).pow(2)
                                 {
                                     let mut amount =
                                         i64::from(weapon.damage) * i64::from(scale) / 1000;
@@ -3786,6 +4350,10 @@ impl Game {
                                         / 1000;
                                     if target_class == UnitClass::Building {
                                         amount = amount * i64::from(weapon.bld_bonus_milli) / 1000;
+                                        if weapon.damage_kind != entity.spec.damage_kind {
+                                            let more = abilities::unit_def(entity).and_then(|d| d["w2"]["bldBonus"].as_f64()).unwrap_or(1.0);
+                                            amount = amount * (more * 1000.0) as i64 / 1000;
+                                        }
                                     }
                                     amount = amount * naval::ship_bonus(entity, &snapshot[&target]) / 1000;
                                     let (ability, era) = abilities::damage_multiplier(
@@ -3800,8 +4368,10 @@ impl Game {
                                     amount = amount * weapons::ramp(entity, target) / 1000;
                                     let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
                                     amount = amount * mods.milli / 1000;
-                                    // Ambush: the first shot from hiding hits twice as hard.
-                                    if abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["ghillie"]))
+                                    // Ambush: the first shot from hiding hits twice as hard, a tank's three times.
+                                    if abilities::in_ambush(entity, tick) {
+                                        amount *= 3;
+                                    } else if abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["ghillie"]))
                                         && tick.saturating_sub(entity.still_since) >= 8 * u64::from(TICKS_PER_SECOND)
                                         && entity.fired_at.is_none_or(|f| tick.saturating_sub(f) >= 8 * u64::from(TICKS_PER_SECOND))
                                     {
@@ -3819,17 +4389,21 @@ impl Game {
                                         spot.hit(entity, &snapshot[&target], weapon.damage_kind);
                                     amount = amount * tm / 1000;
                                     let tj = &snapshot[&target];
-                                    if aircraft::is_jet(tj) && airborne(tj) {
+                                    if let Some(guns) = aircraft::dodges(tj) {
                                         if matches!(weapon.damage_kind, DamageKind::Bullet | DamageKind::Autocannon) {
-                                            amount = amount * 55 / 100;
+                                            amount = amount * guns / 100;
                                         }
                                         if matches!(weapon.damage_kind, DamageKind::Missile | DamageKind::Sam)
                                             && !abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["w"]["noflare"]))
-                                            && tick >= tj.tac.flare_ready
-                                            && !flares.contains(&target)
                                         {
-                                            flares.push(target);
-                                            amount = 0;
+                                            // They draw off what one launcher fires; a second one gets through.
+                                            // One that breaks off has none left.
+                                            if tick >= tj.tac.flare_ready && !limp::away(tj) && !flares.iter().any(|f| f.0 == target) {
+                                                flares.push((target, entity.id));
+                                                amount = 0;
+                                            } else if tick < tj.tac.flare_until && tj.tac.flare_for == entity.id {
+                                                amount = 0;
+                                            }
                                         }
                                     }
                                     if mods.stun == 0 && tstun > 0 {
@@ -3838,6 +4412,12 @@ impl Game {
                                     if mods.aps && !aps_events.contains(&target) {
                                         aps_events.push(target);
                                         amount = 0;
+                                    } else if mods.guided && amount > 0 {
+                                        let t = &snapshot[&target];
+                                        if let Some(by) = doctrine::guard_for(&guards, t, &aps_events) {
+                                            aps_events.push(by);
+                                            amount = 0;
+                                        }
                                     }
                                     if era {
                                         era_events.push(target);
@@ -3852,13 +4432,18 @@ impl Game {
                                     let tandem = wdef.is_some_and(|w| tactics::has(&w["tandem"]));
                                     if proj.is_none()
                                         && matches!(wproj, "missile" | "rocket")
-                                        && !tgt_air
                                         && tgt.tac.ecm_until > tick
                                         && !tandem
-                                        && self.rng.next_u32() % 1000 < 300
+                                        && self.rng.next_u32() % 1000 < if tgt_air { 450 } else { 300 }
                                     {
                                         amount = 0;
                                         shot_events.push(GameEvent::Spoofed { id: target, at: (tgt.x, tgt.z) });
+                                    }
+                                    // Bomb sticks and line charges go off along a line, a beat later.
+                                    if let Some(line) = wdef.map(|w| &w["line"]).filter(|l| l.is_object()) {
+                                        let team = self.players[entity.owner].team;
+                                        self.pending.extend(powers::line_of_blasts(entity, tgt, line, weapon, team, tick));
+                                        amount = 0;
                                     }
                                     // A sapper digs its charge in: it goes off under the
                                     // building later, if the sapper is still alive.
@@ -3931,11 +4516,14 @@ impl Game {
                                         let guided = excal > 0 && {
                                             entity.tac.shells = entity.tac.shells.wrapping_add(1);
                                             entity.tac.shells % excal == 0
-                                        };
+                                        } || weapon.secondary_hard && weapon.burst == 1;
                                         let (r1, r2) = (self.rng.next_u32(), self.rng.next_u32());
                                         let marked = spot.marked(tgt.id, self.players[entity.owner].team);
                                         aim_at = rounds::aim(entity, tgt, guided, marked, tick, r1, r2);
-                                        let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at);
+                                        let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at) + hillguns::hang(entity, tick);
+                                        if !guided {
+                                            aim_at = hillguns::ahead(entity, tgt, &snapshot, aim_at, tick, lands);
+                                        }
                                         let my_team = self.players[entity.owner].team;
                                         let link_arty = sdef.is_some_and(|d| {
                                             tactics::has(&d["link"])
@@ -3996,6 +4584,7 @@ impl Game {
                                                 dps: weapon.fire.1,
                                                 until: tick + u64::from(weapon.fire.2) * u64::from(TICKS_PER_SECOND),
                                                 team: self.players[entity.owner].team,
+                                                scorch: false,
                                             });
                                         }
                                         if weapon.burn_ticks > 0
@@ -4090,12 +4679,13 @@ impl Game {
                                             }
                                         }
                                     }
-                                    entity.cooldown = if arm.burst > 1 && entity.tac.salvo + 1 < arm.burst {
+                                    let (burst, gap) = hillguns::opening(entity, tick).unwrap_or((arm.burst, arm.burst_gap_ticks));
+                                    entity.cooldown = if burst > 1 && entity.tac.salvo + 1 < burst {
                                         entity.tac.salvo += 1;
-                                        arm.burst_gap_ticks.max(1)
+                                        gap.max(1)
                                     } else {
                                         entity.tac.salvo = 0;
-                                        arm.reload_ticks
+                                        hillguns::reload(entity, &snapshot, arm.reload_ticks)
                                     };
                                     entity.fired_at = Some(tick);
                                     shot_events.push(GameEvent::Fired {
@@ -4110,8 +4700,29 @@ impl Game {
                                     });
                                 }
                             }
-                        } else if entity.inside.is_some() {
+                        } else if entity.inside.is_some()
+                            || (entity.kind == EntityKind::Building
+                                && elevation::across_cliff(terrain, entity, other, f64::from(arm.range_milli)))
+                        {
                             entity.order = Order::Idle;
+                        } else if elevation::across_cliff(terrain, entity, other, f64::from(arm.range_milli)) {
+                            // Up to the edge for the shot. Failing that, a unit
+                            // told to attack takes the ramp, others leave it.
+                            // From below it is the ramp at once.
+                            let own = entity.resume.is_some();
+                            let above = terrain.is_some_and(|t| elevation::height_edge(t, entity, other) > 0.0);
+                            let steps = if own { elevation::STEP_UP } else { elevation::STEP_UP_ORDERED };
+                            match over_the_edge(terrain, &blocked, entity, other, f64::from(arm.range_milli), steps) {
+                                // Already on its way: up to the edge, no dithering.
+                                Some(((x, z), shot)) if (own || shot && above) && entity.dig.trench.is_none() => move_unit(entity, x, z, terrain, &blocked),
+                                _ if own => {
+                                    entity.order = entity.resume.take().unwrap_or(Order::Idle);
+                                    entity.leash = None;
+                                    entity.path.clear();
+                                    entity.path_target = None;
+                                }
+                                _ => move_unit(entity, other.x, other.z, terrain, &blocked),
+                            }
                         } else {
                             move_unit(entity, other.x, other.z, terrain, &blocked);
                         }
@@ -4120,26 +4731,33 @@ impl Game {
                     }
                 }
                 Order::Idle => {
-                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building {
+                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building && !hillguns::is_hill_gun(entity) {
                         let powered_off = power_snapshot
                             .get(entity.owner)
                             .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
                         if !powered_off && entity.emp_ticks == 0 {
                             let range = i64::from(entity.spec.range_milli);
-                            if let Some(target) = snapshot
-                                .values()
+                            let arm = f64::from(entity.spec.range_milli);
+                            // Not even a cliff stretches it further than this.
+                            let most = range * 3 / 2;
+                            if let Some(target) = spots
+                                .iter()
+                                .filter(|s| distance_sq(entity.x, entity.z, s.1, s.2) <= most * most)
+                                .filter_map(|s| snapshot.get(&s.0))
                                 .filter(|e| {
                                     let team = self.players[entity.owner].team;
                                     e.owner != entity.owner
                                         && e.inside.is_none()
                                         && self.players[e.owner].team != team
-                                        && (!self.fog || self.vision.visible(team, e.x, e.z))
+                                        && (!self.fog || self.vision.shows(team, e))
                                 })
                                 .filter(|e| {
+                                    let range = range * spot.low_reach(entity, e) / 1000;
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
+                                        || elevation::commands(terrain, entity, e, arm)
                                 })
                                 .filter(|e| {
-                                    entity.spec.can_hit(e)
+                                    entity.spec.can_hit(e) && !elevation::barred(terrain, entity, e)
                                 })
                                 .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z))
                             {
@@ -4183,13 +4801,19 @@ impl Game {
                 }
             }
         }
+        self.step_jobs(jobs, flashed);
         self.board(arrivals);
+        self.land_ashore();
         self.update_occupants();
         self.separate(&snapshot, &blocked);
         self.keep_off_buildings();
         self.evict_footprints(&blocked);
         let mut finished = Vec::new();
-        for (_builder, target) in builders_working {
+        for (builder, target) in builders_working {
+            if self.entities.get(&target).is_some_and(|s| s.construction.as_ref().is_some_and(|c| c.rough)) {
+                self.clear_site(builder, target);
+                continue;
+            }
             let slow = self
                 .players
                 .get(self.entities.get(&target).map_or(0, |e| e.owner))
@@ -4199,7 +4823,10 @@ impl Game {
             }
             if let Some(site) = self.entities.get_mut(&target) {
                 if site.construction.is_none() {
-                    // Repair: 5% of full health a second.
+                    // Repair: 5% of full health a second, a fifth of that under fire.
+                    if abilities::under_fire(site, self.tick) && self.tick % abilities::UNDER_FIRE_REPAIR != 0 {
+                        continue;
+                    }
                     let step = (site.spec.hp / 600).max(1);
                     site.hp = (site.hp + step).min(site.spec.hp);
                     continue;
@@ -4234,9 +4861,7 @@ impl Game {
                 .catalog_id
                 .as_deref()
                 .and_then(|id| catalog.building(id))
-                .and_then(|def| def["size"].as_f64())
-                .unwrap_or(2.0) as i32
-                * 1000;
+                .map_or(2000, |def| footprint::Footprint::at(def, x, z, source.facing).extent() as i32);
             // Out the front, toward the middle of the map, into the lane the
             // bot's base layout keeps free (the same for every start spot).
             let (fx, fz) = front_dir(x, z);
@@ -4247,6 +4872,10 @@ impl Game {
             let rally = source.rally;
             let dark = source.dark;
             let unit_id = item.unit_id.clone();
+            if self.drop_in(owner, &unit_id, rally) {
+                self.events.push(GameEvent::UnitProduced { owner, building, unit_id });
+                continue;
+            }
             let mut spec = self.outfit(owner, &unit_id, item.spec);
             self.doctrine_outfit(owner, &unit_id, &mut spec);
             if let Ok(id) = self.insert_entity(
@@ -4261,7 +4890,11 @@ impl Game {
                 self.base_jet(id, Some(building));
                 self.birth_rank(id);
                 let at = rally.unwrap_or((x, z));
-                if let (Some(ms), Some(u)) = (autonomy::default_mission(&unit_id, at), self.entities.get_mut(&id)) {
+                if self.force(owner)["scale"].is_object() {
+                    *self.players[owner].built.entry(fleet::family(&unit_id).to_owned()).or_default() += 1;
+                }
+                let doc = self.first_doc(owner, &unit_id);
+                if let (Some(ms), Some(u)) = (doc.and_then(|d| autonomy::mission(d, at)), self.entities.get_mut(&id)) {
                     u.mission = Some(ms);
                 }
                 let hauls = catalog.unit(&unit_id).is_some_and(|d| d["role"] == "hauler")
@@ -4281,6 +4914,7 @@ impl Game {
                         u.order = Order::Move { x: x + out, z: z + side };
                     }
                 }
+                self.twin_line(id, building);
             }
             self.events.push(GameEvent::UnitProduced {
                 owner,
@@ -4288,6 +4922,7 @@ impl Game {
                 unit_id,
             });
         }
+        self.park_haulers(&laid_off);
         for event in haul_events {
             match event {
                 HaulEvent::Load { pile, amount } => {
@@ -4303,20 +4938,28 @@ impl Game {
                 }
             }
         }
-        // Each site: the best rate per team. Two teams on it hold it contested.
-        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize)>> = BTreeMap::new();
+        // Each site: the best rate per team, and all of them together. Two
+        // teams on it hold it contested.
+        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize, u32)>> = BTreeMap::new();
         for (objective, owner, k) in captures {
             let team = self.players[owner].team;
-            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner));
+            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner, 0));
             if k > r.0 || (k == r.0 && owner < r.1) {
-                *r = (k, owner);
+                (r.0, r.1) = (k, owner);
+            }
+            r.2 += k;
+        }
+        // A squad that gives up starts over: attempts don't add up.
+        for site in self.objectives.iter_mut().filter(|o| o.held_by_squad()) {
+            if rate.get(&site.id).is_none_or(|t| t.len() != 1 || t.values().any(|r| r.2 < SQUAD)) {
+                site.capture_ticks = site.capture_ticks.saturating_sub(SQUAD);
             }
         }
         for (objective, teams) in rate {
             if teams.len() != 1 {
                 continue;
             }
-            let (&team, &(k, owner)) = teams.iter().next().expect("one");
+            let (&team, &(mut k, owner, all)) = teams.iter().next().expect("one");
             let held = self.objectives[objective as usize]
                 .owner
                 .is_some_and(|o| self.players[o].team == team);
@@ -4327,6 +4970,13 @@ impl Game {
                 .capture_by
                 .is_some_and(|o| self.players[o].team == team);
             let site = &mut self.objectives[objective as usize];
+            if site.held_by_squad() {
+                if all < SQUAD {
+                    continue;
+                }
+                // Never faster than taking a free one.
+                k = all.min(SQUAD * SQUAD_SECS / site.kind.terms().1);
+            }
             if !by_team {
                 site.capture_by = Some(owner);
                 site.capture_ticks = 0;
@@ -4334,13 +4984,13 @@ impl Game {
             site.capture_ticks = site.capture_ticks.saturating_add(k);
             if site.capture_ticks >= site.capture_ticks_required {
                 let owner = site.capture_by.unwrap_or(owner);
-                site.owner = Some(owner);
-                site.capture_ticks = 0;
+                site.change_hands(Some(owner));
                 self.players[owner].xp += 300_000;
                 self.events.push(GameEvent::ObjectiveCaptured {
                     id: objective,
                     owner,
                 });
+                self.stronghold_taken(objective as usize);
             }
         }
         for site in &mut self.objectives {
@@ -4350,14 +5000,25 @@ impl Game {
                     let p = &self.players[owner];
                     let up = format!("u_{}_extract", &p.faction.key()[..1]);
                     let pay = if p.upgrades.contains(&up) { site.income * 7 / 5 } else { site.income };
-                    self.players[owner].credits =
-                        self.players[owner].credits.saturating_add(pay);
-                    self.events.push(GameEvent::Cash { owner, at: (site.x, site.z), amount: pay });
+                    if pay > 0 {
+                        self.players[owner].credits =
+                            self.players[owner].credits.saturating_add(pay);
+                        self.events.push(GameEvent::Cash { owner, at: (site.x, site.z), amount: pay });
+                    }
                     site.income_ticks = 0;
                 }
             }
         }
         if self.tick % (2 * u64::from(TICKS_PER_SECOND)) == 0 {
+            // A held port patches up its owner's ships lying off it.
+            for o in self.objectives.iter().filter(|o| o.kind == ObjectiveKind::Port) {
+                let Some(owner) = o.owner else { continue };
+                for e in self.entities.values_mut().filter(|e| e.owner == owner && e.hp > 0 && e.hp < e.spec.hp && naval::is_naval(e)) {
+                    if distance_sq(e.x, e.z, o.x, o.z) < 45_000i64.pow(2) {
+                        e.hp = (e.hp + e.spec.hp / 60).min(e.spec.hp);
+                    }
+                }
+            }
             let catalog = crate::data::GameCatalog::embedded();
             // Income buildings while not shut down (bots at their difficulty's
             // rate), and income specialists standing idle.
@@ -4373,6 +5034,9 @@ impl Game {
                         }
                         let d = catalog.building(id)?;
                         let n = |k: &str| d[k].as_f64().unwrap_or(0.0);
+                        // Data centers throttle down with the grid.
+                        let p = &self.players[e.owner];
+                        let grid = if n("grid") > 0.0 && p.low_power { f64::from(p.power) / f64::from(p.power_use.max(1)) } else { 1.0 };
                         // Mines pay for each worker underground.
                         // Gas stations share one bonus for every oil site
                         // held, however many stations there are.
@@ -4393,12 +5057,12 @@ impl Game {
                         } else {
                             0
                         };
-                        let pay = n("income") + n("site") * sites + n("worker") * workers as f64;
+                        let pay = n("income") + n("site") * sites + n("worker") * workers as f64 + self.exports(e);
                         if pay <= 0.0 {
                             return None;
                         }
                         let k = handicap.get(e.owner).map_or(1000, |h| h.1);
-                        pay * k as f64 / 1000.0
+                        pay * grid * k as f64 / 1000.0
                     } else {
                         if !matches!(e.order, Order::Idle) || !e.path.is_empty() || e.emp_ticks > 0 {
                             return None;
@@ -4416,6 +5080,8 @@ impl Game {
         self.fire_tow();
         self.update_naval();
         self.fire_nades();
+        self.fire_crew(&spot, &choices, &mut damage, &mut hit_by);
+        self.update_batteries();
         let landed = self.update_rounds(
             &mut damage,
             &mut hit_by,
@@ -4464,6 +5130,7 @@ impl Game {
         }
         let fired_on: Vec<(EntityId, EntityId)> = hit_by.iter().map(|(&id, &(_, by))| (id, by)).collect();
         for (id, amount) in damage {
+            let amount = self.entities.get(&id).map_or(amount, |t| (i64::from(amount) * self.in_pit(t) / 1000) as i32);
             let src = hit_by
                 .get(&id)
                 .and_then(|&(_, by)| self.entities.get(&by))
@@ -4486,6 +5153,7 @@ impl Game {
                 }
             }
             if let Some(e) = self.entities.get_mut(&id) {
+                let amount = edges::armor::shrug(e, amount);
                 e.hp = e.hp.saturating_sub(amount);
                 if amount > 0 {
                     e.hit_at = tick;
@@ -4506,14 +5174,22 @@ impl Game {
             }
         }
         self.react_to_fire(&fired_on);
+        self.note_shooters(&fired_on);
         self.zones.extend(new_zones);
-        for id in flares {
+        for (id, from) in flares {
+            let jet = self.entities.get(&from).is_some_and(aircraft::is_jet);
             let owner = self.entities.get(&id).map_or(0, |e| e.owner);
             let quick = self.players[owner].upgrades.iter().any(|u| {
                 json_truthy(&crate::data::GameCatalog::embedded().raw()["upgradesById"][u.as_str()]["flare"])
             });
             if let Some(e) = self.entities.get_mut(&id) {
-                e.tac.flare_ready = tick + if quick { 48 } else { 96 };
+                let (mut ready, burn) = aircraft::flare_ticks(e);
+                if jet && burn > 0 {
+                    // A fighter is back before a helicopter has the next ones ready.
+                    ready = ready.max(6 * u64::from(TICKS_PER_SECOND));
+                }
+                e.tac.flare_ready = tick + if quick { ready / 2 } else { ready };
+                (e.tac.flare_until, e.tac.flare_for) = (tick + burn, from);
                 self.events.push(GameEvent::Intercepted { id, at: (e.x, e.z) });
             }
         }
@@ -4548,6 +5224,7 @@ impl Game {
                 e.era_ready = tick + (secs * f64::from(TICKS_PER_SECOND)) as u64;
             }
         }
+        self.keep_station(&snapshot);
         for e in self.entities.values_mut() {
             if snapshot.get(&e.id).is_some_and(|s| s.x != e.x || s.z != e.z) {
                 e.still_since = tick;
@@ -4559,9 +5236,12 @@ impl Game {
         self.update_generals();
         self.update_crates();
         self.update_bonus();
+        self.update_strongholds();
         if self.map.is_some() {
             self.update_cargo();
+            self.update_pads();
         }
+        self.update_raids();
         self.update_doctrines();
         self.update_economy();
         self.update_losses();
@@ -4611,7 +5291,8 @@ impl Game {
             i += 1;
             let fallout = self.entities.get(&id).map(|e| self.fallout(e));
             if let Some(entity) = self.entities.remove(&id) {
-                if let Some(&(killer, shooter)) = hit_by.get(&id) {
+                let dummy = edges::fires::is_dummy(&entity);
+                if let Some(&(killer, shooter)) = hit_by.get(&id).filter(|_| !dummy) {
                     if self.players[killer].team != self.players[entity.owner].team {
                         self.refund_loss(&entity);
                         self.credit_kill(shooter, &entity);
@@ -4620,6 +5301,8 @@ impl Game {
                             .and_then(|d| d["cost"].as_f64())
                             .unwrap_or(0.0);
                         self.players[killer].xp += (cost * 500.0) as i64;
+                        *self.players[entity.owner].hurt_by.entry(killer).or_default() += cost as i64;
+                        self.count_truck(killer, &entity);
                     }
                 }
                 if let Some((out, die)) = fallout {
@@ -4641,14 +5324,19 @@ impl Game {
                     id,
                     owner: entity.owner,
                     building: entity.kind == EntityKind::Building,
-                    catalog_id: entity.catalog_id.clone(),
+                    catalog_id: entity.catalog_id.clone().filter(|_| !dummy),
                     by: hit_by.get(&id).copied(),
                     at: (entity.x, entity.z),
                 });
+                if dummy {
+                    continue;
+                }
                 self.on_death(&entity);
+                self.to_the_regiment(&entity);
                 self.airship_down(&entity);
                 self.leave_wreck(&entity, hit_by.get(&id).map(|h| h.1));
                 self.dead_mans_switch(&entity);
+                self.go_off(&entity);
                 if entity.kind == EntityKind::Building {
                     let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();
                     self.players[entity.owner].credits =
@@ -4668,7 +5356,31 @@ impl Game {
     /// Urgent operational requirements: while an Equipment Support Park
     /// stands, the Treasury pays back a share (`refund`, thousandths) of
     /// whatever the enemy destroys.
+    /// What `building` earns its general by selling abroad: a little by itself,
+    /// and something for every tank buyers can see at work. That part is
+    /// shared between all of these buildings.
+    fn exports(&self, building: &Entity) -> f64 {
+        let catalog = crate::data::GameCatalog::embedded();
+        let role = |b: &Entity| b.catalog_id.as_deref().and_then(|id| catalog.building(id)).and_then(|d| d["role"].as_str());
+        let Some(x) = catalog
+            .general(&self.players[building.owner].general)
+            .map(|g| &g["exports"])
+            .filter(|x| x.is_object() && x["from"].as_str() == role(building) && self.lean(building.owner))
+        else {
+            return 0.0;
+        };
+        let n = |k: &str| x[k].as_f64().unwrap_or(0.0);
+        let tag = x["tag"].as_str().unwrap_or("tank");
+        let mine = || self.entities.values().filter(|e| e.owner == building.owner && e.hp > 0);
+        let shown = mine().filter(|e| e.kind == EntityKind::Unit && abilities::unit_def(e).is_some_and(|d| ai::tagged(d, tag))).count();
+        let sellers = mine().filter(|e| e.kind == EntityKind::Building && e.construction.is_none() && role(e) == role(building)).count();
+        n("income") + n("each") * (shown as f64).min(n("most")) / sellers.max(1) as f64
+    }
+
     fn refund_loss(&mut self, dead: &Entity) {
+        if landpad::free_of_supply(abilities::unit_def(dead)) {
+            return;
+        }
         let catalog = crate::data::GameCatalog::embedded();
         let share = self
             .entities
@@ -4730,9 +5442,12 @@ impl Game {
         std::mem::take(&mut self.events)
     }
 
-    /// Stable state fingerprint for deterministic replay comparisons.
+    /// Stable state fingerprint for deterministic replay comparisons. The
+    /// edition is part of it: raise it when rules or bots change, so copies
+    /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        let mut h = 0xcbf29ce484222325u64;
+        const EDITION: u64 = 20;
+        let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
         }
@@ -4761,6 +5476,7 @@ impl Game {
                 u64::from(spec.secondary_ag),
                 spec.splash_milli as u64,
                 spec.min_range_milli as u64,
+                spec.hill_milli as u64,
                 u64::from(spec.burst),
                 u64::from(spec.burst_gap_ticks),
                 u64::from(spec.aa),
@@ -4811,18 +5527,12 @@ impl Game {
             }
         }
         mix(&mut h, u64::from(self.rng.state()));
-        mix_text(&mut h, &format!("{:?}{:?}{:?}", self.pending, self.zones, self.reveals));
+        digest::add(&mut h, &(&self.pending, &self.zones, &self.reveals));
         // Everything else that steers later ticks, so a divergence there is
         // caught on the tick it happens instead of when it reaches positions.
-        mix_text(
-            &mut h,
-            &format!(
-                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}",
-                self.drops, self.vp, self.downed, self.rubble, self.civ, self.wrecks, self.trenches, self.rounds, self.round_seq
-            ),
-        );
+        digest::add(&mut h, &(&self.drops, &self.vp, &self.downed, &self.rubble, &self.civ, &self.wrecks, &self.trenches, &self.rounds, &self.round_seq));
         for bot in self.bots.values() {
-            mix_text(&mut h, &format!("{bot:?}"));
+            digest::add(&mut h, bot);
         }
         for p in &self.people {
             for v in [u64::from(p.id), p.x as u64, p.z as u64, u64::from(p.wait), p.run_until, p.held_until] {
@@ -4852,6 +5562,7 @@ impl Game {
             mix(&mut h, p.power_use as u64);
             mix(&mut h, u64::from(p.low_power));
             mix_text(&mut h, &p.general);
+            mix(&mut h, p.captive_until);
             mix(&mut h, p.xp as u64);
             mix(&mut h, u64::from(p.rank));
             for s in &p.powers {
@@ -4861,10 +5572,14 @@ impl Game {
             for id in &p.upgrades {
                 mix_text(&mut h, id);
             }
-            mix_text(
-                &mut h,
-                &format!("{:?}{}{:?}{}{}{:?}{:?}", p.choice, p.choice_until, p.strain, p.upkeep, p.logi, p.alert, p.bot),
-            );
+            digest::add(&mut h, &(&p.choice, &p.choice_until, &p.strain, &p.upkeep, &p.logi, &p.alert, &p.bot));
+            if !p.auto_troops.is_empty() {
+                digest::add(&mut h, &p.auto_troops);
+            }
+            for (id, n) in &p.built {
+                mix_text(&mut h, id);
+                mix(&mut h, u64::from(*n));
+            }
             for (id, complete) in &p.researched_powers {
                 mix_text(&mut h, id);
                 mix(&mut h, u64::from(*complete));
@@ -4873,6 +5588,18 @@ impl Game {
         if let Some(t) = &self.terrain {
             mix(&mut h, u64::from(t.revision));
             mix(&mut h, t.fallen.len() as u64);
+        }
+        if !self.fleets.is_empty() {
+            digest::add(&mut h, &self.fleets);
+        }
+        for r in &self.raids {
+            digest::add(&mut h, r);
+        }
+        for p in &self.patrols {
+            digest::add(&mut h, p);
+        }
+        if self.edges != edges::Edges::default() {
+            digest::add(&mut h, &self.edges);
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);
@@ -4902,7 +5629,7 @@ impl Game {
                 mix(&mut h, z as u64);
                 mix(&mut h, limit as u64);
             }
-            mix_text(&mut h, &format!("{:?}", e.resume));
+            digest::add(&mut h, &e.resume);
             mix(&mut h, e.still_since);
             mix(&mut h, e.fired_at.map_or(u64::MAX, |t| t));
             mix(&mut h, e.era_ready);
@@ -4916,12 +5643,13 @@ impl Game {
             mix(&mut h, u64::from(e.rearm));
             mix(&mut h, u64::from(e.loiter));
             mix(&mut h, u64::from(e.dig.secs) << 32 | u64::from(e.wing.0 as u16) << 16 | u64::from(e.wing.1 as u16));
-            mix_text(&mut h, &format!("{:?}{:?}", e.egress, e.orbit));
+            digest::add(&mut h, &(&e.egress, &e.orbit));
             // Covert state and spy-balloon timers steer later ticks too.
             if e.tac.covert != covert::Covert::default() {
-                mix_text(&mut h, &format!("{:?}", e.tac.covert));
+                digest::add(&mut h, &e.tac.covert);
             }
             mix(&mut h, e.tac.spy_ready);
+            mix(&mut h, u64::from(e.tac.lock) | u64::from(e.tac.patrol) << 1 ^ (e.tac.march as u64) << 33);
             for v in [
                 u64::from(e.kills),
                 e.slow_until,
@@ -4945,13 +5673,7 @@ impl Game {
             ] {
                 mix(&mut h, v);
             }
-            mix_text(
-                &mut h,
-                &format!(
-                    "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
-                    e.stuck_from, e.pending_move, e.rally, e.kit, e.sweep, e.mission, e.cargo_run, e.rest, e.dig, e.tac, e.sea, e.perks, e.home
-                ),
-            );
+            digest::add(&mut h, &(&e.stuck_from, &e.pending_move, &e.rally, &e.kit, &e.sweep, &e.mission, &e.cargo_run, &e.rest, &e.dig, &e.tac, &e.sea, &e.perks, &e.home));
             if let Some(r) = &e.research {
                 mix_text(&mut h, &r.id);
                 mix(&mut h, u64::from(r.ticks_left));
@@ -5050,6 +5772,7 @@ impl Game {
                 mix(&mut h, u64::from(c.ticks_done));
                 mix(&mut h, u64::from(c.ticks_required));
                 mix(&mut h, c.cost_paid as u64);
+                mix(&mut h, u64::from(c.rough));
             } else {
                 mix(&mut h, 0);
             }
@@ -5074,6 +5797,14 @@ impl Game {
             mix(&mut h, site.income as u64);
             mix(&mut h, site.owner.map_or(u64::MAX, |p| p as u64));
             mix(&mut h, u64::from(site.income_ticks));
+            mix(&mut h, u64::from(site.timer) << 32 | u64::from(site.flights));
+            mix(&mut h, site.gun.map_or(u64::MAX, u64::from));
+            if let Some(gun) = &site.guns {
+                digest::add(&mut h, gun);
+            }
+        }
+        if !self.pads.is_empty() {
+            digest::add(&mut h, &(&self.pads, &self.lifts));
         }
         mix(&mut h, self.piles.len() as u64);
         for pile in &self.piles {
@@ -5093,7 +5824,7 @@ impl Game {
 /// side its units come out of. +z for one at the centre.
 pub(crate) fn front_dir(x: i32, z: i32) -> (f64, f64) {
     let (dx, dz) = (-f64::from(x), -f64::from(z));
-    let len = dx.hypot(dz);
+    let len = exact_hypot(dx, dz);
     if len < 1.0 {
         (0.0, 1.0)
     } else {
@@ -5203,6 +5934,21 @@ pub(crate) fn catalog_unit_capacity(id: Option<&str>) -> i32 {
 }
 
 fn damage_multiplier_milli(kind: DamageKind, target: UnitClass) -> i32 {
+    static TABLE: std::sync::OnceLock<[[i32; 5]; 14]> = std::sync::OnceLock::new();
+    use {DamageKind as K, UnitClass as C};
+    let table = TABLE.get_or_init(|| {
+        let mut t = [[0; 5]; 14];
+        for k in [K::None, K::Bullet, K::Autocannon, K::Cannon, K::Missile, K::Sam, K::Arty, K::Rocket, K::Bomb, K::Kamikaze, K::Laser, K::Thermo, K::Emp, K::Charge] {
+            for c in [C::Infantry, C::LightVehicle, C::HeavyVehicle, C::Aircraft, C::Building] {
+                t[k as usize][c as usize] = catalog_multiplier(k, c);
+            }
+        }
+        t
+    });
+    table[kind as usize][target as usize]
+}
+
+fn catalog_multiplier(kind: DamageKind, target: UnitClass) -> i32 {
     let Some(weapon) = kind.catalog_key() else {
         return 0;
     };
@@ -5245,12 +5991,19 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     let dz = i64::from(z) - i64::from(e.z);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
     let mut speed = if e.wired { e.spec.speed_milli * 2 / 5 } else { e.spec.speed_milli };
+    if e.tac.patrol != 0 && e.tac.march > 0 && matches!(e.order, Order::AttackMove { .. }) {
+        speed = speed.min(e.tac.march);
+    }
     if e.tac.scooting {
         speed = speed * 7 / 5;
+    }
+    if e.tac.swimming {
+        speed = speed * 13 / 20;
     }
     if e.tac.covert.disguised {
         speed = speed.min(covert::disguise_speed());
     }
+    let speed = edges::armor::pace(e, speed);
     let speed = (i64::from(speed) * elevation::speed_milli(e.grade_milli) / 1000) as i32;
     if length > 0 {
         e.tac.face = ((dx * 1000 / length) as i16, (dz * 1000 / length) as i16);
@@ -5291,6 +6044,9 @@ fn move_unit(
     terrain: Option<&crate::terrain::TerrainMap>,
     snapshot: &BuildingGrid,
 ) {
+    if edges::fires::stays(entity) {
+        return;
+    }
     let Some(terrain) = terrain else {
         entity.path_retry = 0;
         entity.grade_milli = 0;
@@ -5309,10 +6065,14 @@ fn move_unit(
         naval::move_ship(entity, x, z, terrain);
         return;
     }
-    let infantry = entity.spec.class == UnitClass::Infantry;
+    let foot = commandos::foot_of(entity);
+    if foot == Foot::Fins {
+        let (cx, cz) = terrain.world_cell(entity.x, entity.z);
+        entity.tac.swimming = terrain.water_cell(cx, cz);
+    }
     let need = path_clearance(entity);
     if ground_line_clear(
-        terrain, snapshot, need, entity.x, entity.z, x, z, infantry,
+        terrain, snapshot, need, entity.x, entity.z, x, z, foot,
     ) {
         entity.path.clear();
         entity.path_index = 0;
@@ -5326,16 +6086,20 @@ fn move_unit(
     let goal_cell = terrain.world_cell(x, z);
     let next_blocked = entity.path.get(entity.path_index).is_some_and(|(wx, wz)| {
         let (cx, cz) = terrain.world_cell(*wx, *wz);
-        !walkable_with_buildings(terrain, snapshot, need, cx, cz, infantry)
+        !walkable_with_buildings(terrain, snapshot, need, cx, cz, foot)
     });
-    if entity.path_target != Some(goal_cell) || next_blocked {
+    let spent = SEARCH_LEFT.get() <= 0;
+    if spent && (next_blocked || entity.path.is_empty()) {
+        return;
+    }
+    if (entity.path_target != Some(goal_cell) && !spent) || next_blocked {
         entity.path = find_path(
             terrain,
             snapshot,
             need,
             (entity.x, entity.z),
             (x, z),
-            infantry,
+            foot,
         );
         entity.path_index = 0;
         entity.path_target = Some(goal_cell);
@@ -5351,7 +6115,7 @@ fn move_unit(
             need,
             (entity.x, entity.z),
             (x, z),
-            infantry,
+            foot,
         );
         entity.path_index = 0;
         entity.path_retry = if entity.path.is_empty() { 30 } else { 0 };
@@ -5375,6 +6139,22 @@ fn move_unit(
     }
 }
 
+/// [`elevation::approach`] over ground this unit can walk.
+fn over_the_edge(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    blocked: &BuildingGrid,
+    e: &Entity,
+    target: &Entity,
+    base: f64,
+    reach: i32,
+) -> Option<((i32, i32), bool)> {
+    let t = terrain?;
+    let (need, foot) = (path_clearance(e), commandos::foot_of(e));
+    elevation::approach(terrain, e, target, base, reach, |cx, cz| {
+        walkable_with_buildings(t, blocked, need, cx, cz, foot)
+    })
+}
+
 fn ground_line_clear(
     terrain: &crate::terrain::TerrainMap,
     entities: &BuildingGrid,
@@ -5383,24 +6163,22 @@ fn ground_line_clear(
     z0: i32,
     x1: i32,
     z1: i32,
-    infantry: bool,
+    foot: Foot,
 ) -> bool {
-    if !terrain.line_clear(x0, z0, x1, z1, infantry) {
-        return false;
-    }
     let dx = i64::from(x1) - i64::from(x0);
     let dz = i64::from(z1) - i64::from(z0);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
     let samples = (length / 900).max(1);
-    for i in 1..=samples {
+    // Every eighth first: what is in the way is soon found.
+    for i in [1, 5, 3, 7, 2, 6, 4, 8].into_iter().flat_map(|from| (from..=samples).step_by(8)) {
         let x = (i64::from(x0) + dx * i / samples) as i32;
         let z = (i64::from(z0) + dz * i / samples) as i32;
         let (cx, cz) = terrain.world_cell(x, z);
-        if !walkable_with_buildings(terrain, entities, need, cx, cz, infantry) {
+        if !walkable_with_buildings(terrain, entities, need, cx, cz, foot) {
             return false;
         }
     }
-    true
+    terrain.line_clear(x0, z0, x1, z1, foot)
 }
 
 fn walkable_with_buildings(
@@ -5409,14 +6187,19 @@ fn walkable_with_buildings(
     need: i64,
     cx: i32,
     cz: i32,
-    infantry: bool,
+    foot: Foot,
 ) -> bool {
-    terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, need)
+    terrain.walkable_cell(cx, cz, foot) && !buildings.blocked_for(cx, cz, need)
 }
 
-/// Cells whose centre lies inside a building footprint, built once per tick
-/// so path searches do not rescan every building for every cell they visit.
+/// Cells whose centre lies inside a building footprint or the walls of a
+/// site, so path searches do not rescan every building for every cell they
+/// visit. Kept until a building comes, goes or moves.
 pub(crate) struct BuildingGrid {
+    /// Which grid this is: another number, another set of buildings.
+    serial: u64,
+    /// 0 for everybody's, more for those who see some buildings as ground.
+    slot: usize,
     n: usize,
     cells: Vec<bool>,
     /// Distance from each cell's centre to the nearest wall, milli-units
@@ -5443,18 +6226,37 @@ impl BuildingGrid {
     fn new(
         terrain: Option<&crate::terrain::TerrainMap>,
         entities: &BTreeMap<EntityId, Entity>,
-    ) -> Self {
-        let Some(terrain) = terrain else {
-            return Self {
-                n: 0,
-                cells: Vec::new(),
-                gap: Vec::new(),
-            };
-        };
+    ) -> std::rc::Rc<Self> {
+        Self::kept(0, terrain, entities.values())
+    }
+
+    /// The last grid of each slot stays.
+    fn kept<'a>(slot: usize, terrain: Option<&crate::terrain::TerrainMap>, entities: impl Iterator<Item = &'a Entity>) -> std::rc::Rc<Self> {
+        let size = terrain.map_or((0, 0), |t| (t.n, t.half_extent_milli));
+        let walls = terrain.map_or(&[][..], |t| &t.walls);
+        let prints: Vec<_> = entities.filter_map(footprint::of).chain(walls.iter().copied()).collect();
+        LAST_GRID.with(|last| {
+            let mut last = last.borrow_mut();
+            if let Some((of, stood, grid)) = last.get(&slot) {
+                if *of == size && *stood == prints {
+                    return grid.clone();
+                }
+            }
+            let serial = last.get(&slot).map_or(1, |l| l.2.serial + 1);
+            let grid = std::rc::Rc::new(terrain.map_or(
+                Self { serial, slot, n: 0, cells: Vec::new(), gap: Vec::new() },
+                |t| Self { slot, ..Self::measure(serial, t, &prints) },
+            ));
+            last.insert(slot, (size, prints, grid.clone()));
+            grid
+        })
+    }
+
+    fn measure(serial: u64, terrain: &crate::terrain::TerrainMap, prints: &[footprint::Footprint]) -> Self {
         let n = terrain.n;
         let mut cells = vec![false; n * n];
         let mut gap = vec![u16::MAX; n * n];
-        for f in entities.values().filter_map(footprint::of) {
+        for f in prints {
             // Half a metre of clearance round the walls, so paths keep a
             // vehicle's body off them, not just its centre.
             let reach = (f.extent() + GAP_REACH) as i32;
@@ -5474,7 +6276,7 @@ impl BuildingGrid {
                 }
             }
         }
-        Self { n, cells, gap }
+        Self { serial, slot: 0, n, cells, gap }
     }
 
     fn blocked_for(&self, cx: i32, cz: i32, need: i64) -> bool {
@@ -5506,8 +6308,17 @@ struct PathScratch {
 }
 
 thread_local! {
+    #[allow(clippy::type_complexity)]
+    static LAST_GRID: std::cell::RefCell<BTreeMap<usize, ((usize, i32), Vec<footprint::Footprint>, std::rc::Rc<BuildingGrid>)>> = const { std::cell::RefCell::new(BTreeMap::new()) };
     static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::default());
+    /// What this tick may still spend on looking for ways. Set anew at the
+    /// start of every step, so it is the same on every machine.
+    static SEARCH_LEFT: std::cell::Cell<i64> = const { std::cell::Cell::new(SEARCH_BUDGET) };
 }
+
+/// Cells looked at for ways in one tick. A big army sent off at once finds
+/// its ways over a few ticks instead of holding up one of them.
+const SEARCH_BUDGET: i64 = 25_000;
 
 fn find_path(
     terrain: &crate::terrain::TerrainMap,
@@ -5515,12 +6326,40 @@ fn find_path(
     need: i64,
     start: (i32, i32),
     target: (i32, i32),
-    infantry: bool,
+    foot: Foot,
 ) -> Vec<(i32, i32)> {
+    let (a, b) = (terrain.world_cell(start.0, start.1), terrain.world_cell(target.0, target.1));
+    // Across water or behind walls: as near as the ground allows.
+    let (b, target) = match ways::ashore(terrain, entities, a, b, foot) {
+        Some(q) => (q, terrain.cell_center(q.0, q.1)),
+        None => (b, target),
+    };
+    if path_heuristic(a, b) <= ways::FAR {
+        let (path, whole) = search_path(terrain, entities, need, start, target, foot, None);
+        if whole {
+            return path;
+        }
+    }
+    // A long way round water or through a city: let the lie of the land lead.
+    let way = ways::to(terrain, entities, a, b, foot);
+    search_path(terrain, entities, need, start, target, foot, way.as_ref()).0
+}
+
+/// The search itself, and whether it came to an end: reached the goal, or
+/// looked everywhere it could go.
+fn search_path(
+    terrain: &crate::terrain::TerrainMap,
+    entities: &BuildingGrid,
+    need: i64,
+    start: (i32, i32),
+    target: (i32, i32),
+    foot: Foot,
+    way: Option<&ways::Lead>,
+) -> (Vec<(i32, i32)>, bool) {
     let (scx, scz) = terrain.world_cell(start.0, start.1);
     let (tcx, tcz) = terrain.world_cell(target.0, target.1);
     let nearest = |cx: i32, cz: i32, radius: i32| -> Option<(i32, i32)> {
-        if walkable_with_buildings(terrain, entities, need, cx, cz, infantry) {
+        if walkable_with_buildings(terrain, entities, need, cx, cz, foot) {
             return Some((cx, cz));
         }
         for r in 1..=radius {
@@ -5531,7 +6370,7 @@ fn find_path(
                         continue;
                     }
                     let q = (cx + dx, cz + dz);
-                    if walkable_with_buildings(terrain, entities, need, q.0, q.1, infantry) {
+                    if walkable_with_buildings(terrain, entities, need, q.0, q.1, foot) {
                         // Closest by straight-line distance, not scan order.
                         let d = i64::from(dx * dx + dz * dz);
                         if best.is_none_or(|(bd, _)| d < bd) {
@@ -5547,11 +6386,15 @@ fn find_path(
         None
     };
     let Some(start) = nearest(scx, scz, 8) else {
-        return Vec::new();
+        return (Vec::new(), true);
     };
     let Some(goal) = nearest(tcx, tcz, 14) else {
-        return Vec::new();
+        return (Vec::new(), true);
     };
+    // What is still to go. A cell too tight for the lead counts on from the
+    // one before it.
+    let guess = |c: (i32, i32), before: u64| path_heuristic(c, goal).max(way.map_or(0, |w| w.left(c).unwrap_or(before)));
+    let most = if way.is_some() { 16_000 } else { 4_000 };
     let n = terrain.n;
     let count = n * n;
     let index = |x: i32, z: i32| z as usize * n + x as usize;
@@ -5559,9 +6402,9 @@ fn find_path(
     let si = index(start.0, start.1);
     let gi = index(goal.0, goal.1);
     if si == gi {
-        return vec![terrain.cell_center(goal.0, goal.1)];
+        return (vec![terrain.cell_center(goal.0, goal.1)], true);
     }
-    let (cells, found) = PATH_SCRATCH.with(|scratch| {
+    let (cells, found, whole) = PATH_SCRATCH.with(|scratch| {
         let mut sc = scratch.borrow_mut();
         let sc = &mut *sc;
         if sc.costs.len() != count {
@@ -5595,7 +6438,7 @@ fn find_path(
                 1 => true,
                 2 => false,
                 _ => {
-                    let ok = walkable_with_buildings(terrain, entities, need, x, z, infantry);
+                    let ok = walkable_with_buildings(terrain, entities, need, x, z, foot);
                     open_mask[i] = if ok { 1 } else { 2 };
                     ok
                 }
@@ -5612,9 +6455,9 @@ fn find_path(
         cost_of(si, stamp, costs);
         costs[si] = 0;
         parent[si] = u32::MAX;
-        open.push(Reverse((path_heuristic(start, goal), si)));
         let mut best = si;
-        let mut best_h = path_heuristic(start, goal);
+        let mut best_h = guess(start, 0);
+        open.push(Reverse((best_h, si, 0)));
         let dirs = [
             (1, 0),
             (-1, 0),
@@ -5626,20 +6469,22 @@ fn find_path(
             (-1, -1),
         ];
         let mut found = false;
+        let mut whole = true;
         let mut expanded = 0usize;
-        while let Some(Reverse((f, current))) = open.pop() {
+        while let Some(Reverse((f, current, current_cost))) = open.pop() {
             if current == gi {
                 found = true;
                 break;
             }
             let (cx, cz) = coords(current);
-            let current_cost = costs[current];
             // Stale heap entry: a cheaper route here was already expanded.
-            if f > current_cost + path_heuristic((cx, cz), goal) {
+            if current_cost > costs[current] {
                 continue;
             }
+            let to_go = f - current_cost;
             expanded += 1;
-            if expanded > 26_000 {
+            if expanded > most {
+                whole = false;
                 break;
             }
             for (dx, dz) in dirs {
@@ -5666,14 +6511,15 @@ fn find_path(
                 }
                 costs[ni] = next_cost;
                 parent[ni] = current as u32;
-                let h = path_heuristic((nx, nz), goal);
+                let h = guess((nx, nz), to_go + step_cost);
                 if h < best_h {
                     best = ni;
                     best_h = h;
                 }
-                open.push(Reverse((next_cost + h, ni)));
+                open.push(Reverse((next_cost + h, ni, next_cost)));
             }
         }
+        SEARCH_LEFT.set(SEARCH_LEFT.get() - expanded as i64 - 300);
         let mut cursor = if found { gi } else { best };
         let mut cells = vec![cursor];
         while cursor != si {
@@ -5685,7 +6531,7 @@ fn find_path(
             cells.push(cursor);
         }
         cells.reverse();
-        (cells, found)
+        (cells, found, whole)
     });
     let mut points: Vec<(i32, i32)> = cells
         .into_iter()
@@ -5698,13 +6544,13 @@ fn find_path(
     if found {
         if let Some(&(lx, lz)) = points.last() {
             if ground_line_clear(
-                terrain, entities, need, lx, lz, target.0, target.1, infantry,
+                terrain, entities, need, lx, lz, target.0, target.1, foot,
             ) {
                 points.push(target);
             }
         }
     }
-    smooth_path(terrain, entities, need, start_point(terrain, start), points, infantry)
+    (smooth_path(terrain, entities, need, start_point(terrain, start), points, foot), whole)
 }
 
 fn start_point(terrain: &crate::terrain::TerrainMap, cell: (i32, i32)) -> (i32, i32) {
@@ -5721,7 +6567,7 @@ fn smooth_path(
     need: i64,
     from: (i32, i32),
     points: Vec<(i32, i32)>,
-    infantry: bool,
+    foot: Foot,
 ) -> Vec<(i32, i32)> {
     if points.len() < 3 {
         return points;
@@ -5742,7 +6588,7 @@ fn smooth_path(
                 anchor.1,
                 points[k].0,
                 points[k].1,
-                infantry,
+                foot,
             ) {
                 j = k;
                 break;
@@ -5783,14 +6629,13 @@ fn json_truthy(value: &serde_json::Value) -> bool {
 }
 
 fn isqrt(n: u64) -> u64 {
-    if n < 2 {
-        return n;
+    // IEEE square roots are the same everywhere; the steps after it settle the last unit.
+    let mut x = ((n as f64).sqrt() as u64).min(u64::from(u32::MAX));
+    while x * x > n {
+        x -= 1;
     }
-    let mut x = n;
-    let mut y = (x + 1) / 2;
-    while y < x {
-        x = y;
-        y = (x + n / x) / 2;
+    while x < u64::from(u32::MAX) && (x + 1) * (x + 1) <= n {
+        x += 1;
     }
     x
 }

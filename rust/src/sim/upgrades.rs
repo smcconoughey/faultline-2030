@@ -17,7 +17,7 @@
 //! - `cap`: hauler capacity multiplier.
 //! - `spy`: spy balloon payload level (see `airships.rs`).
 //!
-//! Tier II upgrades name a `needs` upgrade and a `req` building role.
+//! An upgrade can name a `needs` upgrade and a `req` building role.
 use super::*;
 
 /// Effects from upgrades that are not a [`UnitSpec`] stat. Multipliers are
@@ -106,7 +106,7 @@ impl Perks {
 /// names its unit, a faction-wide one lists tags.
 pub(crate) fn applies(u: &serde_json::Value, def: &serde_json::Value) -> bool {
     match u["unit"].as_str() {
-        Some(unit) => def["id"] == unit,
+        Some(unit) => def["id"] == unit || def["variant"] == unit,
         None => u["tags"]
             .as_array()
             .into_iter()
@@ -141,10 +141,63 @@ impl Game {
         p
     }
 
+    /// Whether `owner`'s force has a use for upgrade `u` at all.
+    pub fn upgrade_open(&self, owner: usize, u: &serde_json::Value) -> bool {
+        if u["id"].as_str().is_some_and(|id| self.left_alone(owner, id)) {
+            return false;
+        }
+        let f = self.force(owner);
+        let shelved = f["noUp"].as_array().is_some_and(|a| a.contains(&u["id"]));
+        let trains = |unit: &str| {
+            f["trains"]
+                .as_object()
+                .into_iter()
+                .flat_map(|t| t.values())
+                .any(|ids| ids.as_array().is_some_and(|a| a.iter().any(|v| v == unit)))
+        };
+        let fields = u["unit"].as_str().is_none_or(|unit| !json_truthy(&f["smart"]) && !self.lean(owner) || trains(unit));
+        !shelved && fields && self.only_under(owner, u).is_none() && self.has_use(owner, u, trains)
+    }
+
+    /// Whether a general who goes without some units still has one that
+    /// upgrade `u` does something for: those it is `of`, else its tags.
+    fn has_use(&self, owner: usize, u: &serde_json::Value, trains: impl Fn(&str) -> bool) -> bool {
+        if !self.lean(owner) {
+            return true;
+        }
+        if let Some(of) = u["of"].as_array() {
+            return of.iter().filter_map(|v| v.as_str()).any(trains);
+        }
+        u["unit"].is_string() || u["tags"].as_array().is_none_or(|t| t.is_empty() || self.fields_any(owner, t, u, u["bld"] == "navalyard"))
+    }
+
+    /// Whether `owner`'s roster has a unit with one of these tags that `fx`
+    /// helps (more damage or range is nothing to an unarmed one), ashore or,
+    /// for `ships`, from the naval yard.
+    pub(crate) fn fields_any(&self, owner: usize, tags: &[serde_json::Value], fx: &serde_json::Value, ships: bool) -> bool {
+        let guns = ["dmg", "range", "rof", "ammo"].iter().any(|k| !fx[k].is_null()) && ["hp", "speed", "sight"].iter().all(|k| fx[k].is_null());
+        self.force(owner)["trains"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(role, _)| (*role == "navalyard") == ships)
+            .filter_map(|(_, ids)| ids.as_array())
+            .flatten()
+            .filter_map(|id| catalog().unit(id.as_str()?))
+            .filter(|d| !guns || d["w"].is_object())
+            .any(|d| d["tags"].as_array().is_some_and(|have| have.iter().any(|t| tags.contains(t))))
+    }
+
     /// Why `owner` cannot start upgrade `u` yet, if a prerequisite is
     /// missing: the upgrade it `needs`, or a `req` building.
     pub fn upgrade_blocker(&self, owner: usize, u: &serde_json::Value) -> Option<String> {
         let pl = self.players.get(owner)?;
+        if let Some(gen) = self.only_under(owner, u) {
+            return Some(format!("Only under {gen}"));
+        }
+        if self.lean(owner) && !self.upgrade_open(owner, u) {
+            return Some("Your general has no use for it".into());
+        }
         if let Some(need) = u["needs"].as_str() {
             if !pl.upgrades.contains(need) {
                 let name = catalog()
@@ -158,12 +211,21 @@ impl Game {
         {
             let role = u["req"].as_str().unwrap_or("");
             let name = catalog()
-                .building(&format!("{}_{role}", pl.faction.key()))
+                .force_building(self.force(owner), role)
                 .and_then(|b| b["name"].as_str())
                 .unwrap_or(role);
             return Some(format!("Needs a {name}"));
         }
         None
+    }
+
+    /// The general whose signature unit this upgrade is for, if not `owner`'s own.
+    pub fn only_under(&self, owner: usize, u: &serde_json::Value) -> Option<&'static str> {
+        let def = catalog().unit(u["unit"].as_str()?)?;
+        if self.commands(owner, def) {
+            return None;
+        }
+        catalog().general(def["gen"].as_str()?)?["name"].as_str()
     }
 
     /// Refresh perks and hauler capacity on every unit `owner` has, after a

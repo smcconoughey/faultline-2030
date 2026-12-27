@@ -111,6 +111,10 @@ pub(crate) fn barracks_unit(e: &Entity) -> bool {
             .filter_map(|f| f["trains"]["barracks"].as_array())
             .flatten()
             .filter_map(|v| v.as_str().map(String::from))
+            // Humanoids fight from a trench like anyone.
+            .chain(raw["units"].as_object().into_iter().flatten().filter_map(|(id, d)| {
+                d["tags"].as_array()?.iter().any(|t| t == "humanoid").then(|| id.clone())
+            }))
             .collect()
     });
     e.kind == EntityKind::Unit && e.catalog_id.as_deref().is_some_and(|id| ids.contains(id))
@@ -420,8 +424,9 @@ impl Game {
             // Sent somewhere on purpose a moment ago: not pulled into a
             // trench that was already there, but free to fill one its own
             // group lays out where it was sent (or to dig in itself).
-            let ordered_at = e.dig.out_until.saturating_sub(OUT_SECS * TPS);
-            let recalled = tick < e.dig.out_until;
+            // Locked units dig in on the spot too, but go to no older trench.
+            let ordered_at = if e.tac.lock { e.tac.told } else { e.dig.out_until.saturating_sub(OUT_SECS * TPS) };
+            let recalled = e.tac.lock || tick < e.dig.out_until;
             let mut best: Option<(i64, (i32, i32))> = None;
             for t in self
                 .trenches

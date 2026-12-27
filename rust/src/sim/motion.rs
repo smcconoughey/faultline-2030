@@ -25,7 +25,7 @@
 //!
 //! Everything is integer maths on milli-units so lockstep peers agree.
 
-use std::collections::HashMap;
+use crate::data::Quick;
 
 use super::*;
 
@@ -254,7 +254,9 @@ impl Game {
                 if stagger && row % 2 == 1 {
                     side += spacing / 2;
                 }
-                let mut fwd = base - row * spacing * 8 / 10;
+                // Vehicles are longer than wide: rows further apart than files.
+                let deep = if role == Role::Infantry { 8 } else { 13 };
+                let mut fwd = base - row * spacing * deep / 10;
                 if wedge {
                     // Flanks set back: a shallow V pointing at the goal.
                     fwd -= side.abs() * 4 / 10;
@@ -263,6 +265,7 @@ impl Game {
                 let slot = if role == Role::Air {
                     (tx, tz)
                 } else {
+                    let (tx, tz) = self.same_side((x, z), (tx, tz));
                     self.free_slot(e, tx, tz)
                 };
                 out.insert(e.id, slot);
@@ -362,6 +365,19 @@ impl Game {
         Ok(())
     }
 
+    /// A slot over a cliff's edge comes back toward the goal, so a group
+    /// sent up a mountain does not leave half of itself at the foot.
+    fn same_side(&self, goal: (i32, i32), slot: (i32, i32)) -> (i32, i32) {
+        let Some(t) = self.terrain.as_ref() else {
+            return slot;
+        };
+        let level = elevation::ground(t, goal.0, goal.1);
+        (0..8)
+            .map(|k| (slot.0 + (goal.0 - slot.0) / 8 * k, slot.1 + (goal.1 - slot.1) / 8 * k))
+            .find(|p| (elevation::ground(t, p.0, p.1) - level).abs() <= elevation::EDGE_CAP)
+            .unwrap_or(goal)
+    }
+
     /// The nearest walkable cell centre to (x, z) for this unit, outside
     /// every building footprint, or (x, z).
     pub(super) fn free_slot(&self, e: &Entity, x: i32, z: i32) -> (i32, i32) {
@@ -394,7 +410,15 @@ impl Game {
             air: bool,
             sea: bool,
             inf: bool,
+            /// A supply truck at work: longer than its circle, so it keeps more room.
+            haul: bool,
+            /// Standing there to load or unload.
+            busy: bool,
             moving: bool,
+            /// Not driving this tick: parked, or firing from where it stands.
+            still: bool,
+            /// How far it drives in a tick.
+            step: i64,
             /// Heading while moving, thousandths (0, 0 when not known).
             hx: i64,
             hz: i64,
@@ -403,6 +427,9 @@ impl Game {
             anchored: bool,
             /// Close to the end of its move: no more sidestepping.
             near_goal: bool,
+            /// One of Orlov's tanks at the wheel, and what it runs over.
+            rolls: bool,
+            soft: bool,
         }
         let heading = |e: &Entity| -> (i64, i64) {
             let (mut dx, mut dz) = before
@@ -422,6 +449,8 @@ impl Game {
                 (dx * 1000 / l, dz * 1000 / l)
             }
         };
+        let rollers = self.rollers();
+        let some_roll = rollers.contains(&true);
         let us: Vec<U> = self
             .entities
             .values()
@@ -435,15 +464,21 @@ impl Game {
                 air: e.spec.class == UnitClass::Aircraft,
                 sea: naval::is_naval(e),
                 inf: e.spec.class == UnitClass::Infantry,
+                haul: matches!(e.order, Order::Haul { .. }),
+                busy: matches!(e.order, Order::Haul { phase: HaulPhase::Loading | HaulPhase::Unloading, .. }),
                 moving: travelling(&e.order) || !e.path.is_empty(),
+                still: before.get(&e.id).is_some_and(|b| (b.x, b.z) == (e.x, e.z)) || !travelling(&e.order) && e.path.is_empty(),
+                step: i64::from(e.spec.speed_milli) / TICKS_PER_SECOND as i64,
                 hx: 0,
                 hz: 0,
                 owner: e.owner,
-                anchored: e.dig.stage() > super::DigStage::None,
+                anchored: e.dig.stage() > super::DigStage::None || edges::fires::planted(e),
                 near_goal: goal(&e.order).is_some_and(|(gx, gz)| {
                     let r = radius(e) + 6000;
                     (i64::from(gx - e.x)).pow(2) + (i64::from(gz - e.z)).pow(2) < r * r
                 }),
+                rolls: rollers[e.owner] && super::edges::armor::steers(e),
+                soft: some_roll && super::edges::armor::soft(e),
             })
             .collect();
         let us: Vec<U> = us
@@ -459,7 +494,7 @@ impl Game {
             .collect();
         // 4 m buckets.
         const B: i64 = 4000;
-        let mut buckets: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        let mut buckets: Quick<(i64, i64), Vec<usize>> = Quick::default();
         for (i, u) in us.iter().enumerate() {
             buckets
                 .entry((u.x.div_euclid(B), u.z.div_euclid(B)))
@@ -473,6 +508,7 @@ impl Game {
             let (bx, bz) = (u.x.div_euclid(B), u.z.div_euclid(B));
             let span = reach / B + 1;
             let (mut px, mut pz) = (0i64, 0i64);
+            let mut brake = 0i64;
             let mut crowd = false;
             let goal = self
                 .entities
@@ -486,6 +522,9 @@ impl Game {
                     for &j in list {
                         let o = &us[j];
                         if o.id == u.id || o.air != u.air || o.sea != u.sea {
+                            continue;
+                        }
+                        if (u.rolls && !u.still && o.soft || o.rolls && !o.still && u.soft) && self.players[u.owner].team != self.players[o.owner].team {
                             continue;
                         }
                         let (dx, dz) = (u.x - o.x, u.z - o.z);
@@ -535,6 +574,16 @@ impl Game {
                             && o.moving
                             && o.owner == u.owner
                             && (o.hx * u.hx + o.hz * u.hz) > 500_000;
+                        // Column: vehicles are twice as long as they are wide, so
+                        // whoever is behind eases off until there is a length between.
+                        if same_way && !u.air && !u.sea && !u.inf && !o.inf && !u.near_goal {
+                            let ahead = ((o.x - u.x) * u.hx + (o.z - u.z) * u.hz) / 1000;
+                            let lat = ((o.x - u.x) * u.hz - (o.z - u.z) * u.hx) / 1000;
+                            let want = (u.r + o.r) * 17 / 10;
+                            if ahead > 0 && ahead < want && lat.abs() * 10 < (u.r + o.r) * 7 {
+                                brake = brake.max((u.step * 9 / 10).min((want - ahead) / 3));
+                            }
+                        }
                         // Steering: someone just ahead of a moving unit. Sidestep
                         // around it instead of pushing straight into it.
                         if u.moving
@@ -591,6 +640,13 @@ impl Game {
                                 1100
                             } else if u.inf {
                                 920
+                            } else if u.busy && o.busy {
+                                2100
+                            } else if u.haul && o.haul {
+                                1600
+                            } else if u.still && o.still && !o.inf && !u.sea {
+                                // Standing: room for their length, whichever way they face.
+                                1550
                             } else {
                                 1150
                             }
@@ -601,7 +657,9 @@ impl Game {
                         let l = isqrt(d2 as u64) as i64;
                         // Two friends walking the same way only ease apart; a hard
                         // shove each tick sets the pack swirling.
-                        let f = if same_way {
+                        let f = if u.still && !u.anchored && !o.anchored {
+                            500
+                        } else if same_way {
                             200
                         } else if u.moving && !o.moving {
                             250
@@ -628,6 +686,8 @@ impl Game {
                     }
                 }
             }
+            px -= u.hx * brake / 1000;
+            pz -= u.hz * brake / 1000;
             if crowd && (self.tick + u64::from(u.id)) % 3 == 0 {
                 arrive.push(u.id);
             }
@@ -635,17 +695,17 @@ impl Game {
                 pushes.push((u.id, px.clamp(-350, 350), pz.clamp(-350, 350)));
             }
         }
-        let terrain = self.terrain.clone();
+        let terrain = self.terrain.as_ref();
         let h = i64::from(self.half_extent_milli) - 4000;
         for (id, px, pz) in pushes {
-            let Some(e) = self.entities.get_mut(&id) else {
+            let Some(e) = self.entities.get_mut(&id).filter(|e| !edges::fires::planted(e)) else {
                 continue;
             };
             let (nx, nz) = (
                 (i64::from(e.x) + px).clamp(-h, h) as i32,
                 (i64::from(e.z) + pz).clamp(-h, h) as i32,
             );
-            let ok = match terrain.as_ref() {
+            let ok = match terrain {
                 None => true,
                 Some(_) if e.spec.class == UnitClass::Aircraft => true,
                 Some(t) => {
@@ -684,7 +744,7 @@ impl Game {
             // Haulers on the road count too; they repath but never give up.
             let hauling = matches!(e.order, Order::Haul { phase: HaulPhase::ToPile | HaulPhase::ToDropoff, .. });
             let (gx, gz) = match e.order {
-                Order::Move { x, z } | Order::AttackMove { x, z } => (x, z),
+                Order::Move { x, z } | Order::AttackMove { x, z } if !edges::fires::planted(e) => (x, z),
                 Order::Haul { .. } if hauling && !e.path.is_empty() => *e.path.last().expect("path"),
                 _ => {
                     e.stuck = 0;
@@ -746,7 +806,7 @@ impl Game {
             if e.kind != EntityKind::Unit {
                 continue;
             }
-            if !matches!(e.order, Order::Idle) || e.inside.is_some() {
+            if !matches!(e.order, Order::Idle) || e.inside.is_some() || edges::fires::planted(e) {
                 e.rest = None;
                 continue;
             }
@@ -779,7 +839,8 @@ impl Game {
                         && o.spec.class != UnitClass::Aircraft
                         && naval::is_naval(o) == naval::is_naval(e)
                         && {
-                            let lim = (r + radius(o)) * 9 / 10;
+                            let cars = e.spec.class != UnitClass::Infantry && o.spec.class != UnitClass::Infantry;
+                            let lim = (r + radius(o)) * if cars { 15 } else { 9 } / 10;
                             (i64::from(o.x - hx)).pow(2) + (i64::from(o.z - hz)).pow(2) < lim * lim
                         }
                 })
@@ -806,7 +867,7 @@ impl Game {
             );
             let ok = terrain.as_ref().is_none_or(|t| {
                 let (cx, cz) = t.world_cell(nx, nz);
-                t.walkable_cell(cx, cz, e.spec.class == UnitClass::Infantry)
+                t.walkable_cell(cx, cz, commandos::foot_of(e))
                     && !blocked.blocked(cx, cz)
             });
             if ok {

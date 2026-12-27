@@ -6,6 +6,7 @@
 use crate::{cat, Match};
 use faultline_core::career::{level_for_xp, title_for_level, xp_for_level};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -96,7 +97,7 @@ pub const MEDALS: &[Medal] = &[
     md("ace", "Living Legend", "One unit scores 25, 50 or 100 kills.", "✪", Combat, &ACE, "kills by one unit", (0x5b2a86, 0xf2c14e, 0), E::Crosshair),
     md("hero", "Hero of the Line", "Raise 1, 3 or 6 units to Heroic.", "★", Combat, &[1, 3, 6], "units raised to Heroic", (0xa01c2c, 0xf2c14e, 1), E::Star),
     md("beachhead", "Beachhead", "Land 8, 24 or 48 troops from landing craft on another shore.", "≋", Operations, &[8, 24, 48], "troops landed from the sea", (0x1f6f78, 0xe6d3a3, 4), E::Wave),
-    md("oilbaron", "Oil Baron", "Capture 4, 8 or 12 oil derricks in one match.", "▲", Operations, &[4, 8, 12], "derricks captured", (0x1c1c1c, 0xd9a521, 3), E::Derrick),
+    md("oilbaron", "Oil Baron", "Capture 4, 8 or 12 sites in one match.", "▲", Operations, &[4, 8, 12], "sites captured", (0x1c1c1c, 0xd9a521, 3), E::Derrick),
     md("prize", "Prize Crew", "Take over 1, 3 or 6 enemy units, ships or buildings.", "⚑", Operations, &[1, 3, 6], "enemy units, ships or buildings taken over", (0x7a1f3d, 0xf0f4f8, 2), E::Flag),
     md("scavenger", "Scavenger", "Open 3, 6 or 10 supply crates in one match.", "▣", Operations, &[3, 6, 10], "supply crates opened", (0x8a6a2f, 0x2b3a23, 1), E::Crate),
     md("tycoon", "Tycoon", "Earn $75,000, $200,000 or $400,000 in one match.", "$", Operations, &[75, 200, 400], "thousand dollars earned", (0x1f5a34, 0xf2c14e, 0), E::Coin),
@@ -217,13 +218,14 @@ impl Contract {
             "promo" => format!("Promote {n} units in the field"),
             "heroic" if n > 1 => format!("Raise {n} units to Heroic"),
             "heroic" => "Raise a unit to Heroic".into(),
-            "derrick" => format!("Capture {n} oil derricks"),
+            "derrick" => format!("Capture {n} sites"),
             "win" => "Win a match".into(),
             "wins" => format!("Win {n} matches"),
-            "winf" => format!(
-                "Win a match as the {}",
-                cat::cat().faction(&a).map_or(a.as_str(), |f| cat::s(f, "name"))
-            ),
+            "winf" => {
+                let name = cat::cat().faction(&a).map_or(a.as_str(), |f| cat::s(f, "name"));
+                let the = if name.starts_with("United") || name.ends_with("Front") { "the " } else { "" };
+                format!("Win a match as {the}{name}")
+            }
             "winmap" => format!("Win on {}", cat::map(&a).map_or(a.as_str(), |m| cat::s(m, "name"))),
             "winhard" => "Beat a Hard or Brutal bot".into(),
             "blitz" => "Win in under 15 minutes".into(),
@@ -278,6 +280,9 @@ pub struct Data {
     pub totals: BTreeMap<String, u32>,
     pub best: BTreeMap<String, u32>,
     pub contracts: Vec<Contract>,
+    /// Matches already counted, newest last, so that playing on from an old
+    /// save does not count one twice.
+    pub counted: Vec<u64>,
 }
 
 pub struct Lv {
@@ -299,13 +304,13 @@ pub fn lv_pct(xp: u64) -> Lv {
 pub fn title(lv: u32) -> &'static str {
     title_for_level(lv)
 }
-/// "Sergeant at level 4": the next title up.
+/// "Next: Sergeant at level 4": the next title up.
 pub fn next_title(lv: u32) -> String {
     let mut k = lv + 1;
     while title(k) == title(lv) && k < lv + 12 {
         k += 1;
     }
-    format!("{} at level {k}", title(k))
+    format!("Next: {} at level {k}", title(k))
 }
 
 fn rand(n: usize) -> usize {
@@ -401,7 +406,7 @@ impl CareerFile {
             let arg = match c.id {
                 "winf" => Some(cat::PLAYABLE[rand(cat::PLAYABLE.len())].key().to_owned()),
                 "winmap" => {
-                    let small: Vec<_> = cat::maps()
+                    let small: Vec<_> = cat::open_maps()
                         .into_iter()
                         .filter(|m| m["players"].as_u64().unwrap_or(9) <= 4)
                         .collect();
@@ -484,7 +489,7 @@ impl CareerFile {
             names: m.seats.iter().map(|s| s.name.clone()).collect(),
             brutal: foes.iter().filter(|&&i| level(i) == Some(3)).map(|&i| m.seats[i].name.clone()).collect(),
             foes: foes.len() as u32,
-            hq_clean: !trk.lost_hq && !hqs.is_empty() && hqs.iter().all(|e| e.hit_at == 0),
+            hq_clean: !trk.hq_hit && !hqs.is_empty() && hqs.iter().all(|e| e.hit_at == 0),
             low,
             held: g.objectives.iter().filter(|o| o.owner == Some(me)).count() as u32,
         };
@@ -500,6 +505,9 @@ impl CareerFile {
         let gained = score_xp + win_xp + play_xp + con_xp + med_xp;
         self.d.xp += gained;
         self.d.played += 1;
+        self.d.counted.push(m.id);
+        let old = self.d.counted.len().saturating_sub(500);
+        self.d.counted.drain(..old);
         if win {
             self.d.wins += 1;
             self.d.streak += 1;
@@ -643,7 +651,10 @@ impl CareerFile {
         self.last = Some(res.clone());
         Some(res)
     }
-    fn bump(&mut self, _t: &mut Tracker, id: &str, n: u32, arg: Option<&str>) -> Vec<String> {
+    fn bump(&mut self, t: &mut Tracker, id: &str, n: u32, arg: Option<&str>) -> Vec<String> {
+        if t.base.is_none() {
+            t.base = Some(self.d.contracts.clone());
+        }
         let mut out = Vec::new();
         for c in &mut self.d.contracts {
             if !c.done && c.id == id && (c.arg.is_none() || c.arg.as_deref() == arg) {
@@ -655,6 +666,35 @@ impl CareerFile {
             }
         }
         out
+    }
+    /// Whether match `id` is already in the record.
+    pub fn counted(&self, id: u64) -> bool {
+        self.d.counted.contains(&id)
+    }
+    /// What the match in progress has added to each contract, for a save.
+    pub fn progress(&self) -> Vec<Contract> {
+        let Some(base) = self.trk.as_ref().and_then(|t| t.base.as_ref()) else { return Vec::new() };
+        self.d.contracts.iter().zip(base).filter(|(c, b)| c.have > b.have).map(|(c, b)| Contract { have: c.have - b.have, ..c.clone() }).collect()
+    }
+    /// Leave the match without counting it: it carries on from a save.
+    pub fn suspend(&mut self) {
+        if let Some(base) = self.trk.take().and_then(|t| t.base) {
+            self.d.contracts = base;
+        }
+        self.last = None;
+    }
+    /// Carry on a saved match: its tracker, and what it had added to contracts.
+    pub fn resume(&mut self, trk: Option<Tracker>, progress: &[Contract]) {
+        self.suspend();
+        let Some(mut trk) = trk else { return };
+        trk.base = Some(self.d.contracts.clone());
+        for p in progress {
+            if let Some(c) = self.d.contracts.iter_mut().find(|c| c.id == p.id && c.arg == p.arg && c.goal == p.goal) {
+                c.have = (c.have + p.have).min(c.goal);
+                c.done = c.have >= c.goal;
+            }
+        }
+        self.trk = Some(trk);
     }
     /// Feed one death to the tracker and contracts. Returns announcements.
     pub fn on_kill(&mut self, k: Kill) -> Vec<Announce> {
@@ -760,8 +800,11 @@ impl CareerFile {
             }
         }
         if k.victim == me && k.hq && !k.wipe {
-            trk.lost_hq = true;
-            trk.lost_hq_at = now;
+            trk.hq_hit = true;
+            if k.last_hq {
+                trk.lost_hq = true;
+                trk.lost_hq_at = now;
+            }
             trk.moment(now, "hq", "Headquarters lost".into());
         }
         let mut out = trk.check(now);
@@ -905,6 +948,7 @@ pub fn observe(m: &mut Match, ev: &faultline_core::GameEvent) {
                 wipe: by.is_none() && g.players.get(*owner).is_some_and(|p| p.defeated),
                 building: *building,
                 hq: def.is_some_and(|d| cat::s(d, "role") == "hq"),
+                last_hq: def.is_some_and(|d| cat::s(d, "role") == "hq") && g.headquarters(*owner).next().is_none(),
                 cost: def.map_or(0, |d| cat::n(d, "cost") as i32),
                 class: def.map_or('v', |d| {
                     if *building {
@@ -967,6 +1011,8 @@ pub struct Kill {
     pub wipe: bool,
     pub building: bool,
     pub hq: bool,
+    /// A headquarters, and its owner has no other.
+    pub last_hq: bool,
     pub cost: i32,
     /// 'i' infantry, 'v' vehicle, 'a' aircraft, 's' ship, 'b' building.
     pub class: char,
@@ -1029,7 +1075,7 @@ pub enum Announce {
     Multi(u32),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct UnitRec {
     pub def: String,
     pub kills: u32,
@@ -1039,14 +1085,14 @@ pub struct UnitRec {
     /// When it died, what killed it, and whose that was.
     pub lost: Option<(f64, Option<String>, usize)>,
 }
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Moment {
     pub t: f64,
-    pub k: &'static str,
+    pub k: Cow<'static, str>,
     pub text: String,
 }
 /// Me against one other commander.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Vs {
     /// Their units and buildings I destroyed, and what those cost.
     pub killed: u32,
@@ -1055,9 +1101,13 @@ pub struct Vs {
     pub lost: u32,
     pub lost_v: i64,
 }
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Tracker {
     pub me: usize,
+    /// Contracts as they stood before this match, to undo what it added when
+    /// the match is left to be carried on later.
+    #[serde(skip)]
+    base: Option<Vec<Contract>>,
     pub kills: u32,
     pub veh: u32,
     pub inf: u32,
@@ -1095,7 +1145,10 @@ pub struct Tracker {
     pub veh_by_inf: u32,
     pub hq_k: u32,
     pub medals: Vec<String>,
-    live: BTreeMap<&'static str, u8>,
+    live: BTreeMap<String, u8>,
+    /// One of the headquarters fell.
+    hq_hit: bool,
+    /// The last one fell.
     pub lost_hq: bool,
     pub lost_hq_at: f64,
     pub first_blood: Option<usize>,
@@ -1128,13 +1181,14 @@ struct Ctx {
 fn dollars(v: i64) -> String {
     format!("${}", crate::theme::thousands(v))
 }
-fn plural(n: u32, one: &str, many: &str) -> String {
+pub fn plural(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 impl Tracker {
     pub fn new(me: usize) -> Self {
         Self {
             me,
+            base: None,
             kills: 0,
             veh: 0,
             inf: 0,
@@ -1167,6 +1221,7 @@ impl Tracker {
             hq_k: 0,
             medals: Vec::new(),
             live: BTreeMap::new(),
+            hq_hit: false,
             lost_hq: false,
             lost_hq_at: 0.0,
             first_blood: None,
@@ -1185,7 +1240,7 @@ impl Tracker {
     }
     fn moment(&mut self, t: f64, k: &'static str, text: String) {
         if self.moments.len() < 200 {
-            self.moments.push(Moment { t, k, text });
+            self.moments.push(Moment { t, k: k.into(), text });
         }
     }
     /// What each medal that can be earned mid-match is measured on.
@@ -1212,7 +1267,7 @@ impl Tracker {
             let Some(md) = medal(id) else { continue };
             let g = md.grade(have);
             if g > self.live.get(md.id).copied().unwrap_or(0) {
-                self.live.insert(md.id, g);
+                self.live.insert(md.id.to_owned(), g);
                 out.push(Announce::Medal(md.id.into(), g));
                 // The others have a marker of their own on the timeline.
                 if matches!(id, "tankbuster" | "skyguard" | "seawolf" | "wrecker" | "ace" | "oilbaron") {
@@ -1284,10 +1339,10 @@ impl Tracker {
                 clock(self.land_first)
             ),
         );
-        give("oilbaron", self.derrick, 1, format!("Captured {}; {} held at the end.", plural(self.derrick, "oil derrick", "oil derricks"), c.held));
+        give("oilbaron", self.derrick, 1, format!("Captured {}; {} held at the end.", plural(self.derrick, "site", "sites"), c.held));
         give("prize", self.taken.len() as u32, 1, format!("Took over {}: {}.", plural(self.taken.len() as u32, "enemy asset", "enemy assets"), list(self.taken.clone())));
         give("scavenger", self.crates, 1, format!("Opened {}.", plural(self.crates, "supply crate", "supply crates")));
-        let oil = if self.cash_oil > 0 { format!(", {} of it from oil derricks", dollars(self.cash_oil)) } else { String::new() };
+        let oil = if self.cash_oil > 0 { format!(", {} of it from captured sites", dollars(self.cash_oil)) } else { String::new() };
         give("tycoon", (c.earned / 1000) as u32, 1, format!("Earned {} over the match{oil}.", dollars(c.earned)));
         let mut outs: Vec<(f64, usize)> = self.out.iter().filter(|(_, v)| v.1 == Some(self.me)).map(|(p, v)| (v.0, *p)).collect();
         outs.sort_by(|a, b| a.0.total_cmp(&b.0));

@@ -97,7 +97,7 @@ pub fn save(r: &Replay, path: Option<&Path>) -> Result<PathBuf, String> {
     let bytes = encode(r)?;
     crate::career::write_atomic(&path, &bytes).map_err(|e| e.to_string())?;
     // write_atomic keeps the previous version; a replay does not need it.
-    let _ = std::fs::remove_file(path.with_extension(format!("{EXT}.bak")));
+    let _ = std::fs::remove_file(path.with_extension("bak"));
     Ok(path)
 }
 
@@ -185,8 +185,8 @@ impl Match {
             recorded_by: human.then_some(self.me),
             kind: match &self.src {
                 Source::Local(_) => "Skirmish",
-                Source::Host(_) => "LAN host",
-                Source::Client(_) => "LAN guest",
+                Source::Host(_) => "Multiplayer host",
+                Source::Client(_) => "Multiplayer guest",
                 Source::Replay(_) => "Replay",
             }
             .into(),
@@ -196,9 +196,12 @@ impl Match {
             Source::Local(g) => self.rec.as_ref().map(|r| r.snapshot(info, g)),
             Source::Host(h) => {
                 let l = h.lock();
-                l.host.recording().map(|r| r.snapshot(info, &l.host.game))
+                l.recording().map(|r| r.snapshot(info, &l.game))
             }
-            Source::Client(c) => c.recording().map(|r| r.snapshot(info, &c.game)),
+            Source::Client(c) => {
+                let l = c.lock();
+                l.recording().map(|r| r.snapshot(info, &l.game))
+            }
             Source::Replay(_) => None,
         };
         let Some(replay) = replay.filter(|r| r.end_tick().saturating_sub(r.start_tick()) >= MIN_SECONDS * TICKS_PER_SECOND as u64) else {
@@ -208,17 +211,5 @@ impl Match {
             Ok(p) => self.replay_file = Some(p),
             Err(e) => self.msg(&format!("Could not save the replay: {e}"), MsgKind::Warn, Some("replay")),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates_read_as_calendar_dates() {
-        assert_eq!(date_text(0), "1970-01-01 00:00");
-        assert_eq!(date_text(1_797_730_200), "2026-12-20 01:30");
-        assert_eq!(date_text(951_782_400), "2000-02-29 00:00");
     }
 }

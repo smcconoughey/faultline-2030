@@ -13,6 +13,8 @@ use std::sync::Mutex;
 pub struct Prefs {
     /// Interface zoom; 0 = automatic from the screen's resolution.
     pub ui_scale: f32,
+    /// Text size on top of the interface size: 1.0 standard, up to 1.3.
+    pub text_scale: f32,
     /// Multiplier on unit models (not buildings), 1.0 to 2.0.
     pub unit_scale: f32,
     /// Settings file revision, for one-off migrations of old defaults
@@ -24,17 +26,40 @@ pub struct Prefs {
     pub effects: f32,
     pub interface: f32,
     pub music: f32,
+    /// The commander and the units.
+    pub voice: f32,
+    /// Units speak.
+    pub replies: bool,
+    /// The announcer says 0 everything, 1 only warnings, 2 nothing.
+    pub announcer: u8,
     /// Fade the sound out while the window is in the background.
     pub mute_unfocused: bool,
     /// Camera scroll speed multiplier (arrow keys and screen edge), 0.5..2.
     pub scroll: f32,
     /// Scroll when the pointer touches the screen edge.
     pub edge_scroll: bool,
-    /// Graphics Low: no ambient occlusion or bloom (older or weaker GPUs).
-    pub low_graphics: bool,
+    /// Graphics: 0 Low, 1 Medium, 2 High, 3 Ultra (see `post::Quality`).
+    pub graphics: u8,
+    /// The old two-way setting, still read from older files.
+    #[serde(skip_serializing)]
+    low_graphics: bool,
+    /// Class badges over units at the top of the zoom.
+    pub badges: bool,
+    /// Shake the camera when something big goes off near it.
+    pub shake: bool,
+    /// Brighten the picture for a moment on the biggest hits.
+    pub flashes: bool,
+    /// The match screen as your nation's console, where it has one.
+    pub console: bool,
     /// Your player colour (index into the palette): the setup screen and
     /// multiplayer lobbies give it to your seat when it is free.
     pub color: u8,
+    /// Color vision preset (index into `theme::VISIONS`; 0 = standard), and
+    /// whether shapes back up what colors say.
+    pub vision: u8,
+    pub shapes: bool,
+    /// Key bindings that differ from the defaults.
+    pub keys: crate::keys::Keys,
 }
 
 impl Default for Prefs {
@@ -42,34 +67,56 @@ impl Default for Prefs {
         let l = crate::audio::Levels::default();
         Self {
             ui_scale: 0.0,
+            text_scale: 1.0,
             unit_scale: UNIT_SCALE,
             rev: REV,
             master: l.master,
             effects: l.effects,
             interface: l.interface,
             music: l.music,
+            voice: l.voice,
+            replies: true,
+            announcer: 0,
             mute_unfocused: l.mute_unfocused,
             scroll: 1.0,
             edge_scroll: true,
+            graphics: 2,
             low_graphics: false,
+            badges: true,
+            shake: true,
+            flashes: true,
+            console: true,
             color: 0,
+            vision: 0,
+            shapes: false,
+            keys: crate::keys::Keys::default(),
         }
     }
 }
 
 impl Prefs {
+    /// Graphics on Low: fewer props and particles, plainer ground.
+    pub fn low(&self) -> bool {
+        self.graphics == 0
+    }
     pub fn levels(&self) -> crate::audio::Levels {
         crate::audio::Levels {
             master: self.master,
             effects: self.effects,
             interface: self.interface,
             music: self.music,
+            voice: self.voice,
             mute_unfocused: self.mute_unfocused,
         }
     }
     fn sanitize(&mut self) {
+        self.graphics = self.graphics.min(3);
+        self.announcer = self.announcer.min(2);
         if self.color >= faultline_core::MAX_COLORS {
             self.color = 0;
+        }
+        if usize::from(self.vision) >= crate::theme::VISIONS.len() {
+            self.vision = 0;
         }
         let unit = |v: f32, d: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { d };
         let d = Self::default();
@@ -83,10 +130,16 @@ impl Prefs {
         } else {
             0.0
         };
+        self.text_scale = if self.text_scale.is_finite() && self.text_scale > 0.0 {
+            self.text_scale.clamp(1.0, 1.3)
+        } else {
+            1.0
+        };
         self.master = unit(self.master, d.master);
         self.effects = unit(self.effects, d.effects);
         self.interface = unit(self.interface, d.interface);
         self.music = unit(self.music, d.music);
+        self.voice = unit(self.voice, d.voice);
         self.scroll = if self.scroll.is_finite() {
             self.scroll.clamp(0.5, 2.0)
         } else {
@@ -101,14 +154,19 @@ static PREFS: Mutex<Option<Prefs>> = Mutex::new(None);
 /// tank and a truck are told apart at a glance from battle height.
 pub const UNIT_SCALE: f32 = 1.25;
 /// Current settings revision. 1: unit size default raised from 100% to
-/// [`UNIT_SCALE`] (a file still at the old default gets the new one).
-const REV: u8 = 1;
+/// [`UNIT_SCALE`] (a file still at the old default gets the new one). 2: graphics
+/// have four levels, not two.
+const REV: u8 = 2;
 
 impl Prefs {
     fn migrate(mut self) -> Self {
         if self.rev < 1 && (self.unit_scale - 1.0).abs() < 0.001 {
             self.unit_scale = UNIT_SCALE;
         }
+        if self.rev < 2 && self.low_graphics {
+            self.graphics = 0;
+        }
+        self.low_graphics = false;
         self.rev = REV;
         self
     }
@@ -122,7 +180,7 @@ pub fn get() -> Prefs {
     let mut g = PREFS.lock().unwrap_or_else(|e| e.into_inner());
     *g.get_or_insert_with(|| {
         let mut p: Prefs = path().and_then(|p| crate::career::read_json::<Prefs>(&p)).map(Prefs::migrate).unwrap_or_default();
-        // FL_UI_SCALE / FL_UNIT_SCALE override for testing.
+        // FL_UI_SCALE, FL_UNIT_SCALE and the like override for testing.
         if let Some(v) = std::env::var("FL_UI_SCALE")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -135,8 +193,21 @@ pub fn get() -> Prefs {
         {
             p.unit_scale = v;
         }
+        if let Some(v) = std::env::var("FL_TEXT_SCALE").ok().and_then(|v| v.parse().ok()) {
+            p.text_scale = v;
+        }
+        if let Ok(v) = std::env::var("FL_CONSOLE") {
+            p.console = v != "0";
+        }
         if let Some(v) = std::env::var("FL_VOLUME").ok().and_then(|v| v.parse().ok()) {
             p.master = v;
+        }
+        if let Some(v) = std::env::var("FL_GRAPHICS").ok().and_then(|v| v.parse().ok()) {
+            p.graphics = v;
+        }
+        if let Some(v) = std::env::var("FL_VISION").ok().and_then(|v| v.parse().ok()) {
+            p.vision = v;
+            p.shapes = v > 0;
         }
         p.sanitize();
         p
@@ -206,6 +277,7 @@ fn max_zoom(ctx: &egui::Context) -> f32 {
 /// Apply the interface zoom; call once a frame before drawing.
 pub fn apply(ctx: &egui::Context) {
     let p = get();
+    crate::theme::set_vision(p.vision, p.shapes);
     let want = if p.ui_scale <= 0.0 {
         auto_zoom(ctx)
     } else {
@@ -215,7 +287,13 @@ pub fn apply(ctx: &egui::Context) {
     if (ctx.zoom_factor() - z).abs() > 0.01 {
         ctx.set_zoom_factor(z);
     }
+    if (crate::theme::text_scale() - p.text_scale).abs() > 0.001 {
+        crate::theme::set_text_scale(p.text_scale);
+        ctx.style_mut_of(egui::Theme::Dark, crate::theme::install_text_styles);
+    }
 }
+
+const TEXT_STEPS: [(f32, &str); 3] = [(1.0, "Standard"), (1.15, "Large"), (1.3, "Largest")];
 
 const UI_STEPS: [(f32, &str); 8] = [
     (0.0, "Auto"),
@@ -232,7 +310,7 @@ fn heading(ui: &mut egui::Ui, t: &str) {
     ui.add_space(6.0);
     ui.label(
         egui::RichText::new(t.to_uppercase())
-            .size(12.0)
+            .size(crate::theme::readable(12.0))
             .strong()
             .color(crate::theme::ACC),
     );
@@ -273,8 +351,8 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     heading(ui, "Sound");
     if !crate::audio::available() {
         ui.label(
-            egui::RichText::new("No sound device found; the game is running silent.")
-                .size(12.0)
+            egui::RichText::new("No sound device found, so the game is silent.")
+                .size(crate::theme::readable(12.0))
                 .color(crate::theme::MID),
         );
     }
@@ -288,11 +366,26 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     });
     row(ui, "Interface", |ui| {
         if level(ui, &mut p.interface, w) {
-            preview(crate::audio::Sfx::Ready);
+            preview(crate::audio::Sfx::Click);
         }
     });
     row(ui, "Music", |ui| {
         level(ui, &mut p.music, w);
+    });
+    row(ui, "Voices", |ui| {
+        if level(ui, &mut p.voice, w) {
+            crate::voice::preview();
+        }
+    });
+    row(ui, "Announcer", |ui| {
+        for (k, name) in ["Everything", "Warnings only", "Off"].into_iter().enumerate() {
+            if ui.selectable_label(usize::from(p.announcer) == k, name).clicked() {
+                p.announcer = k as u8;
+            }
+        }
+    });
+    row(ui, "", |ui| {
+        ui.checkbox(&mut p.replies, "Units speak: answers and news from the field");
     });
     row(ui, "", |ui| {
         ui.checkbox(
@@ -330,6 +423,29 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
                 }
             });
     });
+    row(ui, "Text size", |ui| {
+        let shown = TEXT_STEPS
+            .iter()
+            .find(|(v, _)| (v - p.text_scale).abs() < 0.01)
+            .map_or_else(|| format!("{:.0}%", p.text_scale * 100.0), |(_, l)| (*l).to_owned());
+        egui::ComboBox::from_id_salt("prefs_text_scale")
+            .width((w - 200.0).max(140.0))
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (v, l) in TEXT_STEPS {
+                    if ui.selectable_label((v - p.text_scale).abs() < 0.01, l).clicked() {
+                        p.text_scale = v;
+                    }
+                }
+            });
+    });
+    row(ui, "Match screen", |ui| {
+        for (on, name) in [(true, "Your nation's console"), (false, "Plain")] {
+            if ui.selectable_label(p.console == on, name).clicked() {
+                p.console = on;
+            }
+        }
+    });
     row(ui, "Unit size", |ui| {
         let mut v = (p.unit_scale * 100.0).round();
         ui.spacing_mut().slider_width = (w - 200.0).max(120.0);
@@ -357,15 +473,48 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     });
 
     row(ui, "Graphics", |ui| {
-        if ui.selectable_label(!p.low_graphics, "High").clicked() {
-            p.low_graphics = false;
-        }
-        if ui.selectable_label(p.low_graphics, "Low").clicked() {
-            p.low_graphics = true;
+        for (k, name) in ["Low", "Medium", "High", "Ultra"].into_iter().enumerate() {
+            if ui.selectable_label(usize::from(p.graphics) == k, name).clicked() {
+                p.graphics = k as u8;
+            }
         }
     });
 
-    heading(ui, "Camera");
+    heading(ui, "Accessibility");
+    row(ui, "Color vision", |ui| {
+        egui::ComboBox::from_id_salt("prefs_vision")
+            .width((w - 200.0).max(140.0))
+            .selected_text(crate::theme::VISIONS[usize::from(p.vision)])
+            .show_ui(ui, |ui| {
+                for (i, l) in crate::theme::VISIONS.iter().enumerate() {
+                    if ui.selectable_label(usize::from(p.vision) == i, *l).clicked() {
+                        p.vision = i as u8;
+                        p.shapes = i > 0;
+                    }
+                }
+            });
+    });
+    row(ui, "", |ui| {
+        let cs = crate::cat::colors();
+        let (r, _) = ui.allocate_exact_size(egui::vec2((w - 160.0).max(200.0), 20.0), egui::Sense::hover());
+        let status = [crate::theme::ok(), crate::theme::mid(), crate::theme::bad()];
+        for (i, c) in cs.iter().map(|c| c.1).chain(status).enumerate() {
+            // Player colors, a gap, then health from good to bad.
+            let x = r.left() + i as f32 * 22.0 + if i >= cs.len() { 14.0 } else { 0.0 };
+            let s = egui::Rect::from_min_size(egui::pos2(x, r.top() + 1.0), egui::vec2(18.0, 18.0));
+            ui.painter().rect_filled(s, 2.0, c);
+        }
+    });
+    row(ui, "", |ui| {
+        ui.checkbox(&mut p.shapes, "Shapes as well as colors: friend and foe, alerts, health");
+    });
+
+    heading(ui, "Controls");
+    row(ui, "Keyboard", |ui| {
+        if ui.button("Change keys").clicked() {
+            crate::keys::ask();
+        }
+    });
     row(ui, "Scroll speed", |ui| {
         let mut v = (p.scroll * 100.0).round();
         ui.spacing_mut().slider_width = (w - 200.0).max(120.0);
@@ -387,14 +536,21 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
             "Scroll when the pointer reaches the screen edge",
         );
     });
+    row(ui, "", |ui| {
+        ui.checkbox(&mut p.badges, "Small unit-type icons at the farthest zoom");
+        ui.checkbox(&mut p.shake, "Shake the camera on big explosions");
+    });
+    row(ui, "", |ui| {
+        ui.checkbox(&mut p.flashes, "Brief flash of light on the biggest explosions");
+    });
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         if ui.button("Restore defaults").clicked() {
-            p = Prefs::default();
+            p = Prefs { keys: p.keys, ..Prefs::default() };
         }
         ui.label(
             egui::RichText::new("Saved automatically.")
-                .size(11.0)
+                .size(crate::theme::readable(11.0))
                 .color(dim),
         );
     });
@@ -413,6 +569,49 @@ fn preview(s: crate::audio::Sfx) {
     }
 }
 
+/// The last error that brought the game down, kept beside the settings.
+pub const REPORT: &str = "crash.txt";
+
+/// Started from the Dock or the desktop there is no console: write what went
+/// wrong, and where, to a file before the game goes down.
+pub fn report_crashes() {
+    let old = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        report("error", &format!("{info}\n\n{}", std::backtrace::Backtrace::force_capture()));
+        old(info);
+    }));
+}
+
+/// Add an entry to the crash report. The first of a run starts the file anew,
+/// and after a few there is nothing more to learn.
+pub fn report(what: &str, text: &str) {
+    use std::io::Write;
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let Some(dir) = crate::career::data_dir().filter(|_| n < 8) else { return };
+    let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let thread = std::thread::current();
+    let text = format!(
+        "{what}\nbuild {}\n{} {}\nunix time {when}\nthread {}\n\n{text}\n\n",
+        crate::update::BUILD,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        thread.name().unwrap_or("?"),
+    );
+    let _ = std::fs::create_dir_all(&dir);
+    let mut how = std::fs::OpenOptions::new();
+    how.create(true).write(true).append(n > 0).truncate(n == 0);
+    if let Ok(mut f) = how.open(dir.join(REPORT)) {
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
+/// Run something that must not take the game down with it: None if it failed
+/// (the report is written by then).
+pub fn guarded<T>(f: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
+}
+
 /// Crash guard (the browser game's `fl_gfx` fallback): a marker file exists
 /// while the game runs and is removed on a clean exit. If it is still there
 /// at start, the last session ended unexpectedly (often the graphics driver),
@@ -424,8 +623,8 @@ pub fn crash_guard() -> Option<String> {
     let _ = std::fs::write(&marker, b"running");
     if crashed {
         let mut p = get();
-        if !p.low_graphics {
-            p.low_graphics = true;
+        if p.graphics > 0 {
+            p.graphics = 0;
             set(p);
             return Some("The last session ended unexpectedly, so graphics are now on Low. You can change this in Options.".into());
         }

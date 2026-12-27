@@ -294,7 +294,7 @@ impl Game {
             let (xm, zm) = ((x * 1000.0).round() as i32, (z * 1000.0).round() as i32);
             if let Some(t) = &self.terrain {
                 let (cx, cz) = t.world_cell(xm, zm);
-                if !t.buildable_cell(cx, cz) {
+                if !t.buildable_cell(cx, cz) || t.walls.iter().any(|w| w.contains(xm, zm, 1000)) {
                     continue;
                 }
             }
@@ -551,6 +551,7 @@ impl Game {
             for u in self.entities.values() {
                 if u.kind != EntityKind::Unit
                     || u.order != super::Order::Idle
+                    || u.tac.lock
                     || u.inside.is_some()
                     || super::airborne(u)
                     || super::naval::is_naval(u)
@@ -584,13 +585,8 @@ impl Game {
 
     /// Reinforcement crate: three of the faction's first barracks unit.
     fn crate_reinforce(&mut self, owner: usize, x: i32, z: i32) -> u32 {
-        let catalog = crate::data::GameCatalog::embedded();
-        let f = self.players[owner].faction.key();
-        let Some(uid) = catalog
-            .faction(f)
-            .and_then(|d| d["trains"]["barracks"][0].as_str())
-            .map(str::to_owned)
-        else {
+        let trains = &self.force(owner)["trains"];
+        let Some(uid) = trains["barracks"][0].as_str().or_else(|| trains["factory"][0].as_str()).map(str::to_owned) else {
             return 0;
         };
         let mut n = 0;

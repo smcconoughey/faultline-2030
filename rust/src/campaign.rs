@@ -76,7 +76,7 @@ pub const MISSIONS: [MissionInfo; 6] = [
             "Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground. This campaign teaches all three.",
             "Spring 2030. The ceasefire along the Faultline has broken. Task Force Kestrel lands at Dust Devil with a Dozer, a headquarters and orders to hand the corps an oil field. The 9th Expeditionary Corps landed the same morning on the far side, and they want the same oil.",
             "Your Dozer builds; Raiders capture; vehicles cannot. The Russians already hold the centre derrick behind two gun emplacements, and their base will build, capture and attack on its own.",
-            "Hold four of the five derricks at once, then keep four for two minutes in all. If the corps arrives at 20:00 and the oil is not yours, the landing is called off. Knocking their base out works too.",
+            "Hold four of the five derricks at once, then keep four for three minutes in all. If the corps arrives at 20:00 and the oil is not yours, the landing is called off. Knocking their base out works too.",
         ],
         bonus: &[task("Take the centre derrick before 6:00"), keep("Never lose a derrick once you hold it"), keep("Win before 14:00")],
     },
@@ -737,7 +737,7 @@ mod first_light {
 
     const FOUR: usize = 0;
     const KEEP: usize = 1;
-    const KEEP_SECS: i64 = 120;
+    const KEEP_SECS: i64 = 180;
     /// memo: beats held with four or more, derricks held last beat (bits),
     /// next counter-raid tick, raids sent.
     const HELD_BEATS: usize = 0;
@@ -1244,7 +1244,7 @@ mod trenches {
                 if run.flag(2) {
                     // Reinforcements and money to break their line.
                     let at = toward(g.starts[0], line, 0.75);
-                    let ids = squad(g, 0, &[("c_engineer", 3), ("c_ranger", 6), ("c_javelin", 2), ("c_bradley", 1), ("c_paladin", 2), ("c_humvee", 1)], at, theirs);
+                    let ids = squad(g, 0, &[("c_engineer", 3), ("c_ranger", 6), ("c_javelin", 2), ("c_bradley", 1), ("c_paladin", 1), ("c_humvee", 1)], at, theirs);
                     run.groups[REINF] = ids;
                     g.players[0].credits += 3000;
                     run.goal("Clear the enemy trench line");
@@ -1258,8 +1258,8 @@ mod trenches {
                     ];
                     run.set_deadline("Offensive", g.tick + BREAK_SECS * TPS, "The offensive stalled in front of their wire.");
                     run.focus = Some(at);
-                    run.say(Tone::Good, "Engineers, Raiders, a Bradley, two Paladins and $3,000 have reached your line.");
-                    run.say(Tone::Tip, "Their wire slows infantry to a crawl and their trench cuts your direct fire. Engineers sweep wire (Sweep order); Paladins shell the trench while the Humvee marks it. The command post sends counter-attacks every 100 s: keep a guard on your own line.");
+                    run.say(Tone::Good, "Engineers, Raiders, a Bradley, a Paladin and $3,000 have reached your line.");
+                    run.say(Tone::Tip, "Their wire slows infantry to a crawl and their trench cuts your direct fire. Engineers sweep wire (Sweep order); the Paladin shells the trench while the Humvee marks it. The command post sends counter-attacks every 100 s: keep a guard on your own line. Their engineer vehicle patches the post: kill it first, and bring the Paladin to bear on the post itself.");
                 }
                 let t = run.secs_in(g);
                 if t >= 300 {
@@ -1283,6 +1283,15 @@ mod trenches {
                 run.progress(CLEAR, total - defenders, total);
                 if defenders == 0 && manned == 0 && run.tick_off(CLEAR) {
                     run.say(Tone::Good, "Their trench line is broken.");
+                    // The post's reserve comes up to hold it.
+                    if let Some(cp) = alive(g, &run.groups[CP]).first().map(|id| (g.entities[id].x, g.entities[id].z)) {
+                        let back = offset(cp, g.starts[1], 18_000, 0);
+                        let r = run.foe_squad(g, 1, &[("r_t72", 1), ("r_bmp3", 2), ("r_shturm", 6), ("r_kornet", 2)], back, line);
+                        let p = ground(g, offset(cp, line, 8_000, 0));
+                        g.command(1, Command::Guard { ids: r.clone(), x: p.0, z: p.1, radius: 16_000 }).ok();
+                        run.groups.push(r);
+                        run.say(Tone::Warn, "Their reserve is moving up to hold the command post: armour and assault infantry.");
+                    }
                 }
                 let post_up = !alive(g, &run.groups[CP]).is_empty();
                 if !post_up && run.tick_off(POST) {
@@ -1328,8 +1337,16 @@ mod marking {
         let ids = squad(g, 0, &[("c_paladin", 3), ("c_humvee", 2), ("c_avenger", 1), ("c_javelin", 6), ("c_bradley", 3), ("c_abrams", 1)], force, battery);
         let scouts: Vec<EntityId> = ids.iter().copied().filter(|id| g.entities[id].catalog_id.as_deref() == Some("c_humvee")).collect();
         let guns: Vec<EntityId> = ids.iter().copied().filter(|id| g.entities[id].catalog_id.as_deref() == Some("c_paladin")).collect();
-        let a = run.foe_squad(g, 1, &[("r_msta", 3), ("r_motor", 4)], battery, home);
-        let b = run.foe_squad(g, 1, &[("r_pantsir", 2), ("r_krasukha", 1), ("r_t90m", 1), ("r_bmp3", 1), ("r_kornet", 3)], ad, home);
+        // The guns are dispersed over three firing positions: each one has
+        // to be found on its own.
+        let mut a = run.foe_squad(g, 1, &[("r_msta", 1), ("r_motor", 2)], battery, home);
+        a.extend(run.foe_squad(g, 1, &[("r_msta", 1), ("r_motor", 1)], ground(g, offset(battery, foe, 26_000, 38_000)), home));
+        a.extend(run.foe_squad(g, 1, &[("r_msta", 1), ("r_motor", 1)], ground(g, offset(battery, foe, 30_000, -36_000)), home));
+        // So is the air-defense site: two Pantsir positions that cover
+        // each other, the EW truck and armour at the centre.
+        let mut b = run.foe_squad(g, 1, &[("r_krasukha", 1), ("r_t90m", 2), ("r_bmp3", 2), ("r_kornet", 3)], ad, home);
+        b.extend(run.foe_squad(g, 1, &[("r_pantsir", 1), ("r_kornet", 1)], ground(g, offset(ad, foe, 10_000, 34_000)), home));
+        b.extend(run.foe_squad(g, 1, &[("r_pantsir", 1), ("r_kornet", 1), ("r_bmp3", 1)], ground(g, offset(ad, foe, 14_000, -34_000)), home));
         // A second pair of guns covers the site from behind it.
         let bat2 = run.foe_squad(g, 1, &[("r_msta", 2)], offset(ad, foe, 16_000, -10_000), home);
         hold(g, 1, &bat2, 4_000);
@@ -1349,6 +1366,41 @@ mod marking {
         run.set_deadline("Bridge assault", 12 * 60 * TPS, "The bridge assault went in at 12:00 under their guns and air defense. It failed.");
         run.focus = Some(force);
         run.say(Tone::Tip, "Send one Humvee toward the reported battery. Keep the Paladins back: once the Humvee sees the guns, the Paladins can fire on them from 60 m, further than the enemy can see. Their Orlan drone is looking for you too: the Avenger shoots it down.");
+    }
+
+    /// Their counter-battery radar: guns that fire are located, and
+    /// `CB_DELAY` later whatever enemy guns are in reach shell the spot
+    /// they fired from. Guns that move after firing are not there.
+    const CB_DELAY: u64 = 14 * TPS;
+    const CB_REACH: i32 = 95_000;
+    fn counter_battery(g: &mut Game, run: &mut Run, guns: &[EntityId], msta: &[EntityId], moving: bool) {
+        let fix = *run.memo_at(4);
+        if fix == 0 {
+            let fired: Vec<(i32, i32)> = guns.iter().map(|id| &g.entities[id]).filter(|e| e.fired_at.is_some_and(|t| g.tick.saturating_sub(t) < TPS)).map(|e| (e.x, e.z)).collect();
+            if let Some(&(x, z)) = fired.first() {
+                *run.memo_at(4) = (g.tick + CB_DELAY) as i64;
+                *run.memo_at(5) = i64::from(x);
+                *run.memo_at(6) = i64::from(z);
+                if run.flag(9) {
+                    run.say(Tone::Warn, "Their counter-battery radar tracked your shells. Move the Paladins after each fire mission, or their guns will answer.");
+                }
+            }
+        } else if g.tick as i64 >= fix {
+            *run.memo_at(4) = 0;
+            let at = (*run.memo_at(5) as i32, *run.memo_at(6) as i32);
+            let shooters: Vec<EntityId> = msta.iter().filter(|_| !moving).chain(alive(g, &run.groups[BAT2]).iter()).copied().filter(|id| near(&g.entities[id], at, CB_REACH)).collect();
+            if !shooters.is_empty() {
+                g.command(1, Command::FireAt { ids: shooters.clone(), x: at.0, z: at.1 }).ok();
+                *run.memo_at(7) = (g.tick + 6 * TPS) as i64;
+            }
+        }
+        let stop = *run.memo_at(7);
+        if stop != 0 && g.tick as i64 >= stop {
+            *run.memo_at(7) = 0;
+            hold(g, 1, msta, 9_000);
+            let b2 = run.groups[BAT2].clone();
+            hold(g, 1, &b2, 4_000);
+        }
     }
 
     fn battery_targets(g: &Game, run: &Run) -> Vec<EntityId> {
@@ -1377,8 +1429,33 @@ mod marking {
         }
         // Their guns fire on whatever their side can see.
         let msta = battery_targets(g, run);
+        // Shoot and scoot: each time the battery loses a gun, the rest
+        // limber up and move to a new position (twice), and the scouts
+        // have to find them again.
+        let had = match *run.memo_at(3) { 0 => 3, n => n };
+        if (msta.len() as i64) < had && !msta.is_empty() && *run.memo_at(1) < 2 {
+            let k = *run.memo_at(1);
+            *run.memo_at(1) = k + 1;
+            let from = run.spots[0];
+            let to = ground(g, offset(from, g.starts[1], 18_000 + 12_000 * k as i32, if k == 0 { 48_000 } else { -48_000 }));
+            for (j, id) in msta.iter().enumerate() {
+                let p = ground(g, offset(to, from, 0, (j as i32 - 1) * 6_000));
+                g.command(1, Command::Move { ids: vec![*id], x: p.0, z: p.1 }).ok();
+            }
+            *run.memo_at(2) = (g.tick + 25 * TPS) as i64;
+            run.say(Tone::Warn, "The battery is displacing. Find the guns again before they set up.");
+        }
+        *run.memo_at(3) = msta.len() as i64;
+        let moving = (g.tick as i64) < *run.memo_at(2);
+        if !moving && *run.memo_at(2) != 0 {
+            *run.memo_at(2) = 0;
+            hold(g, 1, &msta, 9_000);
+        }
         let eyes: Vec<EntityId> = run.groups[DRONE].iter().chain(run.groups[BAT].iter()).copied().collect();
-        battery_fire(g, 1, &msta, &eyes, 48_000);
+        if !moving {
+            battery_fire(g, 1, &msta, &eyes, 48_000);
+        }
+        counter_battery(g, run, &guns, &msta, moving);
         let (bat2, eyes2): (Vec<EntityId>, Vec<EntityId>) = (run.groups[BAT2].clone(), run.groups[DRONE].iter().chain(run.groups[AD].iter()).copied().collect());
         battery_fire(g, 1, &bat2, &eyes2, 48_000);
         // The Orlan sweeps the ground between the battery and your start.
@@ -1881,10 +1958,24 @@ impl Run {
                     let guns: Vec<EntityId> = army.iter().copied().filter(|id| g.entities[id].catalog_id.as_deref() == Some("c_paladin")).collect();
                     fire(g, &guns, 58_000);
                     let rest: Vec<EntityId> = idle.iter().copied().filter(|id| !guns.contains(id)).collect();
-                    let target = if self.done(2) { alive(g, &self.groups[4]).first().map_or(theirs, |id| (g.entities[id].x, g.entities[id].z)) } else { theirs };
+                    let post = alive(g, &self.groups[4]).first().copied();
+                    let target = if self.done(2) { post.map_or(theirs, |id| (g.entities[&id].x, g.entities[&id].z)) } else { theirs };
                     if g.tick % (TPS * 4) == 0 {
-                        attack_move(g, me, &rest, target);
-                        let p = ground(g, offset(theirs, line, 40_000, 0));
+                        // Whatever keeps the post standing (its repair crew) goes first.
+                        let crew = self.done(2).then(|| g.entities.values().filter(|e| e.owner != me && g.players[e.owner].team != team && e.kind == crate::sim::EntityKind::Unit && near(e, target, 30_000)).map(|e| e.id).next()).flatten();
+                        let busy: Vec<EntityId> = army.iter().copied().filter(|id| !guns.contains(id)).collect();
+                        match (crew, post) {
+                            (Some(c), _) => { g.command(me, Command::Attack { ids: busy, target: c }).ok(); }
+                            (None, Some(p)) if self.done(2) => { g.command(me, Command::Attack { ids: busy, target: p }).ok(); }
+                            _ => attack_move(g, me, &rest, target),
+                        }
+                        if let (true, Some(p)) = (self.done(2), post) {
+                            let near_guns: Vec<EntityId> = guns.iter().copied().filter(|id| near(&g.entities[id], target, 45_000)).collect();
+                            if !near_guns.is_empty() {
+                                g.command(me, Command::Attack { ids: near_guns, target: p }).ok();
+                            }
+                        }
+                        let p = ground(g, if self.done(2) { offset(target, line, 38_000, 0) } else { offset(theirs, line, 40_000, 0) });
                         let far: Vec<EntityId> = guns.iter().copied().filter(|id| !near(&g.entities[id], p, 6_000) && !matches!(g.entities[id].order, crate::sim::Order::Attack { .. })).collect();
                         if !far.is_empty() {
                             g.command(me, Command::Move { ids: far, x: p.0, z: p.1 }).ok();
@@ -1896,7 +1987,9 @@ impl Run {
                 let (battery, ad) = (self.spots[0], self.spots[1]);
                 // The nearest thing left of what this phase has to kill.
                 let grp = if self.phase == 0 { &self.groups[0] } else { &self.groups[1] };
-                let target = alive(g, grp).iter().map(|id| (g.entities[id].x, g.entities[id].z)).min_by_key(|p| dist2(*p, self.spots[2])).unwrap_or(if self.phase == 0 { battery } else { ad });
+                // In the first phase that means the guns, wherever they have moved to.
+                let key: Vec<EntityId> = alive(g, grp).into_iter().filter(|id| self.phase != 0 || g.entities[id].catalog_id.as_deref() == Some("r_msta")).collect();
+                let target = key.iter().map(|id| (g.entities[id].x, g.entities[id].z)).min_by_key(|p| dist2(*p, self.spots[2])).unwrap_or(if self.phase == 0 { battery } else { ad });
                 let scouts = alive(g, &self.groups[2]);
                 let guns = alive(g, &self.groups[3]);
                 let rest: Vec<EntityId> = army.iter().copied().filter(|id| !scouts.contains(id) && !guns.contains(id)).collect();
@@ -1938,7 +2031,7 @@ impl Run {
                 let battery_seen = self.groups[0].iter().any(|id| g.entities.get(id).is_some_and(|e| g.sees(team, e)));
                 if !shooting && !armour_out && self.phase == 0 && battery_seen && g.tick % (TPS * 5) == 0 {
                     // In reach of the marked guns, not of theirs.
-                    let p = ground(g, offset(battery, self.spots[2], 50_000, 0));
+                    let p = ground(g, offset(target, self.spots[2], 50_000, 0));
                     g.command(me, Command::Move { ids: guns.clone(), x: p.0, z: p.1 }).ok();
                 } else if !shooting && !armour_out && (self.phase == 1 || wrong || scouts.is_empty() || g.tick > 40 * TPS) && g.tick % (TPS * 5) == 0 {
                     // Nothing seen: walk the line forward to spot, guns behind.

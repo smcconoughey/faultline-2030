@@ -1,5 +1,6 @@
 import { MB, S } from '../kit.js';
 import { HP, PI } from '../util.js';
+import { gunner, rider } from './people.js';
 import { wheel, tracks, gun, antenna, YEL, TAN, CRATE, SKIN, RUST, GREY, CANVAS, RUB, STEEL } from './common.js';
 
 
@@ -11,13 +12,6 @@ const xf = (b, n0, f) => { const l = b.parts.get(b.cur); for (let i = n0; i < l.
 const bar = (b, p, q, r, col, seg = 5) => { const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], L = Math.hypot(d[0], d[1], d[2]); b.cyl(r, L, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, col, { rx: Math.acos(d[1] / L), ry: Math.atan2(d[0], d[2]), seg }); };
 const rail = (b, pts, r, col, seg) => { for (let i = 1; i < pts.length; i++) bar(b, pts[i - 1], pts[i], r, col, seg); };
 const arch = (zc, yc, r, n = 7) => Array.from({ length: n + 1 }, (_, i) => [zc - Math.cos(i / n * PI) * r, yc + Math.sin(i / n * PI) * r]);
-/* crew figure standing at y0 with hands on grips at (0, gy, gz); legs optional */
-function crew(b, y0, z, gy, gz, hat, cloth, legs) {
-  if (legs) b.sym(s => { b.cyl(.078, .82, s * .1, y0 + .42, z, 0x3d3a30, { seg: 6 }); b.rbox(.11, .08, .25, s * .1, y0 + .04, z + .05, 'k', { r: .03 }); });
-  b.rbox(.42, .56, .25, 0, y0 + 1.08, z, cloth, { r: .09 }); b.rbox(.44, .3, .28, 0, y0 + 1.12, z, hat[1], { r: .07 });
-  b.cyl(.05, .1, 0, y0 + 1.39, z, SKIN, { seg: 6 }); b.sph(.105, 0, y0 + 1.5, z + .01, SKIN, { seg: 8 }); b.sph(.128, 0, y0 + 1.51, z - .005, hat[0], { half: 1, seg: 8 });
-  b.sym(s => b.tube([[s * .23, y0 + 1.3, z], [s * .25, y0 + 1.1, z + .16], [s * .06, gy, gz]], .05, cloth, { seg: 5, n: 6 }));
-}
 /* .50 cal M2 with its ammunition can, pintle at (0, gy, G) */
 function m2(b, gy, G) {
   b.rbox(.1, .13, .52, 0, gy, G - .1, 'k', { r: .02 }); b.box(.11, .03, .22, 0, gy + .075, G - .02, 'm'); b.box(.03, .05, .04, 0, gy + .11, G - .3, 'k');
@@ -121,7 +115,7 @@ export const CAR = {
       b.rbox(.5, .03, .4, 0, 1.85, .4, 'p', { r: .01 });
     }
     carGun(b, o.gun, av ? 1.26 : 1.84, av ? -1.2 : -.12);
-    if (!av) { b.part('turret'); crew(b, 1.22, -.28, 2.26, -.14, [0x8a7f62, 0x5e5a46], 0x9a8c6a); }
+    if (!av) { b.part('turret'); gunner(b, 'c_ranger', 0, .98, -.52, [1.28, .38], { legs: false }); }
     b.meta.mh = 2.85;
   },
   pickup(b, o) {
@@ -183,7 +177,7 @@ export const CAR = {
     }
     if (o.gun === 'mg') {
       b.box(.7, .03, .7, 0, .735, -1.36, 'm'); b.cyl(.055, .86, 0, 1.16, -1.36, 'm', { seg: 8 }); for (let k = 0; k < 3; k++) bar(b, [0, 1.36, -1.36], [Math.sin(k * 2.094 + 1.05) * .34, .75, -1.36 + Math.cos(k * 2.094 + 1.05) * .34], .022, 'm');
-      carGun(b, 'mg', 1.58, -1.36, 1); b.part('turret'); crew(b, .72, -1.86, 2.0, -1.78, [0x8a3a2a, 0x3f4a36], 0x5a5040, 1);
+      carGun(b, 'mg', 1.58, -1.36, 1); b.part('turret'); gunner(b, 'a_militia', 0, .735, -2.16, [1.265, .38]);
     } else if (zu) carGun(b, 'zu', .955, -1.36);
     else {
       b.part('cargo');
@@ -214,14 +208,7 @@ export const CAR = {
     bar(b, [0, .84, .42], [0, 1.1, .3], .022, 'k'); bar(b, [-.36, 1.1, .26], [.36, 1.1, .26], .018, 'k'); b.box(.14, .07, .1, 0, 1.12, .3, 'k');
     for (const [z0, z1, y] of [[.5, 1.02, .86], [-1.06, -.62, .82]]) { rail(b, [[-.3, y, z0], [.3, y, z0], [.3, y, z1], [-.3, y, z1], [-.3, y, z0]], .016, 'k', 4); for (const k of [.33, .67]) b.box(.6, .02, .03, 0, y, z0 + (z1 - z0) * k, 'k'); b.sym(s => { for (const z of [z0 + .08, z1 - .08]) b.box(.02, .16, .02, s * .2, y - .07, z, 'k'); }); }
     b.box(.14, .32, .24, -.17, .99, -.86, OD, { bevel: .03 }); b.box(.05, .04, .08, -.17, 1.16, -.8, 'k'); b.box(.3, .2, .32, .13, .93, -.84, TAN, { bevel: .08, rough: 1 }); b.box(.31, .21, .04, .13, .93, -.84, 'k');
-    /* rider: leaning into the bars, head wrapped in a scarf, rifle slung across the back */
-    b.box(.4, .56, .24, 0, 1.14, -.3, CL, { rx: .3, bevel: .07 }); b.box(.42, .3, .27, 0, 1.19, -.285, 0x3f4a36, { rx: .3, bevel: .06 });
-    b.cyl(.11, .1, 0, 1.42, -.2, SC, { seg: 8, rough: 1 }); b.sph(.125, 0, 1.54, -.18, SC, { seg: 8, sy: .94, rough: 1 }); b.box(.14, .045, .03, 0, 1.555, -.068, SKIN); b.cyl(.129, .035, 0, 1.6, -.18, 0x2c2a26, { seg: 8 });
-    b.box(.12, .26, .03, .07, 1.3, -.39, SC, { rx: .5, rough: 1 });
-    b.sym(s => {
-      b.tube([[s * .12, .92, -.36], [s * .25, .9, -.02]], .075, CL, { seg: 6, n: 1 }); b.tube([[s * .25, .9, -.02], [s * .29, .44, .04]], .06, CL, { seg: 6, n: 1 }); b.box(.1, .09, .24, s * .29, .41, .08, 'k');
-      b.tube([[s * .22, 1.36, -.24], [s * .31, 1.18, 0], [s * .33, 1.11, .24]], .05, CL, { seg: 5, n: 6 });
-    });
+    rider(b, 'a_rpg', 0, 0, 0, [.33, 1.12, .27], [.3, .375, .06], { seat: .95, back: -.4 });
     /* PK-pattern gun */
     b.part('turret', [0, .86, .78]); b.cyl(.022, .28, 0, 1.0, .78, 'm', { seg: 6 }); b.box(.07, .04, .12, 0, 1.14, .78, 'm');
     b.part('barrel', [0, 1.17, .78], 'turret');
@@ -539,4 +526,4 @@ export const TRUCK = {
   },
 };
 /* shared with the national vehicles in nations.js */
-export { bar, rail, crew, m2, carGun, chassis, spare, ural, fmtv, maz, mazCab };
+export { bar, rail, m2, carGun, chassis, spare, ural, fmtv, maz, mazCab };

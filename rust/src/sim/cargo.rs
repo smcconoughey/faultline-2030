@@ -1,6 +1,6 @@
 //! Coalition Supply Drop Zone: every 90 s (first after 45) a Globemaster
-//! flies in from the map edge, drops a pallet of cash on the zone and flies
-//! out. Shoot it down and the money is lost. (`dropzone` and the `drop` /
+//! flies in from the map edge, drops a pallet of cash on the zone and turns
+//! back. Shoot it down and the money is lost. (`dropzone` and the `drop` /
 //! `leave` orders in sim.js.)
 
 use super::abilities::unit_def;
@@ -64,7 +64,8 @@ impl Game {
             ) {
                 let e = self.entities.get_mut(&id).expect("just made");
                 e.order = Order::Move { x, z };
-                e.cargo_run = Some((zone, -ex, -ez, false));
+                // Back out the way it came, not across the map over the enemy.
+                e.cargo_run = Some((zone, ex, ez, false));
                 self.events.push(GameEvent::CargoInbound { owner, zone });
             }
         }

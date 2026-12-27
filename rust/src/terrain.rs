@@ -6,9 +6,27 @@ mod generated {
     include!("generated_terrain.rs");
 }
 
+/// How somebody gets about: on wheels or tracks, on foot (through woods too),
+/// or on foot and swimming.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Foot {
+    Wheels,
+    Boots,
+    Fins,
+}
+
+impl From<bool> for Foot {
+    fn from(infantry: bool) -> Self {
+        if infantry { Foot::Boots } else { Foot::Wheels }
+    }
+}
+
+/// Blocker code of open water.
+const WATER: u8 = 1;
 /// Blocker code of a bridge deck cell.
 pub const BRIDGE: u8 = 5;
-/// Height of a bridge deck above the water, metres.
+/// Height of a bridge deck above the water, metres, where the map gives none
+/// (`TerrainMap::spans`).
 pub const DECK_HEIGHT: f64 = 1.8;
 /// Blocker code of a fallen bridge's deck cell: open water (ground units
 /// can't cross, boats still pass) until builders put the bridge back.
@@ -32,6 +50,42 @@ pub struct Fall {
     pub gone: bool,
 }
 
+/// Water that stands above the sea: a stretch of a canal, which runs corner
+/// to corner across the map. Metres along and to either side of it, and the
+/// level of the water at both ends.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Pool {
+    pub from: f64,
+    pub to: f64,
+    pub reach: f64,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// A bridge with a height of its own: both ends, half its width, its deck.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    pub a: (f64, f64),
+    pub b: (f64, f64),
+    pub half: f64,
+    pub top: f64,
+}
+
+/// A set of locks, metres along the canal, and the players (bits) who may
+/// not pass (`sim/canal.rs`).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Flight {
+    pub from: f64,
+    pub to: f64,
+    pub shut: u32,
+}
+
+/// Metres along the canal and to its side.
+pub(crate) fn along(x: i32, z: i32) -> (f64, f64) {
+    let k = std::f64::consts::FRAC_1_SQRT_2 / 1000.0;
+    ((f64::from(x) + f64::from(z)) * k, (f64::from(x) - f64::from(z)) * k)
+}
+
 /// What a dozer can clear from a cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clearable {
@@ -52,6 +106,9 @@ pub struct TerrainMap {
     /// Civilian buildings, in the browser's buildMap order.
     #[serde(default)]
     pub civ: Vec<CivSite>,
+    /// The solid parts of the map's sites (`sim/walls.rs`).
+    #[serde(default)]
+    pub walls: Vec<crate::sim::footprint::Footprint>,
     /// Connected bodies of water and distance to shore, built on first use
     /// (see [`TerrainMap::water`]).
     #[serde(skip)]
@@ -63,6 +120,12 @@ pub struct TerrainMap {
     /// Trees that came down, by cell index (`cz * n + cx`).
     #[serde(default)]
     pub fallen: std::collections::BTreeMap<u32, Fall>,
+    #[serde(default)]
+    pub pools: Vec<Pool>,
+    #[serde(default)]
+    pub spans: Vec<Span>,
+    #[serde(default)]
+    pub flights: Vec<Flight>,
 }
 
 /// Water cells grouped into connected bodies (8-way), for ship pathing.
@@ -114,7 +177,52 @@ impl TerrainMap {
     pub fn embedded(map_id: &str) -> Result<Self, String> {
         let bytes =
             generated::bytes(map_id).ok_or_else(|| format!("unknown map terrain: {map_id}"))?;
-        Self::from_bytes(bytes)
+        let mut t = Self::from_bytes(bytes)?;
+        if let Some(m) = crate::data::GameCatalog::embedded().map(map_id) {
+            t.read_canal(m);
+        }
+        Ok(t)
+    }
+
+    /// `pools`, `flights` and the bridges with a `top`, from the map's data.
+    fn read_canal(&mut self, m: &serde_json::Value) {
+        let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
+        let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0);
+        self.pools = list(&m["pools"]).iter().map(|p| Pool { from: f(&p[0]), to: f(&p[1]), reach: f(&p[2]), start: f(&p[3]), end: f(&p[4]) }).collect();
+        self.flights = list(&m["flights"]).iter().map(|p| Flight { from: f(&p[0]), to: f(&p[1]), shut: 0 }).collect();
+        for b in list(&m["sector"]["bridges"]) {
+            if let Some(top) = b["top"].as_f64() {
+                let at = |i: usize| (f(&b["pts"][i][0]), f(&b["pts"][i][1]));
+                self.spans.push(Span { a: at(0), b: at(1), half: f(&b["w"]) / 2.0, top });
+            }
+        }
+    }
+
+    /// Level of the water at a point, metres, if there is any: 0 but in a canal.
+    pub fn water_level(&self, x: i32, z: i32) -> f64 {
+        if self.pools.is_empty() {
+            return 0.0;
+        }
+        let (a, c) = along(x, z);
+        self.pools.iter().find(|p| a >= p.from && a < p.to && c.abs() <= p.reach).map_or(0.0, |p| lerp(p.start, p.end, (a - p.from) / (p.to - p.from)))
+    }
+
+    /// Height of the bridge over a point.
+    pub fn deck_level(&self, x: i32, z: i32) -> f64 {
+        let (x, z) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
+        let near = |s: &&Span| {
+            let (dx, dz) = (s.b.0 - s.a.0, s.b.1 - s.a.1);
+            let len = (dx * dx + dz * dz).sqrt();
+            let (px, pz) = (x - s.a.0, z - s.a.1);
+            let (on, off) = ((px * dx + pz * dz) / len, (pz * dx - px * dz) / len);
+            on > -4.0 && on < len + 4.0 && off.abs() < s.half + 3.0
+        };
+        self.spans.iter().find(near).map_or(DECK_HEIGHT, |s| s.top)
+    }
+
+    /// Ground, bridge or water, whichever is on top.
+    pub fn surface_at(&self, x: i32, z: i32) -> f64 {
+        self.height_at(x, z).max(self.water_level(x, z))
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
@@ -144,9 +252,13 @@ impl TerrainMap {
             heights,
             blockers,
             civ,
+            walls: Vec::new(),
             water: std::sync::OnceLock::new(),
             revision: 0,
             fallen: std::collections::BTreeMap::new(),
+            pools: Vec::new(),
+            spans: Vec::new(),
+            flights: Vec::new(),
         })
     }
 
@@ -157,12 +269,22 @@ impl TerrainMap {
         Some(self.blockers[cz * self.n + cx])
     }
 
-    pub fn walkable_cell(&self, cx: i32, cz: i32, infantry: bool) -> bool {
+    pub fn walkable_cell(&self, cx: i32, cz: i32, foot: impl Into<Foot>) -> bool {
+        let foot = foot.into();
         if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 {
             return false;
         }
         let blocker = self.blockers[cz as usize * self.n + cx as usize];
-        blocker == 0 || blocker == BRIDGE || blocker == FELLED || (infantry && blocker == FOREST)
+        blocker == 0
+            || blocker == BRIDGE
+            || blocker == FELLED
+            || (foot != Foot::Wheels && blocker == FOREST)
+            || (foot == Foot::Fins && (blocker == WATER || blocker == BROKEN))
+    }
+
+    /// Open water, nothing to stand on.
+    pub fn water_cell(&self, cx: i32, cz: i32) -> bool {
+        self.navigable_cell(cx, cz) && !self.bridge_cell(cx, cz)
     }
 
     /// A bridge deck: ground units cross on top, boats pass underneath.
@@ -255,7 +377,7 @@ impl TerrainMap {
             && cz >= 0
             && cx < self.n as i32
             && cz < self.n as i32
-            && matches!(self.blockers[cz as usize * self.n + cx as usize], 1 | BRIDGE | BROKEN)
+            && matches!(self.blockers[cz as usize * self.n + cx as usize], WATER | BRIDGE | BROKEN)
     }
 
     /// Connected bodies of water and distance to shore.
@@ -349,11 +471,24 @@ impl TerrainMap {
     /// rings out to `max_radius`, preferring cells at least `clear` from shore.
     pub fn nearest_water(&self, cx: i32, cz: i32, body: u16, max_radius: i32, clear: u8) -> Option<(i32, i32)> {
         let ok = |x: i32, z: i32, c: u8| self.water_body(x, z) == body && self.shore_distance(x, z) >= c;
-        for c in [clear, 1] {
-            if ok(cx, cz, c) {
-                return Some((cx, cz));
+        // The ring of the closest hit, read off row by row: most searches find nothing.
+        let (water, n) = (self.water(), self.n as i32);
+        let (x0, x1) = ((cx - max_radius).max(0), (cx + max_radius).min(n - 1));
+        let first = |c: u8| {
+            let mut best: Option<i32> = None;
+            for z in (cz - max_radius).max(0)..=(cz + max_radius).min(n - 1) {
+                for x in x0..=x1 {
+                    let i = (z * n + x) as usize;
+                    if water.body[i] == body && water.shore[i] >= c {
+                        let r = (x - cx).abs().max((z - cz).abs());
+                        best = Some(best.map_or(r, |b| b.min(r)));
+                    }
+                }
             }
-            for radius in 1..=max_radius {
+            best
+        };
+        for c in [clear, 1] {
+            if let Some(radius) = first(c) {
                 let mut best: Option<(i64, (i32, i32))> = None;
                 for dz in -radius..=radius {
                     for dx in -radius..=radius {
@@ -366,9 +501,7 @@ impl TerrainMap {
                         }
                     }
                 }
-                if let Some((_, q)) = best {
-                    return Some(q);
-                }
+                return best.map(|b| b.1);
             }
             if clear <= 1 {
                 break;
@@ -431,7 +564,7 @@ impl TerrainMap {
         let u = fx - ix as f64;
         let v = fz - iz as f64;
         if self.blockers[iz * self.n + ix] == BRIDGE {
-            return DECK_HEIGHT;
+            return self.deck_level(x, z);
         }
         let stride = self.n + 1;
         let i = iz * stride + ix;
@@ -442,34 +575,32 @@ impl TerrainMap {
         lerp(lerp(a, b, u), lerp(c, d, u), v)
     }
 
-    pub fn line_clear(&self, x0: i32, z0: i32, x1: i32, z1: i32, infantry: bool) -> bool {
+    pub fn line_clear(&self, x0: i32, z0: i32, x1: i32, z1: i32, foot: impl Into<Foot>) -> bool {
+        let foot = foot.into();
         let dx = f64::from(x1 - x0);
         let dz = f64::from(z1 - z0);
         let length = hypot(dx, dz);
         if length < 10.0 {
             let (cx, cz) = self.world_cell(x1, z1);
-            return self.walkable_cell(cx, cz, infantry);
+            return self.walkable_cell(cx, cz, foot);
         }
         let samples = (length / 900.0).ceil() as usize;
         let ox = -dz / length * 800.0;
         let oz = dx / length * 800.0;
-        for i in 1..=samples {
+        // Same as f64::round, without the call.
+        let round = |v: f64| (v + 0.499_999_999_999_999_94_f64.copysign(v)) as i32;
+        // Every eighth first: what is in the way is soon found.
+        for i in [1, 5, 3, 7, 2, 6, 4, 8].into_iter().flat_map(|from| (from..=samples).step_by(8)) {
             let t = i as f64 / samples as f64;
-            let x = (f64::from(x0) + dx * t).round() as i32;
-            let z = (f64::from(z0) + dz * t).round() as i32;
+            let x = round(f64::from(x0) + dx * t);
+            let z = round(f64::from(z0) + dz * t);
             for (px, pz) in [
                 (x, z),
-                (
-                    (f64::from(x) + ox).round() as i32,
-                    (f64::from(z) + oz).round() as i32,
-                ),
-                (
-                    (f64::from(x) - ox).round() as i32,
-                    (f64::from(z) - oz).round() as i32,
-                ),
+                (round(f64::from(x) + ox), round(f64::from(z) + oz)),
+                (round(f64::from(x) - ox), round(f64::from(z) - oz)),
             ] {
                 let (cx, cz) = self.world_cell(px, pz);
-                if !self.walkable_cell(cx, cz, infantry) {
+                if !self.walkable_cell(cx, cz, foot) {
                     return false;
                 }
             }
@@ -481,10 +612,11 @@ impl TerrainMap {
         &self,
         cx: i32,
         cz: i32,
-        infantry: bool,
+        foot: impl Into<Foot>,
         max_radius: i32,
     ) -> Option<(i32, i32)> {
-        if self.walkable_cell(cx, cz, infantry) {
+        let foot = foot.into();
+        if self.walkable_cell(cx, cz, foot) {
             return Some((cx, cz));
         }
         for radius in 1..=max_radius {
@@ -495,7 +627,7 @@ impl TerrainMap {
                     }
                     let x = cx + dx;
                     let z = cz + dz;
-                    if self.walkable_cell(x, z, infantry) {
+                    if self.walkable_cell(x, z, foot) {
                         return Some((x, z));
                     }
                 }
