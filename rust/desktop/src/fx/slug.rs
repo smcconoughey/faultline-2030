@@ -7,6 +7,9 @@ use glam::{Quat, Vec3};
 /// How far past its target it still goes through things, as in the rules.
 const PAST: f32 = 9.0;
 
+/// How long a rocket thrown by magnets flies before its motor lights.
+pub(super) const COLD: f32 = 0.45;
+
 impl Fx {
     /// Its capacitors filling, `k` from 0 to 1: light creeps up the barrel and
     /// gathers at the muzzle. A few sprites a frame while it lasts.
@@ -61,6 +64,29 @@ impl Fx {
             let sp = self.rnd(4.5, 7.5);
             self.smoke(q + out * 1.4 + Vec3::Y * 0.3, out * sp + Vec3::Y * 0.4, 1.3, 1.5, 4.0, dust, 0.36, 0.1, 2.6);
         }
+    }
+
+    /// A rocket thrown out by magnets: light runs up the coils and off the end,
+    /// some dust, no flame and no smoke until its motor lights far out.
+    pub fn thrown(&mut self, v: Volley) {
+        let way = v.to - v.from;
+        let (d, dist) = (way.normalize_or(Vec3::Z), way.length().max(1.0));
+        let dur = v.flight.max(0.6);
+        self.count += 1;
+        let arc = if dur > 2.2 { (dur * dur * 2.6 / dist).clamp(0.3, 0.75) } else { 0.16 };
+        self.shots.push(super::Shot { v, t: 0.0, dur, arc, weave: 0.1, trail: self.count, seen: false, line: (0.095, 3.4), hits: true });
+        if v.dark {
+            return;
+        }
+        let up = (d + Vec3::Y * 0.6).normalize();
+        for k in 0..6 {
+            let p = v.from - up * k as f32 * 0.95;
+            self.star(p, 1.9 - 0.18 * k as f32, 0.12 + 0.05 * k as f32, [0.35, 0.75, 1.7]);
+        }
+        self.crackle(v.from - up * 5.0, v.from + up * 0.6, 0.09);
+        self.crackle(v.from - up * 3.0, v.from + up * 1.2, 0.07);
+        let (_, dust) = self.land(v.feet);
+        self.skirt(v.feet, 1.2, 4.6, 0.9, 0.45, dust);
     }
 
     pub fn slug(&mut self, v: Volley) {

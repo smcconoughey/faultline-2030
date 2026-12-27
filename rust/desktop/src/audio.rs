@@ -2477,6 +2477,9 @@ fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
             _ => Sfx::Arty,
         },
         D::Rocket => {
+            if shooter.is_some_and(|d| d["cold"] == 1) {
+                return Some(Sfx::RailGun);
+            }
             match mk {
                 "inf" => Sfx::Atgm,
                 "heli" => Sfx::RocketPod,
