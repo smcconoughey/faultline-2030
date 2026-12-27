@@ -579,11 +579,11 @@ impl Fittings {
         };
         // What glows: middle and colour, each times how much it glows, that, and how fiercely.
         let mut glows: Vec<(Vec3, Vec3, f32, f32)> = Vec::new();
-        for p in &m.parts {
-            for t in models.indices[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
-                let v = [t[0], t[1], t[2]].map(|i| &models.vertices[(p.base + i as i32) as usize]);
-                let q = v.map(|v| Vec3::from(v.pos) + p.pivot);
-                let e = v.iter().map(|v| f32::from(v.mat[3])).sum::<f32>() / 765.0;
+        // What shows only through an open door is lit by `works.rs`.
+        for (k, p) in m.parts.iter().enumerate().filter(|(_, p)| &*p.name != "lit") {
+            for v in models.tris(m, k) {
+                let q = v.map(|v| v.pos + p.pivot);
+                let e = v.iter().map(|v| f32::from(v.glow)).sum::<f32>() / 765.0;
                 if e > 0.12 {
                     // Lamps are boxes and panes have a back: about half of it is seen.
                     let k = (q[1] - q[0]).cross(q[2] - q[0]).length() * 0.25 * e;

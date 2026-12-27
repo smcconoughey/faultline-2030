@@ -679,6 +679,9 @@ pub struct LanHost {
     colors: Vec<u8>,
     /// Wait for [`LanHost::start`] instead of starting once everyone is in.
     manual_start: bool,
+    /// The wait before the first tick, and when it is over.
+    opening_wait: Duration,
+    opening: Option<Instant>,
     launch: bool,
     /// Fingerprints of the last lobby setups, newest last: a guest may still
     /// confirm one of these while the next is on its way to it.
@@ -820,6 +823,8 @@ impl LanHost {
             colors: assign_colors(&seats.iter().map(|s| s.color).collect::<Vec<_>>()),
             setups: seats,
             manual_start: false,
+            opening_wait: Duration::ZERO,
+            opening: None,
             launch: false,
             old_setups: VecDeque::new(),
             host_name: "Host".into(),
@@ -848,6 +853,22 @@ impl LanHost {
         }
         self.rules = rules;
         self.rebuild()
+    }
+
+    /// The match does not begin after all.
+    fn call_off(&mut self) {
+        if self.opening.take().is_some() {
+            self.broadcast(json!({"type":"opening"}));
+        }
+    }
+    /// How long everybody waits between the order to start and the first tick
+    /// (the desktop's flight over the map). Nothing by default.
+    pub fn set_opening(&mut self, wait: Duration) {
+        self.opening_wait = wait;
+    }
+    /// When the first tick comes, once the order to start is given.
+    pub fn opening(&self) -> Option<Instant> {
+        self.opening
     }
 
     /// Wait for [`Self::start`] before starting, even once every seat is
@@ -1018,6 +1039,7 @@ impl LanHost {
         self.game = game;
         // The host looks at the new setup before starting it.
         self.launch = false;
+        self.call_off();
         self.recorder = None;
         self.lockstep = Lockstep::default();
         self.history.clear();
@@ -1682,6 +1704,15 @@ impl LanHost {
             }
             return;
         }
+        if !self.started && !self.opening_wait.is_zero() {
+            if self.opening.is_none() {
+                self.opening = Some(Instant::now() + self.opening_wait);
+                self.broadcast(json!({"type":"opening","ms":self.opening_wait.as_millis() as u64}));
+            }
+            if self.opening.is_some_and(|at| Instant::now() < at) {
+                return;
+            }
+        }
         if !self.running {
             if self.started && self.paused.is_some() {
                 self.record_event(LanEvent::Resumed);
@@ -2277,6 +2308,9 @@ impl LanHost {
         }
         let now = Instant::now();
         seat.reserved_until = if self.started { now + hold } else { now };
+        if !self.started {
+            self.call_off();
+        }
         let takeover = self.started && abandon;
         self.record_event(LanEvent::PeerLeft {
             player,
@@ -2575,6 +2609,8 @@ pub struct LanClient {
     replay_target: Option<(u64, u64)>,
     ready_sent: bool,
     started: bool,
+    /// When the first tick comes, once the host has given the order.
+    opening: Option<Instant>,
     disconnected: bool,
     left: bool,
     host_left: bool,
@@ -3032,6 +3068,7 @@ impl LanClient {
             replay_target: None,
             ready_sent: false,
             started: false,
+            opening: None,
             disconnected: false,
             left: false,
             host_left: false,
@@ -3376,6 +3413,10 @@ impl LanClient {
                 self.replay_target = Some((tick, hash.unwrap_or(0)));
                 self.host_tick = self.host_tick.max(tick);
             }
+            Some("opening") if !self.started && self.game.tick == 0 => {
+                // Without a time it is called off.
+                self.opening = v["ms"].as_u64().map(|ms| Instant::now() + Duration::from_millis(ms.min(60_000)));
+            }
             Some("start") => {
                 let (tick, hash) = tick_hash(&v);
                 if let Some(hash) = hash {
@@ -3690,6 +3731,10 @@ impl LanClient {
                 break;
             }
         }
+    }
+    /// When the first tick comes, once the host has given the order to start.
+    pub fn opening(&self) -> Option<Instant> {
+        self.opening
     }
     pub fn drain_events(&mut self) -> Vec<LanEvent> {
         self.events.drain(..).collect()
@@ -4014,6 +4059,7 @@ fn command_value(c: &Command) -> Value {
         Command::Lock { ids, on } => json!({"k":"lock","ids":ids,"on":on}),
         Command::Patrol { ids, on } => json!({"k":"patrol","ids":ids,"on":on}),
         Command::Edge { ids, at, target, on } => json!({"k":"edge","ids":ids,"at":at,"target":target,"on":on}),
+        Command::Craft { ids, at, on } => json!({"k":"craft","ids":ids,"at":at,"on":on}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
         Command::RallyPad { pad, x, z } => json!({"k":"rallypad","pad":pad,"x":x,"z":z}),
@@ -4267,6 +4313,15 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             target: if v["target"].is_null() { None } else { Some(u32_value(&v["target"])?) },
             on: v["on"].as_bool()?,
         },
+        "craft" => Command::Craft {
+            ids: ids()??,
+            at: match v["at"].as_array() {
+                Some(a) if a.len() == 2 => Some((i32_value(&a[0])?, i32_value(&a[1])?)),
+                Some(_) => return None,
+                None => None,
+            },
+            on: v["on"].as_bool()?,
+        },
         "unload" => Command::Unload {
             carrier: u32_value(&v["carrier"])?,
             one: if v["one"].is_null() {
@@ -4509,6 +4564,8 @@ mod tests {
             Command::Patrol { ids: vec![12, 13], on: true },
             Command::Edge { ids: vec![12, 13], at: Some((5, -6)), target: None, on: true },
             Command::Edge { ids: vec![14], at: None, target: Some(9), on: false },
+            Command::Craft { ids: vec![12, 13], at: Some((5, -6)), on: true },
+            Command::Craft { ids: vec![14], at: None, on: false },
             Command::Unload {
                 carrier: 12,
                 one: None,

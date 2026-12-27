@@ -873,7 +873,8 @@ impl Game {
                 if (tick + u64::from(id)) % 3 != 0 {
                     continue;
                 }
-                let r = d["mine"]["r"].as_f64().unwrap_or(2.6);
+                let darts = d["role"] == "ied" && self.players[owner].upgrades.contains(super::national::DARTS);
+                let r = if darts { super::national::DART_REACH } else { d["mine"]["r"].as_f64().unwrap_or(2.6) };
                 let hit = self.entities.values().any(|t| {
                     t.kind == EntityKind::Unit
                         && t.inside.is_none()
@@ -933,6 +934,17 @@ impl Game {
                     at: (x, z),
                 });
                 self.blast(x, z, splash, dmg, DamageKind::Bomb, team, 500);
+                // A star-metal charge throws its lid through the nearest one.
+                if d["role"] == "ied" && self.players[owner].upgrades.contains(super::national::DARTS) {
+                    let near = |t: &&Entity| {
+                        t.kind == EntityKind::Unit && t.inside.is_none() && teams[t.owner] != team && !super::airborne(t) && t.spec.class != UnitClass::Infantry && dist(t, x, z) < super::national::DART_REACH + radius(t)
+                    };
+                    let hit = self.entities.values().filter(near).min_by(|a, b| dist(a, x, z).total_cmp(&dist(b, x, z)).then(a.id.cmp(&b.id))).map(|t| (t.x, t.z));
+                    if let Some(at) = hit {
+                        self.events.push(GameEvent::MineBlast { id, at, splash_milli: 1800 });
+                        self.blast(at.0, at.1, 1800, super::national::DART, DamageKind::Bomb, team, 500);
+                    }
+                }
             }
         }
         for id in crushed {

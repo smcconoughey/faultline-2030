@@ -47,7 +47,7 @@ pub fn names(k: ObjectiveKind) -> &'static str {
         ObjectiveKind::Bunker => "command bunkers",
         ObjectiveKind::Bank => "gold reserves",
         ObjectiveKind::Lockhouse => "lock houses",
-        ObjectiveKind::Mine => "star-metal mines",
+        ObjectiveKind::Mine => "crash sites",
         ObjectiveKind::Fab => "chip plants",
     }
 }
@@ -63,10 +63,18 @@ pub fn does(k: ObjectiveKind) -> &'static str {
         ObjectiveKind::Hospital => "Heals its holder's troops around it",
         ObjectiveKind::Armsworks => "A free battle tank every 2:30",
         ObjectiveKind::Bunker => "General's powers recharge faster",
-        ObjectiveKind::Mine => "10 star metal a minute for your whole side: Railguns, EMBT 140s, or $30 each",
-        ObjectiveKind::Fab => "10 chips a minute for your whole side: Type-X robots, Ottokars, or $30 each",
+        ObjectiveKind::Mine => "Your dozer builds a mine here: 10 star metal a minute, 20 at the great crash",
+        ObjectiveKind::Fab => "10 chips a minute for your whole side, 20 from the great plant",
         ObjectiveKind::Lockhouse => "Both of a pair shut the locks to enemy ships",
         _ => "",
+    }
+}
+/// The same for one site.
+pub fn does_here(o: &Objective) -> String {
+    match (o.kind, o.kind.material()) {
+        (ObjectiveKind::Mine, Some(m)) => format!("A mine here digs {} {} a minute for your whole side", o.yields(), m.word()),
+        (_, Some(m)) => format!("{} {} a minute for your whole side", o.yields(), m.word()),
+        _ => does(o.kind).into(),
     }
 }
 /// Dollars a minute; a site pays every two seconds.

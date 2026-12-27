@@ -6,10 +6,11 @@ each other and with synthesis, and levelled. Every one has been changed from
 its original. The music is credited elsewhere.
 
 Made entirely by synthesis, no recording: `ui-deny`, `ui-ready`, `rank-up`, `medal`, `multi`, `alert`, `incoming`, `foghorn`, `loop-base`, `cruise-pass`, `bomb-fall`, `drone-wave`,
-`suppressed`, `minigun-down`, `rocket-pod`, `charge-beep`, `power-down`, `power-up`, `locked`.
+`suppressed`, `minigun-down`, `rocket-pod`, `charge-beep`, `power-down`, `power-up`, `locked`, `intro-swell`, `intro-card1` to `intro-card4`.
 
 Built from effects of this list: `charge-blast` and `night-bomb` from `heavy-explosion`, `rope` from `step-stone`, `night-jet` from
-`loop-jet`, `loop-minigun` from `rifle`.
+`loop-jet`, `loop-minigun` from `rifle`, `intro-crack` from the takes of the collapsing building and debris
+listed below.
 
 ## US military footage (public domain)
 

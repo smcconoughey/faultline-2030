@@ -1143,7 +1143,7 @@ impl Game {
         let isle = self
             .objectives
             .iter()
-            .filter(|o| a.on_foot.get(&o.id).is_some_and(|k| !k))
+            .filter(|o| o.kind.flagged() && a.on_foot.get(&o.id).is_some_and(|k| !k))
             .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
             .map(|o| (distance_sq(o.x, o.z, home_sea.0, home_sea.1), o.id))
             .min()
@@ -1153,7 +1153,7 @@ impl Game {
         let isles: Vec<(u32, i32, i32, bool)> = self
             .objectives
             .iter()
-            .filter(|o| a.on_foot.get(&o.id).is_some_and(|k| !k))
+            .filter(|o| o.kind.flagged() && a.on_foot.get(&o.id).is_some_and(|k| !k))
             .map(|o| (o.id, o.x, o.z, o.owner.is_none_or(|p| self.players[p].team != team)))
             .collect();
         let on_isle = |e: &Entity| isles.iter().find(|o| distance_sq(o.1, o.2, e.x, e.z) < 60_000i64.pow(2)).copied();

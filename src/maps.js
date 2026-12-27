@@ -126,7 +126,7 @@ export const MAPS = [
   },
   {
     id: 'circuit', name: 'Iron Circuit', players: 8, N: 256, biome: 'temperate', sym: 8, seed: 71,
-    desc: 'Eight bases on a ring road around a city that lives on microchips. The biggest plant stands in the middle, four more between pairs of neighbours. Chips buy robots and smart missiles found on no other map.',
+    desc: 'Eight bases on a ring road around a city that lives on microchips. The great plant in the middle makes twice as much as the three outside it, and nobody has one to himself. Chips buy robots and smart missiles found on no other map.',
     sector: {
       starts: [[0, -206]],
       mesas: [[78, -188, 9, 22, 9], [36, -104, 9, 12, 7]],
@@ -138,7 +138,7 @@ export const MAPS = [
       derricks: [[40, -164], [-18, -100]],
       marks: [[36, -104, 0, 'cooler']],
     },
-    center: { towns: [[0, 0, 46, 26]], fabs: [[0, 0], [28, -68], [68, 28], [-28, 68], [-68, -28]] },
+    center: { towns: [[0, 0, 46, 26]], fabs: [[0, 0, 2], [28, -68], [34, 81], [-65, 27]] },
   },
   {
     id: 'serpent', name: 'Serpent Pass', players: 2, N: 192, biome: 'desert', sym: 2, seed: 103,

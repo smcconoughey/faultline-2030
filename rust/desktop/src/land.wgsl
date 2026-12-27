@@ -99,8 +99,12 @@ fn rut_at(p: vec2<f32>, px: f32) -> Rut {
   }
   let e = max(g.ruts.w, px * 0.7);
   let h = rut_h(t);
-  let hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
-  let hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
+  var hx = h;
+  var hz = h;
+  if (!LITE) {
+    hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
+    hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
+  }
   let k = smoothstep(0.0, 0.03, rim);
   o.busy = busy * k;
   o.deep = mix(t.r * (1.0 - 0.25 * t.b), 0.55, busy) * k;
@@ -190,7 +194,7 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     o.col = o.col * (1.0 - 0.12 * pressed * (1.0 - paved));
     var acc = vec4(0.0);
     if (amount > 0.01) {
-      for (var k = 0; k < 4; k++) {
+      for (var k = 0; k < select(4, 2, LITE); k++) {
         let cells = 1.25 + f32(k) * 0.5;
         let sh = leaf_sheet(p, cells, f32(k) + 1.0, amount, px);
         acc = vec4(mix(acc.rgb, sh.rgb, sh.a), max(acc.a, sh.a));
@@ -295,7 +299,7 @@ fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, near: f32) -> Lay {
   o.a = mix(fine, wide, 0.38) * g.tints[l].rgb;
   o.n = vec2(0.0);
   o.r = 0.86;
-  if (near > 0.0) {
+  if (near > 0.0 && !LITE) {
     let n = textureSampleGrad(t_ln, s_rep, uv * sc, l, dx * sc, dy * sc).rgb;
     o.n = (n.xy - 0.5) * near;
     o.r = mix(0.86, n.z, near);
