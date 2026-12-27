@@ -118,16 +118,16 @@ impl Perks {
 
 /// Whether upgrade `u` covers the unit or building `def`: a per-unit upgrade
 /// names its unit, a faction-wide one lists tags.
-pub(crate) fn applies(u: &serde_json::Value, def: &serde_json::Value) -> bool {
-    match u["unit"].as_str() {
-        Some(unit) => def["id"] == unit || def["variant"] == unit,
-        None => u["tags"]
+pub(crate) fn applies(u: &'static serde_json::Value, def: &'static serde_json::Value) -> bool {
+    match u.look("unit").as_str() {
+        Some(unit) => def.look("id") == unit || def.look("variant") == unit,
+        None => u.look("tags")
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|v| v.as_str())
             .any(|t| {
-                def["tags"]
+                def.look("tags")
                     .as_array()
                     .is_some_and(|a| a.iter().any(|x| x == t))
             }),

@@ -212,6 +212,7 @@ fn style(id: &str) -> Option<(Likes, &'static str, &'static str)> {
     Some(match id {
         "c_air" => (First, "Your aircraft can be there first.", "Call the Tanker, and your jets stay up."),
         "c_armor" => (Open, "Room for a Thunder Run.", "Call the Thunder Run, and every tank charges."),
+        "c_auto" => (Open, "Good ground for robots.", "Your robots attack only where they can win."),
         "c_ops" => (Back, "Fly in low and unseen.", "Your soldiers start as veterans. Go at night."),
         "m_tank" => (Open, "Wide enough for tanks in pairs.", "Every tank you order comes as two."),
         "m_arty" => (High, "A good place for your guns.", "All your guns can hit one spot at once."),
@@ -230,6 +231,13 @@ fn style(id: &str) -> Option<(Likes, &'static str, &'static str)> {
         "k_missile" => (High, "Fire from there, then be gone.", "Your launchers hide until they fire."),
         _ => return None,
     })
+}
+
+/// What only this general has, as a picture.
+fn face(id: &str) -> Badge {
+    let sig = cat::general(id).map_or("", |d| cat::s(d, "sig"));
+    let unit = if sig.is_empty() { cat::only(id).first().map_or("", |u| cat::s(u, "id")) } else { sig };
+    if unit.is_empty() { Badge::Way } else { Badge::Unit(unit.to_owned()) }
 }
 
 /* ---------- places ---------- */
@@ -406,7 +414,11 @@ fn stops(s: &Scene, t: &'static Text, seated: bool, told: &[Vec<String>]) -> Vec
             let way = if seated && site.is_none() { s.way(at) } else { Vec::new() };
             Stop {
                 what: what(k),
-                over: if k == 0 { "The prize" } else { "The way" },
+                over: match site {
+                    Some(_) if k == 0 => "The prize",
+                    Some(_) => "Worth taking",
+                    None => "The way",
+                },
                 head: p.name.to_owned(),
                 line: fresh(told, p.say.iter().map(|s| (*s).to_owned()).collect()),
                 chips: site.map(|o| chips(g, o)).unwrap_or_default(),
@@ -464,22 +476,22 @@ fn note(m: &Match, s: &Scene, told: &[Vec<String>]) -> Option<Note> {
     if let (Some(d), Some((likes, there, anywhere))) = (cat::general(&p.general), style(&p.general)) {
         let mut say = Vec::new();
         if let Some((what, at)) = suits(s, &likes) {
-            say.push(format!("{what} to the {}. {there}", compass(s.me, at)));
+            say.push(format!("{what} to the {}.\n{there}", compass(s.me, at)));
         }
         say.push(anywhere.to_owned());
-        all.push(Note { what: "general".to_owned(), head: cat::s(d, "name").to_owned(), line: fresh(told, say), badge: Badge::Unit(cat::s(d, "sig").to_owned()) });
+        all.push(Note { what: "general".to_owned(), head: cat::s(d, "name").to_owned(), line: fresh(told, say), badge: face(&p.general) });
     }
     let friends = g.players.iter().enumerate().filter(|(i, q)| *i != m.me && q.team == p.team).filter_map(|(i, q)| Some((i, q, g.starts.get(i)?)));
     if let Some((i, q, at)) = friends.map(|(i, q, a)| (i, q, (a.0 as f32 / 1000.0, a.1 as f32 / 1000.0))).min_by(|a, b| gap(a.2, s.me).total_cmp(&gap(b.2, s.me))) {
         let d = cat::general(&q.general);
         let to = compass(s.me, at);
         let nation = cat::s(cat::faction(q.faction), "short");
-        let mut say = vec![format!("Your ally holds the {to}. Keep the road open.")];
+        let mut say = vec![format!("Your ally holds the {to}.\nKeep the road open.")];
         if let Some(d) = d {
-            say.insert(0, format!("Your ally to the {to}. {}, {nation}.", cat::s(d, "title")));
+            say.insert(0, format!("Your ally to the {to}:\n{}, {nation}.", cat::s(d, "title")));
         }
         let head = m.seats.get(i).filter(|s| s.ai.is_none() && !s.name.is_empty()).map(|s| s.name.clone()).or(d.map(|d| cat::s(d, "name").to_owned())).unwrap_or_else(|| cat::faction_name(q.faction).to_owned());
-        all.push(Note { what: "ally".to_owned(), head, line: fresh(told, say), badge: d.map_or(Badge::Way, |d| Badge::Unit(cat::s(d, "sig").to_owned())) });
+        all.push(Note { what: "ally".to_owned(), head, line: fresh(told, say), badge: face(&q.general) });
     }
     let source = g.objectives.iter().filter(|o| o.kind.material().is_some()).min_by(|a, b| s.far(spot(a)).total_cmp(&s.far(spot(b))));
     if let Some((o, mat)) = source.and_then(|o| Some((o, o.kind.material()?))) {

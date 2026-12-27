@@ -37,12 +37,67 @@ pub(crate) type Quick<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
 type ById = Quick<&'static str, &'static Value>;
 
 struct Index {
-    units: ById,
-    buildings: ById,
+    /// Units, then buildings, and from where on it is buildings.
+    all: Vec<(&'static str, &'static Value)>,
+    built: usize,
+    units: Quick<&'static str, usize>,
+    buildings: Quick<&'static str, usize>,
+    /// The other tables things are looked up in all the time, by name.
+    tables: [ById; 5],
 }
 
-/// FNV-1a: quick for short ids.
+const TABLES: [&str; 5] = ["factions", "rosters", "forces", "generals", "upgradesById"];
+
+impl Index {
+    /// The definitions of the embedded catalog by id. A step of the
+    /// simulation looks up thousands of them.
+    fn get() -> &'static Self {
+        static INDEX: OnceLock<Index> = OnceLock::new();
+        INDEX.get_or_init(|| {
+            let of = |kind: &str| GameCatalog::embedded().raw[kind].as_object().into_iter().flatten().map(|(id, d)| (id.as_str(), d));
+            let mut all: Vec<_> = of("units").collect();
+            let built = all.len();
+            all.extend(of("buildings"));
+            let places = |from: usize, to: usize| all[from..to].iter().enumerate().map(|(i, d)| (d.0, from + i)).collect();
+            Self { units: places(0, built), buildings: places(built, all.len()), tables: TABLES.map(|t| of(t).collect()), built, all }
+        })
+    }
+}
+
+/// The place of an entity's definition in the catalog, once it was looked up.
+#[derive(Debug, Default)]
+pub struct Place(std::sync::atomic::AtomicU32);
+
+impl Clone for Place {
+    fn clone(&self) -> Self {
+        Self(self.0.load(std::sync::atomic::Ordering::Relaxed).into())
+    }
+}
+
+/// The definition of a unit or building, for one asked about over and over.
+pub(crate) fn definition(id: &str, building: bool, place: &Place) -> Option<&'static Value> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let index = Index::get();
+    let n = place.0.load(Relaxed) as usize;
+    if let Some(&(known, d)) = index.all.get(n) {
+        if known == id && building == (n >= index.built) {
+            return Some(d);
+        }
+    }
+    let n = *if building { &index.buildings } else { &index.units }.get(id)?;
+    place.0.store(n as u32, Relaxed);
+    Some(index.all[n].1)
+}
+
+/// Quick for short ids: eight letters at a time.
 pub(crate) struct Fnv(u64);
+
+impl Fnv {
+    #[inline]
+    fn mix(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(23) ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
 
 impl Default for Fnv {
     fn default() -> Self {
@@ -51,18 +106,65 @@ impl Default for Fnv {
 }
 
 impl Hasher for Fnv {
+    #[inline]
     fn finish(&self) -> u64 {
-        self.0
+        self.0 ^ self.0 >> 32
     }
 
+    #[inline]
     fn write(&mut self, bytes: &[u8]) {
-        for b in bytes {
-            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        if let Some(last) = bytes.last_chunk::<8>() {
+            for b in bytes.chunks_exact(8) {
+                self.mix(u64::from_le_bytes(b.try_into().expect("eight")));
+            }
+            self.mix(u64::from_le_bytes(*last));
+        } else if let (Some(a), Some(b)) = (bytes.first_chunk::<4>(), bytes.last_chunk::<4>()) {
+            self.mix(u64::from(u32::from_le_bytes(*a)) << 32 | u64::from(u32::from_le_bytes(*b)));
+        } else {
+            for b in bytes {
+                self.mix(u64::from(*b));
+            }
         }
     }
 
+    #[inline]
+    fn write_u8(&mut self, n: u8) {
+        self.0 = self.0.wrapping_add(u64::from(n));
+    }
+
+    #[inline]
     fn write_i64(&mut self, n: i64) {
-        self.0 = (self.0.rotate_left(23) ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.mix(n as u64);
+    }
+}
+
+/// `d[key]` of a catalog entry, looked for only once. Entries and the names
+/// in the code live for ever, so their addresses do for finding it again.
+pub(crate) trait Look {
+    fn look(self, key: &'static str) -> &'static Value;
+}
+
+struct Found {
+    at: (usize, usize, usize),
+    value: &'static Value,
+    next: OnceLock<Box<Found>>,
+}
+
+static FOUND: [OnceLock<Box<Found>>; 8192] = [const { OnceLock::new() }; 8192];
+
+impl Look for &'static Value {
+    #[inline]
+    fn look(self, key: &'static str) -> &'static Value {
+        let at = (std::ptr::from_ref(self) as usize, key.as_ptr() as usize, key.len());
+        let h = (at.0 as u64 >> 4).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (at.1 as u64).wrapping_mul(0xd6e8_feb8_6659_fd93);
+        let mut slot = &FOUND[(h >> 51) as usize];
+        loop {
+            let f = slot.get_or_init(|| Box::new(Found { at, value: &self[key], next: OnceLock::new() }));
+            if f.at == at {
+                return f.value;
+            }
+            slot = &f.next;
+        }
     }
 }
 
@@ -285,6 +387,20 @@ fn expand_points(
         }
     }
     points
+}
+
+/// Low ground a map means to flood: `hollows`, [x, z, radius, metres dug].
+pub(crate) fn hollows(map_id: &str) -> Vec<crate::basins::Hollow> {
+    let Some(m) = GameCatalog::embedded().map(map_id) else { return Vec::new() };
+    let symmetry = m["sym"].as_u64().unwrap_or(1).max(1) as usize;
+    let reach = |from: &Value| from["hollows"].as_array().into_iter().flatten().map(|h| h[2].as_f64().unwrap_or(0.0)).collect::<Vec<_>>();
+    let (mine, middle) = (reach(&m["sector"]), reach(&m["center"]));
+    let radii = std::iter::repeat_n(&mine, symmetry).flatten().chain(&middle);
+    expand_points(&m["sector"], m.get("center"), "hollows", symmetry, true)
+        .into_iter()
+        .zip(radii)
+        .map(|(p, &r)| crate::basins::Hollow { x: p.x, z: p.z, r, ford: false })
+        .collect()
 }
 
 /// Round to the nearest 50.
@@ -573,19 +689,19 @@ impl GameCatalog {
     }
 
     pub fn faction(&self, id: &str) -> Option<&Value> {
-        self.raw["factions"].get(id)
+        self.entry(0, id)
     }
 
     /// What a side actually fields: its general's own roster if they have
     /// one (`forces`), what they keep of the faction's (`rosters`), otherwise
     /// the faction's entry.
     pub fn force(&self, faction: &str, general: &str) -> Option<&Value> {
-        self.raw["rosters"].get(general).or_else(|| self.whole_force(faction, general))
+        self.entry(1, general).or_else(|| self.whole_force(faction, general))
     }
 
     /// The same with nothing held back: scripted missions.
     pub fn whole_force(&self, faction: &str, general: &str) -> Option<&Value> {
-        self.raw["forces"].get(general).or_else(|| self.faction(faction))
+        self.entry(2, general).or_else(|| self.faction(faction))
     }
 
     /// The building a force (from [`Self::force`]) puts up for `role`.
@@ -597,38 +713,38 @@ impl GameCatalog {
     }
 
     pub fn general(&self, id: &str) -> Option<&Value> {
-        self.raw["generals"].get(id)
+        self.entry(3, id)
     }
 
     pub fn unit(&self, id: &str) -> Option<&Value> {
         match self.index() {
-            Some(i) => i.units.get(id).copied(),
+            Some(i) => i.units.get(id).map(|n| i.all[*n].1),
             None => self.raw["units"].get(id),
         }
     }
 
     pub fn building(&self, id: &str) -> Option<&Value> {
         match self.index() {
-            Some(i) => i.buildings.get(id).copied(),
+            Some(i) => i.buildings.get(id).map(|n| i.all[*n].1),
             None => self.raw["buildings"].get(id),
         }
     }
 
-    /// The definitions of the embedded catalog by id. A step of the
-    /// simulation looks up thousands of them.
+    /// The index, for the embedded catalog.
     fn index(&self) -> Option<&'static Index> {
-        static INDEX: OnceLock<Index> = OnceLock::new();
-        let all = Self::embedded();
-        std::ptr::eq(self, all).then(|| {
-            INDEX.get_or_init(|| {
-                let of = |kind: &str| all.raw[kind].as_object().into_iter().flatten().map(|(id, d)| (id.as_str(), d)).collect();
-                Index { units: of("units"), buildings: of("buildings") }
-            })
-        })
+        std::ptr::eq(self, Self::embedded()).then(Index::get)
+    }
+
+    /// An entry of one of [`TABLES`].
+    fn entry(&self, table: usize, id: &str) -> Option<&Value> {
+        match self.index() {
+            Some(i) => i.tables[table].get(id).copied(),
+            None => self.raw[TABLES[table]].get(id),
+        }
     }
 
     pub fn upgrade(&self, id: &str) -> Option<&Value> {
-        self.raw["upgradesById"].get(id)
+        self.entry(4, id)
     }
 
     pub fn power(&self, id: &str) -> Option<&Value> {

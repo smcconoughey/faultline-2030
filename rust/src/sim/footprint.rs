@@ -111,6 +111,11 @@ impl Footprint {
     /// Two footprints share ground (touching edges is fine).
     pub fn overlaps(&self, o: &Footprint) -> bool {
         let (dx, dz) = (i64::from(o.x) - i64::from(self.x), i64::from(o.z) - i64::from(self.z));
+        // Most are nowhere near.
+        let far = 2 * (i64::from(self.half) + i64::from(self.deep) + i64::from(o.half) + i64::from(o.deep)) + 2000;
+        if dx.abs().max(dz.abs()) > far {
+            return false;
+        }
         let axes = |f: u8| {
             let (s, c) = trig(f);
             [(c, -s), (s, c)]
@@ -207,16 +212,28 @@ pub(crate) fn of(e: &Entity) -> Option<Footprint> {
     if e.kind != EntityKind::Building {
         return None;
     }
+    let (half, deep) = size(e).filter(|s| s.2).map(|s| (s.0, s.1))?;
+    Some(Footprint { x: e.x, z: e.z, half, deep, facing: e.facing % FACINGS })
+}
+
+/// The ground a building stands on, blocked or not.
+pub(super) fn under(e: &Entity) -> Footprint {
+    let (half, deep, _) = size(e).unwrap_or_default();
+    Footprint { x: e.x, z: e.z, half, deep, facing: e.facing % FACINGS }
+}
+
+/// [`halves`] of a building and whether it is in the way.
+fn size(e: &Entity) -> Option<(i32, i32, bool)> {
     // Asked for every building many times a tick: sizes are read once.
-    static SIZES: std::sync::OnceLock<crate::data::Quick<&'static str, (i32, i32)>> = std::sync::OnceLock::new();
+    static SIZES: std::sync::OnceLock<crate::data::Quick<&'static str, (i32, i32, bool)>> = std::sync::OnceLock::new();
     let sizes = SIZES.get_or_init(|| {
         let all = crate::data::GameCatalog::embedded().raw()["buildings"].as_object();
         // Inflatable decoys are driven around, not into.
-        let firm = all.into_iter().flatten().filter(|(_, d)| !json_truthy(&d["soft"]) && !json_truthy(&d["bait"]));
-        firm.map(|(id, d)| (id.as_str(), halves(d))).filter(|(_, h)| h.0 > 0).collect()
+        let firm = |d: &serde_json::Value| !json_truthy(&d["soft"]) && !json_truthy(&d["bait"]);
+        let of = |d| (halves(d), firm(d));
+        all.into_iter().flatten().map(|(id, d)| (id.as_str(), of(d))).map(|(id, ((half, deep), firm))| (id, (half, deep, firm && half > 0))).collect()
     });
-    let &(half, deep) = sizes.get(e.catalog_id.as_deref()?)?;
-    Some(Footprint { x: e.x, z: e.z, half, deep, facing: e.facing % FACINGS })
+    sizes.get(e.catalog_id.as_deref()?).copied()
 }
 
 /// Ground units feel buildings; aircraft and ships do not.

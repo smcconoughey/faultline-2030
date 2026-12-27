@@ -729,7 +729,7 @@ fn sign(p: &egui::Painter, cam: &crate::view3d::Camera, base: Vec3, note: Option
             t.paint(p, c, Align2::CENTER_CENTER);
             return;
         };
-        let most = 390.0 * u;
+        let most = 440.0 * u;
         let over = txt("Your base", font(W::Heavy, 15.0 * u), hex(0x1f8f4e));
         let head = theme::fit_line(txt(&n.head, font(W::Black, 28.0 * u), INK), most, ctx);
         let line = txt(&n.line, font(W::Bold, 20.0 * u), hex(0x334150)).width(most).rows(2);
@@ -774,7 +774,7 @@ impl Intro {
                     // Up a moment before the camera is there.
                     let on = l.on - 0.42;
                     hear(on, if k == 0 { audio::Sfx::IntroCard1 } else { audio::Sfx::IntroCard2 });
-                    stop(p, &plan.cards[k], self.tags.iter().find(|t| t.0 == "You").map_or(theme::GOLD, |t| t.1), cam, t, on, off + 0.16, screen, u, g);
+                    stop(p, &plan.cards[k], self.tags.iter().find(|t| t.0 == "You").map_or(theme::GOLD, |t| t.1), &l.pose, cam, t, on, off + 0.16, screen, u, g);
                 }
                 What::Fault | What::Home => {}
             }
@@ -945,16 +945,16 @@ fn way(p: &egui::Painter, cam: &crate::view3d::Camera, g: &Game, pts: &[P2], col
         }
     };
     let ink = hexa(0x0a1420b0);
-    strip(3.5, 0.0, &|_| ink);
-    tip(8.6, 7.6, 6.2, ink);
+    strip(2.7, 0.0, &|_| ink);
+    tip(7.0, 6.6, 5.4, ink);
     let flow = |s: f32| theme::mix(col, Color32::WHITE, 0.16 + 0.34 * (0.5 + 0.5 * (s * 0.62 - t * 7.0).sin()).powi(4));
-    strip(2.5, 0.0, &flow);
-    tip(6.6, 5.4, 5.2, theme::mix(col, Color32::WHITE, 0.2));
+    strip(1.9, 0.0, &flow);
+    tip(5.3, 4.8, 4.5, theme::mix(col, Color32::WHITE, 0.2));
 }
 
 /// The place and its card: what it is, and one line why.
 #[allow(clippy::too_many_arguments)]
-fn stop(p: &egui::Painter, c: &Stop, me: Color32, cam: &crate::view3d::Camera, t: f32, on: f32, off: f32, screen: Rect, u: f32, g: &Game) {
+fn stop(p: &egui::Painter, c: &Stop, me: Color32, pose: &Pose, cam: &crate::view3d::Camera, t: f32, on: f32, off: f32, screen: Rect, u: f32, g: &Game) {
     if t < on - 0.5 || t > off {
         return;
     }
@@ -995,9 +995,15 @@ fn stop(p: &egui::Painter, c: &Stop, me: Color32, cam: &crate::view3d::Camera, t
     let h = h.max(pic) + pad * 2.0;
     let ring = c.dist * 0.12 * screen.height() / (0.6115 * cam.distance);
     let x = (site.x + (ring + 34.0 * u).max(120.0 * u)).clamp(screen.left() + 40.0, screen.right() - w - 48.0 * u);
-    let y = (site.y - h * 0.66).clamp(screen.top() + 40.0 * u, screen.bottom() - h - 70.0 * u);
+    // Off the way it is about, by where the camera will stand: it must not hop.
+    let still = pose.camera(screen);
+    let road: Vec<Pos2> = c.way.iter().filter_map(|q| still.project(Vec3::new(q.0, world::ground(g, q.0, q.1), q.1))).collect();
+    let there = still.project(foot + Vec3::Y * 4.0).unwrap_or(site);
+    let hid = |k: f32| road.iter().filter(|q| Rect::from_min_size(pos2(there.x + x - site.x, there.y - h * k), Vec2::new(w, h)).expand(26.0 * u).contains(**q)).count();
+    let up = [0.66, 1.45, -0.45, 1.9, -0.9].into_iter().min_by_key(|k| hid(*k)).unwrap_or(0.66);
+    let y = (site.y - h * up).clamp(screen.top() + 40.0 * u, screen.bottom() - h - 70.0 * u);
     let r = Rect::from_min_size(pos2(x, y), Vec2::new(w, h));
-    let hook = pos2(r.left() + 4.0, r.top() + h * 0.66);
+    let hook = pos2(r.left() + 4.0, (r.top() + h * up).clamp(r.top() + 24.0 * u, r.bottom() - 24.0 * u));
     popped(p, hook, t, on, off, |p| {
         // The string it hangs by.
         for (w, col) in [(7.0, hexa(0x0a142080)), (3.5, Color32::WHITE)] {

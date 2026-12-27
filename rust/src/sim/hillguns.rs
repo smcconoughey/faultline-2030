@@ -105,13 +105,13 @@ fn drives(t: &Entity, tick: u64) -> bool {
 }
 
 /// Whether at least two others of its side drive along with `t`.
-fn in_column(t: &Entity, all: &BTreeMap<EntityId, Entity>, tick: u64) -> bool {
+fn in_column(t: &Entity, all: &Entities, tick: u64) -> bool {
     let along = |o: &&Entity| o.id != t.id && o.owner == t.owner && o.hp > 0 && drives(o, tick) && distance_sq(o.x, o.z, t.x, t.z) <= COLUMN * COLUMN;
     all.values().filter(along).take(2).count() == 2
 }
 
 /// Where a shell aimed at `at` has to go to meet a column when it lands.
-pub(super) fn ahead(gun: &Entity, t: &Entity, all: &BTreeMap<EntityId, Entity>, at: (i32, i32), tick: u64, lands: u64) -> (i32, i32) {
+pub(super) fn ahead(gun: &Entity, t: &Entity, all: &Entities, at: (i32, i32), tick: u64, lands: u64) -> (i32, i32) {
     if !is_hill_gun(gun) || !drives(t, tick) || !in_column(t, all, tick) {
         return at;
     }
@@ -127,7 +127,7 @@ pub(super) fn hang(gun: &Entity, tick: u64) -> u64 {
 }
 
 /// Ticks to reload: less for each gun of the same battery close by.
-pub(super) fn reload(gun: &Entity, all: &BTreeMap<EntityId, Entity>, ticks: u32) -> u32 {
+pub(super) fn reload(gun: &Entity, all: &Entities, ticks: u32) -> u32 {
     let mates = abilities::unit_def(gun).and_then(|d| d["mates"].as_u64()).unwrap_or(0);
     if mates == 0 || !is_hill_gun(gun) {
         return ticks;
@@ -161,7 +161,7 @@ impl Game {
     /// that capture or fight first, because they stand; then howitzers and
     /// launchers in position, anything else that stands, defenses, buildings,
     /// and columns last. A gun leaves a target it picked itself for a better one.
-    pub(super) fn hill_targets(&self, snapshot: &BTreeMap<EntityId, Entity>, spot: &tactics::Spot) -> Vec<(EntityId, Option<EntityId>)> {
+    pub(super) fn hill_targets(&self, snapshot: &Entities, spot: &tactics::Spot) -> Vec<(EntityId, Option<EntityId>)> {
         let terrain = self.terrain.as_ref();
         let tick = self.tick;
         let lately = |t: Option<u64>| t.is_some_and(|f| tick.saturating_sub(f) < STANDS * u64::from(TICKS_PER_SECOND));
