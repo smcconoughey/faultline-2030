@@ -25,7 +25,7 @@ pub fn over(look: &Look, sky: Sky, k: f32) -> Look {
     let k = k * k * (3.0 - 2.0 * k);
     // Colour of the air, how thick it gets, how fast it drives.
     let (air, thick, speed) = match sky {
-        Sky::Sandstorm => (0xd09a5c, 0.66, 1.0),
+        Sky::Sandstorm => (0xd09a5c, 0.54, 1.0),
         Sky::Blizzard => (0xe4eaf2, 0.54, 1.1),
         Sky::Fog => (0xd3d9de, 0.62, 0.12),
         Sky::Rain => (0x93a0ae, 0.20, 0.7),

@@ -320,7 +320,7 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
   // They show before it is quite dark.
   let late = max(g.fine.y, 0.75 * g.fine.z) * (1.0 + g.hemi_sky.w);
   // To an eye used to the sun they are only a part of what it sees out there.
-  let early = p_shade * 0.24 * lumi(g.sun_col.rgb) * SUN * max(g.sun.y, 0.3) * (1.0 - g.fine.y);
+  let early = p_shade * 0.62 * lumi(g.sun_col.rgb) * SUN * max(g.sun.y, 0.3) * (1.0 - g.fine.y);
   if (max(late, early) < 0.01) {
     return vec3(0.0);
   }
