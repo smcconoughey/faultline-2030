@@ -81,6 +81,19 @@ pub struct Look {
     /// it drives (storms.rs).
     pub storm: [f32; 4],
     pub drive: f32,
+    /// What the fronts do to the ground, 0 to 1: wet, rain falling, snow
+    /// settled, sand blown over the roads.
+    pub air: [f32; 4],
+    /// The water in the hollows: how full they are, how full they have been,
+    /// and how fresh the mark is that left.
+    pub flood: [f32; 3],
+    /// The front itself: its number in the shader, where its head and its tail
+    /// are in metres along the wind, how soft its edge is.
+    pub front: [f32; 4],
+    /// Mist in the hollows: height of its top, how far that rolls, how thick.
+    pub mist: [f32; 3],
+    /// How much of `weather_k` there is without a front.
+    pub own_k: f32,
     /// Fog lying on the sea: its middle (x, z) and half sizes, 0 for none.
     pub bank: [f32; 4],
 }
@@ -155,8 +168,13 @@ impl Look {
             level: 1.0,
             glow: [0.0; 4],
             flare: 0.0,
-        storm: [0.0; 4],
-        drive: 1.0,
+            storm: [0.0; 4],
+            drive: 1.0,
+            air: [0.0; 4],
+            flood: [0.0; 3],
+            front: [0.0; 4],
+            mist: [0.0, 1.0, 0.0],
+            own_k: 0.0,
             bank: [0.0; 4],
         };
         match b {

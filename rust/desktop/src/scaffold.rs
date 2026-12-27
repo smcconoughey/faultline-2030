@@ -270,32 +270,39 @@ impl Plan {
         // Somewhere else on the wall for every bead.
         let turn = (t / 2.6).floor();
         let own = |n: f32| ((turn * 12.99 + n * 78.23 + id as f32).sin() * 43758.547).fract().abs();
-        let beat = (t / 2.6).fract();
-        let arc = ease(0.0, 0.08, beat) * (1.0 - ease(0.5, 0.62, beat));
-        let p = base.transform_point3(at + Vec3::new(own(1.0) - 0.5, 0.0, own(2.0) - 0.5) * 1.6) + Vec3::Y * 0.1;
-        if arc > 0.0 {
-            let a = arc * (0.8 + 0.2 * (t * 19.0).sin() * (t * 7.3).sin());
-            now.push(Sprite { pos: [p.x, p.y, p.z, 1.5], col: [0.28 * a, 0.42 * a, 0.75 * a, 0.0], axis: [0.0, 0.0, 0.0, 1.0], side: [0.0; 4] });
-            now.push(Sprite { pos: [p.x, p.y, p.z, 0.42], col: [1.7 * a, 2.0 * a, 2.6 * a, 0.0], axis: [0.0, 0.0, 0.0, 1.0], side: [0.0; 4] });
-        }
-        for n in 0..9 {
-            let life = 0.62;
-            let s = t / life + n as f32 / 9.0;
-            let (fly, age) = (s.floor(), s.fract() * life);
-            // Only off a burning arc.
-            let lit = (t - age) / 2.6;
-            if lit.floor() != turn || !(0.04..0.56).contains(&lit.fract()) {
-                continue;
-            }
-            let h = |q: f32| ((fly * 7.13 + n as f32 * 3.71 + q * 17.7).sin() * 43758.547).fract().abs();
-            let (a, v) = (h(1.0) * TAU, 1.0 + 1.6 * h(2.0));
-            let v = Vec3::new(a.cos() * v, 1.4 + 1.6 * h(3.0) - 9.0 * age, a.sin() * v);
-            let q = p + Vec3::new(v.x * age, (1.4 + 1.6 * h(3.0)) * age - 4.5 * age * age, v.z * age);
-            let a = 1.0 - age / life;
-            let d = v * 0.05;
-            now.push(Sprite { pos: [q.x, q.y, q.z, 0.07], col: [2.4 * a, 1.3 * a * a, 0.45 * a * a, 0.0], axis: [d.x, d.y, d.z, 2.0], side: [0.0, age / life, 1.0, 0.0] });
-        }
+        arc(base.transform_point3(at + Vec3::new(own(1.0) - 0.5, 0.0, own(2.0) - 0.5) * 1.6) + Vec3::Y * 0.1, t, now);
     }
+}
+
+/// A welding arc and the sparks off it, a second and a half on and one off:
+/// how bright it is.
+pub fn arc(p: Vec3, t: f32, now: &mut Vec<Sprite>) -> f32 {
+    let turn = (t / 2.6).floor();
+    let beat = (t / 2.6).fract();
+    let arc = ease(0.0, 0.08, beat) * (1.0 - ease(0.5, 0.62, beat));
+    if arc > 0.0 {
+        let a = arc * (0.8 + 0.2 * (t * 19.0).sin() * (t * 7.3).sin());
+        now.push(Sprite { pos: [p.x, p.y, p.z, 1.5], col: [0.28 * a, 0.42 * a, 0.75 * a, 0.0], axis: [0.0, 0.0, 0.0, 1.0], side: [0.0; 4] });
+        now.push(Sprite { pos: [p.x, p.y, p.z, 0.42], col: [1.7 * a, 2.0 * a, 2.6 * a, 0.0], axis: [0.0, 0.0, 0.0, 1.0], side: [0.0; 4] });
+    }
+    for n in 0..9 {
+        let life = 0.62;
+        let s = t / life + n as f32 / 9.0;
+        let (fly, age) = (s.floor(), s.fract() * life);
+        // Only off a burning arc.
+        let lit = (t - age) / 2.6;
+        if lit.floor() != turn || !(0.04..0.56).contains(&lit.fract()) {
+            continue;
+        }
+        let h = |q: f32| ((fly * 7.13 + n as f32 * 3.71 + q * 17.7).sin() * 43758.547).fract().abs();
+        let (a, v) = (h(1.0) * TAU, 1.0 + 1.6 * h(2.0));
+        let v = Vec3::new(a.cos() * v, 1.4 + 1.6 * h(3.0) - 9.0 * age, a.sin() * v);
+        let q = p + Vec3::new(v.x * age, (1.4 + 1.6 * h(3.0)) * age - 4.5 * age * age, v.z * age);
+        let a = 1.0 - age / life;
+        let d = v * 0.05;
+        now.push(Sprite { pos: [q.x, q.y, q.z, 0.07], col: [2.4 * a, 1.3 * a * a, 0.45 * a * a, 0.0], axis: [d.x, d.y, d.z, 2.0], side: [0.0, age / life, 1.0, 0.0] });
+    }
+    arc
 }
 
 /// Make `inst` a building with `up` metres above `floor` done.

@@ -28,13 +28,7 @@ pub(crate) fn unit_def_id(id: &str) -> Option<&'static serde_json::Value> {
 }
 
 pub(crate) fn unit_def(e: &Entity) -> Option<&'static serde_json::Value> {
-    let catalog = crate::data::GameCatalog::embedded();
-    let id = e.catalog_id.as_deref()?;
-    if e.kind == EntityKind::Building {
-        catalog.building(id)
-    } else {
-        catalog.unit(id)
-    }
+    crate::data::definition(e.catalog_id.as_deref()?, e.kind == EntityKind::Building, &e.def_at)
 }
 
 type Seen = [std::cell::Cell<(usize, usize, bool)>; 4096];
@@ -64,8 +58,8 @@ pub(super) fn fact(d: &'static serde_json::Value, key: &'static str, holds: impl
     })
 }
 
-fn number(def: Option<&serde_json::Value>, key: &str) -> f64 {
-    def.and_then(|d| d[key].as_f64()).unwrap_or(0.0)
+fn number(def: Option<&'static serde_json::Value>, key: &'static str) -> f64 {
+    def.and_then(|d| d.look(key).as_f64()).unwrap_or(0.0)
 }
 
 /// Seconds a unit has stood still, as of `tick`.
@@ -180,7 +174,7 @@ impl Game {
         let cloaked = e.tac.cloak_until > self.tick && e.kind == EntityKind::Unit;
         let netted = e.dig.stage() == super::DigStage::Concealed;
         let ambush = has(def, "ambush") && still_secs(e, self.tick) >= AMBUSH_STILL;
-        let dark = self.in_the_dark(e);
+        let dark = self.in_the_dark(e) && !self.lit(team, e);
         if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted || ambush || dark) {
             return false;
         }
@@ -208,16 +202,20 @@ impl Game {
         let until = self.tick + VISION_TICKS + 1;
         let mut found: Vec<(EntityId, u8)> = Vec::new();
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
-        let netted: Vec<(EntityId, u8, i32, i32, i64)> = self
+        let cover = self.theater.live() && self.theater.cover(self.tick);
+        let netted: Vec<(EntityId, u8, i32, i32, i64, i64)> = self
             .entities
             .values()
             .filter_map(|t| {
                 let net = if t.dig.stage() == super::DigStage::Concealed { super::fieldworks::CONCEAL_SPOT } else { 0 };
-                let dark = if self.in_the_dark(t) { super::theater::sneaks(t.catalog_id.as_deref().unwrap_or_default()) } else { 0 };
+                let dark = if self.in_the_dark(t) { self.unseen_within(t) } else { 0 };
                 let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64).max(self.found_within(t)).max(dark);
-                (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r))
+                (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r, dark))
             })
+            .chain(self.unlit().map(|(t, r)| (t.id, teams[t.owner], t.x, t.z, r, 0)))
             .collect();
+        // What the loops below ask of everything, close together.
+        let all: Vec<(EntityId, u8, bool, i32, i32)> = self.entities.values().map(|t| (t.id, teams[t.owner], t.kind == EntityKind::Unit, t.x, t.z)).collect();
         for e in self.entities.values() {
             let def = unit_def(e);
             let team = teams[e.owner];
@@ -226,25 +224,36 @@ impl Game {
                 det = det.max(number(def, "sight") * 1350.0 * 0.8);
             }
             if e.kind == EntityKind::Building
-                && def.is_some_and(|d| d["role"] == "aa")
+                && def.is_some_and(|d| d.look("role") == "aa")
                 && e.construction.is_none()
             {
                 det = det.max(26_000.0);
             }
             if det > 0.0 && e.emp_ticks == 0 {
-                for t in self.entities.values() {
-                    if teams[t.owner] != team
-                        && (distance_sq(e.x, e.z, t.x, t.z) as f64) < det * det
-                    {
-                        found.push((t.id, team));
+                for &(id, tt, _, x, z) in &all {
+                    if tt != team && (distance_sq(e.x, e.z, x, z) as f64) < det * det {
+                        found.push((id, team));
                     }
                 }
             }
             // Enemies coming close to a camouflaged trench line or a tank in
             // ambush find it.
             if e.kind == EntityKind::Unit && !airborne(e) && e.inside.is_none() {
-                for &(id, tt, x, z, r) in &netted {
+                for &(id, tt, x, z, r, _) in &netted {
                     if tt != team && distance_sq(e.x, e.z, x, z) < r * r {
+                        found.push((id, team));
+                    }
+                }
+            }
+            // In the dark so do the men in a house and the crew of a gun, a
+            // little further out from up there.
+            let post = match e.inside {
+                Some(c) => self.entities.get(&c).is_some_and(|c| c.kind == EntityKind::Building),
+                None => e.kind == EntityKind::Building && e.spec.damage > 0 && e.construction.is_none(),
+            };
+            if cover && post {
+                for &(id, tt, x, z, _, dark) in &netted {
+                    if tt != team && distance_sq(e.x, e.z, x, z) < (dark * 13 / 10).pow(2) {
                         found.push((id, team));
                     }
                 }
@@ -256,12 +265,9 @@ impl Game {
                 } else if e.tac.swimming {
                     infil = f64::min(infil, 5000.0);
                 }
-                for t in self.entities.values() {
-                    if teams[t.owner] != team
-                        && t.kind == EntityKind::Unit
-                        && (distance_sq(e.x, e.z, t.x, t.z) as f64) < infil * infil
-                    {
-                        found.push((e.id, teams[t.owner]));
+                for &(_, tt, unit, x, z) in &all {
+                    if tt != team && unit && (distance_sq(e.x, e.z, x, z) as f64) < infil * infil {
+                        found.push((e.id, tt));
                     }
                 }
             }
@@ -297,7 +303,7 @@ impl Game {
             {
                 continue;
             }
-            let Some(heal) = unit_def(e).map(|d| &d["heal"]).filter(|h| h.is_object()) else {
+            let Some(heal) = unit_def(e).map(|d| d.look("heal")).filter(|h| h.is_object()) else {
                 continue;
             };
             let r = heal["r"].as_f64().unwrap_or(0.0) * 1000.0;

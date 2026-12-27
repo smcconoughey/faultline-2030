@@ -173,6 +173,9 @@ impl Lights {
             let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
             l.flood(x as f32, w.height(x as f32, z as f32).max(w.still(x as f32, z as f32)), z as f32, 3.0, WHITE, 14.0);
         }
+        for (p, power, r) in crate::scars::embers(w.info["id"].as_str().unwrap_or(""), w) {
+            l.lamp(p, [1.0, 0.27, 0.07], power, r);
+        }
         for (x, z) in crate::view3d::bridge_towers(w) {
             l.flood(x, 0.0, z, 9.0, AMBER, 60.0);
         }
@@ -576,7 +579,8 @@ impl Fittings {
         };
         // What glows: middle and colour, each times how much it glows, that, and how fiercely.
         let mut glows: Vec<(Vec3, Vec3, f32, f32)> = Vec::new();
-        for (k, p) in m.parts.iter().enumerate() {
+        // What shows only through an open door is lit by `works.rs`.
+        for (k, p) in m.parts.iter().enumerate().filter(|(_, p)| &*p.name != "lit") {
             for v in models.tris(m, k) {
                 let q = v.map(|v| v.pos + p.pivot);
                 let e = v.iter().map(|v| f32::from(v.glow)).sum::<f32>() / 765.0;

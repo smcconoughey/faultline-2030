@@ -34,7 +34,7 @@ pub(super) fn radius(e: &Entity) -> i64 {
     e.catalog_id
         .as_deref()
         .and_then(|id| crate::data::GameCatalog::embedded().unit(id))
-        .and_then(|d| d["r"].as_f64())
+        .and_then(|d| d.look("r").as_f64())
         .map_or(1000, |r| (r * 1000.0) as i64)
 }
 
@@ -401,7 +401,7 @@ impl Game {
 
     /// Push overlapping units apart, stop arrivals at a crowd, and repath
     /// units that are stuck. `before` holds positions from the start of the tick.
-    pub(super) fn separate(&mut self, before: &BTreeMap<EntityId, Entity>, blocked: &BuildingGrid) {
+    pub(super) fn separate(&mut self, before: &Entities, blocked: &BuildingGrid) {
         struct U {
             id: EntityId,
             x: i64,

@@ -26,7 +26,7 @@ export const SLAGWORKS = {
   id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97, table: RIM, dry: 1.1, rows: 15, joints: true,
   works: [[0, 0, 101]], lots,
   homes: { at: [[25, -133, 2.4]], kinds: ['furnace', 'watertower', 'cooler', 'elevator'] },
-  desc: 'A steel town at the bottom of its own opencast mine, and in the middle of it the only refinery. The road from every base runs straight down to it over two ramps; the ramps between neighbours lead into its flanks. Slag heaps overlook the rim road and the pit.',
+  flood: 'the foot of the haul ramps floods', desc: 'A steel town at the bottom of its own opencast mine, and in the middle of it the only refinery. The road from every base runs straight down to it over two ramps; the ramps between neighbours lead into its flanks. Slag heaps overlook the rim road and the pit.',
   sector: {
     starts: [[0, -158]],
     ramps: [
@@ -36,6 +36,8 @@ export const SLAGWORKS = {
     ],
     hills: [[...at(136, 45), 32, 32, 7.5], [...at(190, 24), 20, 15, 3.6], [...at(186, -24), 16, 14, 3]],
     mesas: [[2, -201, 23, 7, 7], [...at(214, 45), 30, 12, 8]],
+    /* the foot of the haul ramps floods */
+    hollows: [[...at(58, 45), 15, .55]],
     lakes: [[...at(62, -24), 13, 8]],
     roads: [
       { pts: [[0, -158], [0, 0]], w: 7 },

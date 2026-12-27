@@ -152,7 +152,7 @@ Object.assign(IFV, {
 });
 /* Taian 8x8 rocket carrier, 10.4 m without its load: tall flat-faced crew cab ahead of the first axle with a sloping chin, three windows a side, roof
    hump, engine cover behind, equipment boxes between the axle pairs */
-function taian(b) {
+export function taian(b) {
   const zs = [2.65, .62, -2.44, -4.45]; frame(b, -4.9, 4.4, zs, 1.2, .64, .5, { rim: 'p' }); S2(s => { for (const z of zs) b.box(.3, .24, .5, s * .7, 1.1, z, 'd', { bevel: 0 }); });
   blk(b, [[1.3, 1.12, 4.7], [1.5, 1.12, 4.55], [1.34, 2.24, 5.08], [1.5, 2.24, 4.95], [1.5, 1.45, 4.5], [1.5, 1.42, 3.5], [1.5, 1.56, 3.1], [1.5, 1.56, 2.5], [1.5, 2.24, 2.5], [1.3, 1.2, 3.4]], 'p', .035); blk(b, [[1.34, 2.22, 5.07], [1.5, 2.22, 4.94], [1.5, 2.22, 2.5], [1.26, 2.92, 4.98], [1.4, 2.92, 4.86], [1.42, 3.0, 2.5], [1.3, 3.16, 4.75], [1.3, 3.18, 2.5]], 'p', .035);
   blk(b, [[1.3, 2.92, 5.1], [1.3, 2.98, 5.12], [1.3, 2.92, 4.8], [1.3, 3.12, 4.8]], PD, .015); blk(b, [[1.02, 3.15, 4.15], [1.02, 3.15, 2.42], [.86, 3.46, 3.85], [.86, 3.46, 2.6]], 'p', .035); flash(b, 1.55, 1.05, 0, 3.46, 3.22); S2(s => vent(b, s * .95, 3.3, 3.2, .16, .8, s, 3)); for (const x of [-.5, .5]) lid(b, x, 3.17, 4.45, .24); whip(b, -.9, 3.16, 4.3, 2.4);

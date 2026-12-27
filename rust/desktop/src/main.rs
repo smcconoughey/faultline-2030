@@ -12,6 +12,7 @@ use faultline_core::{
 };
 use std::time::{Duration, Instant};
 
+mod ahead;
 mod art;
 mod audio;
 mod books;
@@ -22,11 +23,14 @@ mod canal;
 mod career;
 mod cat;
 mod city;
+mod crew;
 mod crewguns;
 mod cull;
 mod daylight;
 mod debrief;
 mod bases;
+mod beasts;
+mod breeds;
 mod digs;
 mod director;
 mod depot;
@@ -41,10 +45,13 @@ mod land;
 mod landing;
 mod lawn;
 mod life;
+mod lying;
 mod hands;
 mod herds;
 mod roadside;
 mod scenes;
+mod sights;
+mod folk;
 mod firewall;
 mod flights;
 mod fx;
@@ -58,6 +65,7 @@ mod hover;
 mod hud;
 mod hudshots;
 mod icons;
+mod facts;
 mod intros;
 mod keys;
 mod looks;
@@ -65,6 +73,7 @@ mod marks;
 mod menu;
 mod meter;
 mod moorings;
+mod motors;
 mod near;
 mod night;
 mod navlights;
@@ -73,12 +82,14 @@ mod soil;
 mod skin;
 mod observe;
 mod ops;
+mod paces;
 mod repairs;
 mod raids;
 mod replays;
 mod riders;
 mod rotor;
 mod rubble;
+mod scars;
 mod scaffold;
 mod shore;
 mod pads;
@@ -105,6 +116,7 @@ mod storms;
 mod voice;
 mod wear;
 mod weather;
+mod works;
 mod world;
 
 fn main() -> eframe::Result {
@@ -117,6 +129,8 @@ fn main() -> eframe::Result {
         setup.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = base(adapter);
             d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
+            // One picture more than the 16 of the default: the map from above (lying.rs).
+            d.required_limits.max_sampled_textures_per_shader_stage = d.required_limits.max_sampled_textures_per_shader_stage.max(17);
             // An older card gets by with what it has.
             let have = adapter.limits();
             if !d.required_limits.check_limits(&have) {
@@ -218,6 +232,8 @@ pub enum Mode {
     AttackMove,
     /// Force attack: fire on a spot of ground, a bridge or an empty building.
     FireAt,
+    /// A nation's order for the night that wants a place (`sim/craft.rs`).
+    Craft,
     Guard,
     Sweep,
     /// Helicopters with ropes: pick where the men go down.
@@ -344,6 +360,9 @@ pub struct Match {
     pub paused: bool,
     pub speed: f32,
     pub acc: f32,
+    /// Seconds a tick was not ready in time, made up for little by little.
+    behind: f32,
+    ahead: ahead::Ahead,
     pub last: Instant,
     /// In the middle of `step`: an error now leaves the match half moved.
     pub stepping: bool,
@@ -402,6 +421,10 @@ pub struct Match {
     /// The flight over the map; an offline match waits for it.
     pub intro: Option<flyover::Intro>,
     pub landed: Option<flyover::Landed>,
+    /// When the first tick of a hosted match comes, once its host starts it,
+    /// and whether the flight until then has begun.
+    pub opening: Option<Instant>,
+    pub opened: bool,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -480,7 +503,10 @@ impl Match {
         }
         let me = self.me;
         match &mut self.src {
-            Source::Local(g) => g.players[me].inputs += 1,
+            Source::Local(g) => {
+                g.players[me].inputs += 1;
+                self.ahead.clicked();
+            }
             Source::Client(c) => c.clicked(),
             Source::Host(h) => h.clicked(),
             Source::Replay(_) => {}
@@ -530,6 +556,7 @@ impl Match {
             Source::Local(g) => {
                 let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
                 rec.order(g.tick, me, &c);
+                self.ahead.touch();
                 g.command(me, c)
             }
             Source::Host(h) => h.lock().submit_local(c).map(|_| ()),
@@ -549,7 +576,7 @@ impl Match {
                 let why = site.as_ref().and_then(|(id, x, z, rot)| {
                     let g = self.game();
                     let d = cat::cat().building(id)?;
-                    let at = |v: i32| ((f64::from(v) / 2000.0).round() * 2000.0) as i32;
+                    let at = |v: i32| if d["plot"] == 1 { v } else { ((f64::from(v) / 2000.0).round() * 2000.0) as i32 };
                     let block = g.placement_blocker(me, d, at(*x), at(*z), *rot);
                     block.map(|b| world::block_text(g, self.team(), b)).or_else(|| {
                         let up = d["needUp"].as_str()?;
@@ -689,6 +716,7 @@ impl Match {
                 // While a tick is being run the news waits for the next frame.
                 if let Some(mut guard) = run.free() {
                     let h = &mut guard.side;
+                    self.opening = h.opening();
                     for (s, &c) in self.seats.iter_mut().zip(h.colors()) {
                         s.color = usize::from(c);
                     }
@@ -719,7 +747,7 @@ impl Match {
                         }
                     }
                     self.status = if h.is_started() {
-                        String::new()
+                        slowed(h.slowed())
                     } else if h.has_started() {
                         let waiting = h.waiting_for();
                         match waiting.first() {
@@ -754,6 +782,7 @@ impl Match {
                 }
                 if let Some(mut guard) = run.free() {
                     let c = &mut guard.side;
+                    self.opening = c.opening();
                     for (s, &col) in self.seats.iter_mut().zip(c.colors()) {
                         s.color = usize::from(col);
                     }
@@ -795,7 +824,7 @@ impl Match {
                         match c.rtt_ms() {
                             Some(ms) if ms > 250 => format!("High latency to the host: {ms} ms."),
                             _ if c.lag_ticks() > faultline_core::TICKS_PER_SECOND as u64 => "Catching up with the host…".into(),
-                            _ => String::new(),
+                            _ => slowed(c.slowed()),
                         }
                     } else if c.game.tick == 0 {
                         format!("Connected. Waiting for the host to start ({}/{} players).", c.connected_players(), c.player_capacity())
@@ -834,8 +863,10 @@ impl Match {
             self.acc = 0.0;
             return;
         }
-        self.acc += dt * self.speed;
         let tick = 1.0 / faultline_core::TICKS_PER_SECOND as f32;
+        let more = self.behind.min(dt * 0.08);
+        self.behind -= more;
+        self.acc += dt * self.speed + more;
         let mut n = 0;
         let sim_start = Instant::now();
         // An online match runs on a clock of its own (see hosting.rs).
@@ -849,19 +880,23 @@ impl Match {
             n = at.saturating_sub(before) as u32;
             hosted = busy;
         }
+        let ai: ahead::Bots = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
         while self.acc >= tick && n < 8 {
             self.acc -= tick;
             n += 1;
             match &mut self.src {
                 Source::Local(g) => {
-                    let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
                     if !self.quiet && self.camp.is_none() {
                         self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false)).ai(g.tick, &ai);
                     }
-                    for &(i, _, level) in &ai {
-                        g.ai_step(i, level).ok();
-                    }
-                    g.step();
+                    let Some(busy) = self.ahead.step(g, &ai, self.me, n > 1 || self.acc > tick) else {
+                        // Draw on; it is shown as soon as it is there.
+                        self.behind = (self.behind + self.acc + tick * 0.001).min(tick * 2.0);
+                        self.acc = tick * 0.999;
+                        n -= 1;
+                        break;
+                    };
+                    hosted += busy;
                     if let Some(rec) = &mut self.rec {
                         rec.stepped(g);
                     }
@@ -881,13 +916,20 @@ impl Match {
         if n > 0 && self.camp.is_some() {
             campaign::sync(self);
         }
+        if let Source::Local(g) = &self.src {
+            self.ahead.start(g, &ai);
+        }
         let units = self.src.game().entities.len();
         meter::since(meter::Stage::Sim, sim_start);
         self.perf.ticks(n, (sim_start.elapsed() + hosted).as_secs_f32(), self.speed, units);
     }
     /// An online match that has not started yet.
     pub fn in_lobby(&self) -> bool {
-        self.src.online() && self.src.game().tick == 0
+        self.src.online() && self.src.game().tick == 0 && self.opening.is_none()
+    }
+    /// The host has started it, but its first tick is still to come.
+    pub fn waiting(&self) -> bool {
+        self.opening.is_some() && self.src.game().tick == 0
     }
     /// The lobby's map stopped changing, so its scene is worth loading.
     pub fn lobby_settled(&self) -> bool {
@@ -950,6 +992,7 @@ impl Match {
     }
     /// Run `ticks` simulation steps at once (developer hook).
     pub fn fast_forward(&mut self, ticks: u32) {
+        self.ahead.touch();
         for _ in 0..ticks {
             if let Source::Local(g) = &mut self.src {
                 let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
@@ -1561,6 +1604,10 @@ impl App {
                     let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
+                            // FL_DUEL_UPS=<side 0 upgrades>;<side 1 upgrades>: they have these from the start.
+                            for (side, ids) in std::env::var("FL_DUEL_UPS").unwrap_or_default().split(';').take(2).enumerate() {
+                                g.players[side].upgrades.extend(ids.split(',').filter(|s| !s.is_empty()).map(String::from));
+                            }
                             for (side, ids) in list.split(';').take(2).enumerate() {
                                 // FL_DUEL_CASH=1: enough money for a long list.
                                 if std::env::var_os("FL_DUEL_CASH").is_some() {
@@ -2020,6 +2067,14 @@ impl App {
     }
 }
 
+/// What the status line says while the match runs `by` percent slower.
+fn slowed(by: u32) -> String {
+    if by < 10 {
+        return String::new();
+    }
+    "Running a little slower so that every computer keeps up.".into()
+}
+
 /// The numbered map start (0-based) player `i` begins at.
 pub fn start_of(g: &Game, i: usize) -> Option<usize> {
     let (x, z) = *g.starts.get(i)?;
@@ -2183,6 +2238,8 @@ impl Match {
             paused: false,
             speed: 1.0,
             acc: 0.0,
+            behind: 0.0,
+            ahead: Default::default(),
             last: Instant::now(),
             stepping: false,
             overlay: Overlay::None,
@@ -2217,6 +2274,8 @@ impl Match {
             save_new: false,
             leaving: None,
             intro: None,
+            opening: None,
+            opened: false,
             landed: None,
         };
         m.auto_at = m.game().tick;
@@ -2398,16 +2457,18 @@ impl App {
                     return;
                 }
                 let t = Instant::now();
-                let flying = m.intro.is_some();
-                if flying {
-                    flyover::draw(ui, m, ctx.input(|i| i.stable_dt).min(0.05));
+                let flying = m.intro.is_some() || m.waiting();
+                if m.intro.is_some() {
+                    flyover::draw(ui, m, &mut self.art, ctx.input(|i| i.stable_dt).min(0.05));
+                } else if flying {
+                    flyover::wait(ui, m, &mut self.art);
                 } else {
                     let from = ctx.graphics_mut(|g| g.entry(ui.layer_id()).next_idx());
                     mission_box(ui, m);
                     if !tour::on() && !lobby {
                         hud::draw(ui, m, &mut self.art);
                     }
-                    flyover::rise(ui, m, from);
+                    flyover::rise(ui, m, &mut self.art, from);
                 }
                 meter::since(meter::Stage::Hud, t);
                 // A mission won is saved at once.

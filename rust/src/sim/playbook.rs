@@ -3,6 +3,7 @@
 //! the first minutes and after them. Gen. Hegseth has no row, his robots buy
 //! as they always have.
 
+use crate::data::Look;
 use super::ai::{tagged, truthy, BotMemory, Seen};
 use super::Game;
 use serde_json::Value;
@@ -103,9 +104,9 @@ fn common(def: &Value) -> bool {
         && crate::data::GameCatalog::embedded().raw()["generals"].as_object().into_iter().flat_map(|g| g.values()).filter(|g| g["f"] == def["f"]).all(|g| !g["without"].as_array().is_some_and(|w| w.contains(id)))
 }
 
-pub(super) fn class_of(def: &Value) -> usize {
-    if truthy(&def["fly"]) {
-        return if truthy(&def["jet"]) {
+pub(super) fn class_of(def: &'static Value) -> usize {
+    if truthy(def.look("fly")) {
+        return if truthy(def.look("jet")) {
             PLANE
         } else if tagged(def, "heli") {
             HELI
@@ -115,7 +116,7 @@ pub(super) fn class_of(def: &Value) -> usize {
             PLANE
         };
     }
-    if def["hive"].is_object() {
+    if def.look("hive").is_object() {
         return DRONE;
     }
     [("arty", ARTY), ("tank", TANK), ("ifv", IFV), ("aa", AA), ("inf", INF), ("drone", DRONE)]
@@ -170,7 +171,7 @@ impl Plan {
     /// Whether there is enough of one kind, by what lives and by what was
     /// bought lately: a quarter of the army, or 8% for what every general of
     /// the nation has. What he is known for has no limit.
-    pub(super) fn crowded(&self, a: &BotMemory, book: &Playbook, def: &Value, n: usize) -> bool {
+    pub(super) fn crowded(&self, a: &BotMemory, book: &Playbook, def: &'static Value, n: usize) -> bool {
         let class = class_of(def);
         if book.signature(def) || def["mat"].is_string() {
             return false;
@@ -280,7 +281,7 @@ impl Game {
         order.sort_by(|&p, &q| (ideal[q] - have[q]).total_cmp(&(ideal[p] - have[p])).then(p.cmp(&q)));
         let lack = order.into_iter().filter(|&c| !offers.iter().any(|o| o.free && class_of(o.def) == c)).find_map(|c| {
             let (role, def) = f["trains"].as_object()?.iter().filter(|(role, _)| !matches!(role.as_str(), "hq" | "navalyard") && !a.no_room.contains_key(*role)).find_map(|(role, ids)| {
-                let armed = |d: &&Value| class_of(d) == c && (d["w"].is_object() || d["hive"].is_object()) && self.commands(owner, d);
+                let armed = |d: &&'static Value| class_of(d) == c && (d["w"].is_object() || d["hive"].is_object()) && self.commands(owner, d);
                 Some((role, ids.as_array()?.iter().filter_map(|id| catalog.unit(id.as_str()?)).find(armed)?))
             })?;
             let up = buildings.iter().any(|b| b.done && b.role == role);

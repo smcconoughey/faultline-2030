@@ -5,6 +5,7 @@
 //! layers are implemented. Simulation state is independent of rendering.
 //!
 //! No OS clocks, threads, randomness from the host, or renderer calls are used.
+pub mod basins;
 pub mod campaign;
 pub mod career;
 pub mod data;
@@ -14,6 +15,7 @@ pub mod network;
 pub mod pool;
 pub mod portmap;
 pub mod replay;
+pub mod shared;
 pub mod sim;
 pub mod signal;
 pub mod terrain;

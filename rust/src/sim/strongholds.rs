@@ -128,6 +128,7 @@ impl Game {
                     self.call_in(owner, units, if air { at } else { (at.0, at.1 + 9500) }, air);
                 }
                 ObjectiveKind::Battery => self.man_gun(i, owner, at),
+                ObjectiveKind::Mine => self.mine_holder(i),
                 ObjectiveKind::Hospital if second => {
                     let Some(team) = owner.map(|p| self.players[p].team) else { continue };
                     let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
