@@ -297,7 +297,7 @@ fn court(n: usize, i: usize, t: f32) -> Duty {
         (3, 0) | (3, 1) => ([if i == 0 { -1.0 } else { 1.0 }, 3.3], 0.0, Act::Wait, Hold::None, 1.2),
         (3, 4) => { let k = shuttle(t, 12.0, 4); ([2.6 + 0.85 * k as f32, 3.6], FRAC_PI_2, Act::Rake, Hold::Rake, 0.9) }
         (4, 3) | (4, 4) => ([2.95, if i == 3 { 3.7 } else { 5.1 }], 0.0, if (t / 13.0) as u32 % 5 == 4 { Act::Salute } else { Act::Wait }, Hold::None, 1.2),
-        (4, _) => { let k = shuttle(t, 10.0, 5); ([-3.2 + 1.15 * k as f32, 3.95 + 0.62 * i as f32], FRAC_PI_2, Act::Rake, Hold::Rake, 0.9) }
+        (4, _) => { let k = shuttle(t, 10.0, 4); ([-3.3 + 1.15 * k as f32, 3.95 + 0.62 * i as f32], FRAC_PI_2, Act::Rake, Hold::Rake, 0.9) }
         (5, 3) => ([0.9, 4.75], if now(27.0, 0.5) { 0.0 } else { 0.8 }, if now(31.0, 0.3) { Act::Point } else { Act::Idle }, Hold::None, 1.2),
         (5, 4) => ([0.95, 0.5], FRAC_PI_2, if now(18.0, 0.75) { Act::Mend } else { Act::Idle }, Hold::None, 1.2),
         // At the brazier.
