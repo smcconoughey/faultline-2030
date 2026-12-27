@@ -30,7 +30,7 @@ pub struct Scar {
     r: f32,
     /// The way it was going.
     way: [f32; 2],
-    plot: [f32; 2],
+    pub plot: [f32; 2],
     len: f32,
     w: f32,
     /// It tore through a cliff, or into a house: which is all that broke there.
@@ -76,7 +76,18 @@ impl Scar {
         pit.min(cut).min(self.off_plot(x, z) - 1.0) + (vnoise(x * 0.9, z * 0.9, 1801) - 0.5) * 1.6
     }
 
-    /// Nothing living or left standing: metres outside of that.
+    /// How far out the earth was thrown on that side, as a share: it went in tongues.
+    fn ray(&self, a: f32) -> f32 {
+        vnoise(a * 3.4 + self.at[0], 0.5, 1811) * 0.55 + vnoise(a * 10.0 + self.at[0], 1.5, 1812) * 0.45
+    }
+
+    /// The same for a street or a pavement, which broke further out than the ground did.
+    pub fn broken(&self, x: f32, z: f32) -> f32 {
+        let (u, v) = self.along(x, z);
+        self.torn(x, z) - (self.r * 0.62).min(6.5) * sstep(0.42, 0.66, self.ray(v.atan2(u)))
+    }
+
+    /// Nothing living or left standing: metres outside of the hole.
     pub fn clear(&self, x: f32, z: f32) -> f32 {
         self.torn(x, z) - self.r * 0.35
     }
@@ -92,16 +103,20 @@ impl Scar {
         let e = (u / 1.16).hypot(v) / self.r;
         let own = self.at[0];
         // Thrown out in tongues, ahead and to the sides; behind it nothing.
-        let ray = vnoise(a * 3.4 + own, 0.5, 1811) * 0.55 + vnoise(a * 10.0 + own, 1.5, 1812) * 0.45;
+        let ray = self.ray(a);
         let side = 0.55 + 0.45 * sstep(-0.9, 0.1, a.cos());
-        let far = (1.9 + 3.6 * sstep(0.34, 0.74, ray).powf(1.3)) * side * (9.0 / self.r).sqrt();
+        let far = (1.8 + 4.2 * sstep(0.36, 0.7, ray).powf(1.3)) * side * (9.0 / self.r).sqrt();
         let grain = vnoise(a * 26.0, d * 0.16 + own, 1813);
         let n = vnoise(x * 0.55, z * 0.55, 1814) * 0.6 + vnoise(x * 1.7, z * 1.7, 1815) * 0.4;
         let mut burnt = sstep(far, far * 0.4, e + (n - 0.5) * 0.5) * (0.62 + 0.45 * grain).min(1.0) * sstep(6.0, 3.8, e);
         burnt = burnt.max(sstep(1.05, 0.85, e) * (0.6 + 0.4 * n));
+        // Between the black tongues pale ones, of rock ground to flour.
+        let pale = vnoise(a * 7.0 - own, 4.5, 1817);
+        let flour = sstep(0.5, 0.72, pale) * sstep(1.0, 1.5, e) * sstep(5.6 * side, 2.4 * side, e * (self.r / 9.0).sqrt()) * (0.6 + 0.4 * grain);
+        burnt *= 1.0 - 0.75 * flour;
         let mut turned = sstep(0.86, 1.0, e + (n - 0.5) * 0.2) * sstep(1.4, 1.05, e + (n - 0.5) * 0.4) * 0.6;
         // Ash settles where the scorching ends, and in the lee of the rim.
-        let mut ash = sstep(far * 0.55, far, e) * sstep(far * 1.6, far * 1.05, e) * (0.2 + 0.4 * grain) * sstep(6.0, 3.6, e) + sstep(0.62, 0.3, e) * sstep(0.45, 0.62, n) * 0.6;
+        let mut ash = sstep(far * 0.55, far, e) * sstep(far * 1.6, far * 1.05, e) * (0.2 + 0.4 * grain) * sstep(6.0, 3.6, e) + flour + sstep(0.62, 0.3, e) * sstep(0.45, 0.62, n) * 0.6;
         if u < 0.0 && u > -self.len - 4.0 {
             let k = sstep(-self.len - 3.0, -self.len * 0.35, u);
             let q = v.abs() / (self.w * (0.45 + 0.55 * k)) + (n - 0.5) * 0.35;
@@ -123,10 +138,36 @@ pub fn clear(scars: &[Scar], x: f32, z: f32) -> f32 {
 
 /* ---------- the iron ---------- */
 
-/// A lump of iron: thumbprints all over where it melted on its way down, flat and bright where
-/// it broke (`cuts`: which way the break faces, how far out), and cracks that are still hot.
-fn iron(ball: &(Vec<Vec3>, Vec<[usize; 3]>), seed: u32, size: Vec3, cuts: &[(Vec3, f32)], cracks: u32) -> Mesh {
+/// A sphere of 20 n^2 triangles, a grid to each of its 20 sides.
+fn ball(n: usize) -> (Vec<Vec3>, Vec<[usize; 3]>) {
+    let (v, f) = crate::boulders::ball(1);
+    let (mut dirs, mut tris) = (Vec::new(), Vec::new());
+    for [a, b, c] in f {
+        let first = dirs.len();
+        let at = |i: usize, j: usize| first + i * (n + 1) - i * i.saturating_sub(1) / 2 + j;
+        for i in 0..=n {
+            for j in 0..=n - i {
+                dirs.push((v[a] * (n - i - j) as f32 + v[b] * i as f32 + v[c] * j as f32).normalize());
+            }
+        }
+        for i in 0..n {
+            for j in 0..n - i {
+                tris.push([at(i, j), at(i + 1, j), at(i, j + 1)]);
+                if i + j + 1 < n {
+                    tris.push([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
+                }
+            }
+        }
+    }
+    (dirs, tris)
+}
+
+/// A lump of iron: a dull black crust with thumbprints all over where it melted on its way down,
+/// bright only where it broke (`cuts`: which way the break faces, how far out), and split by
+/// cracks that are still hot at the bottom.
+fn iron(n: usize, seed: u32, size: Vec3, cuts: &[(Vec3, f32)], cracks: u32) -> Mesh {
     let mut m = Mesh::default();
+    let ball = ball(n);
     let around = |n: usize, s: u32| (0..n).map(move |k| {
         let y = 1.0 - 2.0 * (k as f32 + 0.5) / n as f32 + (hash(k as f32, 5.0, s) - 0.5) * 0.12;
         let (sin, cos) = (k as f32 * 2.4 + hash(k as f32, 3.0, s) * 0.9).sin_cos();
@@ -134,99 +175,195 @@ fn iron(ball: &(Vec<Vec3>, Vec<[usize; 3]>), seed: u32, size: Vec3, cuts: &[(Vec
         (v(cos * h, y, sin * h).normalize(), hash(k as f32, 9.0, s))
     });
     let faces: Vec<(Vec3, f32)> = around(12, seed).map(|(d, r)| (d, 0.74 + 0.32 * r)).collect();
-    let hollows: Vec<(Vec3, f32)> = around(58, seed + 1).map(|(d, r)| (d, 0.17 + 0.24 * r)).collect();
-    // How far out it reaches that way, how deep in a hollow that is, and on which break.
-    let at = |d: Vec3| {
-        let far = faces.iter().map(|(n, h)| (d.dot(*n) / h).max(0.0).powi(16)).sum::<f32>().powf(-1.0 / 16.0);
-        let dent = hollows.iter().map(|(c, r)| (1.0 - d.distance_squared(*c) / (r * r)).max(0.0) * r).fold(0.0f32, f32::max);
-        let mut p = d * size * (far - dent * 0.56);
-        let mut cut = None;
-        for (k, (n, h)) in cuts.iter().enumerate() {
-            let out = p.dot(*n) + (vnoise(p.x * 1.3 + p.y, p.z * 1.3 - p.y, seed + 7) - 0.5) * 0.5;
-            if out > *h {
-                p *= h / out;
-                cut = Some(k);
-            }
-        }
-        (p, dent / 0.26, cut)
-    };
-    let verts: Vec<(Vec3, Vec3, u32)> = ball.0.iter().map(|&d| {
-        let side = d.any_orthonormal_vector();
-        let up = d.cross(side);
-        let e = 0.02;
-        let p = |q: Vec3| at(q.normalize()).0;
-        let n = (p(d + side * e) - p(d - side * e)).cross(p(d + up * e) - p(d - up * e)).normalize_or(d);
-        let n = n * n.dot(d).signum();
-        let (q, dent, cut) = at(d);
-        let grain = vnoise(q.x * 1.9 + q.y, q.z * 1.9 - q.y, seed + 3);
-        let low = 0.6 + 0.4 * ((q.y / size.y + 0.7) / 1.2).clamp(0.0, 1.0);
-        let c = if cut.is_some() {
-            // Coarse crystals catch the light.
-            shade(0xa9b7c6, (0.72 + 0.5 * grain) * low)
-        } else {
-            // Black crust, worn to blue-grey metal on its ridges, dust and rust in the hollows.
-            let ridge = (1.0 - dent * 1.5).clamp(0.0, 1.0) * sstep(0.35, 0.7, grain);
-            let rust = (dent.min(1.0) * 0.7 * sstep(0.35, 0.65, vnoise(d.x * 2.6 + 7.0, d.z * 2.6 + d.y * 2.0, seed + 4))).clamp(0.0, 1.0);
-            let k = (1.1 - 0.62 * dent.min(1.0)) * low;
-            let c = |a: f32, r: f32, b: f32| (((a + (b - a) * ridge) * (1.0 - rust) + r * rust) * k).clamp(0.0, 255.0) as u32;
-            c(38.0, 92.0, 92.0) << 16 | c(39.0, 58.0, 101.0) << 8 | c(43.0, 38.0, 113.0)
-        };
-        (q, n, c)
-    }).collect();
-    let broken: Vec<bool> = ball.0.iter().map(|&d| at(d).2.is_some()).collect();
-    let (fresh, crust): (Vec<_>, Vec<_>) = ball.1.iter().copied().partition(|t| t.iter().all(|&k| broken[k]));
-    m.shell(&verts, &crust, 128, crate::boulders::STONE);
-    if !fresh.is_empty() {
-        m.shell_of(&verts, &fresh, 88, 150, 0, STEEL);
-    }
-    // Cracks: a dark lip and a thread of heat down in it, invisible until dark.
-    for k in 0..cracks {
+    let hollows: Vec<(Vec3, f32)> = around(66, seed + 1).map(|(d, r)| (d, 0.14 + 0.22 * r * r)).collect();
+    let pits: Vec<(Vec3, f32)> = around(230, seed + 2).filter(|p| p.1 > 0.35).map(|(d, r)| (d, 0.035 + 0.055 * r)).collect();
+    // Where it split: lines wandering over it.
+    let lines: Vec<Vec<Vec3>> = (0..cracks).map(|k| {
         let r = |j: u32| hash(k as f32 * 3.7, j as f32, seed + 11);
         let y = 0.05 + 0.6 * r(0);
         let (s, c) = (r(1) * TAU).sin_cos();
         let mut d = v(c, y, s).normalize();
         let mut go = d.cross(v(r(2) - 0.5, r(3) - 0.2, r(4) - 0.5).normalize_or(Vec3::Y)).normalize_or(Vec3::X);
-        let (steps, wide) = (8 + (r(5) * 7.0) as u32, 0.022 + 0.03 * r(6));
-        let mut line = Vec::new();
-        for j in 0..=steps {
-            let (p, _, cut) = at(d);
-            line.push((p + d * 0.03, go, d, cut.is_some()));
-            go = (go + d.cross(go) * (r(20 + j) - 0.5) * 1.7).normalize();
-            d = (d + go * 0.105).normalize();
+        (0..=8 + (r(5) * 8.0) as u32).map(|j| {
+            let here = d;
+            go = (go + d.cross(go) * (r(20 + j) - 0.5) * 2.1).normalize();
+            d = (d + go * 0.1).normalize();
             go = (go - d * go.dot(d)).normalize_or(go);
+            here
+        }).collect()
+    }).collect();
+    // How wide one gapes along its length.
+    let gape = |j: f32, n: usize| (1.0 - (j / (n - 1) as f32 * 2.0 - 1.0).powi(2)).max(0.0);
+    let split = |d: Vec3| {
+        let mut deep = 0.0f32;
+        for l in lines.iter().filter(|l| l[l.len() / 2].dot(d) > 0.45) {
+            for (j, s) in l.windows(2).enumerate() {
+                let (a, b) = (s[1] - s[0], d - s[0]);
+                let t = (b.dot(a) / a.length_squared()).clamp(0.0, 1.0);
+                let w = 0.03 + 0.045 * gape(j as f32 + t, l.len());
+                deep = deep.max((1.0 - (b - a * t).length() / w).max(0.0));
+            }
         }
-        for (j, s) in line.windows(2).enumerate() {
-            let w = |j: usize| wide * (1.0 - (j as f32 / steps as f32 * 2.0 - 1.0).powi(2)).max(0.05) * (0.5 + r(60 + j as u32)) * size.y * 0.4;
-            let (a, b) = (s[0].2.cross(s[0].1).normalize_or_zero(), s[1].2.cross(s[1].1).normalize_or_zero());
-            let ends = |k: f32, lift: f32| [s[0].0 - a * w(j) * k + s[0].2 * lift, s[1].0 - b * w(j + 1) * k + s[1].2 * lift, s[1].0 + b * w(j + 1) * k + s[1].2 * lift, s[0].0 + a * w(j) * k + s[0].2 * lift];
-            let up = |q: [Vec3; 4]| if (q[1] - q[0]).cross(q[3] - q[0]).dot(s[0].2) < 0.0 { [q[3], q[2], q[1], q[0]] } else { q };
-            let q = up(ends(3.2, 0.0));
-            m.quad(q[0], q[1], q[2], q[3], 0x17161a, 200, 0, 0, PLAIN);
-            let q = up(ends(0.8, 0.025));
-            m.quad(q[0], q[1], q[2], q[3], 0x9c300c, 110, 0, 230, crate::boulders::STONE);
+        deep
+    };
+    // How far out it reaches that way, how deep in a hollow that is, and whether on a break.
+    let at = |d: Vec3| {
+        let far = faces.iter().map(|(n, h)| (d.dot(*n) / h).max(0.0).powi(16)).sum::<f32>().powf(-1.0 / 16.0);
+        let bowl = |l: &[(Vec3, f32)]| l.iter().map(|(c, r)| (1.0 - d.distance_squared(*c) / (r * r)).max(0.0) * r).fold(0.0f32, f32::max);
+        let (dent, pit, deep) = (bowl(&hollows), bowl(&pits), split(d));
+        let crust = (vnoise(d.x * 17.0 + d.y * 9.0, d.z * 17.0 - d.y * 11.0, seed + 5) - 0.5) * 0.035;
+        let mut p = d * size * (far - dent * 0.6 - pit * 0.7 + crust - deep * 0.12);
+        let mut cut = false;
+        for (n, h) in cuts {
+            let out = p.dot(*n) + (vnoise(p.x * 1.7 + p.y, p.z * 1.7 - p.y, seed + 7) - 0.5) * 0.6 + (vnoise(p.x * 5.0 + p.y * 3.0, p.z * 5.0 - p.y * 3.0, seed + 8) - 0.5) * 0.2;
+            if out > *h {
+                p *= h / out;
+                cut = true;
+            }
+        }
+        (p, (dent / 0.24 + pit / 0.12).min(1.0), cut, deep)
+    };
+    let verts: Vec<(Vec3, Vec3, u32)> = ball.0.iter().map(|&d| {
+        let side = d.any_orthonormal_vector();
+        let up = d.cross(side);
+        let e = 0.6 / n as f32;
+        let p = |q: Vec3| at(q.normalize()).0;
+        let n = (p(d + side * e) - p(d - side * e)).cross(p(d + up * e) - p(d - up * e)).normalize_or(d);
+        let n = n * n.dot(d).signum();
+        let (q, dent, cut, deep) = at(d);
+        let grain = vnoise(q.x * 1.9 + q.y, q.z * 1.9 - q.y, seed + 3);
+        let fine = vnoise(q.x * 6.3 + q.y * 4.0, q.z * 6.3 - q.y * 5.0, seed + 6);
+        let low = 0.6 + 0.4 * ((q.y / size.y + 0.7) / 1.2).clamp(0.0, 1.0);
+        let c = if cut {
+            // Coarse crystals catch the light.
+            shade(0x9fb0c2, (0.42 + 0.75 * fine + 0.25 * grain) * low * (1.0 - 0.8 * deep))
+        } else {
+            // Burnt black, a little metal on the sharpest ridges, dust and rust in the hollows.
+            let ridge = (1.0 - dent * 2.2).clamp(0.0, 1.0) * sstep(0.55, 0.85, grain * 0.5 + fine * 0.5);
+            let rust = sstep(0.25, 0.9, dent) * sstep(0.35, 0.65, vnoise(d.x * 2.6 + 7.0, d.z * 2.6 + d.y * 2.0, seed + 4));
+            let k = (0.75 + 0.5 * fine) * (1.0 - 0.45 * dent) * low * (1.0 - 0.9 * deep);
+            let c = |a: f32, r: f32, b: f32| (((a + (b - a) * ridge) * (1.0 - rust * 0.8) + r * rust * 0.8) * k).clamp(0.0, 255.0) as u32;
+            c(47.0, 98.0, 88.0) << 16 | c(44.0, 68.0, 93.0) << 8 | c(43.0, 46.0, 101.0)
+        };
+        (q, n, c)
+    }).collect();
+    let broken: Vec<bool> = ball.0.iter().map(|&d| at(d).2).collect();
+    let (fresh, crust): (Vec<_>, Vec<_>) = ball.1.iter().copied().partition(|t| t.iter().all(|&k| broken[k]));
+    m.shell(&verts, &crust, 152, crate::boulders::STONE);
+    if !fresh.is_empty() {
+        m.shell_of(&verts, &fresh, 105, 130, 0, STEEL);
+    }
+    // The heat down in the cracks, dying away towards both ends.
+    for (k, l) in lines.iter().enumerate() {
+        for (j, s) in l.windows(2).enumerate() {
+            let w = |j: usize| (0.004 + 0.012 * gape(j as f32, l.len()) * (0.5 + hash(k as f32, j as f32, seed + 12))) * size.y;
+            let p = [s[0], s[1]].map(|d| at(d).0 + d * 0.03);
+            let across = s[0].cross(s[1]).normalize_or_zero();
+            let q = [p[0] - across * w(j), p[1] - across * w(j + 1), p[1] + across * w(j + 1), p[0] + across * w(j)];
+            let q = if (q[1] - q[0]).cross(q[3] - q[0]).dot(s[0]) < 0.0 { [q[3], q[2], q[1], q[0]] } else { q };
+            let hot = 235.0 * gape(j as f32 + 0.5, l.len()) * (0.35 + 0.65 * hash(k as f32 + 0.5, j as f32, seed + 13));
+            m.quad(q[0], q[1], q[2], q[3], 0x4c1408, 150, 0, hot as u8, crate::boulders::STONE);
         }
     }
     m
 }
 
-/// A bed of the bedrock, broken out and lying on its own: `n` of three.
+/// A splinter of rock: a box with its corners knocked about.
+fn chip(m: &mut Mesh, c: Vec3, s: Vec3, turn: Quat, seed: f32, col: u32, rough: u8) {
+    let p = |x: f32, y: f32, z: f32| {
+        let k = |j: f32| hash(seed + x * 1.7 + y * 3.1, z * 2.3 + j, 1821);
+        c + turn * (v(x * (0.55 + 0.5 * k(0.0)), y * (0.55 + 0.5 * k(1.0)), z * (0.55 + 0.5 * k(2.0))) * s * 0.5)
+    };
+    for q in [
+        [p(-1., 1., 1.), p(1., 1., 1.), p(1., 1., -1.), p(-1., 1., -1.)],
+        [p(-1., -1., 1.), p(1., -1., 1.), p(1., 1., 1.), p(-1., 1., 1.)],
+        [p(1., -1., -1.), p(-1., -1., -1.), p(-1., 1., -1.), p(1., 1., -1.)],
+        [p(1., -1., 1.), p(1., -1., -1.), p(1., 1., -1.), p(1., 1., 1.)],
+        [p(-1., -1., -1.), p(-1., -1., 1.), p(-1., 1., 1.), p(-1., 1., -1.)],
+    ] {
+        m.tri(q[0], q[1], q[2], col, rough, crate::boulders::STONE);
+        m.tri(q[0], q[2], q[3], shade(col, 0.9), rough, crate::boulders::STONE);
+    }
+}
+
+/// Bedrock broken out and heaved up: a few thin beds still lying on each other, their edges
+/// splintered, each snapped off somewhere else. `n` of five.
 fn slab(n: u32) -> Mesh {
     let mut m = Mesh::default();
     let r = |k: u32| hash(n as f32 * 1.9 + 4.0, k as f32, 1831);
-    let sides = 6 + n;
-    for bed in 0..2 {
-        let mut cuts: Vec<(Vec3, f32)> = (0..sides).map(|k| {
-            let (s, c) = ((k as f32 + (r(k) - 0.5) * 0.7) / sides as f32 * TAU).sin_cos();
-            (v(c / 1.5, (r(k + 20) - 0.5) * 0.4, s).normalize(), (0.8 + 0.45 * r(k + 40)) * if bed == 0 { 1.0 } else { 0.72 + 0.25 * r(k + 60) })
+    const N: usize = 17;
+    let (beds, long) = (3 + n % 3, 1.1 + 0.5 * r(1));
+    let mut low = -0.3;
+    for b in 0..beds {
+        let q = |k: usize, j: u32| hash(k as f32 + b as f32 * 31.0, (n * 7 + j) as f32, 1832);
+        let high = 0.09 + 0.17 * r(10 + b);
+        // Upper beds have lost one side.
+        let gone = r(20 + b) * TAU;
+        let ring: Vec<Vec3> = (0..N).map(|k| {
+            let a = (k as f32 + (q(k, 0) - 0.5) * 0.7) / N as f32 * TAU;
+            let off = sstep(0.35, 0.9, (a - gone).cos()) * (0.12 + 0.4 * r(30 + b)) * b as f32 / beds as f32 * 1.6;
+            let far = (0.8 + 0.3 * vnoise(a * 0.9 + 3.0, n as f32 * 5.0, 1833) + 0.26 * (q(k, 1) - 0.5)) * (1.0 - off.min(0.6));
+            v(a.cos() * far * long, 0.0, a.sin() * far)
         }).collect();
-        let (low, top) = [(-0.3, 0.08), (0.08, 0.34)][bed as usize];
-        cuts.push((v((r(80 + bed) - 0.5) * 0.06, 1.0, 0.0).normalize(), top));
-        cuts.push((v(0.0, -1.0, 0.0), -low + 0.01));
-        crate::boulders::block(&mut m, &cuts, 0.05, 235, Quat::IDENTITY, Vec3::ZERO, |p, n, edge| {
-            let c = ((0.74 + 0.2 * r(90 + bed) + 0.14 * edge + 0.12 * n.y - 0.2 * (p.y < 0.0) as u32 as f32) * 214.0).clamp(20.0, 250.0) as u32;
-            c << 16 | (c * 97 / 100) << 8 | c * 93 / 100
-        });
+        let at = |k: usize, f: f32, y: f32, j: u32| ring[k % N] * (f + 0.12 * (q(k % N, j) - 0.5)) + v(0.0, low + high * y + 0.06 * (q(k % N, j + 1) - 0.5) * y, 0.0);
+        let tone = 0.62 + 0.3 * r(40 + b);
+        for k in 0..N {
+            let g = |j: u32| { let c = ((tone + 0.22 * (q(k, 50 + j) - 0.5)) * 214.0).clamp(20.0, 250.0) as u32; c << 16 | (c * 97 / 100) << 8 | c * 92 / 100 };
+            let tri = |m: &mut Mesh, a: Vec3, b: Vec3, c: Vec3, col: u32| m.tri(a, b, c, col, 238, crate::boulders::STONE);
+            let (a0, a1, b0, b1, c0, c1, d0, d1) = (at(k, 0.94, 0.0, 2), at(k + 1, 0.94, 0.0, 2), at(k, 1.02, 0.45, 4), at(k + 1, 1.02, 0.45, 4), at(k, 0.9, 1.0, 6), at(k + 1, 0.9, 1.0, 6), at(k, 0.5, 1.0, 8), at(k + 1, 0.5, 1.0, 8));
+            for (a, b, c, d, dark) in [(a1, a0, b0, b1, 0.6), (b1, b0, c0, c1, 0.82)] {
+                tri(&mut m, a, b, c, shade(g(1), dark));
+                tri(&mut m, a, c, d, shade(g(2), dark));
+            }
+            tri(&mut m, c1, c0, d0, g(3));
+            tri(&mut m, c1, d0, d1, g(4));
+            tri(&mut m, d1, d0, v(0.0, low + high, 0.0), g(5));
+        }
+        low += high * 0.9;
     }
+    for k in 0..7 {
+        let (s, c) = (r(60 + k) * TAU).sin_cos();
+        let big = 0.12 + 0.3 * r(70 + k).powi(2);
+        chip(&mut m, v(c * long * 0.8, low - 0.05 + big * 0.2, s * 0.7) * v(1.0, 0.8, 1.0), v(big * 1.5, big * 0.6, big), Quat::from_rotation_y(k as f32 * 1.3) * Quat::from_rotation_x(r(80 + k) - 0.5), k as f32 + n as f32 * 9.0, 0xb4aea4, 238);
+    }
+    m
+}
+
+/// Splinters and blocks strewn thick, thinning out all round.
+fn scree(n: u32) -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..46u32 {
+        let r = |j: u32| hash(k as f32 * 1.9 + n as f32 * 77.0, j as f32, 1836);
+        let far = 2.5 * r(0).powf(0.8);
+        let (s, c) = (r(1) * TAU).sin_cos();
+        let big = (0.12 + 0.62 * r(2).powi(4)) * (1.25 - 0.3 * far);
+        let grey = shade(0xc8c2b8, 0.62 + 0.4 * r(3));
+        chip(&mut m, v(c * far, big * 0.16, s * far), v(big * (1.1 + r(4)), big * (0.5 + 0.4 * r(5)), big), Quat::from_rotation_y(r(6) * TAU) * Quat::from_rotation_x((r(7) - 0.5) * 1.3), k as f32 + n as f32 * 50.0, grey, 238);
+    }
+    m
+}
+
+/// Thrown-up earth in a tongue, steep at the hole (-z) and running out behind.
+fn clods(n: u32) -> Mesh {
+    let mut m = Mesh::default();
+    let up = |x: f32, z: f32| {
+        let wide = 1.9 - 0.22 * z + 0.5 * (vnoise(z * 0.9, n as f32 * 3.0, 1837) - 0.5);
+        let k = (1.0 - (x / wide.max(0.4)).powi(2)) * sstep(-2.6, -1.5, z) * sstep(4.6, -1.2, z);
+        (0.95 * k.max(0.0) + 0.4 * (vnoise(x * 1.4 + n as f32 * 9.0, z * 1.4, 1838) - 0.45) * sstep(0.0, 0.4, k)) - 0.1 * (1.0 - sstep(0.0, 0.25, k))
+    };
+    let (nx, nz, s) = (14usize, 21usize, 0.38);
+    let p = |i: usize, j: usize| { let (x, z) = (i as f32 * s - 2.66, j as f32 * s - 3.0); v(x, up(x, z), z) };
+    let mut verts = Vec::new();
+    for i in 0..=nx {
+        for j in 0..=nz {
+            let q = p(i, j);
+            let e = 0.12;
+            let slope = v(up(q.x - e, q.z) - up(q.x + e, q.z), 2.0 * e, up(q.x, q.z - e) - up(q.x, q.z + e)).normalize();
+            verts.push((q, slope, 0x8a7358));
+        }
+    }
+    let tris: Vec<[usize; 3]> = (0..nx * nz).flat_map(|k| { let a = k / nz * (nz + 1) + k % nz; let b = a + nz + 1; [[a, a + 1, b + 1], [a, b + 1, b]] }).collect();
+    m.shell(&verts, &tris, 245, PLAIN);
     m
 }
 
@@ -348,7 +485,7 @@ fn mound(m: &mut Mesh, x0: f32, z0: f32, nx: usize, nz: usize, s: f32, up: &dyn 
 
 /// A block of flats, 22 by 11 metres and six floors, with a body of iron in its side: it came in low from the north-east
 /// (local -z, going to -x and +z), took the corner away and stuck in the wall.
-fn flats(ball: &(Vec<Vec3>, Vec<[usize; 3]>)) -> Mesh {
+fn flats() -> Mesh {
     let mut m = Mesh::default();
     const H: f32 = 2.9;
     let one = |_: Vec3| 1.0;
@@ -463,7 +600,7 @@ fn flats(ball: &(Vec<Vec3>, Vec<[usize; 3]>)) -> Mesh {
         rebar(&mut m, c + turn * v(-1.7, 0.0, -long * 0.5), c + turn * v(1.7, 0.0, -long * 0.5), turn * v(0.0, 0.0, -1.0), 6);
     }
     let going = v(-0.5, 0.0, 0.866);
-    m.put(iron(ball, 1951, v(3.5, 2.9, 3.9), &[(v(0.55, 0.45, -0.7).normalize(), 2.7)], 7), Quat::from_rotation_y(going.x.atan2(going.z)) * Quat::from_rotation_x(0.22), v(-5.6, 2.5, -4.3));
+    m.put(iron(22, 1951, v(3.5, 2.9, 3.9), &[(v(0.55, 0.45, -0.7).normalize(), 2.7)], 7), Quat::from_rotation_y(going.x.atan2(going.z)) * Quat::from_rotation_x(0.22), v(-5.6, 2.5, -4.3));
     // Rubble round it, and thrown on through the back.
     mound(&mut m, -14.8, -11.2, 18, 15, 0.85, &|x, z| 2.9 * (1.0 - ((x + 7.4) / 7.0).powi(2) - ((z + 4.6) / 6.2).powi(2)), &soot);
     let fan = |x: f32, z: f32| {
@@ -579,25 +716,27 @@ fn oiltank() -> Mesh {
 }
 
 pub fn add_models(out: &mut Models) {
-    let ball = crate::boulders::ball(16);
     // The great one broke when it struck: the halves lie apart, their breaks facing each other.
     let mut great = Mesh::default();
-    great.put(iron(&ball, 1921, v(6.6, 4.9, 6.2), &[(v(0.16, 0.3, -1.0).normalize(), 2.4)], 9), Quat::from_rotation_y(0.25) * Quat::from_rotation_x(-0.16), v(0.5, 1.6, 2.4));
-    great.put(iron(&ball, 1931, v(4.4, 3.4, 4.2), &[(v(-0.2, 0.2, 1.0).normalize(), 0.9)], 5), Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(0.3), v(-1.6, 0.7, -4.4));
-    great.put(iron(&ball, 1941, v(2.3, 1.7, 2.0), &[(v(-1.0, 0.4, 0.1).normalize(), 0.7)], 2), Quat::from_rotation_z(-0.4), v(6.6, 0.8, -2.6));
+    great.put(iron(30, 1921, v(6.6, 4.9, 6.2), &[(v(0.16, 0.3, -1.0).normalize(), 2.4)], 9), Quat::from_rotation_y(0.25) * Quat::from_rotation_x(-0.16), v(0.5, 1.6, 2.4));
+    great.put(iron(22, 1931, v(4.4, 3.4, 4.2), &[(v(-0.2, 0.2, 1.0).normalize(), 0.9)], 5), Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(0.3), v(-1.6, 0.7, -4.4));
+    great.put(iron(14, 1941, v(2.3, 1.7, 2.0), &[(v(-1.0, 0.4, 0.1).normalize(), 0.7)], 2), Quat::from_rotation_z(-0.4), v(6.6, 0.8, -2.6));
     add(out, great, "scar:iron0");
-    let mut split = iron(&ball, 1961, v(3.9, 2.9, 4.4), &[(v(1.0, 0.35, -0.3).normalize(), 1.6)], 5);
-    split.put(iron(&ball, 1966, v(1.7, 1.3, 1.9), &[(v(-1.0, 0.1, 0.0), 0.4)], 1), Quat::from_rotation_y(0.7), v(3.9, -0.3, 0.7));
+    let mut split = iron(24, 1961, v(3.9, 2.9, 4.4), &[(v(1.0, 0.35, -0.3).normalize(), 1.6)], 5);
+    split.put(iron(12, 1966, v(1.7, 1.3, 1.9), &[(v(-1.0, 0.1, 0.0), 0.4)], 1), Quat::from_rotation_y(0.7), v(3.9, -0.3, 0.7));
     add(out, split, "scar:iron1");
-    let mut low = iron(&ball, 1971, v(4.3, 2.4, 3.4), &[(v(0.1, 0.9, -0.55).normalize(), 1.5)], 6);
-    low.put(iron(&ball, 1976, v(1.4, 1.2, 1.5), &[], 0), Quat::from_rotation_z(0.5), v(-4.0, -0.2, -1.6));
+    let mut low = iron(24, 1971, v(4.3, 2.4, 3.4), &[(v(0.1, 0.9, -0.55).normalize(), 1.5)], 6);
+    low.put(iron(12, 1976, v(1.4, 1.2, 1.5), &[], 0), Quat::from_rotation_z(0.5), v(-4.0, -0.2, -1.6));
     add(out, low, "scar:iron3");
-    let few = crate::boulders::ball(5);
     for n in 0..3 {
-        add(out, slab(n), &format!("scar:slab{n}"));
+        add(out, scree(n), &format!("scar:scree{n}"));
+        add(out, clods(n), &format!("scar:clods{n}"));
         add(out, asphalt(n), &format!("scar:asphalt{n}"));
         let cut = (v(0.6, 0.7, 0.4 - 0.5 * n as f32).normalize(), 0.42);
-        add(out, iron(&few, 1981 + n * 5, v(0.9, 0.62, 0.72), &[cut], 0), &format!("scar:shard{n}"));
+        add(out, iron(6, 1981 + n * 5, v(0.9, 0.62, 0.72), &[cut], 0), &format!("scar:shard{n}"));
+    }
+    for n in 0..5 {
+        add(out, slab(n), &format!("scar:slab{n}"));
     }
     for (n, col) in [0x5a3a2a, 0x47403a].into_iter().enumerate() {
         let mut car = crate::motors::parked(n == 1, col);
@@ -605,7 +744,7 @@ pub fn add_models(out: &mut Models) {
         add(out, car, &format!("scar:wreck{n}"));
     }
     add(out, stub(), "scar:stub");
-    add(out, flats(&ball), "mark:flats");
+    add(out, flats(), "mark:flats");
     add(out, husk(false), "mark:husk");
     add(out, husk(true), "mark:husk2");
     add(out, oiltank(), "mark:oiltank");
@@ -633,20 +772,35 @@ pub fn things(scars: &[Scar], w: &World, free: &dyn Fn(f32, f32, f32) -> bool, r
         if !s.house {
             let p = s.spot(s.r * if i == 0 { 0.12 } else { 0.18 }, 0.0);
             put(format!("scar:iron{i}"), v(p[0], on(p) - 0.2, p[1]), Vec3::ONE, facing(s.way), [1.0, 1.0, 1.0, 3.0]);
-            // Beds of rock, bent up and laid over outwards all round but for the way it came.
-            let n = (s.r * 3.8) as u32;
+            // Beds of rock, bent up and laid over outwards all round but for the way it came, half
+            // buried in what was thrown on top, splinters in the gaps.
+            let n = (s.r * 6.0) as u32;
             for k in 0..n {
                 let a = (k as f32 + r(k, 1) * 0.8 - n as f32 * 0.5) / n as f32 * TAU * 0.84;
                 let ahead = 0.5 + 0.5 * a.cos();
-                let size = (0.32 + 0.75 * r(k, 2).powi(2)) * (0.6 + 0.7 * ahead) * (s.r / 11.0).max(0.85);
-                let e = 0.9 + 0.42 * r(k, 3);
+                let e = 0.88 + 0.5 * r(k, 3).powf(1.4);
                 let p = s.spot(a.cos() * s.r * e * 1.16, a.sin() * s.r * e);
-                if s.off_plot(p[0], p[1]) < size * 1.3 || !free(p[0], p[1], 1.0) {
+                let away = facing([p[0] - s.at[0], p[1] - s.at[1]]);
+                let big = (0.4 + 0.6 * ahead) * (s.r / 9.0).clamp(0.9, 1.35);
+                if s.off_plot(p[0], p[1]) < big || !free(p[0], p[1], 1.0) || road(p[0], p[1]) > -0.5 {
                     continue;
                 }
-                let away = [p[0] - s.at[0], p[1] - s.at[1]];
-                let tilt = 0.3 + 1.05 * r(k, 4);
-                put(format!("scar:slab{}", k % 3), v(p[0], on(p) + size * 0.18, p[1]), Vec3::splat(size * 1.55), facing(away) * Quat::from_rotation_x(tilt) * Quat::from_rotation_y((r(k, 5) - 0.5) * 2.6), if k % 3 == 0 { [0.5, 0.47, 0.44, 3.0] } else { [0.85, 0.82, 0.78, 3.0] });
+                let turn = Quat::from_rotation_y((r(k, 5) - 0.5) * 2.8);
+                match k % 6 {
+                    0..=2 => {
+                        let size = big * (0.45 + 0.95 * r(k, 2).powi(2));
+                        let dark = 0.42 + 0.5 * r(k, 6);
+                        put(format!("scar:slab{}", (r(k, 7) * 4.99) as u32), v(p[0], on(p) + size * 0.05, p[1]), Vec3::splat(size), away * Quat::from_rotation_x(0.25 + 1.0 * r(k, 4)) * turn, [dark, dark * 0.95, dark * 0.9, 3.0]);
+                    }
+                    3 | 4 => {
+                        let size = big * (0.8 + 0.7 * r(k, 2));
+                        put(format!("scar:clods{}", (r(k, 7) * 2.99) as u32), v(p[0], on(p) - 0.05, p[1]), v(size, size * (0.8 + 0.7 * r(k, 6)), size), away * Quat::from_rotation_y((r(k, 5) - 0.5) * 0.7), [1.0, 1.0, 1.0, 3.09]);
+                    }
+                    _ => {
+                        let size = big * (0.7 + 0.5 * r(k, 2));
+                        put(format!("scar:scree{}", (r(k, 7) * 2.99) as u32), v(p[0], on(p), p[1]), Vec3::splat(size), turn, [0.6, 0.56, 0.52, 3.0]);
+                    }
+                }
             }
         }
         // Blocks flung out, the big ones near, all of them ahead and to the sides.
@@ -689,7 +843,18 @@ pub fn things(scars: &[Scar], w: &World, free: &dyn Fn(f32, f32, f32) -> bool, r
             put(["tree:palm", "tree:palm2", "tree:date"][(r(k, 4) * 2.99) as usize].to_owned(), v(far[0], on(far) + 0.35, far[1]), Vec3::splat(size), facing(away) * Quat::from_rotation_y((r(k, 5) - 0.5) * 0.35) * Quat::from_rotation_x(FRAC_PI_2 - 0.06 - fall), [black * 1.1, black * 0.8, black * 0.62, 1.0]);
         }
         // Streets it ploughed up: slabs of asphalt on both banks of the furrow and round the crater.
-        for k in 400..470 {
+        for k in 400..520 {
+            if k % 3 == 0 {
+                // Where the hole itself broke the edge off a street.
+                let a = r(k, 1) * TAU;
+                let e = 1.1 + 1.1 * r(k, 2);
+                let p = s.spot(a.cos() * s.r * e, a.sin() * s.r * e);
+                if road(p[0], p[1]) > -0.8 && (-0.5..2.0).contains(&s.broken(p[0], p[1])) && s.off_plot(p[0], p[1]) > 1.5 && free(p[0], p[1], 0.8) {
+                    let size = 0.5 + 0.6 * r(k, 3);
+                    put(format!("scar:asphalt{}", k / 3 % 3), v(p[0], on(p) + 0.15 * size, p[1]), Vec3::splat(size), facing([p[0] - s.at[0], p[1] - s.at[1]]) * Quat::from_rotation_x(0.12 + 0.6 * r(k, 4)) * Quat::from_rotation_y(r(k, 5) * TAU), [0.8, 0.8, 0.8, 3.0]);
+                }
+                continue;
+            }
             let (u, side) = (-s.len * r(k, 1) * 0.95 + s.r * 0.4, if k % 2 == 0 { 1.0 } else { -1.0 });
             let across = if u > -s.r * 0.6 { s.r * (1.05 + 0.3 * r(k, 2)) } else { s.w * (0.75 + 0.6 * r(k, 2)) * (0.45 + 0.55 * sstep(-s.len, -s.len * 0.35, u)) };
             let p = s.spot(u, side * across);
@@ -701,15 +866,17 @@ pub fn things(scars: &[Scar], w: &World, free: &dyn Fn(f32, f32, f32) -> bool, r
             put(format!("scar:asphalt{}", k % 3), v(p[0], on(p) + 0.2 * size, p[1]), Vec3::splat(size), facing([out[0] - p[0], out[1] - p[1]]) * Quat::from_rotation_x(0.15 + 0.75 * r(k, 4)) * Quat::from_rotation_y(r(k, 5) * TAU), [1.0, 1.0, 1.0, 3.0]);
         }
         // Cars caught on the street.
-        let mut cars = if s.cliff { 1 } else if i == 0 { 6 } else { 3 };
-        for k in 500..640 {
+        let mut cars = if s.cliff { 1 } else if i == 0 { 9 } else { 5 };
+        let mut wrecks: Vec<[f32; 2]> = Vec::new();
+        for k in 500..690 {
             let a = r(k, 1) * TAU;
             let e = 1.45 + 2.0 * r(k, 2);
             let p = s.spot(a.cos() * s.r * e, a.sin() * s.r * e);
-            if cars == 0 || road(p[0], p[1]) < -2.6 || road(p[0], p[1]) > 1.2 || s.torn(p[0], p[1]) < 1.0 || s.off_plot(p[0], p[1]) < 3.5 || !free(p[0], p[1], 2.6) {
+            if cars == 0 || road(p[0], p[1]) < -2.6 || road(p[0], p[1]) > 1.2 || s.torn(p[0], p[1]) < 1.0 || wrecks.iter().any(|o| (o[0] - p[0]).hypot(o[1] - p[1]) < 4.5) || s.off_plot(p[0], p[1]) < 3.5 || !free(p[0], p[1], 2.6) {
                 continue;
             }
             cars -= 1;
+            wrecks.push(p);
             let away = facing([p[0] - s.at[0], p[1] - s.at[1]]) * Quat::from_rotation_y(FRAC_PI_2 + (r(k, 3) - 0.5) * 0.9);
             let (roll, up) = [(0.0, -0.14), (PI, 1.42), (FRAC_PI_2, 0.84)][k as usize % 3];
             put(format!("scar:wreck{}", cars % 2), v(p[0], on(p) + up, p[1]), v(1.0, 0.94, 1.0), away * Quat::from_rotation_z(roll), [1.0, 1.0, 1.0, 3.0]);
