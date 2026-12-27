@@ -458,7 +458,8 @@ impl Game {
         }
         s.nets = nets;
         for &(t, id, _) in &s.tracked {
-            let o = &self.entities[&id];
+            // An echo can outlast what made it.
+            let Some(o) = self.entities.get(&id) else { continue };
             show.push(powers::Reveal { team: t, x: o.x, z: o.z, r: 2500, until });
             paint.push((id, t));
         }
