@@ -179,6 +179,11 @@ pub fn sneaks(id: &str) -> i64 {
 }
 
 impl Theater {
+    /// Begin at this hour (thousandths).
+    pub fn begin_at(&mut self, hour: u32) {
+        self.dawn = Some(along(u64::from(hour) % 24_000, |c| c.0, |c| c.1));
+    }
+
     /// The hour of day in thousandths, where the sun moves.
     pub fn hour(&self, tick: u64) -> Option<u32> {
         Some(along((self.dawn? + tick) % ROUND, |c| c.1, |c| c.0) as u32)
