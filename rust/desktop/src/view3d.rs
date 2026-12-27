@@ -3356,12 +3356,14 @@ impl Frame {
         }
 
         let stands = [self.drift.0, u64::from(map.live.rev.unwrap_or(0)), (self.time / 20.0) as u64];
-        if lies && res.above.was != Some(stands) {
-            res.above.was = Some(stands);
+        if lies && res.above.was.is_none_or(|(was, at)| was != stands && at.elapsed().as_secs_f32() > crate::lying::ANEW) {
+            res.above.was = Some((stands, std::time::Instant::now()));
             let mut top = gl;
             top.svp = crate::lying::matrix(map.world.half).to_cols_array_2d();
             queue.write_buffer(&res.above.uniform, 0, bytemuck::bytes_of(&top));
-            let built: Vec<&Draw> = self.draws.iter().filter(|d| crate::lying::stands(d.inst.tint[3])).collect();
+            let mut all: Vec<cull::Run> = Vec::new();
+            let mut built: Vec<&Draw> = self.draws.iter().filter(|d| crate::lying::stands(d.inst.tint[3]) && cull::bounds(models, d).r * 2.0 > cull::SHELTER).collect();
+            built.sort_by_key(|d| d.part);
             let bytes: Vec<Inst> = built.iter().map(|d| d.inst).chain([Inst::new(Mat4::ZERO)]).collect();
             let houses = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("houses from above"), contents: bytemuck::cast_slice(&bytes), usage: wgpu::BufferUsages::VERTEX });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3380,14 +3382,23 @@ impl Frame {
             pass.set_bind_group(0, &res.above.group, &[]);
             if let Some((b, patches)) = &map.scenery {
                 pass.set_vertex_buffer(1, b.slice(..));
-                res.depot.draw(&mut pass, &patches.iter().map(|p| p.whole(models, 1)).collect::<Vec<_>>());
+                let runs: Vec<cull::Run> = patches.iter().filter_map(|p| p.plainly(models)).collect();
+                res.depot.draw(&mut pass, &runs);
+                all.extend(runs);
             }
             pass.set_vertex_buffer(1, houses.slice(..));
-            let runs = built.iter().enumerate().map(|(k, d)| {
-                let (first, count, base) = models.mesh(d.part, 1);
-                cull::Run { first, count, base, start: k as u32, n: 1, unit: models.home[d.part as usize] }
+            let mut start = 0;
+            let runs = built.chunk_by(|a, b| a.part == b.part).map(|same| {
+                let (first, count, base) = models.mesh(same[0].part, 2);
+                start += same.len() as u32;
+                cull::Run { first, count, base, start: start - same.len() as u32, n: same.len() as u32, unit: models.home[same[0].part as usize] }
             });
-            res.depot.draw(&mut pass, &runs.collect::<Vec<_>>());
+            let runs: Vec<cull::Run> = runs.collect();
+            res.depot.draw(&mut pass, &runs);
+            all.extend(runs);
+            if meter::on() {
+                eprintln!("the map from above: {} draws, {} tris", all.len(), all.iter().map(|r| u64::from(r.n) * u64::from(r.count / 3)).sum::<u64>());
+            }
         }
 
         // Pass 1 & Pass 2: 2-Cascade Shadow Maps (4096x4096 tight near + 2048x2048 wide far).
