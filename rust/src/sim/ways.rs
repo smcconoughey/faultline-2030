@@ -78,9 +78,12 @@ impl Way {
 }
 
 /// Ground that hangs together carries one number; 0 is no ground.
+#[derive(Clone)]
 struct Land {
     n: i32,
     part: Vec<u16>,
+    /// The highest number given out.
+    most: u16,
 }
 
 impl Land {
@@ -89,6 +92,33 @@ impl Land {
             return 0;
         }
         self.part[(c.1 * self.n + c.0) as usize]
+    }
+
+    /// Cell `i` opened or closed. False where that may join pieces or part
+    /// one: then everything has to be numbered again.
+    fn turn(&mut self, i: usize, open: bool) -> bool {
+        let (x, z) = (i as i32 % self.n, i as i32 / self.n);
+        // Round it, corners at the odd places.
+        let round = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)].map(|(a, b)| self.at((x + a, z + b)));
+        let mut sides = round.iter().step_by(2).copied().filter(|p| *p != 0);
+        let one = sides.next();
+        if sides.any(|p| Some(p) != one) {
+            return false;
+        }
+        if open {
+            if one.is_none() {
+                self.most += 1;
+            }
+            self.part[i] = one.unwrap_or(self.most);
+            return self.most < u16::MAX - 1;
+        }
+        self.part[i] = 0;
+        // Its open sides have to hang together without it, round the corners.
+        let runs = (0..8).filter(|&k| round[k] == 0 && {
+            let run = (1..8).take_while(|d| round[(k + d) % 8] != 0).count();
+            run > 1 || run == 1 && k % 2 == 1
+        });
+        runs.count() <= 1
     }
 
     /// The closest cell to `c` that `good` takes, up to `reach` cells off.
@@ -127,10 +157,10 @@ struct Ground {
 
 #[derive(Default)]
 struct Known {
-    blockers: Vec<u8>,
+    blockers: crate::shared::Shared<Vec<u8>>,
     gap: Vec<u16>,
     /// Rain water it was measured with, as in `Lay::cells`.
-    wet: Vec<u8>,
+    wet: crate::shared::Shared<Vec<u8>>,
     /// The buildings it was measured with.
     serial: u64,
     grounds: Vec<Ground>,
@@ -140,9 +170,12 @@ impl Known {
     /// Up to date with the ground: a new building or a fallen tree changes a
     /// few cells, and only those are looked at again.
     fn refresh(&mut self, terrain: &TerrainMap, buildings: &BuildingGrid) {
-        let blockers = terrain.blockers();
+        let (_, blockers) = terrain.ground();
         let wet = &terrain.lay.cells;
-        if self.serial == buildings.serial && self.blockers == blockers && self.wet == *wet {
+        let still = self.blockers.same(&blockers);
+        if self.serial == buildings.serial && (still || self.blockers == blockers) && (self.wet.same(wet) || self.wet == *wet) {
+            self.blockers = blockers;
+            self.wet = wet.clone();
             return;
         }
         if self.blockers.len() != blockers.len() || self.gap.len() != buildings.gap.len() || self.gap.len() != blockers.len() {
@@ -152,7 +185,7 @@ impl Known {
             let mut changed: Vec<usize> = Vec::new();
             for from in (0..blockers.len()).step_by(n) {
                 let row = from..from + n;
-                if self.blockers[row.clone()] != blockers[row.clone()] || self.gap[row.clone()] != buildings.gap[row.clone()] {
+                if !still && self.blockers[row.clone()] != blockers[row.clone()] || self.gap[row.clone()] != buildings.gap[row.clone()] {
                     changed.extend(row.filter(|&i| self.blockers[i] != blockers[i] || self.gap[i] != buildings.gap[i]));
                 }
             }
@@ -162,10 +195,9 @@ impl Known {
                 g.patch(terrain, buildings, &changed);
             }
         }
-        self.wet.clone_from(wet);
+        self.wet = wet.clone();
         self.serial = buildings.serial;
-        self.blockers.clear();
-        self.blockers.extend_from_slice(blockers);
+        self.blockers = blockers;
         self.gap.clear();
         self.gap.extend_from_slice(&buildings.gap);
     }
@@ -203,7 +235,12 @@ impl Ground {
         if turned.is_empty() {
             return;
         }
-        self.land = None;
+        if let Some(land) = &mut self.land {
+            let land = Rc::make_mut(land);
+            if !turned.iter().all(|&i| land.turn(i, self.open[i])) {
+                self.land = None;
+            }
+        }
         let Some(steps) = &mut self.steps else { return };
         let round = turned.into_iter().flat_map(|i| {
             let (x, z) = ((i % n) as i32, (i / n) as i32);
@@ -387,7 +424,7 @@ fn parts(n: i32, open: &[bool]) -> Land {
         }
         part[start..end].fill(number[r]);
     }
-    Land { n, part }
+    Land { n, part, most: next }
 }
 
 /// Which of the eight steps a cell allows, one bit each, and 256 where a
@@ -450,17 +487,19 @@ impl Spread {
             }
             let may = steps[i];
             let hug = if may & 256 == 0 { 0 } else { 7 };
-            for (k, by) in near.iter().enumerate() {
-                if may >> k & 1 == 0 {
-                    continue;
-                }
-                let j = i.wrapping_add_signed(*by);
-                let c = now + if k < 4 { 10 } else { 14 } + hug;
-                let old = &mut self.cost[j];
-                if c < *old {
-                    *old = c;
-                    self.ring[(c % 32) as usize].push(j as u32);
-                    self.waiting += 1;
+            // Straight on, then across the corners.
+            for (ways, c) in [(may & 15, now + 10 + hug), (may & 240, now + 14 + hug)] {
+                let to = &mut self.ring[(c % 32) as usize];
+                let mut left = u32::from(ways);
+                while left != 0 {
+                    let j = i.wrapping_add_signed(near[left.trailing_zeros() as usize & 7]);
+                    left &= left - 1;
+                    let old = &mut self.cost[j];
+                    if c < *old {
+                        *old = c;
+                        to.push(j as u32);
+                        self.waiting += 1;
+                    }
                 }
             }
         }

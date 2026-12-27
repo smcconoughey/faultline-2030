@@ -1491,7 +1491,7 @@ fn trike() -> Rig {
     let mut bars = Mesh::default();
     for s in [-1.0f32, 1.0] {
         rod(&mut bars, v(s * 0.1, 0.0, 0.0), v(s * 0.08, 0.62, -0.22), 0.028, 0.028, 6, CHROME);
-        rod(&mut bars, v(0.0, 0.74, -0.26), v(s * 0.4, 0.82, -0.44), 0.018, 0.018, 5, TRIM);
+        rod(&mut bars, v(0.0, 0.74, -0.26), v(s * 0.36, 0.86, -0.72), 0.018, 0.018, 5, TRIM);
     }
     bx(&mut bars, [0.0, 0.38, 0.0], [0.17, 0.03, 0.48], red);
     round_eyes(&mut bars, 0.0, 0.62, -0.08, 0.09);
@@ -1617,8 +1617,9 @@ impl Rolling {
             None => (0..12).filter_map(|k| models.get(&crate::people::model_id(((id + k) % 12) as u8))).find_map(|m| crate::gait::rig(m).filter(|r| r.handy()).map(|r| (m, r)))?,
         };
         let (astride, grip) = match self.make.id {
-            "car:moto" => (true, v(0.0, 0.24, 0.5)),
-            "kit:trike" => (true, v(0.0, 0.22, 0.5)),
+            // The bar swings about the fork.
+            "car:moto" => (true, v(0.0, -0.52, 0.88) + Quat::from_rotation_y(self.drive.steer) * v(0.0, 0.75, -0.39)),
+            "kit:trike" => (true, v(0.0, -0.57, 1.28) + Quat::from_rotation_y(self.drive.steer) * v(0.0, 0.8, -0.75)),
             "car:tuk" => (false, v(0.0, 0.26, 0.44)),
             _ => (false, v(0.0, 0.3, 0.42)),
         };
@@ -1663,6 +1664,11 @@ pub const PARKED: [(&str, &str, usize); 16] = [
     ("env:car_tuk", "car:tuk", 9),
     ("env:car_moto", "car:moto", 4),
 ];
+
+/// A car or a pickup standing for good, all in one piece.
+pub fn parked(bed: bool, col: u32) -> Mesh {
+    still(if bed { pickup(0, true) } else { boxy() }, col)
+}
 
 pub fn add_models(out: &mut Models) {
     for m in MAKES.iter().chain([&FORKLIFT]) {

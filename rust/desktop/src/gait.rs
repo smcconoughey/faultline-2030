@@ -1037,7 +1037,7 @@ pub fn drive(r: &Rig, id: u32, astride: bool, grip: Vec3, steer: f32, time: f32)
     // Without elbows: straight out to the bar.
     s.arm = [ypr(0.0, -1.05, 0.0); 2];
     for (k, x) in [(0, 1.0f32), (1, -1.0)] {
-        let turn = if astride { Quat::from_rotation_y(steer * 0.8) } else { Quat::from_rotation_z(-steer * 1.6) };
+        let turn = if astride { Quat::from_rotation_y(steer) } else { Quat::from_rotation_z(-steer * 1.6) };
         r.reach(&mut s, k, grip + turn * Vec3::new(wide * x, 0.0, 0.0), Vec3::new(x * if astride { 0.7 } else { 0.4 }, -0.8, -0.3));
         let at = if astride { Vec3::new(0.19 * x, -0.42, 0.14) } else { Vec3::new(0.13 * x, -0.34, 0.5 + 0.05 * x) };
         s.foot[k] = Foot { at, plant: 0.0, turn: Quat::from_rotation_y(0.12 * x) * Quat::from_rotation_x(if astride { 0.1 } else { -0.35 }), knee: Vec3::new(0.3 * x, 1.0, 0.6) };

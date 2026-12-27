@@ -180,3 +180,55 @@ impl<'de> Deserialize<'de> for Entities {
         Ok(BTreeMap::<EntityId, Entity>::deserialize(d)?.into_iter().collect())
     }
 }
+
+/// Side of the squares [`Spots`] sorts by.
+const SIDE: i32 = 24_000;
+
+/// Who stands where, by squares, for a look round a place.
+pub(super) struct Spots {
+    half: i32,
+    /// Squares per side.
+    n: i32,
+    /// Where each square begins in `all`, and the end.
+    from: Vec<u32>,
+    all: Vec<(EntityId, i32, i32)>,
+}
+
+impl Spots {
+    pub(super) fn new<'a>(half: i32, of: impl Iterator<Item = &'a Entity>) -> Self {
+        let of: Vec<(EntityId, i32, i32)> = of.map(|e| (e.id, e.x, e.z)).collect();
+        let n = 2 * half / SIDE + 1;
+        let mut s = Self { half, n, from: vec![0; (n * n) as usize + 1], all: vec![(0, 0, 0); of.len()] };
+        for e in &of {
+            let k = s.square(e.1, e.2);
+            s.from[k + 1] += 1;
+        }
+        for k in 1..s.from.len() {
+            s.from[k] += s.from[k - 1];
+        }
+        let mut next = s.from.clone();
+        for e in of {
+            let k = s.square(e.1, e.2);
+            s.all[next[k] as usize] = e;
+            next[k] += 1;
+        }
+        s
+    }
+
+    fn line(&self, v: i32) -> i32 {
+        (v.saturating_add(self.half)).div_euclid(SIDE).clamp(0, self.n - 1)
+    }
+
+    fn square(&self, x: i32, z: i32) -> usize {
+        (self.line(z) * self.n + self.line(x)) as usize
+    }
+
+    /// Everybody within `r` of a place, in no particular order.
+    pub(super) fn within(&self, x: i32, z: i32, r: i64) -> impl Iterator<Item = &(EntityId, i32, i32)> {
+        let reach = r.clamp(0, i64::from(i32::MAX)) as i32;
+        let (x0, x1) = (self.line(x.saturating_sub(reach)), self.line(x.saturating_add(reach)));
+        (self.line(z.saturating_sub(reach))..=self.line(z.saturating_add(reach)))
+            .flat_map(move |row| &self.all[self.from[(row * self.n + x0) as usize] as usize..self.from[(row * self.n + x1) as usize + 1] as usize])
+            .filter(move |s| super::distance_sq(x, z, s.1, s.2) <= r * r)
+    }
+}

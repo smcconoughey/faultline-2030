@@ -43,7 +43,7 @@ pub struct Lay {
     /// Starts in use, metres.
     pub plots: Vec<(f64, f64)>,
     /// What stands on each cell now ([`DRY`], [`SHALLOW`], [`SHUT`]); empty while all is dry.
-    pub cells: Vec<u8>,
+    pub cells: crate::shared::Shared<Vec<u8>>,
     /// How much snow lies, 0 to 1000 (`Lying::snow`).
     pub snow: i64,
     #[serde(skip)]

@@ -266,12 +266,12 @@ impl Game {
         let (Some(t), Some(map)) = (&mut self.terrain, &self.map) else { return };
         let plots: Vec<(i32, i32)> = map.starts.iter().map(|p| (ai::milli(p.x), ai::milli(p.z))).chain(self.entities.values().filter(|e| hq::is_hq(e)).map(|e| (e.x, e.z))).collect();
         t.lay.plots = plots.iter().map(|p| (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0)).collect();
-        (t.lay.cells, t.lay.snow) = (Vec::new(), 0);
+        (t.lay.cells, t.lay.snow) = (Default::default(), 0);
         for h in &mut t.lay.hollows {
             h.ford = false;
         }
         t.lay.forget();
-        if t.lay.hollows.is_empty() || !self.theater.rainy() {
+        if t.lay.hollows.is_empty() || self.theater.fronts.is_empty() {
             return;
         }
         let n = t.n;
@@ -285,7 +285,7 @@ impl Game {
         let goals: BTreeSet<usize> = sites.filter_map(|p| close(t, &dry, p, 8)).chain(from.iter().copied()).collect();
         let was: Vec<Vec<u32>> = from.iter().map(|&f| spread(&dry, &near, f)).collect();
         for _ in 0..=t.lay.hollows.len() {
-            t.lay.cells = flooded(t, 1000);
+            t.lay.cells = flooded(t, 1000).into();
             let wet = ground(t);
             let mut cut: BTreeSet<usize> = BTreeSet::new();
             for (&f, was) in from.iter().zip(&was) {
@@ -315,7 +315,7 @@ impl Game {
             }
             t.lay.forget();
         }
-        t.lay.cells.clear();
+        t.lay.cells = Default::default();
     }
 
     /// Whether rain will put `def`, built there, under water.
@@ -348,7 +348,7 @@ impl Game {
             t.lay.snow = l.snow / 50 * 50;
             if step != self.waters.step {
                 self.waters.step = step;
-                t.lay.cells = flooded(t, step * STEP);
+                t.lay.cells = flooded(t, step * STEP).into();
                 self.look_again();
             }
         }

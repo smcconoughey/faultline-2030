@@ -76,17 +76,37 @@ impl Clone for Place {
 
 /// The definition of a unit or building, for one asked about over and over.
 pub(crate) fn definition(id: &str, building: bool, place: &Place) -> Option<&'static Value> {
+    numbered(id, building, place).map(|n| Index::get().all[n].1)
+}
+
+/// `a == b` for short ids, without a call.
+#[inline]
+fn alike(a: &str, b: &str) -> bool {
+    let (a, b, n) = (a.as_bytes(), b.as_bytes(), a.len());
+    if n != b.len() || n < 8 {
+        return a == b;
+    }
+    let word = |of: &[u8]| of.try_into().map_or(0, u64::from_ne_bytes);
+    // The last eight may overlap the ones before.
+    word(&a[n - 8..]) == word(&b[n - 8..]) && a.chunks_exact(8).zip(b.chunks_exact(8)).all(|(a, b)| word(a) == word(b))
+}
+
+/// Which one of [`defined`] that is.
+pub(crate) fn numbered(id: &str, building: bool, place: &Place) -> Option<usize> {
     use std::sync::atomic::Ordering::Relaxed;
     let index = Index::get();
     let n = place.0.load(Relaxed) as usize;
-    if let Some(&(known, d)) = index.all.get(n) {
-        if known == id && building == (n >= index.built) {
-            return Some(d);
-        }
+    if index.all.get(n).is_some_and(|k| alike(k.0, id)) && building == (n >= index.built) {
+        return Some(n);
     }
     let n = *if building { &index.buildings } else { &index.units }.get(id)?;
     place.0.store(n as u32, Relaxed);
-    Some(index.all[n].1)
+    Some(n)
+}
+
+/// Every unit and building there is, for tables of what follows from them.
+pub(crate) fn defined() -> impl Iterator<Item = &'static Value> {
+    Index::get().all.iter().map(|d| d.1)
 }
 
 /// Quick for short ids: eight letters at a time.

@@ -328,13 +328,21 @@ impl Game {
     /// How many missile sites that is; guns count for a third.
     pub(crate) fn air_threat(&self, owner: usize, from: P, to: P, fights: bool) -> f64 {
         let Some(f) = self.fleets.get(&owner) else { return 0.0 };
-        let legs = (gap(from, to) / 12.0).ceil().max(1.0);
+        let long = gap(from, to);
+        let legs = (long / 12.0).ceil().max(1.0);
+        // Nowhere near the line, not to speak of the points on it.
+        let far = |c: P, reach: f64| {
+            let r = reach + 0.01;
+            let past = |c: i32, a: i32, b: i32| f64::from((a.min(b) - c).max(c - a.max(b))) / 1000.0 > r;
+            let off = |a: i32, b: i32| f64::from(a - b) / 1000.0;
+            past(c.0, from.0, to.0) || past(c.1, from.1, to.1) || (off(c.0, from.0) * off(to.1, from.1) - off(c.1, from.1) * off(to.0, from.0)).abs() > r * long
+        };
         f.intel
             .iter()
             .filter_map(|(id, c)| {
                 let e = self.entities.get(id).filter(|e| e.spec.aa && !(fights && airborne(e)))?;
                 let reach = f64::from(e.spec.range_milli) / 1000.0 + 5.0;
-                let near = gap(c.at, to) < reach || (1..legs as i32).any(|i| gap(c.at, toward(from, to, f64::from(i) * 12.0)) < reach);
+                let near = !far(c.at, reach) && (gap(c.at, to) < reach || (1..legs as i32).any(|i| gap(c.at, toward(from, to, f64::from(i) * 12.0)) < reach));
                 near.then_some(if reach > 31.0 { 1.0 } else { 0.34 })
             })
             .sum()
