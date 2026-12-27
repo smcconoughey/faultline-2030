@@ -180,7 +180,12 @@ impl Hands {
             .staffed()
             .map(|(owner, sites, ways)| {
                 let sites: Vec<Site> = sites.iter().filter(|s| c.built.iter().any(|b| b.distance(Vec2::new(s.x, s.z)) < 0.6)).copied().collect();
-                let ways = ways.filter(|w| w.len() > 1).map(|w| w.iter().map(|p| Vec2::from(*p)).collect::<Vec<_>>()).filter(|w| !w.iter().any(|p| sites.iter().any(|s| s.inside(p.x, p.y, 0.4) > 0.0))).collect();
+                // They begin behind the door; the carts stop in front of it.
+                let walls = |p: &Vec2| sites.iter().any(|s| s.inside(p.x, p.y, 0.4) > 0.0);
+                let ways = ways
+                    .map(|w| w.iter().map(|p| Vec2::from(*p)).skip_while(walls).collect::<Vec<_>>())
+                    .filter(|w| w.len() > 1 && !w.iter().any(walls))
+                    .collect();
                 Yard { owner, cover: sites.first().map_or(Cover::Concrete, |s| s.cover), tan: sites.first().is_some_and(|s| s.tan), sites, ways }
             })
             .collect();
