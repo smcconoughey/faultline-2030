@@ -1001,7 +1001,9 @@ pub fn places(w: &World, home: char, salt: u32, ok: &mut dyn FnMut(f32, f32, f32
                 }
             }
             let r = |s: u32| hash(i as f32, j as f32, salt + s);
-            spots.push((k + 5.0 * r(1), (i as f32 + r(2)) * C - w.half, (j as f32 + r(3)) * C - w.half));
+            // Few look at the rim of the map.
+            let rim = (4 - i.min(j).min(n - 1 - i).min(n - 1 - j).min(4)) as f32;
+            spots.push((k + 5.0 * r(1) + 5.0 * rim, (i as f32 + r(2)) * C - w.half, (j as f32 + r(3)) * C - w.half));
         }
     }
     spots.sort_by(|a, b| a.0.total_cmp(&b.0));

@@ -202,6 +202,8 @@ struct Van {
     last: u32,
     /// Seconds it has stood there with the crew out.
     pump: f32,
+    /// Where along its lane it is wanted.
+    stop: f32,
 }
 
 struct Post {
@@ -267,8 +269,25 @@ impl Post {
         };
         let men = (0..count).map(|k| Man::new(h.at, h.yaw, n + k)).collect();
         let fire = (h.role == Role::Barracks).then(|| sitting(h, c, plan, sites)).flatten();
-        let van = (h.role == Role::Airfield && h.built < 5).then(|| Van { at: 0.0, speed: 0.0, drive: Drive { load: true, ..Drive::default() }, goal: None, last: 0, pump: 0.0 });
+        let van = (h.role == Role::Airfield && h.built < 5).then(|| Van { at: 0.0, speed: 0.0, drive: Drive { load: true, ..Drive::default() }, goal: None, last: 0, pump: 0.0, stop: 1.5 });
         Post { house: *h, men, van, fire, fear: 0.0, low: 0.0, busy: if h.busy { 99.0 } else { -99.0 }, seen: c.time }
+    }
+
+    /// Whoever looks this way for the first time finds them hard at it.
+    fn settle(&mut self, c: &Scene, craft: &[Craft]) {
+        for _ in 0..4 {
+            self.work(c, &[], craft, 0.05);
+            if let Some(v) = self.van.as_mut().filter(|v| v.pump == 0.0) {
+                (v.at, v.speed) = (v.stop, 0.0);
+                v.pump = if v.goal.is_some() { 3.0 + 18.0 * hash(self.house.id, 21) } else { 0.0 };
+            }
+            for m in self.men.iter_mut().filter(|m| !m.inside) {
+                if let Some(to) = m.way.last().copied() {
+                    (m.p, m.yaw, m.speed, m.still) = (to, m.face, 0.0, 2.0);
+                    m.way.clear();
+                }
+            }
+        }
     }
 
     /// The door they come out of and run back to.
@@ -536,6 +555,7 @@ impl Post {
             (g.at - fwd * g.half * 0.42 + side * 0.62, side, g)
         });
         let stop = tail.map_or(1.5, |t| (t.0 + t.1 * 1.6 - a).dot(dir) + if t.1.dot(dir).abs() > 0.7 { 0.4 } else { 2.2 }).clamp(0.0, len);
+        v.stop = stop;
         let gap = stop - v.at;
         let shut = { let q = a + dir * (v.at + gap.signum() * 3.6); c.army.iter().any(|k| k.0.distance(q) < k.1 + 1.2) };
         let want = if !home || shut { 0.0 } else { gap.signum() * (gap.abs() * 0.7).clamp(0.0, 3.2) * if gap < 0.0 { 0.55 } else { 1.0 } };
@@ -647,7 +667,9 @@ impl Crew {
                 Some(p) => (p.house, p.seen) = (*h, c.time),
                 None => {
                     let sites: Vec<Site> = plan.staffed().filter(|b| b.0 == h.owner).flat_map(|b| b.1.iter().copied()).collect();
-                    self.posts.push(Post::new(h, c, plan, &sites));
+                    let mut p = Post::new(h, c, plan, &sites);
+                    p.settle(c, craft);
+                    self.posts.push(p);
                 }
             }
         }
