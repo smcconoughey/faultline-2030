@@ -140,6 +140,73 @@ struct Ground {
   rut_bump: vec2<f32>,
 };
 
+// How deep the ground at hand is driven in.
+var<private> p_rut: f32 = 0.0;
+
+// Rings where drops fall: how the water leans.
+fn rings(p: vec2<f32>) -> vec2<f32> {
+  var s = vec2(0.0);
+  for (var k = 0; k < 2; k++) {
+    let q = p * (1.15 + 0.6 * f32(k)) + f32(k) * vec2(3.7, 1.3);
+    let cell = floor(q);
+    let t = g.eye.w * (1.1 + 0.3 * f32(k)) + 7.0 * h31(vec3(cell, 2.0 + f32(k)));
+    let drop = floor(t) % 61.0;
+    let life = t - floor(t);
+    let to = fract(q) - 0.5 - 0.22 * (vec2(h31(vec3(cell, drop)), h31(vec3(cell.yx, drop + 0.5))) * 2.0 - 1.0);
+    let r = length(to);
+    let off = (r - 0.3 * life) * 26.0;
+    s += to / max(r, 0.02) * (off * exp(-off * off) * (1.0 - life) * step(h31(vec3(cell, drop + 9.0)), g.air.y));
+  }
+  return s;
+}
+
+struct Laid { col: vec3<f32>, pert: vec3<f32>, rough: f32, pool: f32 };
+// What the weather has left on the ground: sand blown over the roads, snow that
+// has settled, and the wet with its puddles. `hard`: how far it is paved.
+fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: vec3<f32>, up: f32, hard: f32, na: vec4<f32>, nb: vec4<f32>, near: f32) -> Laid {
+  var o = Laid(col, pert, rough, 0.0);
+  let p = wp.xz;
+  if (g.air.w > 0.0 && hard > 0.01) {
+    // In long tongues down the wind, thinner where wheels have run.
+    let at = vec2(dot(p, WIND) * 0.017, dot(p, vec2(-WIND.y, WIND.x)) * 0.075);
+    let row = textureSampleLevel(t_noise, s_rep, at, 0.0).g + (nb.b - 0.5) * 0.16 - 0.12 * p_rut;
+    let k = smoothstep(0.0, 0.13, row - mix(0.78, 0.44, g.air.w)) * hard * 0.9;
+    o.col = mix(o.col, sand * (0.94 + 0.12 * nb.g), k);
+    o.rough = mix(o.rough, 0.92, k);
+    o.pert = mix(o.pert, vec3(0.0), k * 0.7);
+  }
+  // Where it is a hand lower or higher: two slow waves that never meet again.
+  let lie = textureSampleLevel(t_noise, s_rep, p * 0.029, 2.0).a * 0.62 + textureSampleLevel(t_noise, s_rep, mat2x2<f32>(0.8, 0.6, -0.6, 0.8) * p * 0.0083, 2.0).g * 0.38;
+  if (g.air.z > 0.0) {
+    // It comes in patches, last of all where it is paved or driven on.
+    let deep = g.air.z * 1.3 - 0.2 * hard - 0.35 * p_rut - lie * 0.86 - (nb.g - 0.5) * 0.16;
+    let k = smoothstep(-0.03, 0.2, deep) * smoothstep(0.52, 0.8, up + (nb.r - 0.5) * 0.14) * mix(0.94, 0.84, hard);
+    o.col = mix(o.col, vec3(0.64, 0.69, 0.765) * (0.95 + 0.1 * na.b), k);
+    o.rough = mix(o.rough, 0.72, k);
+    o.pert = mix(o.pert, o.pert * 0.35, k);
+  }
+  if (g.air.x > 0.0) {
+    let w = g.air.x;
+    o.col = mix(o.col, o.col * mix(vec3(0.62, 0.60, 0.57), vec3(0.50, 0.51, 0.53), hard), w);
+    o.rough = mix(o.rough, mix(0.58, 0.3, hard), w);
+    o.pert *= 1.0 - 0.35 * w;
+    // Water stands where it is level: in hollows, in ruts, along the kerb.
+    let dip = lie + (nb.r - 0.5) * 0.03 + 0.14 * p_rut;
+    let edge = mix(0.74, 0.615, w);
+    o.pool = smoothstep(edge, edge + 0.034, dip) * smoothstep(0.965, 0.992, up) * smoothstep(0.0, 0.3, w);
+    if (o.pool > 0.0) {
+      o.col *= 1.0 - 0.5 * o.pool;
+      o.rough = mix(o.rough, 0.07, o.pool);
+      var lean = vec2(0.0);
+      if (near > 0.0 && g.air.y > 0.0) {
+        lean = rings(p) * 0.5 * near;
+      }
+      o.pert = mix(o.pert, vec3(lean.x, 0.0, lean.y), o.pool);
+    }
+  }
+  return o;
+}
+
 fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32) -> Ground {
   var o: Ground;
   o.col = col0;
@@ -153,6 +220,7 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   let worn = smoothstep(0.05, 0.7, trail.g) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y);
   let pressed = rut.deep;
   let lip = rut.lip;
+  p_rut = pressed;
   let dry = smoothstep(0.05, 0.5, wp.y) * (1.0 - sp.g * 0.8);
   let paved = max(sp.b, sp.a);
   let amt = g.cover.y;
@@ -927,6 +995,14 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     rg = d.rg;
     on_road = max(on_road, d.w);
   }
+  var pool = 0.0;
+  if (g.air.x + g.air.z + g.air.w > 0.0) {
+    let ld = laid_down(col, pert, rg, select(tone(1) * 1.15, l0.a, is_sand) * land.rgb, wp, wn.y, max(on_road, pave) * f32(built), na, nb, smoothstep(120.0, 60.0, dist));
+    col = ld.col;
+    pert = ld.pert;
+    rg = ld.rough;
+    pool = ld.pool;
+  }
   // Light kept off the ground by what stands on it.
   let ao = mix(1.0, mix(0.44, 1.0, mulch.b), inside);
   col = col * mix(vec3(0.88, 0.93, 1.04), vec3(1.0), ao) * ao * (1.0 + (nb.a - 0.5) * 0.16 * (1.0 - max(on_road, pave)));
@@ -959,7 +1035,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
   // Real slopes stand out; a dip of a hand's breadth is no dark streak.
   let lift = mix(0.45, 1.45, smoothstep(0.1, 0.42, length(wn.xz)));
   let wl = normalize(vec3(wn.x * lift, wn.y, wn.z * lift));
-  let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
+  let n = normalize(mix(wl, vec3(0.0, 1.0, 0.0), pool) + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y) * (1.0 - pool));
   // Beyond the border the land goes grey and sinks into haze.
   let beyond = smoothstep(-1.0, 40.0, out_m);
   col = dusk(col);
@@ -970,6 +1046,22 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
   // Sunlit ground throws its own light up onto the cliffs above it.
   c += col * tone(0) * g.sun_col.rgb * (SUN / PI * g.sun.y * 0.55 * smoothstep(0.05, 0.6, 1.0 - wn.y) * (1.0 - 0.6 * sh)) * ao;
   c += lamps;
+  if (pool > 0.01) {
+    // Puddles mirror the sky, and after dark the lamps beyond them.
+    let fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    var r = sky_at(reflect(-v, n), 0.1);
+    // Grey as the day: clear blue water would pass for somebody's colours.
+    r = mix(vec3(lumi(r)), r, 0.4) * (0.6 + 0.4 * sh);
+    if (g.fine.z > 0.0) {
+      let away = normalize(p - g.eye.xz);
+      var lit = vec3(0.0);
+      for (var k = 1; k < 4; k++) {
+        lit += max(textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * (f32(k) * 3.2) + n.xz * 5.0), 0.0).rgb, vec3(0.0));
+      }
+      r += lit / (1.0 + 0.4 * max(lit.r, max(lit.g, lit.b))) * 0.22 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p);
+    }
+    c = mix(c, r, pool * clamp(0.15 + 1.6 * fr, 0.0, 0.8));
+  }
   if (is_snow) {
     // Shade on snow is a pale grey-blue, or blue soldiers are lost in it.
     c = mix(c, vec3(lumi(c)) * vec3(0.93, 0.99, 1.12), 0.6 * (1.0 - sh));
@@ -1119,7 +1211,10 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let d1 = vec2(c1.g - ns(q1 + vec2(e, 0.0)).g, c1.g - ns(q1 + vec2(0.0, e)).g);
   let d2 = vec2(c2.b - ns(q2 + vec2(e, 0.0)).b, c2.b - ns(q2 + vec2(0.0, e)).b);
   let gustk = 0.55 + 0.9 * smoothstep(0.4, 0.62, big.b);
-  let slope = -(s1.xy * 0.045 + s2.xy * 0.035 + s3.xy * 0.028) * (0.25 + 0.75 * deep_k) * sea + (d1 * 2.2 + d2 * 1.5) * gustk * mix(0.55, 1.0, sea);
+  var slope = -(s1.xy * 0.045 + s2.xy * 0.035 + s3.xy * 0.028) * (0.25 + 0.75 * deep_k) * sea + (d1 * 2.2 + d2 * 1.5) * gustk * mix(0.55, 1.0, sea);
+  if (g.air.y > 0.0 && i.w.w < 130.0) {
+    slope += rings(p * 0.9) * 0.42 * smoothstep(130.0, 70.0, i.w.w);
+  }
   let n = normalize(vec3(slope.x, 1.0, slope.y));
   let ndv = max(dot(n, vd), 0.0);
   let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
@@ -1231,6 +1326,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let lake = smoothstep(-0.03, 0.01, brim) * (0.24 + 0.78 * (1.0 - exp(-max(depth, 0.0) * 1.9)));
   let al = max(mix(lake, mix(0.3, 0.96, smoothstep(0.0, 1.9, depth)) * smoothstep(-0.1, 0.1, depth), sea), foam);
   // Mist lies thin on the water, or it turns to milk.
+  p_lift = 2.7;
   return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al, haze));
 }
 
@@ -1338,7 +1434,9 @@ struct GrassV {
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
-  let turf = dusk(i.col);
+  // Dark with rain, or its tips under snow.
+  let snow = smoothstep(0.3, 0.95, g.air.z * (0.75 + 0.5 * i.tip));
+  let turf = dusk(mix(i.col * (1.0 - 0.36 * g.air.x), vec3(0.62, 0.67, 0.745), snow * 0.9));
   let lamps = point_lights(i.w.xyz, n, v, turf, 0.62, 0.0);
   let sh = by_lamp(sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy), lamps, turf);
   var c = shade(turf, n, v, 0.62, 0.0, 0.58, sh);

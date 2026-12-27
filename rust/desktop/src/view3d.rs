@@ -291,6 +291,10 @@ struct Globals {
     /// the paint (0: the sun stands there still).
     sun0: [f32; 4],
     glow: [f32; 4],
+    /// What the fronts bring and leave (`looks::Look`).
+    air: [f32; 4],
+    front: [f32; 4],
+    mist: [f32; 4],
 }
 
 impl Globals {
@@ -321,6 +325,9 @@ impl Globals {
         self.fine[2] = look.lamps;
         self.glow = look.glow;
         self.storm = look.storm;
+        self.air = look.air;
+        self.front = look.front;
+        self.mist = [look.mist[0], look.mist[1], look.mist[2], 0.0];
         self.sensed.n[3] = look.drive;
         self.hemi_sky[3] = look.flare;
     }
@@ -2169,6 +2176,9 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         storm: [0.0; 4],
         sun0: [0.0; 4],
         glow: [0.0; 4],
+        air: [0.0; 4],
+        front: [0.0; 4],
+        mist: [0.0; 4],
     };
     base.light(&look, base_rgb);
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
