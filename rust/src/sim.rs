@@ -5788,7 +5788,7 @@ impl Game {
 /// side its units come out of. +z for one at the centre.
 pub(crate) fn front_dir(x: i32, z: i32) -> (f64, f64) {
     let (dx, dz) = (-f64::from(x), -f64::from(z));
-    let len = dx.hypot(dz);
+    let len = exact_hypot(dx, dz);
     if len < 1.0 {
         (0.0, 1.0)
     } else {

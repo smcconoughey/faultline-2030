@@ -657,6 +657,7 @@ impl Match {
         self.perf.frame(raw);
         let mut notes: Vec<(String, MsgKind)> = Vec::new();
         let mut to_ai: Vec<usize> = Vec::new();
+        let before = self.src.game().tick;
         let mut host_moved = false;
         let seat_name = |seats: &[Seat], p: usize| seats.get(p).map_or_else(|| format!("Player {}", p + 1), |s| s.name.clone());
         match &mut self.src {
@@ -792,7 +793,6 @@ impl Match {
             self.msg(&text, kind, None);
         }
         if host_moved {
-            // The clock thread ran while the window was away.
             self.after_tick();
         }
         let frozen = (self.paused || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
@@ -810,6 +810,13 @@ impl Match {
         let tick = 1.0 / faultline_core::TICKS_PER_SECOND as f32;
         let mut n = 0;
         let sim_start = Instant::now();
+        // A host's ticks run on a clock of their own (see hosting.rs).
+        let mut hosted = Duration::ZERO;
+        if let Source::Host(h) = &self.src {
+            self.acc = h.phase().min(tick * 0.999);
+            n = h.view().tick.saturating_sub(before) as u32;
+            hosted = h.busy();
+        }
         while self.acc >= tick && n < 8 {
             self.acc -= tick;
             n += 1;
@@ -830,9 +837,7 @@ impl Match {
                         c.tick(g);
                     }
                 }
-                Source::Host(h) => {
-                    h.step();
-                }
+                Source::Host(_) => {}
                 Source::Client(c) => c.step(),
                 Source::Replay(r) => {
                     if !r.step() {
@@ -847,7 +852,7 @@ impl Match {
         }
         let units = self.src.game().entities.len();
         meter::since(meter::Stage::Sim, sim_start);
-        self.perf.ticks(n, sim_start.elapsed().as_secs_f32(), self.speed, units);
+        self.perf.ticks(n, (sim_start.elapsed() + hosted).as_secs_f32(), self.speed, units);
     }
     /// An online match that has not started yet.
     pub fn in_lobby(&self) -> bool {
