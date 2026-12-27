@@ -935,7 +935,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let scars = crate::scars::of(id);
     for (i, c) in field.iter_mut().enumerate().filter(|(_, c)| !scars.is_empty() && c.road != u16::MAX) {
         let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
-        let d = scars.iter().map(|s| s.torn(x, z)).fold(99.0, f32::min);
+        let d = scars.iter().map(|s| s.broken(x, z)).fold(99.0, f32::min);
         if d < 5.0 {
             // No line is painted along the break.
             if c.kind > 0.0 {
@@ -1175,7 +1175,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let lived = if look.night > 0.0 { 1.0 } else { sstep(24.0, 18.0, lived) };
                 let yard = sstep(9.0, 2.5, wall + (n0 - 0.5) * 5.0) * town * (1.0 - kept);
                 let (slag, _) = cinder(x, z);
-                let whole = sstep(0.5, 3.5, scars.iter().map(|s| s.torn(x, z)).fold(99.0, f32::min));
+                let whole = sstep(0.5, 3.5, scars.iter().map(|s| s.broken(x, z)).fold(99.0, f32::min));
                 let pave = whole * (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85 * lived));
                 let open = (1.0 - sstep(0.3, 0.55, road)) * (1.0 - pave);
                 let (wx, wz) = (x + (no.at(x / 4.3, z / 4.3, 26) - 0.5) * 5.0, z + (no.at(x / 4.3, z / 4.3, 27) - 0.5) * 5.0);

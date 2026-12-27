@@ -639,7 +639,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         for p in crate::marks::all(id, w) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
-        let open = |x: f32, z: f32, r: f32| in_bounds(x, z, 6.0) && !in_start(x, z, 40.0) && !w.keepouts.iter().any(|k| (x - k.0).hypot(z - k.1) < k.2 * 0.7 + r) && !hits_civ(w, x, z, r) && w.above(x, z) > 0.5;
+        let open = |x: f32, z: f32, r: f32| in_bounds(x, z, 6.0) && !in_start(x, z, 40.0) && !w.keepouts.iter().any(|k| (x - k.0).hypot(z - k.1) < k.2 * 0.7 + r && !scars.iter().any(|s| (s.plot[0] - k.0).hypot(s.plot[1] - k.1) < 2.0)) && !hits_civ(w, x, z, r) && w.above(x, z) > 0.5;
         let street = |x: f32, z: f32| roads.iter().filter(|r| r.kind > -0.5).map(|r| r.edge(x, z)).fold(-99.0, f32::max);
         for p in crate::scars::things(&scars, w, &open, &street) {
             put_xform(&mut out, &p.id, p.at, p.scale, p.turn, p.tint, [0.0; 4]);
