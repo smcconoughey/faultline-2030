@@ -600,7 +600,7 @@ pub fn add_models(out: &mut Models) {
         add(out, iron(&few, 1981 + n * 5, v(0.9, 0.62, 0.72), &[cut], 0), &format!("scar:shard{n}"));
     }
     for (n, col) in [0x5a3a2a, 0x47403a].into_iter().enumerate() {
-        let mut car = crate::props::car(col, n == 1);
+        let mut car = crate::motors::parked(n == 1, col);
         car.gut();
         add(out, car, &format!("scar:wreck{n}"));
     }

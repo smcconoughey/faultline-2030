@@ -1664,6 +1664,11 @@ pub const PARKED: [(&str, &str, usize); 16] = [
     ("env:car_moto", "car:moto", 4),
 ];
 
+/// A car or a pickup standing for good, all in one piece.
+pub fn parked(bed: bool, col: u32) -> Mesh {
+    still(if bed { pickup(0, true) } else { boxy() }, col)
+}
+
 pub fn add_models(out: &mut Models) {
     for m in MAKES.iter().chain([&FORKLIFT]) {
         Mesh::into_parts((m.build)(), out, m.id);
