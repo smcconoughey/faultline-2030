@@ -694,6 +694,12 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     pert = mix(pert, vec3(q.n.x + lean.x, 0.0, q.n.y + lean.y), body);
     rg = mix(rg, r, body);
     on_road = body;
+    p_dirt = body;
+    if (g.air.x > 0.0) {
+      // Rain stands in the wheel lines, a stretch in one and then in the other.
+      let run = textureSampleLevel(t_noise, s_rep, vec2(rd.y * 2.0 / 64.0, 0.25 + 0.31 * sign(rd.x)), 0.0).g + (nb.g - 0.5) * 0.12;
+      p_cart = smoothstep(0.1 + aa * 0.5, -0.12, from_rut) * k * smoothstep(0.4, 0.52, run);
+    }
   }
   if (built && max(yd.x, yd.z) > -4.2) {
     // A base's yard (bases.rs): poured bays, precast slabs or rolled gravel,
@@ -1403,7 +1409,7 @@ struct GrassV {
   let w = still_wet(0.2);
   let deep = g.air.z * 0.22;
   let snow = smoothstep(0.02, 0.09, deep - 0.12 * i.tip);
-  let turf = dusk(mix(i.col * (1.0 - 0.38 * w), vec3(0.63, 0.68, 0.755), snow * 0.94));
+  let turf = dusk(mix(i.col * (1.0 - 0.38 * w), snow_white() * 0.96, snow * 0.94));
   let gloss = mix(0.62, 0.34, w);
   let lamps = point_lights(i.w.xyz, n, v, turf, gloss, 0.0);
   let sh = by_lamp(sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy), lamps, turf);
