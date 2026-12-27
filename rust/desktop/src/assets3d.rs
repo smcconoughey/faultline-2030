@@ -263,6 +263,8 @@ pub struct Models {
     pub figure_at: Vec<Option<u16>>,
     /// The parts that turn as rotors or propellers.
     pub rotors: HashMap<u32, crate::rotor::Rotor>,
+    /// Of a tree's levels, how many indices at the end are backs of leaves.
+    pub backs: HashMap<u32, [u32; 3]>,
 }
 
 /// A person in several parts, with stand-ins for some of them joined up in
@@ -310,6 +312,13 @@ impl Models {
         }
         side_by_side(units.len(), |k| drop(self.geo(units[k])));
     }
+    /// Let go of what lies on the card now. Whoever measures a model later has
+    /// it unpacked again.
+    pub fn forget(&self) {
+        for u in self.units.iter().filter(|u| u.src.is_some()) {
+            *u.geo.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
     /// The unit a model is in.
     pub fn unit(&self, model: usize) -> u16 {
         self.home[self.list[model].first as usize]
@@ -337,6 +346,7 @@ impl Models {
             figures: Vec::new(),
             figure_at: Vec::new(),
             rotors: HashMap::new(),
+            backs: HashMap::new(),
         }
     }
     /// Every tree with fewer and bigger leaf cards on plainer wood, three
@@ -466,6 +476,7 @@ impl Models {
         }));
         self.crowns.extend(m.crowns.into_iter().map(|(k, c)| (k + p, c)));
         self.rotors.extend(m.rotors.into_iter().map(|(k, r)| (k + p, r.after(p))));
+        self.backs.extend(m.backs.into_iter().map(|(k, b)| (k + p, b)));
         self.by_id.extend(m.by_id.into_iter().map(|(k, at)| (k, at + n)));
         self.list.extend(m.list.into_iter().map(|mut m| {
             m.first += p;
@@ -501,74 +512,120 @@ impl Models {
     }
 }
 
-/// A leaf card's vertices, if the triangles are one: a quad, or four round a
-/// raised middle, which comes last.
-fn card(tris: &[u32]) -> Option<Vec<u32>> {
-    let t = |k: usize| [tris[k * 3], tris[k * 3 + 1], tris[k * 3 + 2]];
-    match tris.len() {
-        6 => {
-            // The corner the first triangle lacks goes over its open edge.
-            let (a, b) = (t(0), t(1));
-            let d = *b.iter().find(|i| !a.contains(i))?;
-            let k = (0..3).find(|&k| !b.contains(&a[k]))?;
-            Some(vec![a[k], a[(k + 1) % 3], d, a[(k + 2) % 3]])
+/// The wood of a tree far off: the round cores that fill its crown get eight
+/// sides, and with leaves in front (`crown`) the branches in it go.
+fn wood(verts: &mut Vec<ModelVertex>, base: usize, idx: &[u32], crown: bool) -> Vec<u32> {
+    let mut to: Vec<u32> = (0..=idx.iter().copied().max().unwrap_or(0)).collect();
+    fn root(to: &mut [u32], mut i: u32) -> u32 {
+        while to[i as usize] != i {
+            to[i as usize] = to[to[i as usize] as usize];
+            i = to[i as usize];
         }
-        12 => {
-            let mid = t(0).into_iter().find(|i| (1..4).all(|k| t(k).contains(i)))?;
-            let edge = |k: usize| {
-                let (q, m) = (t(k), t(k).iter().position(|&i| i == mid)?);
-                Some((q[(m + 1) % 3], q[(m + 2) % 3]))
-            };
-            let mut ring = vec![edge(0)?.0];
-            for _ in 0..3 {
-                let at = *ring.last()?;
-                ring.push((0..4).filter_map(edge).find(|e| e.0 == at)?.1);
-            }
-            ring.push(mid);
-            Some(ring)
-        }
-        _ => None,
+        i
     }
+    for t in idx.chunks_exact(3) {
+        for k in [1, 2] {
+            let (a, b) = (root(&mut to, t[0]), root(&mut to, t[k]));
+            to[a as usize] = b;
+        }
+    }
+    let mut pieces: std::collections::BTreeMap<u32, Vec<u32>> = Default::default();
+    for t in idx.chunks_exact(3) {
+        pieces.entry(root(&mut to, t[0])).or_default().extend(t);
+    }
+    let mut out = Vec::with_capacity(idx.len());
+    for tris in pieces.into_values() {
+        let mut own = tris.clone();
+        own.sort_unstable();
+        own.dedup();
+        let at = |verts: &[ModelVertex], i: u32| Vec3::from(verts[base + i as usize].pos);
+        if tris.len() != 60 || own.len() != 12 {
+            if !crown || own.iter().any(|&i| verts[base + i as usize].pos[1] < 0.5) {
+                out.extend(tris);
+            }
+            continue;
+        }
+        let mid = own.iter().map(|&i| at(verts, i)).sum::<Vec3>() / 12.0;
+        let turned = (at(verts, tris[1]) - at(verts, tris[0])).cross(at(verts, tris[2]) - at(verts, tris[0])).dot(at(verts, tris[0]) - mid) < 0.0;
+        let tip: Vec<u32> = (0..6)
+            .map(|k| {
+                let side = |i: &u32| (at(verts, *i) - mid)[k / 2] * if k % 2 == 0 { 1.0 } else { -1.0 };
+                let i = *own.iter().max_by(|a, b| side(a).total_cmp(&side(b))).expect("twelve");
+                let mut v = verts[base + i as usize];
+                v.pos = (mid + (at(verts, i) - mid) * 1.12).to_array();
+                verts.push(v);
+                (verts.len() - 1 - base) as u32
+            })
+            .collect();
+        for k in 0..8 {
+            let (a, b, c) = (tip[k & 1], tip[2 + (k >> 1 & 1)], tip[4 + (k >> 2)]);
+            out.extend(if (k.count_ones() % 2 == 1) != turned { [a, c, b] } else { [a, b, c] });
+        }
+    }
+    out
 }
 
-/// A tree far off needs fewer of its leaf cards, and larger ones: raised
-/// cards go flat, and of the flat ones a half, then a quarter stays.
-fn sparser(verts: &mut Vec<ModelVertex>, base: usize, idx: &mut Vec<u32>, level: usize) {
-    let leaf = |verts: &[ModelVertex], i: u32| verts[base + i as usize].kind[0] == 2;
-    let (mut out, mut cards): (Vec<u32>, Vec<Vec<u32>>) = (Vec::with_capacity(idx.len()), Vec::new());
-    for t in idx.chunks_exact(3) {
-        if !leaf(verts, t[0]) {
+/// The leaves of a tree at a level of detail, after the wood. Far off a crown
+/// needs only a half, then a quarter of its cards, but larger ones; a frond
+/// is a row of cards, and two, then four in a row become one. Returns how many
+/// indices at the end are backs of cards, which a shadow can do without.
+fn leaves(verts: &mut Vec<ModelVertex>, base: usize, idx: &mut Vec<u32>, level: usize) -> u32 {
+    let (mut out, mut cards): (Vec<u32>, Vec<([u32; 4], bool)>) = (Vec::with_capacity(idx.len()), Vec::new());
+    let mut tris = idx.chunks_exact(3).peekable();
+    while let Some(t) = tris.next() {
+        let second = tris.peek().filter(|n| n[0] == t[0] && n[1] == t[2]);
+        let Some(&n) = second.filter(|_| verts[base + t[0] as usize].kind[0] == 2) else {
             out.extend(t);
-        } else if let Some(c) = cards.last_mut().filter(|c| c.len() < 12 && t.iter().any(|i| c.contains(i))) {
-            c.extend(t);
-        } else {
-            cards.push(t.to_vec());
-        }
-    }
-    let (mut flat, mut bent) = (0, 0);
-    for tris in cards {
-        let Some(c) = card(&tris) else {
-            out.extend(tris);
             continue;
         };
-        let (nth, of) = if c.len() == 5 { (&mut bent, [1, 2][level]) } else { (&mut flat, [2, 4][level]) };
-        *nth += 1;
-        if *nth % of != 0 {
-            continue;
+        tris.next();
+        cards.push(([t[0], t[1], t[2], n[2]], false));
+        // Seen from behind as well: the same two the other way round.
+        for back in [[t[0], t[2], t[1]], [t[0], n[2], t[2]]] {
+            if tris.peek().is_some_and(|b| **b == back) {
+                tris.next();
+                cards.last_mut().expect("just pushed").1 = true;
+            }
         }
-        let mut q = [c[0], c[1], c[2], c[3]];
-        if of > 1 {
+    }
+    let frond = cards.iter().all(|c| c.1);
+    if level > 0 {
+        out = wood(verts, base, &out, level == 2 && !frond);
+    }
+    if level > 0 && frond {
+        let near = |verts: &[ModelVertex], a: u32, b: u32| Vec3::from(verts[base + a as usize].pos).distance_squared(verts[base + b as usize].pos.into()) < 1e-4;
+        let mut gone = vec![false; cards.len()];
+        for k in 0..cards.len() {
+            for _ in 1..if gone[k] { 1 } else { 2 << (level - 1) } {
+                let q = cards[k].0;
+                let Some(j) = (k + 1..cards.len().min(k + 9)).find(|&j| !gone[j] && near(verts, q[1], cards[j].0[0]) && near(verts, q[2], cards[j].0[3])) else { break };
+                (cards[k].0[1], cards[k].0[2], gone[j]) = (cards[j].0[1], cards[j].0[2], true);
+            }
+        }
+        let mut gone = gone.into_iter();
+        cards.retain(|_| !gone.next().unwrap_or(false));
+    } else if level > 0 {
+        let (of, grow) = [(2, 1.32), (4, 1.7)][level - 1];
+        let mut nth = 0;
+        cards.retain(|_| {
+            nth += 1;
+            nth % of == 0
+        });
+        for (q, _) in &mut cards {
             let mid = q.iter().map(|&i| Vec3::from(verts[base + i as usize].pos)).sum::<Vec3>() / 4.0;
-            q = q.map(|i| {
+            *q = q.map(|i| {
                 let mut v = verts[base + i as usize];
-                v.pos = (mid + (Vec3::from(v.pos) - mid) * if of == 2 { 1.32 } else { 1.7 }).to_array();
+                v.pos = (mid + (Vec3::from(v.pos) - mid) * grow).to_array();
                 verts.push(v);
                 (verts.len() - 1 - base) as u32
             });
         }
-        out.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
     }
+    out.extend(cards.iter().flat_map(|(q, _)| [q[0], q[1], q[2], q[0], q[2], q[3]]));
+    let front = out.len();
+    out.extend(cards.iter().filter(|c| c.1).flat_map(|(q, _)| [q[0], q[2], q[1], q[0], q[3], q[2]]));
     *idx = out;
+    (idx.len() - front) as u32
 }
 
 /// How far off those levels will do goes by the size of the leaf cards.
@@ -642,6 +699,12 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
             out.vertices.extend(marks.iter().flatten());
             out.indices.extend(&laid);
             let ni = ni + laid.len();
+            let mut backs = [0; 3];
+            if tree {
+                let mut all = out.indices.split_off(first as usize);
+                backs[0] = leaves(&mut out.vertices, base as usize, &mut all, 0);
+                out.indices.extend(all);
+            }
             out.flat.push((first, ni as u32, base));
             // Simplified levels: which of the part's vertices they use,
             // then triangles on those.
@@ -662,11 +725,14 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                 }
                 if tree {
                     let mut all = out.indices.split_off(first as usize);
-                    sparser(&mut out.vertices, base as usize, &mut all, l);
+                    backs[l + 1] = leaves(&mut out.vertices, base as usize, &mut all, l + 1);
                     out.indices.extend(all);
                 }
                 (first, out.indices.len() as u32 - first)
             }));
+            if backs != [0; 3] {
+                out.backs.insert(out.flat.len() as u32 - 1, backs);
+            }
             out.errs.push(if tree { leaf_errs(&out.vertices[base as usize..base as usize + nv], errs) } else { errs });
             parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
         }
@@ -708,9 +774,15 @@ pub fn side_by_side(n: usize, job: impl Fn(usize) + Sync) {
     });
 }
 
+static ALL: OnceLock<Models> = OnceLock::new();
+
+/// Whether `models` answers at once. The first call takes a second or more.
+pub fn ready() -> bool {
+    ALL.get().is_some()
+}
+
 pub fn models() -> &'static Models {
-    static M: OnceLock<Models> = OnceLock::new();
-    M.get_or_init(|| {
+    ALL.get_or_init(|| {
         let t0 = std::time::Instant::now();
         // Gzip streams of whole models. Each is gone through once for what has
         // to be known of it, and unpacked again when a match needs it.

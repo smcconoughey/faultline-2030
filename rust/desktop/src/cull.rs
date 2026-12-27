@@ -246,7 +246,11 @@ fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), star
     let far = if crate::meter::full() { 0 } else { 2 };
     for (pass, level) in [(NEAR, lv.1), (FAR, far), (REFL, far), (MAIN, lv.0), (VEIL, lv.0)] {
         if mask & 1 << pass != 0 {
-            let (first, count, base) = models.mesh(part, level);
+            let (first, mut count, base) = models.mesh(part, level);
+            // Shadows are drawn from both sides as it is.
+            if pass == NEAR || pass == FAR {
+                count -= models.backs.get(&part).map_or(0, |b| b[level as usize]);
+            }
             if count > 0 {
                 runs.add(pass, Run { first, count, base, start, n, unit: models.home[part as usize] });
             }
@@ -456,8 +460,12 @@ pub fn list_patches(models: &Models, patches: &[Patch], levels: &mut Vec<u8>, v:
             continue;
         }
         let e = models.errs[p.part as usize];
-        let lv = v.levels(&p.b, [e[0] * p.scale, e[1] * p.scale], Some(*was));
+        let mut lv = v.levels(&p.b, [e[0] * p.scale, e[1] * p.scale], Some(*was));
         *was = lv.0;
+        // A crown's shadow shows less than the crown.
+        if p.leaf && lv.0 > 0 {
+            lv.1 = 2;
+        }
         add(runs, models, p.part, mask, lv, p.start, p.n);
     }
 }
