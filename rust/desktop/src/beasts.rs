@@ -342,7 +342,7 @@ impl Skin<'_> {
         let pl = self.plan;
         let q = yz(p);
         let j = &pl.nape;
-        let size = self.body.core[1].at.iter().map(|a| a.deep).fold(0.0, f32::max);
+        let size = self.body.core[1].at.iter().map(|a| a.deep).fold(0.0, f32::max) * if pl.legs.len() == 1 { 0.5 } else { 1.0 };
         // The neck: over its base, its middle and the poll.
         let past = |a: Vec2, at: Vec2, b: Vec2, r: f32| ease(-r, r, (q - at).dot(((at - a).normalize_or_zero() + (b - at).normalize_or_zero()).normalize_or(Vec2::Y)));
         let fwd = j[0] - (j[1] - j[0]);
@@ -521,6 +521,7 @@ impl Skin<'_> {
                     Bit::Ear => (6, 3.0 + ease(0.0, 0.3, u)),
                     Bit::Horn | Bit::Eye | Bit::Beard | Bit::Bill | Bit::Comb => (5, 3.0),
                     Bit::Mane => self.bind(c, None, Bit::Neck),
+                    Bit::Folded => (0, 0.0),
                     _ => self.bind(root, None, r.part),
                 };
                 let c = (self.plan.paint)(&Spot { p, n: nn, part: r.part, u });

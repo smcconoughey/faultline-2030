@@ -26,31 +26,73 @@ pub struct Way {
     /// Neck bent so that the nose is at the ground, standing and lying.
     graze: [f32; 3],
     rest: [f32; 3],
+    /// How far the breast goes down as well.
+    stoop: f32,
+    curl: [[f32; 3]; 2],
 }
 
-/// The neck, bent so that the nose comes to a height; `head`: how far the head
-/// has turned in the end.
-fn bow(r: &Rig, high: f32, head: f32) -> [f32; 3] {
+/// The neck, bent so that the nose comes to a height, and what is left when it
+/// won't reach; `head`: how far the head has turned in the end.
+fn bow(r: &Rig, high: f32, head: f32) -> ([f32; 3], f32) {
     let turn = |v: Vec2, a: f32| Vec2::new(a.cos() * v.x - a.sin() * v.y, a.sin() * v.x + a.cos() * v.y);
-    let split = |k: f32| [k * 0.55, k * 0.45, (head - k).clamp(-0.9, 0.8)];
-    let nose = |k: f32| {
-        let a = split(k);
+    let mut best = ([0.0; 3], f32::MAX);
+    for k in 0..46 {
+        let k = k as f32 * 0.04;
+        let a = [k * 0.68, k * 0.32, (head - k).clamp(-0.95, 0.8)];
         let mut p = r.nose;
         for i in [2, 1, 0] {
             p = r.nape[i] + turn(p - r.nape[i], a[i]);
         }
-        p.x
-    };
-    let (mut lo, mut hi) = (0.0, 2.0);
-    for _ in 0..16 {
-        let k = (lo + hi) * 0.5;
-        if nose(k) > high {
-            lo = k;
-        } else {
-            hi = k;
+        if p.x < best.1 {
+            best = (a, p.x);
+        }
+        if p.x <= high {
+            break;
         }
     }
-    split(lo)
+    (best.0, (best.1 - high).max(0.0))
+}
+
+/// The neck laid round against the flank, asleep in the grass: three nods and
+/// three turns, felt out until poll and nose come to their places.
+fn curl(r: &Rig) -> [[f32; 3]; 2] {
+    let t = r.tall;
+    let nose = Vec3::new(0.40 * t, r.belly + 0.05 * t, r.nape[0].y - 0.30 * t);
+    let poll = Vec3::new(0.44 * t, r.belly + 0.22 * t, r.nape[0].y + 0.12 * t);
+    let miss = |a: &[f32; 6]| {
+        let place = |p: Vec2| {
+            let mut p = Vec3::new(0.0, p.x, p.y);
+            for i in [2, 1, 0] {
+                let (s, c) = a[i].sin_cos();
+                let d = Vec2::new(p.y, p.z) - r.nape[i];
+                (p.y, p.z) = (r.nape[i].x + c * d.x - s * d.y, r.nape[i].y + s * d.x + c * d.y);
+                let (s, c) = a[3 + i].sin_cos();
+                let d = p.z - r.nape[i].y;
+                (p.x, p.z) = (c * p.x + s * d, r.nape[i].y - s * p.x + c * d);
+            }
+            p
+        };
+        (place(r.nose) - nose).length_squared() + (place(r.nape[2]) - poll).length_squared() + 0.002 * t * t * a.iter().map(|a| a * a).sum::<f32>()
+    };
+    let mut a = [0.9, 0.3, 0.0, 1.0, 1.0, 0.4];
+    let (mut best, mut by) = (miss(&a), 0.3);
+    while by > 0.01 {
+        let was = best;
+        for i in 0..6 {
+            for d in [-by, by] {
+                let mut b = a;
+                b[i] = (b[i] + d).clamp(-1.25, 1.25);
+                let m = miss(&b);
+                if m < best {
+                    (a, best) = (b, m);
+                }
+            }
+        }
+        if best == was {
+            by *= 0.5;
+        }
+    }
+    [[a[0], a[1], a[2]], [a[3], a[4], a[5]]]
 }
 
 pub fn way(id: &str) -> &'static Way {
@@ -77,8 +119,8 @@ pub fn way(id: &str) -> &'static Way {
                 let dog = matches!(id, "dog" | "fox" | "snowfox");
                 let horse = matches!(id, "horse" | "foal" | "donkey");
                 let two = rig.legs.len() == 1;
-                let head = if two { 0.75 } else if dog { 0.55 } else { 0.72 };
-                let low = rig.tall * 0.03;
+                let head = if two { 0.75 } else if dog { 0.55 } else { 0.62 };
+                let (graze, stoop) = bow(rig, rig.tall * 0.03, head);
                 let w = Way {
                     rig,
                     walk,
@@ -89,8 +131,10 @@ pub fn way(id: &str) -> &'static Way {
                     paces: id.starts_with("camel"),
                     chews: !dog && !horse && !two,
                     front_up: horse,
-                    graze: bow(rig, low, head),
-                    rest: bow(rig, rig.belly * 0.95 + rig.tall * if dog { 0.02 } else { 0.05 }, if dog { 0.1 } else { 0.25 }),
+                    graze,
+                    stoop,
+                    curl: curl(rig),
+                    rest: if two { [0.35, -0.2, 0.1] } else { bow(rig, rig.belly * 0.95 + rig.tall * if dog { 0.06 } else { 0.08 }, if dog { 0.05 } else { 0.25 }).0 },
                 };
                 (id, w)
             })
@@ -355,8 +399,13 @@ impl Mover {
         p.breath = (t * if self.fear > 0.3 || run > 0.0 { 5.5 } else { 1.5 } + own * 9.0).sin() * (0.25 + 0.4 * self.fear);
         let mut lift = hop * h - (fd + hd) * 0.5 * drop;
         rock += ((fd - hd) * drop / base_len).atan();
+        if !w.two && w.stoop > 0.0 {
+            let a = (w.stoop / (r.nape[0].y + r.tall * 0.9)).min(0.17) * smooth(0.0, 1.0, self.down);
+            rock += a;
+            lift -= a * base_len * 0.5;
+        }
         if self.leap > 0.0 {
-            lift += (self.leap * PI).sin() * h * 1.5;
+            lift += (self.leap * PI).sin() * h * 1.25;
             rock += (self.leap - 0.42) * 1.9 * (self.leap * PI).sin();
         }
         let (mid, slope) = if w.two { (self.ground[0], 0.0) } else { (self.ground[0] * 0.5 + self.ground[1] * 0.5, ((self.ground[0] - self.ground[1]) / base_len).atan() * 0.9) };
@@ -437,18 +486,18 @@ impl Mover {
         }
         // Awake in the grass it carries the head high; asleep it lays it down,
         // or round against the flank.
-        let round = !w.two && (own * 37.0) as i32 % 3 != 0;
+        let round = w.chews && !w.paces && (own * 37.0) as i32 % 3 != 0;
         let doze = smooth(0.0, 1.0, self.doze);
         for i in 0..3 {
-            n[i] += w.rest[i] * doze * if round && !w.paces { [0.75, 0.8, 0.7][i] } else { 1.0 };
+            n[i] += doze * if round { w.curl[0][i] } else { w.rest[i] };
         }
         let mut turn = self.look * (1.0 - doze);
         if self.down > 0.5 && !w.two {
             turn += 0.35 * (t * 0.45 + own * 20.0).sin();
         }
         p.side = [turn * 0.36, turn * 0.34, turn * 0.30, shake * 0.35];
-        if round && !w.paces {
-            for (a, k) in p.side.iter_mut().zip([0.95, 0.95, 0.55]) {
+        if round {
+            for (a, k) in p.side.iter_mut().zip(w.curl[1]) {
                 *a += k * doze * side;
             }
         }
@@ -472,7 +521,7 @@ impl Mover {
         }
         if self.lie > 0.0 {
             for k in 0..2 {
-                p.tail[k] = p.tail[k] * (1.0 - self.lie) + if w.dog { 0.1 } else { [0.08, 0.80][k] } * self.lie;
+                p.tail[k] = p.tail[k] * (1.0 - self.lie) + if w.dog { 0.1 } else { [-0.05, 0.42][k] } * self.lie;
             }
             p.tail[3] = p.tail[3] * (1.0 - 0.7 * self.lie) + 0.4 * self.lie * side;
         }
@@ -499,6 +548,10 @@ pub fn wings(beat: f32, power: f32, broad: bool, trail: bool) -> Pose {
     let legs = if trail { [1.25, 0.25, 0.10, 0.2] } else { [0.85, -1.2, 1.6, 0.7] };
     (p.legs[2], p.legs[3]) = (legs, legs);
     p.neck[0] = -0.04 * down * power;
+    if trail {
+        // Herons fly with the neck drawn in.
+        p.neck = [-0.95, 1.95, -0.85, 0.0];
+    }
     p.tail[0] = 0.05 * down * power;
     p
 }
