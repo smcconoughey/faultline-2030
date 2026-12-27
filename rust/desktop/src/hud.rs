@@ -2244,7 +2244,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 Tip {
                     title: cat::s(d, "name").into(),
                     cls: cat::s(d, "cls").into(),
-                    desc: cat::s(d, "desc").into(),
+                    desc: cat::bld_desc(g, me, d),
                     cost: Some(cost),
                     stats: cat::stat_line(d),
                     req: if !ok {

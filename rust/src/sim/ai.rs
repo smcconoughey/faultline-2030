@@ -779,6 +779,16 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
+        // What earns a general money comes before the tech building.
+        if let Some(from) = catalog.general(&self.players[owner].general).and_then(|g| g["exports"]["from"].as_str()) {
+            let depots: Vec<usize> = build_order.iter().enumerate().filter(|(_, r)| *r == "depot").map(|(i, _)| i).collect();
+            if let (Some(at), Some(&depot)) = (build_order.iter().position(|r| r == from), depots.get(1)) {
+                if at > depot {
+                    let role = build_order.remove(at);
+                    build_order.insert(depot + 1, role);
+                }
+            }
+        }
         // A general's bot opens towards the machines only that general has:
         // whatever trains them comes right after the first factory, and what
         // the signature machine still needs right after the tech building.

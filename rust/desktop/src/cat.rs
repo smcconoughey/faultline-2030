@@ -30,6 +30,13 @@ pub fn edge(g: &Value) -> Option<(&str, &str)> {
     Some((s(e, "name"), s(e, "desc"))).filter(|(n, _)| !n.is_empty())
 }
 
+/// What a building does for `me`, his general's own use of it first.
+pub fn bld_desc(g: &Game, me: usize, d: &Value) -> String {
+    let x = g.players.get(me).and_then(|p| cat().general(&p.general)).map_or(&Value::Null, |q| &q["exports"]);
+    let says = if x["from"].is_string() && x["from"] == d["role"] { s(x, "says") } else { "" };
+    format!("{says} {}", s(d, "desc")).trim().to_owned()
+}
+
 /// What general `g` goes without, in one line.
 pub fn gap_line(g: &Value) -> Option<String> {
     Some(s(g, "lacks")).filter(|l| !l.is_empty()).map(|l| format!("Goes without {l}."))
