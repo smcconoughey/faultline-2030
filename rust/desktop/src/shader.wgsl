@@ -892,9 +892,9 @@ fn mist(c: vec3<f32>, wp: vec3<f32>, way: vec2<f32>, clear: f32) -> vec3<f32> {
   let q = p * 0.0125 + vec2(t * 0.006, t * 0.0016);
   let puff = textureSampleLevel(t_noise, s_rep, q, 0.0).g;
   let fold = clamp((puff - textureSampleLevel(t_noise, s_rep, q + normalize(g.sun.xz + 1e-4) * 0.055, 0.0).g) * 3.4, -1.0, 1.0);
-  let bank = smoothstep(0.26, 0.66, big * 0.5 + puff * 0.55);
+  let bank = smoothstep(0.2, 0.78, big * 0.5 + puff * 0.55);
   let run = min(under * sqrt(1.0 + dot(way, way)), 40.0);
-  var k = (1.0 - exp(-run * g.mist.z * mix(0.22, 1.0, bank))) * smoothstep(0.0, 1.2, under) * (1.0 - 0.72 * clear);
+  var k = (1.0 - exp(-run * g.mist.z * mix(0.3, 1.0, bank))) * smoothstep(0.0, 2.8, under) * (1.0 - 0.72 * clear);
   if (g.front.x > 2.5 && g.front.x < 3.5) {
     k *= max(in_front(dot(p, vec2(-0.872, -0.49)), (puff - 0.5) * 90.0), 0.0);
   }
@@ -904,7 +904,7 @@ fn mist(c: vec3<f32>, wp: vec3<f32>, way: vec2<f32>, clear: f32) -> vec3<f32> {
     let lamp = max(textureSampleLevel(t_drift, s_clamp, lamp_page(p), 0.0).rgb, vec3(0.0));
     col += lamp * (0.05 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p));
   }
-  return mix(c, col, min(k, mix(0.68, 0.18, p_stand)));
+  return mix(c, col, min(k, mix(select(0.42, 0.56, g.front.x > 2.5 && g.front.x < 3.5), 0.14, p_stand)));
 }
 
 // What drives on the wind: sand, snow, thin fog, curtains of rain. Three sheets
@@ -953,7 +953,7 @@ fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   let lead = head - m.x + torn;
   let inside = smoothstep(0.0, e, lead) * smoothstep(0.0, e * 2.6, m.x - tail + torn * 1.4);
   let wall = select(select(0.0, 0.4, kind == 2), 1.0, kind == 1) * smoothstep(0.0, 7.0, lead) * exp(-max(lead - 14.0, 0.0) / 26.0) * step(tail, m.x);
-  let am = clamp(0.95 * g.storm.w * smoothstep(0.40, 0.60, n) * gap * inside + 0.88 * wall * smoothstep(0.10, 0.36, n), 0.0, 0.92) * show * smoothstep(0.0, 3.0, up);
+  let am = clamp(0.95 * g.storm.w * smoothstep(select(0.40, 0.28, kind > 2), select(0.60, 0.74, kind > 2), n) * gap * inside + 0.88 * wall * smoothstep(0.10, 0.36, n), 0.0, 0.92) * show * smoothstep(0.0, 3.0, up);
   let lm = (0.80 + 0.40 * fold) * (1.0 - 0.34 * wall * smoothstep(16.0, 0.0, lead) + 0.10 * wall);
 
   // Streaks close over the ground.
@@ -2097,6 +2097,12 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     c = shade_fine(albedo, n, v, rough, metal, fin.coat * (1.0 - du), sh);
   } else {
     c = shade(albedo, n, v, rough, metal, mix(0.66, 0.85, metal), sh);
+  }
+  if (p_wet > 0.01) {
+    // Water on it mirrors the sky.
+    let fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    let r = sky_at(reflect(-v, n), 0.15);
+    c = mix(c, mix(vec3(lumi(r)), r, 0.4) * (0.6 + 0.4 * sh), p_wet * clamp(0.12 + 1.5 * fr, 0.0, 0.7));
   }
   if (cloth) {
     // The sun shines through from behind.

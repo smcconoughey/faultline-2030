@@ -110,7 +110,7 @@ fn levels(id: &str, w: &World) -> (f32, f32) {
     let mut h: Vec<f32> = (0..64 * 64).map(|i| w.height(((i % 64) as f32 / 31.5 - 1.0) * w.half, ((i / 64) as f32 / 31.5 - 1.0) * w.half).max(0.0)).collect();
     h.sort_by(f32::total_cmp);
     let (low, high) = (h[h.len() / 4], h[h.len() * 9 / 10]);
-    let l = (low + 1.3 + (0.2 * (high - low)).min(1.6), low + 4.2 + (0.3 * (high - low)).min(3.0));
+    let l = (low + 0.8 + (0.2 * (high - low)).min(1.2), low + 4.2 + (0.3 * (high - low)).min(3.0));
     *known = Some((id.to_owned(), l));
     l
 }
@@ -171,6 +171,8 @@ pub fn over(m: &Match, look: &Look) -> Look {
     // Fog leaves no more than dew.
     let dew = if spells(m).all(|s| s.sky == Sky::Fog) { 0.5 } else { 1.0 };
     (l.air[0], l.air[2], l.flood) = (soak * dew, snow, [full, full, 0.0]);
+    // How much of the light there was the ground is left with.
+    let mut keep = 1.0;
     for s in spells(m) {
         let o = omen(&s);
         let k = sstep(0.0, EDGE, s.since) * sstep(0.0, EDGE, -s.past);
@@ -179,9 +181,9 @@ pub fn over(m: &Match, look: &Look) -> Look {
         // Its number in the shader, the colour of the air, how thick it is, how fast it drives, how soft its edge.
         let (code, air, thick, speed, soft) = match s.sky {
             Sky::Sandstorm => (1.0, 0xcebaa0, 0.76, 1.0, 22.0),
-            Sky::Blizzard => (2.0, 0xe4eaf2, 0.66, 1.5, 70.0),
-            Sky::Fog => (3.0, 0xd3d9de, 0.26, 0.1, 130.0),
-            Sky::Rain => (4.0, 0x93a0ae, 0.30, 0.8, 90.0),
+            Sky::Blizzard => (2.0, 0xe4eaf2, 0.55, 1.5, 70.0),
+            Sky::Fog => (3.0, 0xd3d9de, 0.18, 0.1, 130.0),
+            Sky::Rain => (4.0, 0xa4b0bc, 0.13, 0.8, 110.0),
         };
         if head > -reach && tail < reach {
             let c = lin(air);
@@ -195,7 +197,6 @@ pub fn over(m: &Match, look: &Look) -> Look {
                 l.sun = blend(l.sun, 0xf6dfc0, 0.6 * k);
                 l.hemi_sky = blend(l.hemi_sky, 0xdcd2c4, 0.55 * k);
                 l.sun_i *= 1.0 - 0.30 * k;
-                l.amb_i *= 1.0 + 0.10 * k;
                 // The sun breaks through in patches.
                 l.clouds = mix(l.clouds, 0.55, o);
                 l.cloud_dark = mix(l.cloud_dark, 0.45, o);
@@ -207,7 +208,8 @@ pub fn over(m: &Match, look: &Look) -> Look {
             }
             Sky::Blizzard => {
                 l.sun_i *= 1.0 - 0.18 * o - 0.36 * k;
-                l.amb_i *= 1.0 + 0.15 * k;
+                // White ground gives light enough of its own.
+                keep *= 1.0 - 0.2 * k * (1.0 - l.night);
                 l.sat *= 1.0 - 0.15 * k;
                 l.clouds = mix(l.clouds, 0.8, o);
                 l.own_k = if look.weather == Weather::Snow { look.weather_k } else { 0.0 };
@@ -215,18 +217,19 @@ pub fn over(m: &Match, look: &Look) -> Look {
             }
             Sky::Fog => {
                 l.sun_i *= 1.0 - 0.12 * o - 0.26 * k;
-                l.amb_i *= 1.0 + 0.12 * k;
                 l.sat *= 1.0 - 0.10 * k;
                 l.mist = [mix(dawn, fog, k), 3.2 + 1.8 * k, l.mist[2].max(0.1 * k)];
             }
             Sky::Rain => {
-                l.sun_i *= 1.0 - 0.14 * o - 0.18 * k;
-                l.amb_i *= 1.0 + 0.36 * k;
-                l.env_top = blend(l.env_top, 0x7f8c9a, 0.6 * k * (1.0 - l.night));
-                l.env_hor = blend(l.env_hor, 0xa8b0b8, 0.6 * k * (1.0 - l.night));
-                l.hemi_sky = blend(l.hemi_sky, 0xa8b6c6, 0.25 * o + 0.3 * k);
-                l.clouds = mix(l.clouds, 0.82, o);
-                l.cloud_dark = mix(l.cloud_dark, 0.52, o);
+                // Overcast: hardly a shadow, light from all of a pale sky. By
+                // night the moon still finds its way through.
+                l.sun_i *= 1.0 - (0.25 * o + 0.3 * k) * (1.0 - 0.6 * l.night);
+                l.env_top = blend(l.env_top, 0x98a5b2, 0.7 * k * (1.0 - l.night));
+                l.env_hor = blend(l.env_hor, 0xc0c8ce, 0.7 * k * (1.0 - l.night));
+                l.hemi_sky = blend(l.hemi_sky, 0xc4ced8, (0.25 * o + 0.4 * k) * (1.0 - 0.7 * l.night));
+                l.hemi_gnd = blend(l.hemi_gnd, 0x7c7e7c, 0.4 * k * (1.0 - l.night));
+                l.clouds = mix(l.clouds, 0.8, o);
+                l.cloud_dark = mix(l.cloud_dark, 0.3, o);
                 l.sat *= 1.0 - 0.08 * k;
                 l.own_k = 0.0;
                 (l.weather, l.weather_k) = (Weather::Rain, k.max(0.5 * sstep(-6.0, 0.0, s.since) * sstep(4.0, 0.0, s.past)));
@@ -238,6 +241,11 @@ pub fn over(m: &Match, look: &Look) -> Look {
             }
         }
     }
+    // Wet things are darker already: what the clouds take the sky gives back.
+    keep *= mix(1.0, mix(1.06, 1.34, l.night), l.air[0]);
+    let [sun, sky, rest] = crate::daylight::given(&l);
+    let want = crate::daylight::given(look).iter().sum::<f32>() * keep;
+    l.amb_i *= ((want - sun - rest) / sky.max(1e-3)).clamp(1.0, 4.0);
     if let Some((b, f)) = bolt(m).map(|b| (b, flash(&b))).filter(|b| b.1 > 0.01) {
         l.amb_i *= 1.0 + 0.55 * f * mix(1.0, 1.7, l.night);
         l.env_hor = blend(l.env_hor, 0xdfe8ff, 0.5 * f);

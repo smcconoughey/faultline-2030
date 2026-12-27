@@ -139,7 +139,7 @@ fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: v
     // Turned to mud where the water has been.
     let left = g.flood.z * smoothstep(0.03, -0.08, wp.y - mix(low.x, low.y, g.flood.y)) * step(-50.0, low.x);
     // Paving goes dark and glossy, earth and sand dark and dull.
-    o.col *= mix(vec3(1.0), mix(vec3(0.6, 0.575, 0.54), vec3(0.47, 0.48, 0.5), hard), w);
+    o.col *= mix(vec3(1.0), mix(vec3(0.7, 0.675, 0.64), vec3(0.58, 0.59, 0.61), hard), w);
     o.rough = mix(o.rough, mix(0.66, 0.26, hard), w);
     let mud = earthy(tone(1)) * lumi(tone(1)) * 0.5 * (0.85 + 0.3 * nb.g);
     o.col = mix(o.col, mud, max(left, 0.45 * brim * (1.0 - hard)) * 0.8);
@@ -147,7 +147,7 @@ fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: v
     o.pert *= 1.0 - 0.3 * w;
     // Water stands in tracks and along the kerb, and as a film on paving.
     let rut = smoothstep(0.3, 0.62, p_rut + (nb.r - 0.5) * 0.15) * smoothstep(0.4, 0.8, g.air.x) * (1.0 - 0.7 * hard);
-    let film = hard * smoothstep(0.35, 0.9, g.air.x) * (0.16 + 0.1 * (na.g - 0.5)) + p_gutter * smoothstep(0.25, 0.7, g.air.x) * 0.8;
+    let film = hard * smoothstep(0.35, 0.9, g.air.x) * (0.26 + 0.5 * smoothstep(0.48, 0.66, na.g * 0.6 + nb.r * 0.4)) + p_gutter * smoothstep(0.25, 0.7, g.air.x) * 0.8;
     o.pool = max(rut, film * clamp(g.air.y * 1.5 + 0.35, 0.0, 1.0)) * smoothstep(0.93, 0.985, wn.y) * sky * w;
     // On a slope it runs: thin threads down the fall line.
     let fall = length(wn.xz);
@@ -159,7 +159,7 @@ fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: v
       o.pert += vec3(-d.y, 0.0, d.x) * (run * 0.05);
     }
     if (o.pool > 0.004) {
-      o.col *= 1.0 - 0.45 * o.pool;
+      o.col *= 1.0 - 0.3 * o.pool;
       o.rough = mix(o.rough, 0.08, o.pool);
       var lean = vec2(0.0);
       if (near > 0.0 && g.air.y > 0.0) {
@@ -180,6 +180,8 @@ fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: v
 var<private> THIRST: array<f32, 26> = array<f32, 26>(0.3, 0.95, 0.3, 0.08, 0.9, 0.78, 0.1, 0.6, 0.85, 0.75, 0.8, 1.0, 0.95, 1.0, 0.95,
   0.04, 0.04, 0.0, 0.0, 0.08, 0.1, 0.35, 0.2, 0.2, 0.7, 0.5);
 
+// How much of a surface has water standing or running on it.
+var<private> p_wet: f32 = 0.0;
 struct Lain { col: vec3<f32>, rough: f32, metal: f32, n: vec3<f32> };
 // `geo`: the face itself without its bumps; `curve` how tightly it is bent, 1/m;
 // `shed`: how far driving, rotors or people have cleared it of snow.
@@ -225,7 +227,7 @@ fn lain(i: MV, was: Lain, geo: vec3<f32>, curve: f32, dirt: vec4<f32>, onp: vec2
     }
     w *= sky;
     let drinks = thirst * (1.0 - 0.75 * team);
-    o.col *= mix(vec3(1.0), mix(vec3(0.95), vec3(0.5, 0.485, 0.465), drinks), w);
+    o.col *= mix(vec3(1.0), mix(vec3(0.96), vec3(0.6, 0.585, 0.565), drinks), w);
     o.col = max(mix(vec3(lumi(o.col)), o.col, 1.0 + 0.18 * w), vec3(0.0));
     o.rough = mix(o.rough, min(o.rough, mix(0.17, 0.6, thirst)), w * 0.92);
     // On what is level it stands where the stains say it always does.
@@ -237,9 +239,10 @@ fn lain(i: MV, was: Lain, geo: vec3<f32>, curve: f32, dirt: vec4<f32>, onp: vec2
         lean = rings(p.xz * 1.5) * 0.3 * smoothstep(0.09, 0.04, px);
       }
       o.n = normalize(mix(o.n, vec3(lean.x, 1.0, lean.y), film * 0.9));
-      o.col *= 1.0 - 0.25 * film;
+      o.col *= 1.0 - 0.18 * film;
       o.metal *= 1.0 - 0.5 * film;
     }
+    p_wet = max(film, 0.55 * w * (1.0 - 0.7 * thirst)) * (1.0 - 0.5 * team);
     if (wall > 0.2 && thirst < 0.9 && px < 0.035 && w > 0.05) {
       // Threads of water on their way down.
       let r = vn3(vec3(q.x * 13.0, q.y * 0.9 + g.eye.w * 1.7 * step(0.05, g.air.y), own * 9.0 + 3.0)) - 0.62;
