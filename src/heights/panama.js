@@ -5,6 +5,7 @@
    The water stands where the real canal has it: the sea at 0, three chambers up at Gatun to the lake at 9, level
    through the Culebra Cut, one chamber down at Pedro Miguel, Miraflores Lake at 6, two more down to the Pacific. */
 import { lerp, clamp, sstep, fbm, vnoise, hyp } from '../util.js';
+import { CORNER_LOTS, CORNER_ROADS, CORNER_WOODS, CORNER_PAVED, CORNER_LEVEL } from './panama_corners.js';
 
 const R2 = Math.SQRT1_2, rnd = v => Math.round(v * 10) / 10;
 const at = (a, c) => [rnd((a + c) * R2), rnd((a - c) * R2)], along = (x, z) => [(x + z) * R2, (x - z) * R2];
@@ -65,9 +66,9 @@ function lay(a, c0) {
   L += 7.5 * hump(a, 44) * sstep(150, 205, c) * (1 - .8 * hump(c - 312, 26)) * (1 - .75 * hump(c - 520, 34));
   return L;
 }
-const FLATS = [...teams(BASES).map(p => [...p, 52]), ...teams(PORTS).map(p => [...p, 17]), ...teams(OIL).map(p => [...p, 11]), ...teams(AIR).map(p => [...p, 24]),
+const FLATS = [...CORNER_LEVEL, ...[...teams(BASES).map(p => [...p, 52]), ...teams(PORTS).map(p => [...p, 17]), ...teams(OIL).map(p => [...p, 11]), ...teams(AIR).map(p => [...p, 24]),
   ...both(REFINERIES).map(p => [...p, 17]), ...both(GUNS).map(p => [...p, 16]), ...both(PADS).map(p => [...p, 17]), ...both(HOUSES).map(p => [...p, 8]), ...both(FORTS).map(p => [...p, 8]), ...both(MIDOIL).map(p => [...p, 11]), [0, 0, 24]]
-  .map(([x, z, r]) => [x, z, r, lay(...along(x, z))]);
+  .map(([x, z, r]) => [x, z, r, lay(...along(x, z))])];
 const poolAt = (a, c) => { for (const [p, q, r, u, v] of POOLS) if (a >= p && a < q && Math.abs(c) <= r) return [lerp(u, v, (a - p) / (q - p)), Math.min(u, v)]; return [0, 0]; };
 /* how far everything is lifted, the water with it */
 function relief(x, z) {
@@ -98,21 +99,16 @@ const ring = l => l.map(([a, c]) => at(a, c));
 const way = (w, ...pts) => [1, -1].map(q => ({ pts: pts.map(([a, c]) => at(a, c * q)), w }));
 const twice = (w, ...pts) => [1, -1].flatMap(p => way(w, ...pts.map(([a, c]) => [a * p, c])));
 const ROADS = [
-  ...twice(7, [-348, 246], [-376, 176], [-400, 108], [-424, 66], [-426, 46], [-426, 33]),
+  ...CORNER_ROADS,
   ...twice(7, [-348, 246], [-286, 214], [-232, 210], [-177, 206]), ...twice(6, [-210, 354], [-196, 280], [-177, 206]),
   ...twice(7, [-177, 206], [-120, 166], [-52, 112], [-12, 86], [0, 72], [0, 56]),
   ...twice(6, [-210, 354], [-130, 352], [-60, 326], [0, 312]), ...twice(5, [-60, 326], [-84, 368], [-98, 398]),
-  ...twice(6, [-376, 176], [-352, 100], [-327, 52]), ...way(6, [0, 21], [0, -21]).slice(0, 1),
+  ...way(6, [0, 21], [0, -21]).slice(0, 1),
   ...way(6, [-177, 206], [-158, 150], [-150, 122], [-150, 104]), ...way(6, [-150, 47], [-150, 21], [-150, 0]),
-  ...way(7, [177, 206], [160, 130], [142, 74], [140, 52], [140, 37]), ...way(5, [327, 52], [344, 46]),
+  ...way(7, [177, 206], [160, 130], [142, 74], [140, 52], [140, 37]),
 ];
-const JUNGLE = [[-262, 150, 24, .5], [-60, 178, 26, .55], [-300, 128, 26, .5], [-250, 292, 20, .5], [-40, 262, 24, .5], [-46, 372, 26, .55], [-140, 446, 26, .55], [-52, 460, 30, .55], [-300, 380, 24, .5], [-392, 214, 14, .4], [-200, 288, 14, .4], [-82, 268, 16, .5], [-20, 566, 26, .5], [-90, 522, 24, .5]];
-
-/* low-rise Colon, the barracks at Sherman and Howard, and the towers of Panama City behind their bases, on the same plots */
-const PLOTS = [[-300, 356], [-322, 352], [-344, 334], [-366, 322], [-320, 374], [-344, 360], [-300, 336]];
-const KINDS = [['flats', 12, 11], ['shop', 9, 8], ['terrace', 18, 10], ['flats', 12, 11], ['apt', 10, 12], ['terrace', 18, 10], ['shop', 9, 8]];
-const CITY = [['high1', 14, 12], ['high2', 12, 12], ['high3', 16, 12], ['high2', 12, 12], ['high1', 14, 12], ['high3', 16, 12], ['apt', 10, 12]], CAMP = [['warehouse', 14, 12], ['apt', 10, 12], ['warehouse', 14, 12], ['tank', 9, 9], ['apt', 10, 12], ['warehouse', 14, 12], ['shop', 9, 8]];
-const LOTS = [[-1, 1, KINDS], [-1, -1, CAMP], [1, 1, CITY], [1, -1, CAMP]].flatMap(([p, q, l]) => PLOTS.map(([a, c], i) => { const [x, z] = at(-a * p, c * q); return { x, z, rot: Math.PI / 4, type: l[i][0], w: l[i][1], d: l[i][2] }; }));
+/* woods along the middle of either bank; the corners have their own */
+const JUNGLE = [[-60, 178, 26, .55], [-250, 292, 20, .5], [-40, 262, 24, .5], [-46, 372, 26, .55], [-200, 288, 14, .4], [-82, 268, 16, .5], [-20, 566, 26, .5]];
 
 export const PANAMA = {
   id: 'panama', name: 'Panama Canal', players: 12, N: 512, biome: 'tropical', sym: 1, seed: 904, ocean: true, desktop: true, teams: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4],
@@ -125,13 +121,13 @@ export const PANAMA = {
   relief, wet,
   coast: { polys: [ring([...north, [0, 900], ...south, [0, -900]]), ...MOLES.map(ring)], reef: [], scale: 1, origin: [0, 0], slant: true, quays: teams(PORTS).map(([x, z]) => { const [a, c] = along(x, z); return [a - 19, c - 19, a + 19, c + 19]; }) },
   trees: [['jungle', 9], ['palm', 2]], scatter: .0032,
-  lots: LOTS,
+  lots: CORNER_LOTS, paved: CORNER_PAVED,
   sector: {
     starts: teams(BASES),
     bridges: SPANS.flatMap(([a, c1, c2, h]) => c1 ? [1, -1].map(q => ({ pts: [at(a, c1 * q), at(a, c2 * q)], w: 10, top: rnd(h + 1.8) })) : [{ pts: [at(a, c2), at(a, -c2)], w: 11, top: rnd(h + 1.8) }]),
     roads: ROADS,
     mesas: both([[-10, 372, 13, 26, 8], [12, 440, 15, 24, 9], [-22, 196, 9, 12, 6], [24, 276, 9, 10, 6], [92, 118, 11, 9, 6]]),
-    forests: teams(JUNGLE),
+    forests: [...teams(JUNGLE), ...CORNER_WOODS],
     towns: [],
     piles: teams(BASES.flatMap(([a, c]) => [[a - 27, c + 6], [a + 4, c + 28], [a + 24, c - 16]])).concat(both([[-70, 148], [70, 148], [0, 440]])),
     derricks: teams(OIL).concat(both(MIDOIL)),
