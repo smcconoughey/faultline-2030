@@ -718,14 +718,10 @@ impl Game {
                 let (dx, dz) = DIRS[(start + k) % 32];
                 let x = snap_map_coord(milli(cx + dx * r));
                 let z = snap_map_coord(milli(cz + dz * r));
-                if self.placement_facing(def, x, z, turn).is_none() || strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, turn))) || !self.explored(self.players[owner].team, x, z) {
+                if !self.explored(self.players[owner].team, x, z) {
                     continue;
                 }
                 let (wx, wz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
-                // On the same level, unless there is no room left there.
-                if ramps && !((loose < 1.0 || self.same_level((wx, wz), (cx, cz))) && self.off_ramps((wx, wz), radius)) {
-                    continue;
-                }
                 let clear = own.iter().all(|&(bx, bz, br, brole)| {
                     // Keep the exit lane in front of each building clear.
                     let (fx, fz) = super::front_dir(milli(bx), milli(bz));
@@ -735,7 +731,14 @@ impl Game {
                     let lane = side < br + radius + 1.0 && ahead > 0.0 && ahead < br + radius + 9.0;
                     !lane && dist(wx, wz, bx, bz) >= br + radius + gap(brole)
                 });
-                if clear {
+                if !clear || strips.iter().any(|s| s.overlaps(&Footprint::at(def, x, z, turn))) {
+                    continue;
+                }
+                // On the same level, unless there is no room left there.
+                if ramps && !((loose < 1.0 || self.same_level((wx, wz), (cx, cz))) && self.off_ramps((wx, wz), radius)) {
+                    continue;
+                }
+                if self.placement_facing(def, x, z, turn).is_some() {
                     return Some((x, z));
                 }
             }

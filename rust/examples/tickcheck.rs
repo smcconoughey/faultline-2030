@@ -6,6 +6,8 @@
 //! `tickcheck time <state file> <ticks> [times]` plays on from a kept state several times over and gives
 //! the least time each tick took: average, the slow ones, and which ticks those were.
 //! `tickcheck run <state file> <skip> <ticks>` is that once, for a profiler.
+//! `tickcheck online <state file>` times what an online match needs besides: the checksum and the
+//! copy for the window.
 use faultline_core::*;
 use std::time::Instant;
 
@@ -47,7 +49,9 @@ fn setup(map: &str, seats: usize, seed: u32) -> Game {
 }
 
 fn load(file: &str) -> Game {
-    serde_json::from_slice(&std::fs::read(file).expect("file")).expect("state")
+    let g: Game = serde_json::from_slice(&std::fs::read(file).expect("file")).expect("state");
+    g.chart();
+    g
 }
 
 fn bots(g: &mut Game) {
@@ -130,8 +134,31 @@ fn main() {
             }
             println!("tick {} {:016x}", g.tick, whole(&g));
         }
+        "online" => {
+            let g = load(&a[1]);
+            let (mut sum, mut copy, n) = (f64::MAX, f64::MAX, num(2, 5));
+            for _ in 0..n {
+                let t = Instant::now();
+                std::hint::black_box(checksum(&g));
+                sum = sum.min(t.elapsed().as_secs_f64() * 1e3);
+                let t = Instant::now();
+                std::hint::black_box(copied(&g).tick);
+                copy = copy.min(t.elapsed().as_secs_f64() * 1e3);
+            }
+            println!("checksum {sum:.2} ms, copy {copy:.2} ms");
+        }
         _ => {}
     }
+}
+
+#[inline(never)]
+fn checksum(g: &Game) -> u64 {
+    g.fingerprint()
+}
+
+#[inline(never)]
+fn copied(g: &Game) -> Game {
+    g.clone()
 }
 
 /// What a profiler should count.

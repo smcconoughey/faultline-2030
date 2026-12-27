@@ -140,8 +140,9 @@ pub(super) fn reload(gun: &Entity, all: &Entities, ticks: u32) -> u32 {
 /// the terrain, so it never tells two games apart.
 #[derive(Clone, Debug, Default)]
 pub struct Rims {
-    revision: u32,
-    cells: BTreeMap<EntityId, Vec<usize>>,
+    shape: u32,
+    /// By gun, with the reach it was worked out for.
+    cells: BTreeMap<EntityId, (i32, Vec<usize>)>,
 }
 
 impl PartialEq for Rims {
@@ -229,8 +230,8 @@ impl Game {
     pub(super) fn watch_from_rims(&mut self, left: i64) {
         let Some(m) = self.terrain.as_ref() else { return };
         let rims = &mut self.vision.rims;
-        if rims.revision != m.revision {
-            rims.revision = m.revision;
+        if rims.shape != m.shape {
+            rims.shape = m.shape;
             rims.cells.clear();
         }
         let guns: Vec<&Entity> = self.entities.values().filter(|e| is_hill_gun(e) && e.construction.is_none() && e.emp_ticks == 0).collect();
@@ -238,9 +239,12 @@ impl Game {
         let (size, half) = (self.vision.size as i32, self.vision.half_extent_milli);
         for e in guns {
             let team = self.players[e.owner].team;
-            let cells = self.vision.rims.cells.entry(e.id).or_insert_with(|| rim_view(m, e, size, half));
+            let seen = self.vision.rims.cells.entry(e.id).or_default();
+            if seen.0 != e.spec.range_milli {
+                *seen = (e.spec.range_milli, rim_view(m, e, size, half));
+            }
             if let Some(v) = self.vision.teams.get_mut(&team) {
-                for &k in cells.iter() {
+                for &k in &seen.1 {
                     if left < 100 {
                         let mid = |c: usize| c as i32 * vision::VISION_CELL * 1000 + vision::VISION_CELL * 500 - half;
                         let far = i64::from(e.spec.range_milli) * left / 100;

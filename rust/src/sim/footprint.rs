@@ -224,16 +224,30 @@ pub(super) fn under(e: &Entity) -> Footprint {
 
 /// [`halves`] of a building and whether it is in the way.
 fn size(e: &Entity) -> Option<(i32, i32, bool)> {
-    // Asked for every building many times a tick: sizes are read once.
-    static SIZES: std::sync::OnceLock<crate::data::Quick<&'static str, (i32, i32, bool)>> = std::sync::OnceLock::new();
-    let sizes = SIZES.get_or_init(|| {
-        let all = crate::data::GameCatalog::embedded().raw()["buildings"].as_object();
-        // Inflatable decoys are driven around, not into.
-        let firm = |d: &serde_json::Value| !json_truthy(&d["soft"]) && !json_truthy(&d["bait"]);
-        let of = |d| (halves(d), firm(d));
-        all.into_iter().flatten().map(|(id, d)| (id.as_str(), of(d))).map(|(id, ((half, deep), firm))| (id, (half, deep, firm && half > 0))).collect()
-    });
-    sizes.get(e.catalog_id.as_deref()?).copied()
+    crate::data::numbered(e.catalog_id.as_deref()?, true, &e.def_at).map(|n| sizes().0[n])
+}
+
+/// Sizes of all there is, read once, and the largest half-width and
+/// half-depth together.
+fn sizes() -> &'static (Vec<(i32, i32, bool)>, i32) {
+    static SIZES: std::sync::OnceLock<(Vec<(i32, i32, bool)>, i32)> = std::sync::OnceLock::new();
+    SIZES.get_or_init(|| {
+        let of = |d: &serde_json::Value| {
+            let (half, deep) = halves(d);
+            // Inflatable decoys are driven around, not into.
+            (half, deep, !json_truthy(&d["soft"]) && !json_truthy(&d["bait"]) && half > 0)
+        };
+        let all: Vec<_> = crate::data::defined().map(of).collect();
+        let most = all.iter().map(|s| s.0 + s.1).max().unwrap_or(0);
+        (all, most)
+    })
+}
+
+/// The first building whose ground `foot` shares.
+pub(super) fn overlapped<'a>(foot: &Footprint, mut entities: impl Iterator<Item = &'a Entity>) -> Option<&'a Entity> {
+    // Most are nowhere near.
+    let far = 2 * (foot.half + foot.deep + sizes().1).unsigned_abs() + 2000;
+    entities.find(|e| e.kind == EntityKind::Building && e.x.abs_diff(foot.x) <= far && e.z.abs_diff(foot.z) <= far && foot.overlaps(&under(e)))
 }
 
 /// Ground units feel buildings; aircraft and ships do not.
