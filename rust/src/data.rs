@@ -602,6 +602,17 @@ fn merge_autonomous(raw: &mut Value, auto: &Value) {
                 _ => force[k.as_str()] = v.clone(),
             }
         }
+        // What star metal and chips buy is open to every general of the nation.
+        let found: Vec<Value> = raw["factions"][&f]["trains"]["factory"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|u| raw["units"][u.as_str().unwrap_or("")]["mat"].is_string())
+            .cloned()
+            .collect();
+        if let Some(list) = force["trains"]["factory"].as_array_mut() {
+            list.extend(found);
+        }
         raw["generals"][id] = g.clone();
         if !raw["forces"].is_object() {
             raw["forces"] = serde_json::json!({});

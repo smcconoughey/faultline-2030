@@ -891,6 +891,14 @@ impl LanHost {
     pub fn opening(&self) -> Option<Instant> {
         self.opening
     }
+    /// The host has seen enough: it comes now, for everybody.
+    pub fn end_opening(&mut self) {
+        let now = Instant::now();
+        if !self.started && self.opening.is_some_and(|at| at > now) {
+            self.opening = Some(now);
+            self.broadcast(json!({"type":"opening","ms":0}));
+        }
+    }
 
     /// Wait for [`Self::start`] before starting, even once every seat is
     /// filled (the desktop lobby). Off by default: the match starts as soon
