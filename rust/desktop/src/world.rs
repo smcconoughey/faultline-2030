@@ -2227,6 +2227,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 "flame" => Some(Mat4::from_scale(Vec3::ZERO)),
                 "beam" if earns => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
                 "spin" if held => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
+                // The mine's headframe wheel faces +z.
+                "wheel" if held => Some(Mat4::from_rotation_z(time * 1.1)),
                 _ => None,
             });
             if earns && o.kind == ObjectiveKind::Refinery && in_sight(o.x, o.z) {
