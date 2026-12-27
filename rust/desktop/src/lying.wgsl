@@ -95,15 +95,16 @@ fn puddle(p: vec2<f32>, wn: vec3<f32>) -> f32 {
   if (full <= 0.0) {
     return 0.0;
   }
-  let down = normalize(wn.xz + vec2(0.0087, 0.0049)) * 0.7;
-  var v = textureSampleLevel(t_noise, s_rep, p * 0.09, 0.0).r;
+  let down = normalize(wn.xz + vec2(0.0087, 0.0049)) * 1.1;
+  // Blurred: water finds its own level, its shore has no crumbs.
+  var v = textureSampleLevel(t_noise, s_rep, p * 0.043, 3.0).r;
   var dip = 0.0;
   if (!LITE) {
-    v = (v + textureSampleLevel(t_noise, s_rep, (p + down) * 0.09, 0.0).r + textureSampleLevel(t_noise, s_rep, (p - down) * 0.09, 0.0).r) / 3.0;
+    v = (v + textureSampleLevel(t_noise, s_rep, (p + down) * 0.043, 3.0).r + textureSampleLevel(t_noise, s_rep, (p - down) * 0.043, 3.0).r) / 3.0;
     dip = 0.25 * (relief_h(p + vec2(3.0, 0.0)) + relief_h(p - vec2(3.0, 0.0)) + relief_h(p + vec2(0.0, 3.0)) + relief_h(p - vec2(0.0, 3.0))) - relief_h(p);
   }
   v += (textureSampleLevel(t_noise, s_rep, p * 0.0083 + 0.21, 0.0).g - 0.5) * 0.35 + clamp(dip, -0.2, 0.2) * 0.8 - max(length(wn.xz) - 0.05, 0.0) * 0.6;
-  return smoothstep(0.0, 0.08, v - 0.92 + 0.24 * full);
+  return smoothstep(0.0, 0.1, v - 0.93 + 0.24 * full);
 }
 
 struct Laid { col: vec3<f32>, pert: vec3<f32>, rough: f32, pool: f32 };
@@ -191,31 +192,35 @@ fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: v
     let mud = earthy(tone(1)) * lumi(tone(1)) * 0.5 * (0.85 + 0.3 * nb.g);
     // Silt and twigs lie in a line where it stood highest.
     let high = wp.y - mix(low.x, low.y, g.flood.y) + (nb.g - 0.5) * 0.1;
-    let rim = g.flood.z * within * step(-50.0, low.x) * smoothstep(0.06, 0.015, abs(high)) * smoothstep(0.35, 0.6, na.r * 0.5 + nb.b * 0.5);
+    // On level ground there is no line, only a whole yard as high as the water.
+    let rim = g.flood.z * within * step(-50.0, low.x) * (1.0 - hard) * smoothstep(0.03, 0.09, length(wn.xz)) * smoothstep(0.06, 0.015, abs(high)) * smoothstep(0.35, 0.6, na.r * 0.5 + nb.b * 0.5);
     let twig = step(0.8, h31(vec3(floor(vec2(p.x * 0.8 - p.y * 0.6, (p.x * 0.6 + p.y * 0.8) * 3.0) * 2.2), 4.0)));
     o.col = mix(o.col, mud, max(left, 0.8 * brim * (1.0 - hard)) * 0.8);
     o.rough = mix(o.rough, 0.42, left);
     o.col = mix(o.col, mud * select(2.6, 0.45, twig > 0.5), rim * 0.75);
     o.pert *= 1.0 - 0.3 * w;
     // Water stands in tracks and along the kerb, and as a film on paving.
-    let rut = max(smoothstep(0.22, 0.5, p_rut + (nb.r - 0.5) * 0.15) * (1.0 - 0.7 * hard), p_cart) * smoothstep(0.35, 0.8, g.air.x);
-    let film = smoothstep(0.35, 0.9, g.air.x) * (0.22 * hard + 0.42 * p_film + 0.16 * max(hard - road, 0.0) * smoothstep(0.3, 0.75, na.g * 0.7 + nb.r * 0.3)) + p_gutter * smoothstep(0.25, 0.7, g.air.x) * 0.8;
+    // A track in soft ground is mud, with water only here and there in it.
+    let print = smoothstep(0.1, 0.6, p_rut) * (1.0 - hard);
+    o.col = mix(o.col, min(mud * 0.9, o.col * 0.8), 0.6 * print * w);
+    let rut = max(0.7 * print * (1.0 - p_busy) * smoothstep(0.54, 0.68, na.r * 0.75 + nb.g * 0.25), p_cart) * smoothstep(0.35, 0.8, g.air.x);
+    let film = smoothstep(0.35, 0.9, g.air.x) * (0.2 * hard + 0.3 * p_film) + p_gutter * smoothstep(0.25, 0.7, g.air.x) * 0.8;
     let lies = max(puddle(p, wn) * (1.0 - 0.45 * road), 0.0) * (1.0 - max(hard - road, 0.0));
     // None of its own below the water.
     o.pool = (1.0 - max(under, brim * (1.0 - hard))) * max(max(rut, lies), film * clamp(g.air.y * 1.5 + 0.35, 0.0, 1.0)) * smoothstep(0.93, 0.985, wn.y) * sky * w;
-    // Its rim is mud.
-    o.col *= 1.0 - 0.2 * smoothstep(0.0, 0.3, lies) * (1.0 - hard);
+    // Its rim is mud, and one looks down on a dark bed.
+    o.col = mix(o.col, min(mud, o.col), 0.75 * smoothstep(0.0, 0.5, max(lies, rut)) * (1.0 - hard));
     // On a slope it runs: thin threads down the fall line.
     let fall = length(wn.xz);
     if (hard > 0.3 && g.air.y > 0.1 && fall > 0.02 && near > 0.0) {
       let d = wn.xz / fall;
       let q = vec2(dot(p, vec2(-d.y, d.x)) * 0.9, dot(p, d) * 0.07 - g.eye.w * (0.12 + fall * 0.5));
-      let run = smoothstep(0.52, 0.7, textureSampleLevel(t_noise, s_rep, q, 0.0).g) * g.air.y * hard * near * smoothstep(0.02, 0.07, fall);
-      o.pool = max(o.pool, run * 0.55 * w);
+      let run = smoothstep(0.52, 0.7, textureSampleLevel(t_noise, s_rep, q, 0.0).g) * g.air.y * hard * near * smoothstep(0.05, 0.12, fall);
+      o.pool = max(o.pool, run * 0.25 * w);
       o.pert += vec3(-d.y, 0.0, d.x) * (run * 0.05);
     }
     if (o.pool > 0.004) {
-      o.col *= 1.0 - 0.3 * o.pool * smoothstep(0.45, 0.9, o.pool);
+      o.col *= 1.0 - 0.45 * smoothstep(0.25, 0.9, o.pool);
       o.rough = mix(o.rough, 0.08, o.pool);
       var lean = vec2(0.0);
       if (near > 0.0 && g.air.y > 0.0) {
@@ -394,7 +399,12 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @locatio
   let s1 = textureSampleLevel(t_noise, s_rep, p * 0.19, 0.0);
   let s2 = textureSampleLevel(t_noise, s_rep, p * 0.071 + 0.4, 0.0);
   let px = max(length(dpdx(p)), length(dpdy(p)));
-  let depth = wp.y - relief_h(p) - clods(p) + 0.12 * rut_at(p, px).deep;
+  // A base's yard has drains.
+  let yd = textureSampleLevel(t_land, s_clamp, p / (2.0 * (g.misc.z + MARGIN)) + 0.5, 3, 0.0);
+  let base = smoothstep(-0.6, 0.6, max(yd.x, yd.z));
+  let depth = wp.y - relief_h(p) - clods(p) + 0.12 * rut_at(p, px).deep * (1.0 - base) - 0.1 * base;
+  // How steep the shore is. On level ground there is none to draw.
+  let bank = smoothstep(0.02, 0.07, length(vec2(dpdx(depth), dpdy(depth))) / max(px, 1e-4));
   // Metres from the shore.
   let off = depth / max(length(vec2(dpdx(depth), dpdy(depth))) / max(px, 1e-4), 0.03);
   if (depth < 0.0 || i.inner <= 0.0) {
@@ -431,6 +441,7 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @locatio
   }
   let bit = h31(vec3(floor(p * 5.0), 6.0));
   let chaff = step(0.93, bit) * smoothstep(0.42, 0.2, length(fract(p * 5.0) - 0.5)) * smoothstep(0.7, 0.2, off) * close;
+  line *= bank;
   silt = mix(silt, soil * 1.2 + 0.04, line * 0.75);
   silt = mix(silt, soil * select(0.3, 1.2, fract(bit * 57.0) > 0.5), chaff * 0.7);
   let froth = max(line * 0.6, chaff);
@@ -471,7 +482,7 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @locatio
   // The sun glints in it once the rain is over.
   c += g.sun_col.rgb * (1.0 - g.air.y) * mix(0.12, 0.05, g.fine.y) * (pow(rs, 80.0) + pow(rs, 500.0) * 2.0) * cl;
   // Clear and thin at the edge, no bottom to be seen where it is deep.
-  let al = smoothstep(0.0, 0.012 + px * 0.05, depth) * (1.0 - (1.0 - thick) * (1.0 - mirror)) * smoothstep(0.0, 0.45, i.inner + (s1.g - 0.5) * 0.3);
+  let al = smoothstep(0.0, mix(0.11, 0.012, bank) + px * 0.05, depth) * (1.0 - (1.0 - thick) * (1.0 - mirror)) * smoothstep(0.0, 0.45, i.inner + (s1.g - 0.5) * 0.3);
   p_lift = 1.0;
   return vec4(finish(min(c, vec3(24.0)), i.w.w, fow_at(p), wp), al);
 }

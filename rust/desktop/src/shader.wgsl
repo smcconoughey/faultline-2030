@@ -527,7 +527,8 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
   let f = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
   let open = p_open;
-  var col = (diff / PI + f * d * vis) * g.sun_col.rgb * SUN * ndl * sh * mix(0.7, 1.0, open);
+  // Behind rain clouds the sun still lights, but nothing mirrors its disc.
+  var col = (diff / PI + f * d * vis * (1.0 - 0.95 * clamp(g.air.y * 2.0, 0.0, 1.0))) * g.sun_col.rgb * SUN * ndl * sh * mix(0.7, 1.0, open);
   // Sky from above, sunlit ground from below, both cut by what is around;
   // light bouncing between bright surfaces fills some of that back in.
   let shut = max(vec3(open), ((open * (2.0404 * albedo - 0.3324) + (-4.7951 * albedo + 0.6417)) * open + (2.7552 * albedo + 0.6903)) * open);
