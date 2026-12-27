@@ -28,13 +28,7 @@ pub(crate) fn unit_def_id(id: &str) -> Option<&'static serde_json::Value> {
 }
 
 pub(crate) fn unit_def(e: &Entity) -> Option<&'static serde_json::Value> {
-    let catalog = crate::data::GameCatalog::embedded();
-    let id = e.catalog_id.as_deref()?;
-    if e.kind == EntityKind::Building {
-        catalog.building(id)
-    } else {
-        catalog.unit(id)
-    }
+    crate::data::definition(e.catalog_id.as_deref()?, e.kind == EntityKind::Building, &e.def_at)
 }
 
 type Seen = [std::cell::Cell<(usize, usize, bool)>; 4096];
@@ -64,8 +58,8 @@ pub(super) fn fact(d: &'static serde_json::Value, key: &'static str, holds: impl
     })
 }
 
-fn number(def: Option<&serde_json::Value>, key: &str) -> f64 {
-    def.and_then(|d| d[key].as_f64()).unwrap_or(0.0)
+fn number(def: Option<&'static serde_json::Value>, key: &'static str) -> f64 {
+    def.and_then(|d| d.look(key).as_f64()).unwrap_or(0.0)
 }
 
 /// Seconds a unit has stood still, as of `tick`.
@@ -218,6 +212,8 @@ impl Game {
                 (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r))
             })
             .collect();
+        // What the loops below ask of everything, close together.
+        let all: Vec<(EntityId, u8, bool, i32, i32)> = self.entities.values().map(|t| (t.id, teams[t.owner], t.kind == EntityKind::Unit, t.x, t.z)).collect();
         for e in self.entities.values() {
             let def = unit_def(e);
             let team = teams[e.owner];
@@ -226,17 +222,15 @@ impl Game {
                 det = det.max(number(def, "sight") * 1350.0 * 0.8);
             }
             if e.kind == EntityKind::Building
-                && def.is_some_and(|d| d["role"] == "aa")
+                && def.is_some_and(|d| d.look("role") == "aa")
                 && e.construction.is_none()
             {
                 det = det.max(26_000.0);
             }
             if det > 0.0 && e.emp_ticks == 0 {
-                for t in self.entities.values() {
-                    if teams[t.owner] != team
-                        && (distance_sq(e.x, e.z, t.x, t.z) as f64) < det * det
-                    {
-                        found.push((t.id, team));
+                for &(id, tt, _, x, z) in &all {
+                    if tt != team && (distance_sq(e.x, e.z, x, z) as f64) < det * det {
+                        found.push((id, team));
                     }
                 }
             }
@@ -256,12 +250,9 @@ impl Game {
                 } else if e.tac.swimming {
                     infil = f64::min(infil, 5000.0);
                 }
-                for t in self.entities.values() {
-                    if teams[t.owner] != team
-                        && t.kind == EntityKind::Unit
-                        && (distance_sq(e.x, e.z, t.x, t.z) as f64) < infil * infil
-                    {
-                        found.push((e.id, teams[t.owner]));
+                for &(_, tt, unit, x, z) in &all {
+                    if tt != team && unit && (distance_sq(e.x, e.z, x, z) as f64) < infil * infil {
+                        found.push((e.id, tt));
                     }
                 }
             }
@@ -297,7 +288,7 @@ impl Game {
             {
                 continue;
             }
-            let Some(heal) = unit_def(e).map(|d| &d["heal"]).filter(|h| h.is_object()) else {
+            let Some(heal) = unit_def(e).map(|d| d.look("heal")).filter(|h| h.is_object()) else {
                 continue;
             };
             let r = heal["r"].as_f64().unwrap_or(0.0) * 1000.0;

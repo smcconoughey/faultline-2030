@@ -305,7 +305,6 @@ impl Game {
         if let Some(t) = &self.terrain {
             self.vision.relief.refresh(t, self.vision.size);
         }
-        let catalog = crate::data::GameCatalog::embedded();
         let table = self.table_level();
         let mut stamps = Vec::new();
         let mut cones = Vec::new();
@@ -318,15 +317,9 @@ impl Game {
             if !active || e.inside.is_some() {
                 continue;
             }
-            let def = e.catalog_id.as_deref().and_then(|id| {
-                if e.kind == EntityKind::Building {
-                    catalog.building(id)
-                } else {
-                    catalog.unit(id)
-                }
-            });
+            let def = super::abilities::unit_def(e);
             let sight = def
-                .and_then(|d| d["sight"].as_f64())
+                .and_then(|d| d.look("sight").as_f64())
                 .map_or(f64::from(e.spec.range_milli), |s| s * 1000.0)
                 .max(f64::from(e.civ_sight));
             let height = if e.kind == EntityKind::Unit && e.spec.class != UnitClass::Aircraft {
@@ -357,7 +350,7 @@ impl Game {
             }
             // A scout quadcopter goes up while its vehicle stands (`quad`).
             let quad = def
-                .and_then(|d| d["quad"].as_f64())
+                .and_then(|d| d.look("quad").as_f64())
                 .filter(|_| super::abilities::quad_up(e, self.tick) >= 1.0 && e.jam_until <= self.tick);
             if let Some(s) = quad {
                 sight = sight.max(s * 1000.0);

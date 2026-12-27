@@ -365,7 +365,7 @@ impl Game {
     }
 
     /// Nothing the enemy put up against tanks is in their way.
-    pub(crate) fn rolled_ground(&self, entities: &BTreeMap<EntityId, Entity>) -> Rolled {
+    pub(crate) fn rolled_ground(&self, entities: &Entities) -> Rolled {
         let grid = |p: usize| {
             let team = self.players[p].team;
             let keep = |e: &&Entity| self.players[e.owner].team == team || under(e).is_none();

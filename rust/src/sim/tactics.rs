@@ -383,7 +383,7 @@ impl Game {
             if e.kind != EntityKind::Building || e.construction.is_some() {
                 continue;
             }
-            let relay = e.catalog_id.as_deref().and_then(|id| catalog.building(id)).is_some_and(|b| b["role"] == "relay");
+            let relay = e.catalog_id.as_deref().and_then(|id| catalog.building(id)).is_some_and(|b| b.look("role") == "relay");
             if let Some(p) = self.players.get(e.owner).filter(|p| relay && !p.defeated && !p.low_power) {
                 m |= bit(p.team);
             }
@@ -398,6 +398,7 @@ impl Game {
         let mut painted = BTreeMap::new();
         let mut marked = BTreeMap::new();
         let mut cyber = vec![false; self.players.len()];
+        let relays: Vec<u8> = (0..32).filter(|t| relay & bit(*t) != 0).collect();
         for e in self.entities.values() {
             if e.kind == EntityKind::Building && e.construction.is_none() {
                 cyber[e.owner] |= abilities::unit_def(e).is_some_and(|d| abilities::fact(d, "cyber", |d| d["role"] == "cyber"));
@@ -412,11 +413,9 @@ impl Game {
                 }
             }
             let mut all = own;
-            if relay != 0 {
-                for t in 0..32u8 {
-                    if relay & bit(t) != 0 && all & bit(t) == 0 && self.sees(t, e) {
-                        all |= bit(t);
-                    }
+            for &t in &relays {
+                if all & bit(t) == 0 && self.sees(t, e) {
+                    all |= bit(t);
                 }
             }
             if own != 0 {
@@ -517,30 +516,30 @@ impl Game {
             let team = teams[e.owner];
             let dark = e.kind == EntityKind::Building
                 && self.players[e.owner].low_power
-                && d["power"].as_f64().unwrap_or(0.0) < 0.0;
+                && d.look("power").as_f64().unwrap_or(0.0) < 0.0;
             if dark {
                 continue;
             }
-            if has(&d["paint"]) || Self::scout_kit(e) {
-                let mut sight = d["sight"].as_f64().unwrap_or(16.0);
+            if has(d.look("paint")) || Self::scout_kit(e) {
+                let mut sight = d.look("sight").as_f64().unwrap_or(16.0);
                 if Self::scout_kit(e) {
                     sight *= 1.35;
                 }
                 auras.push((Aura::Paint, team, e.x, e.z, (sight * 1000.0) as i64));
             }
-            if let Some(r) = d["ecm"].as_f64() {
+            if let Some(r) = d.look("ecm").as_f64() {
                 auras.push((Aura::Ecm, team, e.x, e.z, (r * 1000.0) as i64));
             }
-            if let Some(r) = d["airecm"].as_f64() {
+            if let Some(r) = d.look("airecm").as_f64() {
                 auras.push((Aura::AirEcm, team, e.x, e.z, (r * 1000.0) as i64));
             }
-            if let Some(r) = d["gps"].as_f64() {
+            if let Some(r) = d.look("gps").as_f64() {
                 auras.push((Aura::Gps, team, e.x, e.z, (r * 1000.0) as i64));
             }
-            if let Some(r) = d["radar"].as_f64() {
+            if let Some(r) = d.look("radar").as_f64() {
                 auras.push((Aura::Radar, team, e.x, e.z, (r * 1000.0) as i64));
             }
-            if has(&d["smoke"])
+            if has(d.look("smoke"))
                 && e.hp > 0
                 && e.hp * 10 < e.spec.hp * 6
                 && e.tac.smoke_ready <= tick

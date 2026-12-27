@@ -7,6 +7,7 @@
 //! they stay put: a trench, then woven wattle walls, sandbags, a belt of
 //! razor wire, and finally camouflage nets. Moving off the spot starts over.
 
+use crate::data::Look;
 use super::abilities::unit_def;
 use super::{
     DamageKind, Entity, EntityId, EntityKind, Game, GameError, GameEvent, Order, UnitClass,
@@ -202,11 +203,11 @@ const OUT_SECS: u64 = 45;
 const SWEEP_R: i32 = 14_000;
 const SWEEP_T: u32 = 2;
 
-fn n(def: Option<&serde_json::Value>, key: &str) -> f64 {
-    def.and_then(|d| d[key].as_f64()).unwrap_or(0.0)
+fn n(def: Option<&'static serde_json::Value>, key: &'static str) -> f64 {
+    def.and_then(|d| d.look(key).as_f64()).unwrap_or(0.0)
 }
-fn truthy(def: Option<&serde_json::Value>, key: &str) -> bool {
-    def.is_some_and(|d| match &d[key] {
+fn truthy(def: Option<&'static serde_json::Value>, key: &'static str) -> bool {
+    def.is_some_and(|d| match d.look(key) {
         serde_json::Value::Bool(b) => *b,
         serde_json::Value::Number(x) => x.as_f64() != Some(0.0),
         serde_json::Value::Null => false,
@@ -830,7 +831,7 @@ impl Game {
             .filter(|e| e.kind == EntityKind::Building && e.construction.is_none() && e.hp > 0)
             .filter_map(|e| unit_def(e).map(|d| (e.id, teams[e.owner], e.x, e.z, d, e.owner)))
             .filter(|(_, _, _, _, d, _)| {
-                d["mine"].is_object() || truthy(Some(d), "wire") || truthy(Some(d), "bags")
+                d.look("mine").is_object() || truthy(Some(d), "wire") || truthy(Some(d), "bags")
             })
             .collect();
         for e in self.entities.values_mut() {
@@ -869,11 +870,11 @@ impl Game {
         let mut blasts = Vec::new();
         let mut crushed = Vec::new();
         for &(id, team, x, z, d, owner) in &works {
-            if d["mine"].is_object() {
+            if d.look("mine").is_object() {
                 if (tick + u64::from(id)) % 3 != 0 {
                     continue;
                 }
-                let r = d["mine"]["r"].as_f64().unwrap_or(2.6);
+                let r = d.look("mine").look("r").as_f64().unwrap_or(2.6);
                 let hit = self.entities.values().any(|t| {
                     t.kind == EntityKind::Unit
                         && t.inside.is_none()
@@ -915,9 +916,9 @@ impl Game {
             }
         }
         for (id, team, x, z, d, owner) in blasts {
-            let m = &d["mine"];
-            let splash = (m["splash"].as_f64().unwrap_or(4.5) * 1000.0) as i32;
-            let dmg = m["dmg"].as_f64().unwrap_or(300.0) as i32;
+            let m = d.look("mine");
+            let splash = (m.look("splash").as_f64().unwrap_or(4.5) * 1000.0) as i32;
+            let dmg = m.look("dmg").as_f64().unwrap_or(300.0) as i32;
             if self.entities.remove(&id).is_some() {
                 self.events.push(GameEvent::MineBlast {
                     id,
@@ -928,7 +929,7 @@ impl Game {
                     id,
                     owner,
                     building: true,
-                    catalog_id: d["id"].as_str().map(String::from),
+                    catalog_id: d.look("id").as_str().map(String::from),
                     by: None,
                     at: (x, z),
                 });

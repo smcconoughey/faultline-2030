@@ -145,7 +145,9 @@ fn sensors() -> &'static serde_json::Value {
 }
 
 fn reach(kind: &str, id: &str) -> i64 {
-    sensors()[kind][id].as_i64().unwrap_or(0) * 1000
+    static ALL: OnceLock<crate::data::Quick<(&str, &str), i64>> = OnceLock::new();
+    let of = |(kind, v): (&'static String, &'static serde_json::Value)| v.as_object().into_iter().flatten().map(move |(id, r)| ((kind.as_str(), id.as_str()), r.as_i64().unwrap_or(0) * 1000));
+    ALL.get_or_init(|| sensors().as_object().into_iter().flatten().flat_map(of).collect()).get(&(kind, id)).copied().unwrap_or(0)
 }
 
 /// Reach of the thermal sight of a unit type, milli-units, 0 without one.
@@ -169,8 +171,8 @@ pub fn jams(id: &str) -> i64 {
 /// notice them, milli-units.
 pub fn sneaks(id: &str) -> i64 {
     let Some(d) = abilities::unit_def_id(id) else { return 0 };
-    let tag = |t: &str| d["tags"].as_array().is_some_and(|a| a.iter().any(|v| v == t));
-    match d["f"].as_str() {
+    let tag = |t: &str| d.look("tags").as_array().is_some_and(|a| a.iter().any(|v| v == t));
+    match d.look("f").as_str() {
         Some("ashfall") if tag("inf") => 11_000,
         Some("ashfall") if matches!(id, "a_technical" | "a_quad" | "a_bike" | "a_pickup" | "a_vbied" | "a_breacher" | "a_van" | "a_safir" | "a_hive") => 15_000,
         Some("korea") if tag("inf") => 13_000,

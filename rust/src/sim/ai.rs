@@ -985,7 +985,7 @@ impl Game {
         a.stance.retain(|id, _| self.entities.contains_key(id));
         a.mission_at.retain(|id, _| self.entities.contains_key(id));
         a.fell_at.retain(|id, _| self.entities.contains_key(id));
-        let buildings: Vec<&Seen> = mine.iter().filter(|s| s.def["kind"] == "bld").collect();
+        let buildings: Vec<&Seen> = mine.iter().filter(|s| s.def.look("kind") == "bld").collect();
         let hq = buildings.iter().find(|b| b.role == "hq").copied();
         let base = hq.map_or(start, |h| (h.x, h.z));
         // On high ground the army stands behind the ramp, not over a cliff.
@@ -1007,7 +1007,7 @@ impl Game {
         }
         let has = |role: &str| have.get(role).copied().unwrap_or(0);
         let sites: Vec<&Seen> = buildings.iter().copied().filter(|b| !b.done).collect();
-        let all_units: Vec<&Seen> = mine.iter().filter(|s| s.def["kind"] == "unit").collect();
+        let all_units: Vec<&Seen> = mine.iter().filter(|s| s.def.look("kind") == "unit").collect();
         // JS skips units that are inside something and drones that fly
         // themselves, then sorts the rest by job.
         let units: Vec<&Seen> = all_units
@@ -1035,7 +1035,7 @@ impl Game {
             if matches!(u.role, "builder" | "hauler" | "agent") || u.flag("naval") {
                 continue;
             }
-            if u.def["auton"].is_array() {
+            if u.def.look("auton").is_array() {
                 autos.push(u);
             } else if u.flag("jet") {
                 jets.push(u);
@@ -1058,7 +1058,7 @@ impl Game {
         // Robots run themselves (`fleet.rs`), but they are this bot's army.
         let robots = self.smart(owner);
         let bulk = army.len() + if robots { autos.len() } else { 0 };
-        let count = |id: &str| all_units.iter().filter(|u| u.def["id"] == id).count();
+        let count = |id: &str| all_units.iter().filter(|u| u.def.look("id") == id).count();
         let credits = self.players[owner].credits;
         let building_def = |role: &str| catalog.force_building(f, role);
         let alert = self.players[owner].alert;
@@ -3427,7 +3427,7 @@ impl Game {
 
 /// How much more this general gets out of a unit than others would.
 pub(super) fn general_edge(general: &str, def: &Value) -> f64 {
-    let of = |k: &str| super::powers::general_mod(general, k, def, None);
+    let of = |k: &'static str| super::powers::general_mod(general, k, def, None);
     // Price and time are for all he gets of it.
     let n = f64::from(super::edges::armor::batch(general, def));
     of("dmg") * of("hp") * of("range") * n * n / (of("cost") * of("time"))

@@ -75,12 +75,12 @@ impl Game {
     pub fn edge(&self, owner: usize) -> Option<&'static serde_json::Value> {
         let p = self.players.get(owner)?;
         let g = crate::data::GameCatalog::embedded().general(&p.general)?;
-        Some(&g["edge"]).filter(|e| e.is_object() && self.lean(owner))
+        Some(g.look("edge")).filter(|e| e.is_object() && self.lean(owner))
     }
 
     /// The same, if it is the one called `id`.
     pub fn edge_is(&self, owner: usize, id: &str) -> Option<&'static serde_json::Value> {
-        self.edge(owner).filter(|e| e["id"] == id)
+        self.edge(owner).filter(|e| e.look("id") == id)
     }
 
     /// Before anybody moves or fires.
