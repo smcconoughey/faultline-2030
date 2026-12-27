@@ -37,6 +37,8 @@ pub trait Side: Send + 'static {
     fn generation(&self) -> u64;
     /// The seat of whoever sits at this computer.
     fn seat(&self) -> Option<usize>;
+    /// Time to the next tick: longer when a guest cannot keep up.
+    fn tick_length(&self) -> Duration;
 }
 
 impl Side for LanHost {
@@ -57,6 +59,9 @@ impl Side for LanHost {
     }
     fn seat(&self) -> Option<usize> {
         Some(0)
+    }
+    fn tick_length(&self) -> Duration {
+        LanHost::tick_length(self)
     }
 }
 
@@ -79,6 +84,9 @@ impl Side for LanClient {
     }
     fn seat(&self) -> Option<usize> {
         (!self.observer).then_some(self.player)
+    }
+    fn tick_length(&self) -> Duration {
+        LanClient::tick_length(self)
     }
 }
 
@@ -111,6 +119,8 @@ struct Copy {
     /// How long after the tick was due.
     late: Duration,
     busy: Duration,
+    /// Time to the next one.
+    length: Duration,
 }
 
 struct Shared<S> {
@@ -126,6 +136,7 @@ pub struct Run<S: Side> {
     clock: Instant,
     /// What the window holds copies back, so that it shows them evenly.
     lag: Duration,
+    length: Duration,
     busy: Duration,
     /// Frames in a row that found a tick being run.
     refused: Cell<u32>,
@@ -145,13 +156,14 @@ impl<S: Side> Clocked<S> {
     fn tick(&mut self) -> bool {
         let start = Instant::now();
         let late = start.duration_since(self.clock);
-        if late < TICK {
+        let length = self.side.tick_length();
+        if late < length {
             return false;
         }
         if late > TICK * GIVE_UP {
-            self.clock = start - TICK;
+            self.clock = start - length;
         }
-        self.clock += TICK;
+        self.clock += length;
         self.side.step();
         self.busy += start.elapsed();
         true
@@ -169,7 +181,7 @@ impl<S: Side> Clocked<S> {
         let events = std::mem::take(&mut self.side.game_mut().events);
         let mut game = self.side.game().clone();
         game.events = events;
-        Some(Copy { game, clock: self.clock, late: self.clock.elapsed(), busy: std::mem::take(&mut self.busy) })
+        Some(Copy { game, clock: self.clock, late: self.clock.elapsed(), busy: std::mem::take(&mut self.busy), length: self.side.tick_length() })
     }
 }
 
@@ -197,7 +209,7 @@ impl<S: Side> Shared<S> {
             if !s.tick() {
                 s.side.poll();
             }
-            (s.copy(), s.clock + TICK)
+            (s.copy(), s.clock + s.side.tick_length())
         };
         if let Some(copy) = copy {
             let mut copies = held(&self.copies);
@@ -228,7 +240,7 @@ impl<S: Side> Run<S> {
             let shared = shared.clone();
             std::thread::Builder::new().name("match clock".into()).spawn(move || keep_time(&shared)).ok()
         };
-        Self { shared, view, clock, lag: Duration::ZERO, busy: Duration::ZERO, refused: Cell::new(0), thread }
+        Self { shared, view, clock, lag: Duration::ZERO, length: TICK, busy: Duration::ZERO, refused: Cell::new(0), thread }
     }
 
     /// The match itself. Waits for a tick that is being run.
@@ -290,6 +302,7 @@ impl<S: Side> Run<S> {
             hand_on(&mut self.view, &mut copy.game);
             self.view = copy.game;
             self.clock = copy.clock;
+            self.length = copy.length;
             self.busy += copy.busy;
             moved = true;
         }
@@ -298,7 +311,7 @@ impl<S: Side> Run<S> {
 
     /// Seconds since the tick on show, for drawing between ticks.
     pub fn phase(&self) -> f32 {
-        self.clock.elapsed().saturating_sub(self.lag).as_secs_f32()
+        self.clock.elapsed().saturating_sub(self.lag).as_secs_f32() * TICK.as_secs_f32() / self.length.as_secs_f32()
     }
 
     /// Time the ticks since the last frame took.

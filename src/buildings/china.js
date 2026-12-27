@@ -2,6 +2,7 @@ import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, vault, shell, spanel, wins, mdoor, roll, ac, vent, ladder, rail, lattice, guys, whip, dish, radome, tyre, flag, container, lamp, GL, LIT, WARM, YEL, WHT } from '../models_bld.js';
 import { hi, batter, fin, crest, hipRoof, missile, carrier, grid, pipe, tooth, smooth, stand } from './eastkit.js';
+import { hung, shopfloor } from './parts.js';
 import { chunk } from '../units/east_kit.js';
 import { carry, t96 } from './guns.js';
 import { chMountain } from './hillguns.js';
@@ -76,8 +77,8 @@ export const CHINA = {
       /* clerestory and strips */
       b.at(0, 2.95, D / 2 + .01, 0, () => { b.box(W - .4, .22, .08, 0, .42, 0, CR, { bevel: 0 }); b.box(W - .4, .06, .1, 0, .22, 0, LED, { bevel: 0 }); }); for (const s of [-1, 1]) b.at(s * (W / 2 + .02), 0, 0, s * HP, () => { b.at(0, 1.5, 0, 0, () => curtain(b, D - 2.2, 1.3, 7, 1)); b.box(D - 1.6, .06, .08, 0, 3.05, .02, LED, { bevel: 0 }); });
       /* glazed line bay with two robots over a hull, two shutter doors */
-      b.at(-2.5, 0, D / 2, 0, () => { b.box(5.2, 2.85, .1, 0, 1.45, -.02, 0x1c2226); b.box(5.0, .06, 1.6, 0, .03, .6, TAR); for (const s of [-1, 0, 1]) b.box(.14, 2.85, .5, s * 2.55, 1.45, .2, WP); b.box(5.4, .22, 1.7, 0, 2.95, .7, WP); b.box(5.3, .07, .06, 0, 2.83, 1.5, LED, { bevel: 0 }); });
-      b.at(2.95, 0, D / 2, 0, () => { for (const x of [-1.25, 1.25]) { b.box(2.2, 2.7, .1, x, 1.35, .03, WP3); for (let k = 0; k < 9; k++) b.box(2.2, .05, .06, x, .3 + k * .28, .09, WP2, { bevel: 0 }); b.box(2.4, .14, .3, x, 2.8, .1, CR); for (const s of [-1, 1]) b.box(.12, 2.8, .26, x + s * 1.16, 1.4, .1, WP); } });
+      b.at(-2.5, 0, D / 2, 0, () => { b.box(5.2, 2.85, .1, 0, 1.45, -.02, 0x1c2226); shopfloor(b, 5.0, 2.7, .04, -1); b.box(5.0, .06, 1.6, 0, .03, .6, TAR); for (const s of [-1, 0, 1]) b.box(.14, 2.85, .5, s * 2.55, 1.45, .2, WP); b.box(5.4, .22, 1.7, 0, 2.95, .7, WP); b.box(5.3, .07, .06, 0, 2.83, 1.5, LED, { bevel: 0 }); });
+      b.at(2.95, 0, D / 2, 0, () => { for (const x of [-1.25, 1.25]) { const slats = () => { b.box(2.2, 2.7, .1, x, 1.35, .03, WP3); for (let k = 0; k < 9; k++) b.box(2.2, .05, .06, x, .3 + k * .28, .09, WP2, { bevel: 0 }); }; if (x > 0) slats(); else { b.box(2.2, 2.7, .02, x, 1.35, .012, 'k', { bevel: 0 }); b.at(x, 0, 0, 0, () => shopfloor(b, 2.2, 2.7, .028)); hung(b, 'gate', x, 2.7, .05, slats); } b.box(2.4, .14, .3, x, 2.8, .1, CR); for (const s of [-1, 1]) b.box(.12, 2.8, .26, x + s * 1.16, 1.4, .1, WP); } });
       /* roof: skylight ribbons, coloured field, drone decks, plant */
       b.box(3.6, .07, D - 2.0, -.1, H + .02, 0, 't', { rough: .6 }); for (const x of [-4.0, -2.9]) { b.box(.62, .14, D - 2.0, x, H + .05, 0, BG, { bevel: 0 }); for (let k = 0; k < 6; k++) b.box(.68, .16, .05, x, H + .05, -(D - 2.0) / 2 + k * (D - 2.0) / 5, WP, { bevel: 0 }); }
       for (const [x, z] of [[2.75, -1.35], [2.75, 1.15], [4.3, -.1]]) hi(b, x, H + .02, z, 0, () => dock(b, .85)); hi(b, 2.75, H + .12, -1.35, .4, () => drone(b, 1.05)); hi(b, 2.75, H + .12, 1.15, -.5, () => drone(b, 1.05)); hi(b, 4.3, H + 1.3, -.1, .9, () => drone(b, 1.05)); for (const z of [-1.4, 0, 1.4]) hi(b, -.1, H + .06, z, HP, () => ac(b, 1.1));
@@ -85,7 +86,7 @@ export const CHINA = {
     b.box(11.4, .04, 3.6, 0, G + .02, 3.95, TAR, { rough: .85 }); b.box(11.0, .02, .1, 0, G + .05, 5.55, YEL, { bevel: 0 });
     P(b, -2.5, 2.4, HP, () => { b.box(1.3, .3, 5.0, 0, .15, 0, WP3); b.box(1.0, .06, 5.0, 0, .32, 0, 'k', { bevel: 0 }); for (let i = 0; i < 9; i++) b.cyl(.06, 1.1, 0, .36, -2.2 + i * .55, 's', { rz: HP, seg: 6 }); b.at(0, .36, .9, 0, () => ztz(b, WP2, 0)); b.at(0, .36, -1.4, 0, () => b.box(.9, .5, 1.2, 0, .3, 0, WP3)); }); P(b, -4.2, 3.75, 2.5, () => robot(b, 0)); P(b, -1.2, 3.75, PI + .5, () => robot(b, 0)); P(b, -2.7, 3.95, PI, () => robot(b, 0));
     P(b, 1.75, 3.6, 0, () => ztz(b, 'p')); P(b, 4.25, 3.6, 0, () => ztz(b, 'p')); for (const s of [-1, 1]) for (const x of [1.75, 4.25]) b.box(.08, .02, 3.0, x + s * 1.1, G + .05, 3.9, YEL, { bevel: 0 });
-    for (const x of [-5.5, 5.5]) P(b, x, 5.3, 0, () => { b.cyl(.06, 3.8, 0, 1.9, 0, WP2, { seg: 6 }); b.box(.8, .08, .24, 0, 3.8, .1, WP); b.box(.7, .03, .18, 0, 3.75, .1, lamp(0xeaf6ff), { bevel: 0 }); }); b.meta.h = 5.6;
+    for (const x of [-5.5, 5.5]) P(b, x, 5.3, 0, () => { b.cyl(.06, 3.8, 0, 1.9, 0, WP2, { seg: 6 }); b.box(.8, .08, .24, 0, 3.8, .1, WP); b.box(.7, .03, .18, 0, 3.75, .1, lamp(0xeaf6ff), { bevel: 0 }); }); b.meta.works = { door: [1.7, .1, 1.15, 2.2, 2.7], vents: [[-.1, 5.0, -3.7], [-.1, 5.0, -.9]] }; b.meta.h = 5.6;
   },
   airfield: chinaBase,
   power(b) {

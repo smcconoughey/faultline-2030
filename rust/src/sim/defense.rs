@@ -16,13 +16,7 @@ use super::*;
 pub(super) type PdSite = (EntityId, u8, i32, i32, i32);
 
 fn def_of(e: &Entity) -> Option<&'static serde_json::Value> {
-    let c = crate::data::GameCatalog::embedded();
-    let id = e.catalog_id.as_deref()?;
-    if e.kind == EntityKind::Building {
-        c.building(id)
-    } else {
-        c.unit(id)
-    }
+    abilities::unit_def(e)
 }
 
 fn has(v: &serde_json::Value) -> bool {
@@ -48,15 +42,11 @@ impl Game {
         if !abilities::fact(d, "pd or pdUp", |d| d["pd"].is_object() || d["pdUp"].is_object()) {
             return None;
         }
-        if d["pd"].is_object() {
-            return Some(&d["pd"]);
-        }
         let up = &d["pdUp"];
-        (up.is_object()
-            && up["up"]
-                .as_str()
-                .is_some_and(|u| self.players[e.owner].upgrades.contains(u)))
-        .then_some(up)
+        if up["up"].as_str().is_some_and(|u| self.players[e.owner].upgrades.contains(u)) {
+            return Some(up);
+        }
+        d["pd"].is_object().then(|| &d["pd"])
     }
 
     /// Point-defense sites that can fire this tick.
@@ -112,7 +102,9 @@ impl Game {
     /// Counter-battery: long-range launchers that fired this tick inside an
     /// enemy radar firebase's reach.
     pub(super) fn counter_battery(&mut self, shooters: &[EntityId]) {
-        if shooters.is_empty() {
+        // Only long range fire is worth a radar's while.
+        let loud = |s: &Entity| s.spec.range_milli >= 40_000 || s.spec.min_range_milli > 0;
+        if !shooters.iter().any(|id| self.entities.get(id).is_some_and(loud)) {
             return;
         }
         let tick = self.tick;
@@ -122,7 +114,7 @@ impl Game {
             .values()
             .filter(|e| e.construction.is_none() && e.emp_ticks == 0)
             .filter_map(|e| {
-                let r = def_of(e)?["cbr"].as_f64()?;
+                let r = def_of(e)?.look("cbr").as_f64()?;
                 if self.players[e.owner].low_power {
                     return None;
                 }
@@ -137,12 +129,15 @@ impl Game {
             let Some(s) = self.entities.get(&sid) else {
                 continue;
             };
+            // Thrown by a magnet, a rocket leaves no flame for it to find.
+            if def_of(s).is_some_and(|d| d["cold"] == 1) {
+                continue;
+            }
             // Shoot and scoot: gone before the radar has a fix.
             if s.cb_until > tick || s.tac.scoot_until > tick {
                 continue;
             }
-            let long = s.spec.range_milli >= 40_000 || s.spec.min_range_milli > 0;
-            if !long {
+            if !loud(s) {
                 continue;
             }
             let (sx, sz, steam) = (s.x, s.z, self.players[s.owner].team);
@@ -198,8 +193,8 @@ impl Game {
                             && self.players[u.owner].team == team
                             && matches!(u.order, Order::Idle | Order::Guard { .. })
                             && def_of(u).is_some_and(|d| {
-                                has(&d["link"])
-                                    && d["tags"]
+                                has(d.look("link"))
+                                    && d.look("tags")
                                         .as_array()
                                         .is_some_and(|t| t.iter().any(|v| v == "arty"))
                             })
@@ -247,7 +242,7 @@ impl Game {
             };
             let team = self.players[e.owner].team;
             let (ex, ez) = (e.x, e.z);
-            let range = (h["range"].as_f64().unwrap_or(24.0) * 1000.0) as i64;
+            let range = (h.look("range").as_f64().unwrap_or(24.0) * 1000.0) as i64;
             let ts: Vec<(EntityId, i64, i64)> = self
                 .entities
                 .values()
@@ -257,10 +252,10 @@ impl Game {
                         && self.players[t.owner].team != team
                         && distance_sq(ex, ez, t.x, t.z) < range * range
                         && def_of(t).is_some_and(|d| {
-                            d["tags"]
+                            d.look("tags")
                                 .as_array()
                                 .is_some_and(|a| a.iter().any(|v| v == "drone"))
-                                && d["w"]["type"] == "kamikaze"
+                                && d.look("w").look("type") == "kamikaze"
                         })
                         && self.sees(team, t)
                 })
@@ -270,7 +265,7 @@ impl Game {
                 continue;
             }
             // cos(cone / 2), thousandths: no trigonometry in the sim.
-            let half = h["cone"].as_f64().unwrap_or(1.1) / 2.0;
+            let half = h.look("cone").as_f64().unwrap_or(1.1) / 2.0;
             let cos_half = (1000.0 - half * half * 500.0 + (half * half) * (half * half) * 1000.0 / 24.0) as i64;
             let within = |a: (i64, i64), b: (i64, i64)| {
                 let dot = i128::from(a.0) * i128::from(b.0) + i128::from(a.1) * i128::from(b.1);

@@ -593,9 +593,9 @@ impl Game {
     }
 
     /// Seconds in the air for `unit`, if it is one that jumps.
-    pub(in crate::sim) fn jumps(&self, owner: usize, unit: &serde_json::Value) -> Option<f64> {
+    pub(in crate::sim) fn jumps(&self, owner: usize, unit: &'static serde_json::Value) -> Option<f64> {
         let e = self.edge_is(owner, "jump")?;
-        let stays = json_truthy(&unit["fly"]) || naval::def_is_naval(unit) || matches!(unit["role"].as_str(), Some("builder" | "hauler"));
+        let stays = json_truthy(&unit["fly"]) || unit["armor"] == "heavy" || naval::def_is_naval(unit) || matches!(unit["role"].as_str(), Some("builder" | "hauler"));
         (!stays).then(|| e["secs"].as_f64().unwrap_or(6.0))
     }
 
