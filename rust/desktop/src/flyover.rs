@@ -1,22 +1,29 @@
-//! The flight over the map before the first tick: its name, a few of its sites,
-//! the line where the sides will meet, then down to the player's own base. The
-//! match waits for it; any key or click ends it.
-//! FL_INTRO=1 shows it in full whatever else is set up, FL_INTRO=short the short
-//! one, FL_INTRO=0 never, FL_INTRO=<seconds> (with a point: 7.5) stops the full
-//! one at that moment. FL_INTRO_SHOTS=<dir>[,<frames>];<map>@<moment>;... saves
-//! pictures and quits; a moment is a time in seconds or title, stop1, stop2,
-//! half, fault, base, land (just after it), s<seconds> for the short one.
+//! The flight over the map before the first tick, ten seconds long: its name and
+//! the hour, two places that decide the map (`intros.rs`, `facts.rs`), the line
+//! that parts the land, then down to the player's own base and a word about his
+//! own match. Nothing in it knows of any enemy. A match on this machine waits for
+//! it, a hosted one waits the same time for everybody; any key or click ends it.
+//! FL_INTRO=1 shows it whatever else is set up, FL_INTRO=0 never, FL_INTRO=<seconds>
+//! (with a point: 7.5) stops it at that moment.
+//! FL_INTRO_SHOTS=<dir>[,<frames>];<map>[:<seats>]@<moment>;... saves pictures and
+//! quits. A moment is a time in seconds, title, stop1, stop2, half, fault, base,
+//! land (just after it), land+<seconds>, or a strip <from>..<to>/<step>. Seats are
+//! generals by start, "*" before the player's, "-" for a random one, "/<team>"
+//! behind: frostline:c_armor,*m_tank.
+use crate::art::Art;
 use crate::assets3d::World;
-use crate::front::{sstep, Front, Side};
-use crate::intros::{At, Text};
+use crate::facts::{self, Badge, Note, Stop};
+use crate::front::{sstep, Front, Land, Side, P2};
+use crate::intros::Text;
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{audio, cat, sites, world, App, Cam, Match, Overlay};
 use eframe::egui::{self, emath::TSTransform, pos2, Align2, Color32, Pos2, Rect, Shape, Stroke, Vec2};
-use faultline_core::{Game, ObjectiveKind};
+use faultline_core::terrain::Foot;
+use faultline_core::Game;
 use glam::Vec3;
 use std::f32::consts::{PI, TAU};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const LENS: f32 = 34.0;
 /// The match camera's tilt, where the flight ends.
@@ -25,9 +32,17 @@ const TILT: f32 = 0.98;
 /// than that it takes a wider lens instead.
 const FARTHEST: f32 = 1000.0;
 const WIDEST: f32 = 1650.0;
+/// The flight's parts in seconds: the title, each stop, the line, the way down.
+const TITLE: f32 = 2.15;
+const STOP: f32 = 2.3;
+const LINE: f32 = 2.35;
+const DOWN: f32 = 1.35;
+const LONG: f32 = TITLE + 2.0 * STOP + LINE + DOWN;
+/// What a hosted match waits for it.
+pub const WAIT: Duration = Duration::from_millis((LONG * 1000.0) as u64 + 100);
 /// How long the HUD takes to slide in, and the sign over the base stays.
 const RISE: f32 = 0.6;
-const SIGN: f32 = 2.4;
+const SIGN: f32 = 3.0;
 const INK: Color32 = hex(0x15202c);
 const PAPER: Color32 = hex(0xfdfbf4);
 
@@ -57,43 +72,44 @@ struct Leg {
     push: f32,
 }
 
-struct Card {
-    kind: Option<ObjectiveKind>,
-    /// On the ground: the site, and any others of its kind close by.
-    at: Vec<Vec3>,
-    name: String,
-    say: String,
-    does: &'static str,
-    chips: Vec<(String, Color32)>,
-    dist: f32,
-}
-
 struct Plan {
     legs: Vec<Leg>,
+    cards: Vec<Stop>,
+    note: Option<Note>,
+    /// Under the name.
+    line: String,
     front: Option<Front>,
-    /// Name, line, and where on the screen they hide least.
+    /// Name and a word about it.
     fault: (String, String),
     /// When it starts to tear, and how long that takes.
     tear: (f32, f32),
     end: f32,
 }
 
+/// Muted colours for the parts of the land that are nobody's yet, as far as the
+/// player knows.
+const EARTH: [Color32; 6] = [hex(0xd8b06a), hex(0x8ea9bb), hex(0xa3b67e), hex(0xc99a7c), hex(0xb4a3bd), hex(0xc4bfae)];
+
 pub struct Intro {
-    short: bool,
     t: f32,
+    /// When everybody's flight is over, in a hosted match.
+    until: Option<Instant>,
+    /// Looked at from the lobby.
+    lobby: bool,
     /// Frames drawn: the first ones after a load are slow.
     seen: u32,
     hold: Option<f32>,
     /// Seconds since it was cut short.
     cut: Option<f32>,
     name: String,
-    line: String,
-    win: String,
-    cards: Vec<Card>,
-    sides: Vec<(String, Side)>,
+    /// The land as the map divides it, whoever plays.
+    lands: Vec<Side>,
+    /// The player's start and the map's others.
+    me: Option<P2>,
+    rest: Vec<P2>,
+    /// You and your allies.
+    tags: Vec<(String, Color32, Vec3)>,
     text: Option<&'static Text>,
-    /// The sides are as the map is made for, so its own words fit.
-    own: bool,
     home: Cam,
     at_home: bool,
     plan: Option<Plan>,
@@ -108,7 +124,10 @@ pub struct Intro {
 /// The flight is over: the HUD comes in, and a sign stands over the base.
 pub struct Landed {
     at: Instant,
+    /// When the HUD began to come in: with the first tick.
+    hud: Option<Instant>,
     base: Option<Vec3>,
+    note: Option<Note>,
     dark: f32,
 }
 
@@ -118,23 +137,8 @@ fn asked() -> Option<String> {
     std::env::var("FL_INTRO").ok()
 }
 
-fn seen_file() -> Option<std::path::PathBuf> {
-    crate::career::data_dir().map(|d| d.join("intros.json"))
-}
-
-/// Whether this map has been flown over before; it has from now on.
-fn known(map: &str) -> bool {
-    static SEEN: Mutex<Option<Vec<String>>> = Mutex::new(None);
-    let mut s = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    let list = s.get_or_insert_with(|| seen_file().filter(|p| p.exists()).and_then(|p| crate::career::read_json(&p)).unwrap_or_default());
-    if list.iter().any(|m| m == map) {
-        return true;
-    }
-    list.push(map.to_owned());
-    if let (Some(p), Ok(text)) = (seen_file(), serde_json::to_string(list)) {
-        let _ = crate::career::write_atomic(&p, text.as_bytes());
-    }
-    false
+pub fn on() -> bool {
+    asked().map_or(crate::prefs::get().intros != 2, |v| v != "0")
 }
 
 /// A match began from the menu.
@@ -142,18 +146,18 @@ pub fn begin(m: &mut Match) {
     if asked().is_some() {
         return force(m);
     }
-    let mode = crate::prefs::get().intros;
-    if mode == 2 || m.src.online() || m.camp.is_some() || m.replay.is_some() || crate::tour::on() {
-        return;
+    if on() && !m.src.online() && m.camp.is_none() && m.replay.is_none() && !crate::tour::on() {
+        m.intro = Intro::new(m);
     }
-    let short = known(&m.map_id) && mode == 1;
-    m.intro = Intro::new(m, short, false);
 }
 
 /// FL_INTRO forces it on a match set up by another developer variable.
 pub fn force(m: &mut Match) {
     let Some(v) = asked().filter(|v| v != "0") else { return };
-    m.intro = Intro::new(m, v == "short", false);
+    if m.src.online() {
+        return;
+    }
+    m.intro = Intro::new(m);
     if let Some(i) = &mut m.intro {
         i.hold = v.parse().ok().filter(|_| v.contains('.'));
     }
@@ -161,69 +165,74 @@ pub fn force(m: &mut Match) {
 
 /// From the pause menu or the lobby.
 pub fn again(m: &mut Match) {
-    m.intro = Intro::new(m, false, true);
+    m.intro = Intro::new(m);
+    let lobby = m.in_lobby();
+    if let Some(i) = &mut m.intro {
+        i.at_home = false;
+        i.lobby = lobby;
+    }
 }
 
-/* ---------- what it says ---------- */
+/// The host gave the order to start: everybody flies until the same moment.
+fn together(m: &mut Match, until: Instant) {
+    m.intro = if on() { Intro::new(m) } else { None };
+    match &mut m.intro {
+        Some(i) => i.until = Some(until),
+        None => m.landed = Some(Landed::new(m, None, false)),
+    }
+}
 
 impl Intro {
-    fn new(m: &Match, short: bool, again: bool) -> Option<Self> {
+    fn new(m: &Match) -> Option<Self> {
         let g = m.game();
-        g.map.as_ref()?;
-        let mut sides: Vec<(u8, String, Side)> = Vec::new();
-        for (i, p) in g.players.iter().enumerate() {
-            let Some(&(x, z)) = g.starts.get(i) else { continue };
-            let mine = i == m.me && !m.spectate;
-            let col = world::player_color(m, i);
-            let start = (x as f32 / 1000.0, z as f32 / 1000.0);
-            let name = if mine { "You".to_owned() } else { m.seats.get(i).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Player {}", i + 1)) };
-            match sides.iter_mut().find(|s| s.0 == p.team) {
-                Some(s) => {
-                    s.2.starts.push(start);
-                    if mine {
-                        s.2.col = col;
-                    }
-                    s.1 = if p.team == m.team() && !m.spectate { "Your team".to_owned() } else { format!("Team {}", p.team) };
-                }
-                None => sides.push((p.team, name, Side { starts: vec![start], col })),
+        let map = g.map.as_ref()?;
+        let info = cat::map(&m.map_id)?;
+        // Every start of the map, taken or not: the flight must not tell.
+        let made = info["teams"].as_array();
+        let mut lands: Vec<(u64, Side)> = Vec::new();
+        for (k, s) in map.starts.iter().enumerate() {
+            let team = made.and_then(|a| a.get(k)?.as_u64()).unwrap_or(100 + k as u64);
+            let at = (s.x as f32, s.z as f32);
+            match lands.iter_mut().find(|l| l.0 == team) {
+                Some(l) => l.1.starts.push(at),
+                None => lands.push((team, Side { starts: vec![at], col: EARTH[lands.len() % EARTH.len()] })),
             }
         }
-        // As the map is made: every start taken, its own teams or none.
-        let info = cat::map(&m.map_id)?;
-        let made: Vec<u64> = info["teams"].as_array().map(|a| a.iter().filter_map(|t| t.as_u64()).collect()).unwrap_or_default();
-        let mut sizes: Vec<usize> = sides.iter().map(|s| s.2.starts.len()).collect();
-        sizes.sort_unstable();
-        let mut plan: Vec<usize> = if made.is_empty() { vec![1; g.starts.len()] } else { (0..9).map(|t| made.iter().filter(|m| **m == t).count()).filter(|n| *n > 0).collect() };
-        plan.sort_unstable();
-        let own = g.starts.len() as f64 == cat::n(info, "players") && sizes == plan;
-
-        let text = crate::intros::of(&m.map_id);
-        let home = g.starts.get(m.me).map_or((0.0, 0.0), |s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0));
-        let cards = if short { Vec::new() } else { cards(g, text, home) };
-        let win = if g.vp.on { "Flatten every enemy base, or fill the points meter by holding sites." } else { "Flatten every enemy base. There is no other way." };
-        let line = text.map_or_else(
-            || {
-                let n = sides.len();
-                let first = cat::s(info, "desc").split_inclusive('.').next().unwrap_or("").trim().to_owned();
-                if first.len() > 12 && first.split_whitespace().count() <= 14 { first } else { format!("{n} sides, one map.") }
-            },
-            |t| t.line.to_owned(),
-        );
+        let mut lands: Vec<Side> = lands.into_iter().map(|l| l.1).collect();
+        let mut tags = Vec::new();
+        let mut me = None;
+        let friends = |i: usize| !m.spectate && g.players.get(i).is_some_and(|p| p.team == m.team());
+        for i in (0..g.players.len()).filter(|i| friends(*i)) {
+            let Some(&(x, z)) = g.starts.get(i) else { continue };
+            let at = (x as f32 / 1000.0, z as f32 / 1000.0);
+            let mine = i == m.me;
+            let col = world::player_color(m, i);
+            let p = &g.players[i];
+            let name = || m.seats.get(i).filter(|s| s.ai.is_none() && !s.name.is_empty()).map(|s| s.name.clone()).or_else(|| cat::general(&p.general).map(|d| facts::plain(cat::s(d, "name")).to_owned())).unwrap_or_else(|| "Your ally".to_owned());
+            tags.push((if mine { "You".to_owned() } else { name() }, col, Vec3::new(at.0, 0.0, at.1)));
+            if mine {
+                me = Some(at);
+            }
+            if let Some(l) = lands.iter_mut().find(|l| l.starts.iter().any(|s| crate::front::gap(*s, at) < 30.0)).filter(|l| mine || EARTH.contains(&l.col)) {
+                l.col = col;
+            }
+        }
+        let rest = map.starts.iter().map(|s| (s.x as f32, s.z as f32)).filter(|s| me.is_none_or(|m| crate::front::gap(m, *s) > 30.0)).collect();
         Some(Self {
-            short,
             t: 0.0,
+            until: None,
+            lobby: false,
             seen: 0,
             hold: None,
             cut: None,
             name: cat::s(info, "name").to_owned(),
-            line,
-            win: win.to_owned(),
-            cards,
-            sides: sides.into_iter().map(|s| (s.1, s.2)).collect(),
-            text,
-            own,
+            lands,
+            me,
+            rest,
+            tags,
+            text: crate::intros::of(&m.map_id),
             home: m.cam,
-            at_home: !again && !m.spectate,
+            at_home: !m.spectate,
             plan: None,
             heard: 0,
             lift: 0.0,
@@ -232,84 +241,40 @@ impl Intro {
         })
     }
 
+    /// Where the way down is, 0 before it to 1 at the end.
+    fn down(&self) -> f32 {
+        let Some(l) = self.plan.as_ref().and_then(|p| p.legs.last()) else { return 0.0 };
+        ((self.t - l.off) / (l.on - l.off)).clamp(0.0, 1.0)
+    }
     /// How far the fog of war is lifted from the ground, 0 to 1.
     pub fn clear(&self) -> f32 {
-        let Some(p) = &self.plan else { return 1.0 };
-        let Some(l) = p.legs.last() else { return 1.0 };
-        1.0 - sstep(l.off + (l.on - l.off) * 0.35, l.on, self.t)
+        1.0 - sstep(0.35, 1.0, self.down())
     }
-}
+    /// The hour it shows. At night it flies in the last of the evening, before
+    /// sunrise in the first light, and only comes down in the real dark.
+    pub fn hour(&self, h: f32) -> f32 {
+        let k = sstep(0.1, 0.95, self.down());
+        if (4.2..5.75).contains(&h) {
+            return 5.75 + (h - 5.75) * k;
+        }
+        if (5.75..18.4).contains(&h) {
+            return h;
+        }
+        let real = if h < 12.0 { h + 24.0 } else { h };
+        let shown = (18.3 + self.t * 0.03).min(real);
+        (shown + (real - shown) * k).rem_euclid(24.0)
+    }
 
-/// The chips, the name and the words for the site `k`.
-fn card(g: &Game, k: usize, name: Option<&str>, say: &str, dist: f32) -> Card {
-    let o = &g.objectives[k];
-    let at = |o: &faultline_core::Objective| Vec3::new(o.x as f32 / 1000.0, 0.0, o.z as f32 / 1000.0);
-    let here = at(o);
-    let alike: Vec<Vec3> = g.objectives.iter().filter(|q| q.kind == o.kind).map(at).collect();
-    let mut close: Vec<Vec3> = alike.iter().copied().filter(|q| q.distance(here) < 85.0 && q.distance(here) > 0.1).collect();
-    close.sort_by(|a, b| a.distance(here).total_cmp(&b.distance(here)));
-    close.truncate(1);
-    close.insert(0, here);
-    let mut chips = Vec::new();
-    let pay = i64::from(o.income) * 30;
-    if pay > 0 {
-        chips.push((format!("${} a minute", theme::thousands(pay)), hex(0x1f8f4e)));
+    /// Everything about it that needs the match: once, on its first frame.
+    pub fn plan(&mut self, m: &Match, rect: Rect) {
+        if self.plan.is_none() {
+            let now = Instant::now();
+            self.plan = Some(self.lay(m, m.world.map3d.as_ref().map(|w| &*w.1), rect));
+            if std::env::var_os("FL_PERF").is_some() {
+                eprintln!("intro laid out in {:.0?}", now.elapsed());
+            }
+        }
     }
-    let pts = sites::points(o.kind);
-    if g.vp.on {
-        chips.push((format!("{pts} point{}", if pts == 1 { "" } else { "s" }), hex(0x2b6cc4)));
-    }
-    if alike.len() > 1 {
-        chips.push((format!("{} of them", alike.len()), hex(0x6b7682)));
-    }
-    Card { kind: Some(o.kind), at: close, name: name.unwrap_or(sites::name(o.kind)).to_owned(), say: say.to_owned(), does: sites::does(o.kind), chips, dist }
-}
-
-fn cards(g: &Game, text: Option<&Text>, home: (f32, f32)) -> Vec<Card> {
-    let pos = |k: usize| (g.objectives[k].x as f32 / 1000.0, g.objectives[k].z as f32 / 1000.0);
-    let gap = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
-    let closest = |kind: ObjectiveKind, to: (f32, f32)| (0..g.objectives.len()).filter(|k| g.objectives[*k].kind == kind).min_by(|a, b| gap(pos(*a), to).total_cmp(&gap(pos(*b), to)));
-    if let Some(t) = text {
-        return t
-            .stops
-            .iter()
-            .filter_map(|s| match s.at {
-                At::Site(kind, x, z) => closest(kind, (x, z)).map(|k| card(g, k, Some(s.name), s.say, s.dist)),
-                At::Own(kind) => closest(kind, home).map(|k| card(g, k, Some(s.name), s.say, s.dist)),
-                At::Place(all) => all.iter().copied().min_by(|a, b| gap(*a, home).total_cmp(&gap(*b, home))).map(|(x, z)| Card {
-                    kind: None,
-                    at: vec![Vec3::new(x, 0.0, z)],
-                    name: s.name.to_owned(),
-                    say: s.say.to_owned(),
-                    does: "",
-                    chips: Vec::new(),
-                    dist: s.dist,
-                }),
-            })
-            .collect();
-    }
-    // One of each kind: what pays and scores best, far from everybody's base.
-    let far = |k: usize| g.starts.iter().map(|s| gap(pos(k), (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0))).fold(f32::MAX, f32::min);
-    let mut out = Vec::new();
-    let mut kinds: Vec<(f32, usize)> = sites::KINDS
-        .iter()
-        .filter_map(|kind| (0..g.objectives.len()).filter(|k| g.objectives[*k].kind == *kind).max_by(|a, b| far(*a).total_cmp(&far(*b))))
-        .map(|k| (g.objectives[k].income as f32 / 25.0 + sites::points(g.objectives[k].kind) as f32 + far(k) / (g.half_extent_milli as f32 / 1000.0), k))
-        .collect();
-    kinds.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (_, k) in kinds.into_iter().take(3) {
-        let o = &g.objectives[k];
-        let alone = g.objectives.iter().filter(|q| q.kind == o.kind).count() == 1;
-        let say = match o.kind {
-            _ if alone => "There is only one, so expect a crowd.",
-            ObjectiveKind::Derrick => "Small money, but it never stops.",
-            ObjectiveKind::Refinery => "Real money, a long way from home.",
-            _ => "Send somebody early.",
-        };
-        out.push(card(g, k, None, say, 85.0));
-    }
-    out.reverse();
-    out
 }
 
 /* ---------- where it flies ---------- */
@@ -381,88 +346,71 @@ fn rest(g: &Game, x: f32, z: f32, dist: f32, yaw: f32) -> f32 {
 }
 
 impl Intro {
-    fn lay(&self, g: &Game, w: Option<&World>, rect: Rect) -> Plan {
+    fn lay(&self, m: &Match, w: Option<&World>, rect: Rect) -> Plan {
+        let g = m.game();
         let half = g.half_extent_milli as f32 / 1000.0;
         let yaw = self.text.map_or(0.0, |t| t.yaw);
-        let sides = self.sides.iter().map(|s| Side { starts: s.1.starts.clone(), col: s.1.col }).collect();
-        let front = Front::new(g, sides, yaw);
+        let land = Land::new(g, Foot::Boots);
+        let sides = self.lands.iter().map(|l| Side { starts: l.starts.clone(), col: l.col }).collect();
+        let front = land.as_ref().and_then(|l| Front::new(g, l, sides, yaw));
+        let told = land.as_ref().map(|l| facts::of(m, l, front.as_ref(), self.text, self.me, &self.rest)).unwrap_or_default();
+        let cards = told.stops;
         let u = rect.height() / 900.0;
+        // As long with fewer stops: a hosted match counts on it.
+        let spare = STOP * 2usize.saturating_sub(cards.len()) as f32;
         let mut legs: Vec<Leg> = Vec::new();
-        let mut t = 0.0;
+
+        let k = half * 0.62;
+        let all: Vec<Vec3> = [(-k, -k), (k, -k), (k, k), (-k, k)].map(|(x, z)| Vec3::new(x, 0.0, z)).to_vec();
+        let pose = over(g, &all, yaw - 0.2, 0.92, rect, rect.expand2(Vec2::new(0.0, 60.0 * u)), FARTHEST);
+        legs.push(Leg { what: What::Title, off: 0.0, on: 0.0, pose, spin: 0.05, push: -0.035 });
+        let mut t = TITLE + spare * 0.4;
+        for (i, c) in cards.iter().enumerate() {
+            let at = c.at;
+            let dist = c.dist;
+            // Left of the middle: the card stands on the right.
+            let look = |yaw: f32| {
+                let side = dist * 0.15;
+                let (x, z) = (at.x + yaw.cos() * side, at.z - yaw.sin() * side);
+                Pose { at: Vec3::new(x, world::level(g, at.x, at.z, dist, yaw, 0.84), z), dist, yaw, pitch: 0.84 }
+            };
+            let first = c.yaw.unwrap_or(yaw * 0.5 + if i % 2 == 0 { 0.3 } else { -0.3 });
+            let ground: Vec<Vec3> = c.way.iter().step_by(3).map(|p| Vec3::new(p.0, world::ground(g, p.0, p.1), p.1)).chain([at]).collect();
+            let turns: &[f32] = if c.yaw.is_some() { &[0.0, -0.25, 0.25, -0.5, 0.5, -0.8, 0.8] } else { &[0.0, -0.4, 0.4, -0.8, 0.8, 1.3, -1.3, 1.9, -1.9, 2.6, -2.6] };
+            let pose = turns
+                .iter()
+                .map(|a| look(first + a))
+                .enumerate()
+                .max_by(|a, b| (open(g, w, &a.1, rect, &ground) - a.0 as f32 * 0.02).total_cmp(&(open(g, w, &b.1, rect, &ground) - b.0 as f32 * 0.02)))
+                .map_or(look(first), |p| p.1);
+            legs.push(Leg { what: What::Stop(i), off: t, on: t + 1.05, pose, spin: if i % 2 == 0 { -0.05 } else { 0.05 }, push: -0.03 });
+            t += STOP;
+        }
 
         // The line, and everybody's place beside it.
-        let starts = g.starts.iter().map(|s| Vec3::new(s.0 as f32 / 1000.0, 0.0, s.1 as f32 / 1000.0));
+        let starts = self.lands.iter().flat_map(|l| &l.starts).map(|s| Vec3::new(s.0, 0.0, s.1));
         let near = |p: &Vec3| p.x.hypot(p.z) < half * 0.8;
         let pts: Vec<Vec3> = front.iter().flat_map(|f| f.points()).filter(near).chain(starts).collect();
         let room = Rect::from_min_max(rect.min + Vec2::new(80.0, 60.0) * u, rect.max - Vec2::new(80.0, 110.0) * u);
         let high = over(g, &pts, yaw - 0.03, 1.12, rect, room, WIDEST);
-        let mut tear = (0.0, 2.2);
-        if self.short {
-            legs.push(Leg { what: What::Title, off: 0.0, on: 0.0, pose: high, spin: 0.022, push: -0.012, });
-            tear = (1.0, 1.9);
-            t = 4.3;
-        } else {
-            let k = half * 0.62;
-            let all: Vec<Vec3> = [(-k, -k), (k, -k), (k, k), (-k, k)].map(|(x, z)| Vec3::new(x, 0.0, z)).to_vec();
-            let pose = over(g, &all, yaw - 0.2, 0.92, rect, rect.expand2(Vec2::new(0.0, 60.0 * u)), FARTHEST);
-            legs.push(Leg { what: What::Title, off: 0.0, on: 0.0, pose, spin: 0.055, push: -0.035 });
-            t += 3.7;
-            for (i, c) in self.cards.iter().enumerate() {
-                let mid = c.at.iter().sum::<Vec3>() / c.at.len() as f32;
-                let spread = c.at.iter().map(|p| p.distance(mid)).fold(0.0, f32::max);
-                let dist = c.dist.max(spread * 3.4 + 40.0);
-                // Left of the middle: the card stands on the right.
-                let look = |yaw: f32| {
-                    let side = dist * 0.17;
-                    let (x, z) = (mid.x + yaw.cos() * side, mid.z - yaw.sin() * side);
-                    Pose { at: Vec3::new(x, world::level(g, mid.x, mid.z, dist, yaw, 0.84), z), dist, yaw, pitch: 0.84 }
-                };
-                let first = yaw * 0.5 + if i % 2 == 0 { 0.35 } else { -0.35 };
-                let ground: Vec<Vec3> = c.at.iter().map(|p| Vec3::new(p.x, world::ground(g, p.x, p.z), p.z)).collect();
-                let pose = [0.0, -0.4, 0.4, -0.8, 0.8, 1.3, -1.3, 1.9, -1.9, 2.6, -2.6]
-                    .map(|a| look(first + a))
-                    .into_iter()
-                    .enumerate()
-                    .max_by(|a, b| (open(g, w, &a.1, rect, &ground) - a.0 as f32 * 0.02).total_cmp(&(open(g, w, &b.1, rect, &ground) - b.0 as f32 * 0.02)))
-                    .map_or(look(first), |p| p.1);
-                legs.push(Leg { what: What::Stop(i), off: t, on: t + 1.45, pose, spin: if i % 2 == 0 { -0.045 } else { 0.045 }, push: -0.02 });
-                t += 4.2;
-            }
-            legs.push(Leg { what: What::Fault, off: t, on: t + 1.5, pose: high, spin: 0.02, push: -0.01 });
-            tear.0 = t + 0.95;
-            t += 5.0;
-        }
+        legs.push(Leg { what: What::Fault, off: t, on: t + 1.0, pose: high, spin: 0.02, push: -0.012 });
+        let tear = (t + 0.42, 1.05);
+        t += LINE + spare * 0.6;
         let h = self.home;
-        let down = if self.short { 1.5 } else { 1.7 };
-        legs.push(Leg { what: What::Home, off: t, on: t + down, pose: Pose { at: Vec3::new(h.x, rest(g, h.x, h.z, h.dist, h.yaw), h.z), dist: h.dist, yaw: h.yaw, pitch: TILT }, spin: 0.0, push: 0.0 });
-
-        let fault = match (self.text.filter(|_| self.own), &front) {
-            (Some(t), _) => (t.fault.0.to_owned(), t.fault.1.to_owned()),
-            (None, Some(f)) => {
-                let by = self.cards.iter().map(|c| (f.near(c.at[0].x, c.at[0].z), c)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|c| c.0 < 45.0);
-                let all = if self.sides.len() == 2 { "both sides" } else { "every side" };
-                ("The fault line".to_owned(), match by {
-                    Some((_, c)) => format!("Equally far for {all}, and it runs right past {}.", lower(&c.name)),
-                    None => format!("Equally far for {all}. This is where you will meet."),
-                })
-            }
-            _ => Default::default(),
-        };
-        Plan { legs, front, fault, tear, end: t + down }
+        legs.push(Leg { what: What::Home, off: t, on: t + DOWN, pose: Pose { at: Vec3::new(h.x, rest(g, h.x, h.z, h.dist, h.yaw), h.z), dist: h.dist, yaw: h.yaw, pitch: TILT }, spin: 0.0, push: 0.0 });
+        let name = self.text.map_or("The divide", |t| t.fault.0);
+        Plan { legs, cards, note: told.note, line: told.hour, front, fault: (name.to_owned(), told.fault), tear, end: t + DOWN }
     }
 
     /// The flight's next step: the camera for this frame.
-    pub fn fly(&mut self, g: &Game, w: Option<&World>, cam: &mut Cam, rect: Rect, dt: f32, still: bool) {
-        if self.plan.is_none() {
-            let now = Instant::now();
-            self.plan = Some(self.lay(g, w, rect));
-            if std::env::var_os("FL_PERF").is_some() {
-                eprintln!("intro laid out in {:.0?}", now.elapsed());
-            }
-        }
+    pub fn fly(&mut self, g: &Game, cam: &mut Cam, rect: Rect, dt: f32, still: bool) {
         self.seen += 1;
         let Some(plan) = &self.plan else { return };
-        if self.seen > 4 && !still {
+        if let Some(until) = self.until {
+            // By the clock on the wall, a late start and all.
+            let left = until.saturating_duration_since(Instant::now()).as_secs_f32();
+            self.t = if left > 0.0 { (plan.end - left).max(self.t) } else { self.t + dt };
+        } else if self.seen > 4 && !still {
             self.t += dt.min(0.05);
         }
         if let Some(h) = self.hold {
@@ -513,22 +461,15 @@ impl Intro {
         let p = self.plan.as_ref()?;
         let leg = |w: What| p.legs.iter().find(|l| l.what == w).map(|l| l.on);
         match name {
-            "title" => Some(if self.short { 0.9 } else { 2.6 }),
+            "title" => Some(1.7),
             "half" => Some(p.tear.0 + p.tear.1 * 0.3),
-            "fault" => Some(p.tear.0 + p.tear.1 + 1.2),
-            "base" | "land" => Some(p.end - 0.02),
+            "fault" => Some(p.legs.last()?.off - 0.05),
+            "base" => Some(p.end - 0.02),
             _ => match name.strip_prefix("stop").and_then(|n| n.parse::<usize>().ok()) {
-                Some(n) => leg(What::Stop(n - 1)).map(|t| t + 1.2),
+                Some(n) => leg(What::Stop(n - 1)).map(|t| t + 0.8),
                 None => name.parse().ok(),
             },
         }
-    }
-}
-
-fn lower(name: &str) -> String {
-    match name.strip_prefix("The ") {
-        Some(rest) => format!("the {rest}"),
-        None => name.to_owned(),
     }
 }
 
@@ -537,14 +478,42 @@ fn lower(name: &str) -> String {
 /// Before anything else in the frame: a key or a click cuts it short, and does
 /// nothing else.
 pub fn input(ctx: &egui::Context, m: &mut Match) {
-    let online = m.src.online();
-    let lobby = m.in_lobby();
-    let Some(i) = &mut m.intro else { return };
+    let begun = m.src.game().tick > 0;
+    match m.opening.filter(|_| !begun) {
+        Some(at) if !m.opened => {
+            m.opened = true;
+            together(m, at);
+        }
+        // Called off: somebody left at the last moment.
+        None if m.opened && !begun => {
+            m.opened = false;
+            m.intro = None;
+            m.landed = None;
+        }
+        _ => {}
+    }
+    let waiting = m.waiting();
+    let Some(i) = &mut m.intro else {
+        if waiting {
+            // Looking round is all there is to do.
+            let looks = |k: egui::Key| matches!(k, egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown);
+            ctx.input_mut(|s| {
+                s.events.retain(|e| match e {
+                    egui::Event::Key { key, .. } => looks(*key),
+                    egui::Event::PointerButton { pressed, .. } => !pressed,
+                    egui::Event::Text(_) => false,
+                    _ => true,
+                });
+            });
+        }
+        return;
+    };
     if m.overlay != Overlay::None {
         return;
     }
     // The match has begun, or the lobby went to another map.
-    if online && !lobby || cat::map(&m.map_id).is_none_or(|d| cat::s(d, "name") != i.name) {
+    let late = m.src.online() && begun && i.plan.as_ref().is_none_or(|p| p.end - i.t > 1.0);
+    if late || cat::map(&m.map_id).is_none_or(|d| cat::s(d, "name") != i.name) {
         land(m, true);
         return;
     }
@@ -570,13 +539,13 @@ pub fn input(ctx: &egui::Context, m: &mut Match) {
 }
 
 /// After the scene, in place of the HUD.
-pub fn draw(ui: &mut egui::Ui, m: &mut Match, dt: f32) {
+pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, dt: f32) {
     let screen = ui.ctx().content_rect();
     let cam = m.world.camera;
     let Some(i) = &mut m.intro else { return };
     let p = ui.painter().clone();
     if let (Some(cam), Some(plan)) = (cam, &i.plan) {
-        let heard = i.show(&p, plan, &cam, screen, m.src.game());
+        let heard = i.show(&p, plan, &cam, screen, m.src.game(), art);
         if heard > i.heard {
             i.heard = heard;
         }
@@ -592,22 +561,64 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, dt: f32) {
     }
 }
 
-fn land(m: &mut Match, cut: bool) {
-    let Some(i) = m.intro.take() else { return };
-    let g = m.src.game();
-    let h = i.home;
-    m.cam = Cam { y: rest(g, h.x, h.z, h.dist, h.yaw), ..h };
-    let base = i.at_home.then(|| Vec3::new(h.x, world::ground(g, h.x, h.z), h.z));
-    m.landed = Some(Landed { at: Instant::now(), base, dark: if cut { 1.0 } else { 0.0 } });
+impl Landed {
+    fn new(m: &Match, note: Option<Note>, cut: bool) -> Self {
+        let c = m.cam;
+        let base = (!m.spectate).then(|| Vec3::new(c.x, world::ground(m.src.game(), c.x, c.z), c.z));
+        Self { at: Instant::now(), hud: None, base, note, dark: if cut { 1.0 } else { 0.0 } }
+    }
 }
 
-/// The HUD, drawn from shape `from` on, slides in from its edges, and the sign
-/// over the base goes.
-pub fn rise(ui: &egui::Ui, m: &mut Match, from: egui::layers::ShapeIdx) {
-    let Some(l) = &m.landed else { return };
+fn land(m: &mut Match, cut: bool) {
+    let Some(i) = m.intro.take() else { return };
+    let h = i.home;
+    m.cam = Cam { y: rest(m.src.game(), h.x, h.z, h.dist, h.yaw), ..h };
+    // Back in the lobby there is nothing to land on.
+    if !i.lobby {
+        let mut l = Landed::new(m, i.plan.and_then(|p| p.note), cut);
+        l.base = l.base.filter(|_| i.at_home);
+        m.landed = Some(l);
+    }
+}
+
+/// A hosted match before its first tick, for whoever is not flying: his base,
+/// and how long it still takes.
+pub fn wait(ui: &egui::Ui, m: &mut Match, art: &mut Art) {
     let screen = ui.ctx().content_rect();
     let p = ui.painter().clone();
+    let left = m.opening.map_or(0.0, |at| at.saturating_duration_since(Instant::now()).as_secs_f32());
+    landing(&p, m, screen, art);
+    ui.ctx().request_repaint();
+    if left > 0.2 {
+        let u = unit(screen);
+        let n = left.ceil() as u32;
+        let c = pos2(screen.center().x, screen.top() + 74.0 * u);
+        let t = txt(&format!("The match starts in {n}"), font(W::Heavy, 21.0 * u), INK);
+        let r = Rect::from_center_size(c, t.size(p.ctx()) + Vec2::new(48.0, 22.0) * u);
+        theme::shadow(&p, r, r.height() / 2.0, 4.0 * u, 16.0 * u, hexa(0x00000080));
+        p.rect_filled(r, r.height() / 2.0, theme::GOLD);
+        t.paint(&p, c, Align2::CENTER_CENTER);
+    }
+}
+
+/// Out of the dark after a cut, and the sign over the base.
+fn landing(p: &egui::Painter, m: &Match, screen: Rect, art: &mut Art) {
+    let Some(l) = &m.landed else { return };
     let t = l.at.elapsed().as_secs_f32();
+    if l.dark > 0.0 {
+        p.rect_filled(screen, 0.0, theme::alpha(hex(0x0a1016), l.dark * (1.0 - sstep(0.0, 0.35, t))));
+    }
+    if let (Some(b), Some(c)) = (l.base, m.world.camera) {
+        sign(p, &c, b, l.note.as_ref(), screen, t + 0.45, SIGN + 0.45, art);
+    }
+}
+
+/// The HUD, drawn from shape `from` on, slides in from its edges.
+pub fn rise(ui: &egui::Ui, m: &mut Match, art: &mut Art, from: egui::layers::ShapeIdx) {
+    let Some(l) = &mut m.landed else { return };
+    let screen = ui.ctx().content_rect();
+    let t = l.hud.get_or_insert_with(Instant::now).elapsed().as_secs_f32();
+    let done = t > RISE && l.at.elapsed().as_secs_f32() > SIGN;
     if t < RISE {
         let k = (1.0 - t / RISE).powi(3);
         let layer = ui.layer_id();
@@ -621,13 +632,8 @@ pub fn rise(ui: &egui::Ui, m: &mut Match, from: egui::layers::ShapeIdx) {
             }
         });
     }
-    if l.dark > 0.0 {
-        p.rect_filled(screen, 0.0, theme::alpha(hex(0x0a1016), l.dark * (1.0 - sstep(0.0, 0.35, t))));
-    }
-    if let (Some(b), Some(c)) = (l.base, m.world.camera) {
-        sign(&p, &c, b, screen, t + 0.45, SIGN + 0.45);
-    }
-    if t > SIGN {
+    landing(&ui.painter().clone(), m, screen, art);
+    if done {
         m.landed = None;
     }
 }
@@ -682,72 +688,118 @@ fn tag(p: &egui::Painter, at: Pos2, text: &str, col: Color32, u: f32) -> Rect {
     r
 }
 
-fn sign(p: &egui::Painter, cam: &crate::view3d::Camera, base: Vec3, screen: Rect, t: f32, off: f32) {
+/// The picture on a card.
+fn badge(p: &egui::Painter, what: &Badge, b: Rect, art: Option<&mut Art>, u: f32) {
+    let k = b.width() / 92.0;
+    match what {
+        Badge::Site(kind) => {
+            p.rect_filled(b, 14.0 * u, theme::GOLD);
+            sites::mark(p, *kind, b.center(), 25.0 * k, Color32::WHITE);
+        }
+        Badge::Unit(id) => {
+            p.rect_filled(b, 14.0 * u, hex(0x33404d));
+            if let Some(tex) = art.and_then(|a| a.any(p.ctx(), id)) {
+                theme::cover(p, b.shrink(3.0 * u), 12.0 * u, &tex, Color32::WHITE);
+            }
+        }
+        Badge::Way => {
+            // A road sign: this way.
+            p.rect_filled(b, 14.0 * u, hex(0x2b6cc4));
+            let q = |x: f32, y: f32| b.center() + Vec2::new(x, y) * k;
+            p.add(Shape::line(vec![q(-16.0, 28.0), q(-16.0, 2.0), q(-13.0, -6.0), q(-5.0, -10.0), q(8.0, -10.0)], Stroke::new(10.0 * k, Color32::WHITE)));
+            p.add(Shape::convex_polygon(vec![q(6.0, -28.0), q(28.0, -10.0), q(6.0, 8.0)], Color32::WHITE, Stroke::NONE));
+        }
+    }
+}
+
+/// Over the player's base: whose it is, and a word about his own match.
+#[allow(clippy::too_many_arguments)]
+fn sign(p: &egui::Painter, cam: &crate::view3d::Camera, base: Vec3, note: Option<&Note>, screen: Rect, t: f32, off: f32, art: &mut Art) {
     let u = unit(screen);
     let Some(foot) = cam.project(base + Vec3::Y * 9.0) else { return };
     popped(p, foot, t, 0.0, off, |p| {
-        let c = foot - Vec2::new(0.0, 74.0 * u);
-        let r = Rect::from_center_size(c, Vec2::new(178.0, 48.0) * u);
-        theme::shadow(p, r, 24.0 * u, 4.0 * u, 18.0 * u, hexa(0x00000080));
-        p.add(Shape::convex_polygon(vec![c + Vec2::new(-11.0, 22.0) * u, c + Vec2::new(11.0, 22.0) * u, c + Vec2::new(0.0, 38.0) * u], PAPER, Stroke::NONE));
-        p.rect_filled(r, 24.0 * u, PAPER);
-        // A house.
-        let h = pos2(r.left() + 29.0 * u, c.y);
-        p.add(Shape::convex_polygon(vec![h + Vec2::new(-12.0, 0.0) * u, h + Vec2::new(0.0, -11.0) * u, h + Vec2::new(12.0, 0.0) * u], hex(0x1f8f4e), Stroke::NONE));
-        p.rect_filled(Rect::from_min_max(h + Vec2::new(-8.0, 0.0) * u, h + Vec2::new(8.0, 10.0) * u), 0.0, hex(0x1f8f4e));
-        p.rect_filled(Rect::from_min_max(h + Vec2::new(-2.6, 3.0) * u, h + Vec2::new(2.6, 10.0) * u), 0.0, PAPER);
-        txt("Your base", font(W::Black, 20.0 * u), INK).paint(p, pos2(r.left() + 52.0 * u, c.y), Align2::LEFT_CENTER);
+        let ctx = p.ctx();
+        let Some(n) = note else {
+            let c = foot - Vec2::new(0.0, 74.0 * u);
+            let t = txt("Your base", font(W::Black, 22.0 * u), INK);
+            let r = Rect::from_center_size(c, t.size(ctx) + Vec2::new(48.0, 24.0) * u);
+            theme::shadow(p, r, 24.0 * u, 4.0 * u, 18.0 * u, hexa(0x00000080));
+            p.add(Shape::convex_polygon(vec![c + Vec2::new(-11.0, 22.0) * u, c + Vec2::new(11.0, 22.0) * u, c + Vec2::new(0.0, 38.0) * u], PAPER, Stroke::NONE));
+            p.rect_filled(r, r.height() / 2.0, PAPER);
+            t.paint(p, c, Align2::CENTER_CENTER);
+            return;
+        };
+        let most = 390.0 * u;
+        let over = txt("Your base", font(W::Heavy, 15.0 * u), hex(0x1f8f4e));
+        let head = theme::fit_line(txt(&n.head, font(W::Black, 28.0 * u), INK), most, ctx);
+        let line = txt(&n.line, font(W::Bold, 20.0 * u), hex(0x334150)).width(most).rows(2);
+        let (pad, pic) = (16.0 * u, 88.0 * u);
+        let text = over.size(ctx).y + head.size(ctx).y + line.size(ctx).y + 5.0 * u;
+        let size = Vec2::new(over.size(ctx).x.max(head.size(ctx).x).max(line.size(ctx).x) + pic + pad * 3.0, text.max(pic) + pad * 2.0);
+        let r = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y - 36.0 * u - size.y), size);
+        paper(p, r, u);
+        let c = pos2(foot.x, r.bottom());
+        p.add(Shape::convex_polygon(vec![c + Vec2::new(-15.0, -2.0) * u, c + Vec2::new(15.0, -2.0) * u, c + Vec2::new(0.0, 18.0) * u], PAPER, Stroke::NONE));
+        badge(p, &n.badge, Rect::from_min_size(pos2(r.left() + pad, r.center().y - pic / 2.0), Vec2::splat(pic)), Some(art), u);
+        let x = r.left() + pad * 2.0 + pic;
+        let mut y = r.center().y - text / 2.0;
+        y = over.paint(p, pos2(x, y), Align2::LEFT_TOP).bottom();
+        y = head.paint(p, pos2(x, y), Align2::LEFT_TOP).bottom() + 5.0 * u;
+        line.paint(p, pos2(x, y), Align2::LEFT_TOP);
     });
 }
 
 impl Intro {
     /// Draws the moment; returns how many things have made themselves heard.
-    fn show(&self, p: &egui::Painter, plan: &Plan, cam: &crate::view3d::Camera, screen: Rect, g: &Game) -> usize {
+    fn show(&self, p: &egui::Painter, plan: &Plan, cam: &crate::view3d::Camera, screen: Rect, g: &Game, art: &mut Art) -> usize {
         let t = self.t.min(plan.end);
         let u = unit(screen);
         let mut heard = 0;
         let mut hear = |on: f32, s: audio::Sfx| {
             if t >= on {
                 heard += 1;
-                if heard > self.heard && self.hold.is_none() {
+                // Nothing late: a flight joined half way starts quietly.
+                if heard > self.heard && self.hold.is_none() && t < on + 0.4 {
                     audio::play(s);
                 }
             }
         };
+        hear(0.02, audio::Sfx::IntroSwell);
         let home = plan.legs.last().map_or(plan.end, |l| l.off);
         for (n, l) in plan.legs.iter().enumerate() {
             let off = plan.legs.get(n + 1).map_or(plan.end + 9.0, |l| l.off);
             match l.what {
-                What::Title => self.title(p, t, if self.short { 1.75 } else { off + 0.1 }, screen, u),
+                What::Title => self.title(p, &plan.line, t, off + 0.12, screen, u),
                 What::Stop(k) => {
-                    let on = l.on - 0.5;
-                    hear(on, audio::Sfx::Key);
-                    self.stop(p, &self.cards[k], cam, t, on, off + 0.12, screen, u, g);
+                    // Up a moment before the camera is there.
+                    let on = l.on - 0.42;
+                    hear(on, if k == 0 { audio::Sfx::IntroCard1 } else { audio::Sfx::IntroCard2 });
+                    stop(p, &plan.cards[k], self.tags.iter().find(|t| t.0 == "You").map_or(theme::GOLD, |t| t.1), cam, t, on, off + 0.16, screen, u, g);
                 }
                 What::Fault | What::Home => {}
             }
         }
         if let Some(f) = &plan.front {
             let (on, grow) = plan.tear;
-            hear(on, audio::Sfx::Collapse);
-            f.draw(p, cam, screen, t - on, grow, 1.0 - sstep(home + 0.05, home + 0.55, t));
-            let text = if self.short { on + 0.75 } else { on + 0.25 };
-            for (k, (name, s)) in self.sides.iter().enumerate() {
-                let n = s.starts.len() as f32;
-                let mid = s.starts.iter().fold((0.0, 0.0), |a, b| (a.0 + b.0 / n, a.1 + b.1 / n));
-                let Some(at) = cam.project(Vec3::new(mid.0, world::ground(g, mid.0, mid.1), mid.1)) else { continue };
+            hear(on, audio::Sfx::IntroCrack);
+            f.draw(p, cam, screen, t - on, grow, 1.0 - sstep(home + 0.05, home + 0.5, t));
+            // Only you and your friends: the rest of the land is still a question.
+            for (k, (name, col, at)) in self.tags.iter().enumerate() {
+                let Some(at) = cam.project(Vec3::new(at.x, world::ground(g, at.x, at.z), at.z)) else { continue };
                 let inner = screen.shrink2(Vec2::new(90.0, 40.0) * u);
                 let at = at.clamp(inner.min, inner.max);
-                popped(p, at, t, on + 0.7 + k as f32 * 0.08, home + 0.25, |p| {
-                    tag(p, at, name, s.col, u);
+                popped(p, at, t, on + 0.55 + k as f32 * 0.06, home + 0.2, |p| {
+                    tag(p, at, name, *col, u);
                 });
             }
-            self.banner(p, plan, cam, t, text, home + 0.2, screen, u);
+            hear(on + 0.5, audio::Sfx::IntroCard3);
+            self.banner(p, plan, cam, t, on + 0.3, home + 0.16, screen, u);
         }
         if self.at_home {
-            sign(p, cam, Vec3::new(self.home.x, world::ground(g, self.home.x, self.home.z), self.home.z), screen, t - (plan.end - 0.45), 9.0);
+            hear(plan.end - 0.45, audio::Sfx::IntroCard4);
+            sign(p, cam, Vec3::new(self.home.x, world::ground(g, self.home.x, self.home.z), self.home.z), plan.note.as_ref(), screen, t - (plan.end - 0.45), 99.0, art);
         }
-        // Which part of it this is, and how to be rid of it.
+        // How to be rid of it.
         let a = sstep(0.5, 1.0, t) * (1.0 - sstep(home, home + 0.4, t));
         let mut q = p.clone();
         q.multiply_opacity(a);
@@ -759,20 +811,20 @@ impl Intro {
         heard
     }
 
-    fn title(&self, p: &egui::Painter, t: f32, off: f32, screen: Rect, u: f32) {
+    fn title(&self, p: &egui::Painter, line: &str, t: f32, off: f32, screen: Rect, u: f32) {
         if t >= off {
             return;
         }
         let ctx = p.ctx();
-        let c = pos2(screen.center().x, screen.top() + screen.height() * if self.short { 0.3 } else { 0.4 });
-        let fade = sstep(0.0, 0.35, t) * (1.0 - sstep(off - 0.3, off, t));
+        let c = pos2(screen.center().x, screen.top() + screen.height() * 0.42);
+        let fade = sstep(0.0, 0.25, t) * (1.0 - sstep(off - 0.3, off, t));
         // Shade behind the letters, none at the edges.
-        let dark = theme::alpha(hex(0x0a1420), 0.52 * fade);
-        let band = Rect::from_center_size(c + Vec2::new(0.0, 34.0 * u), Vec2::new(screen.width(), 420.0 * u));
+        let dark = theme::alpha(hex(0x0a1420), 0.5 * fade);
+        let band = Rect::from_center_size(c + Vec2::new(0.0, 34.0 * u), Vec2::new(screen.width(), 400.0 * u));
         theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.32, dark), (0.66, dark), (1.0, Color32::TRANSPARENT)]);
         // Every letter drops in for itself.
         let name = self.name.to_uppercase();
-        let mut size = 118.0 * u;
+        let mut size = 128.0 * u;
         let glyph = |ch: char, size: f32, col: Color32| theme::Txt { spacing: 0.0, ..txt(&ch.to_string(), egui::FontId::new(size, font(W::Black, 20.0).family), col) };
         let wide = |size: f32| name.chars().map(|ch| if ch == ' ' { size * 0.3 } else { glyph(ch, size, INK).size(ctx).x + size * 0.015 }).sum::<f32>();
         size = (size * (screen.width() * 0.86 / wide(size)).min(1.0)).round();
@@ -783,7 +835,7 @@ impl Intro {
                 x += size * 0.3;
                 continue;
             }
-            let on = 0.15 + 0.42 * k as f32 / n;
+            let on = 0.08 + 0.34 * k as f32 / n;
             let w = glyph(ch, size, INK).size(ctx).x;
             let at = pos2(x + w / 2.0, c.y);
             popped(p, at + Vec2::new(0.0, size * 0.4), t, on, off, |p| {
@@ -794,112 +846,13 @@ impl Intro {
             });
             x += w + size * 0.015;
         }
-        let y = c.y + size * 0.62 + 30.0 * u;
-        let on = 0.85;
-        popped(p, pos2(c.x, y), t, on, off, |p| {
-            let line = theme::fit_line(txt(&self.line, font(W::Heavy, 25.0 * u), INK), screen.width() * 0.8, ctx);
-            let r = Rect::from_center_size(pos2(c.x, y), line.size(ctx) + Vec2::new(52.0, 22.0) * u);
+        let y = c.y + size * 0.62 + 34.0 * u;
+        popped(p, pos2(c.x, y), t, 0.62, off, |p| {
+            let line = theme::fit_line(txt(line, font(W::Heavy, 30.0 * u), INK), screen.width() * 0.8, ctx);
+            let r = Rect::from_center_size(pos2(c.x, y), line.size(ctx) + Vec2::new(60.0, 26.0) * u);
             theme::shadow(p, r, r.height() / 2.0, 5.0 * u, 18.0 * u, hexa(0x00000070));
             p.rect_filled(r, r.height() / 2.0, theme::GOLD);
             line.paint(p, r.center(), Align2::CENTER_CENTER);
-        });
-        if self.short {
-            return;
-        }
-        popped(p, pos2(c.x, y + 58.0 * u), t, 1.35, off, |p| {
-            let win = theme::fit_line(txt(&self.win, font(W::Bold, 19.0 * u), Color32::WHITE), screen.width() * 0.8, ctx);
-            let head = txt("How you win", font(W::Heavy, 14.0 * u), INK);
-            let (hs, ws) = (head.size(ctx), win.size(ctx));
-            let x = c.x - (hs.x + 26.0 * u + 14.0 * u + ws.x) / 2.0;
-            let r = Rect::from_min_size(pos2(x, y + 44.0 * u), Vec2::new(hs.x + 26.0 * u, 28.0 * u));
-            p.rect_filled(r, 14.0 * u, Color32::WHITE);
-            head.paint(p, r.center(), Align2::CENTER_CENTER);
-            theme::paint_shadowed(p, &win, pos2(r.right() + 14.0 * u, r.center().y), Align2::LEFT_CENTER);
-        });
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn stop(&self, p: &egui::Painter, c: &Card, cam: &crate::view3d::Camera, t: f32, on: f32, off: f32, screen: Rect, u: f32, g: &Game) {
-        if t < on - 0.4 || t > off {
-            return;
-        }
-        let ctx = p.ctx();
-        let foot: Vec<Vec3> = c.at.iter().map(|p| Vec3::new(p.x, world::ground(g, p.x, p.z), p.z)).collect();
-        let gone = sstep(off - 0.25, off, t);
-        // A ring on the ground round it, drawn as the camera settles.
-        let k = sstep(on - 0.35, on + 0.35, t);
-        for (n, q) in foot.iter().enumerate() {
-            let r = if c.kind.is_some() { 9.5 } else { 13.0 } * (1.0 + 0.03 * (t * 4.0 + n as f32).sin());
-            let ring: Vec<Pos2> = (0..=(48.0 * k) as usize).filter_map(|i| {
-                let a = i as f32 / 48.0 * TAU - 1.2;
-                let (x, z) = (q.x + a.cos() * r, q.z + a.sin() * r);
-                // Level round a bridge, not down to the river.
-                let y = if c.kind.is_some() { world::ground(g, x, z).max(q.y - 2.0) } else { q.y };
-                cam.project(Vec3::new(x, y + 0.3, z))
-            }).collect();
-            for (w, col) in [(9.0, hexa(0x0a142090)), (5.0, theme::GOLD)] {
-                p.add(Shape::line(ring.clone(), Stroke::new(w * u, theme::alpha(col, 1.0 - gone))));
-            }
-        }
-        // Of two, the one on the card's side.
-        let Some(site) = foot.iter().filter_map(|f| cam.project(*f + Vec3::Y * 5.0)).max_by(|a, b| a.x.total_cmp(&b.x)) else { return };
-        // The card, right of what it is about.
-        let w = 392.0 * u;
-        let pad = 24.0 * u;
-        let name = theme::fit_line(txt(&c.name, font(W::Black, 27.0 * u), INK), w - pad * 2.0 - 60.0 * u, ctx);
-        let say = txt(&c.say, font(W::Regular, 17.0 * u), hex(0x4a5866)).width(w - pad * 2.0).rows(3);
-        let does = txt(c.does, font(W::Bold, 16.0 * u), INK).width(w - pad * 2.0).rows(2);
-        let mut h = pad + 50.0 * u;
-        if !c.chips.is_empty() {
-            h += 44.0 * u;
-        }
-        if !c.does.is_empty() {
-            h += does.size(ctx).y + 10.0 * u;
-        }
-        h += say.size(ctx).y + pad;
-        // Clear of the rings too.
-        let right = foot.iter().filter_map(|f| cam.project(*f)).map(|p| p.x).fold(site.x, f32::max);
-        let ring = 14.0 * screen.height() / (0.6115 * cam.distance);
-        let x = (right + (ring + 40.0 * u).max(130.0 * u)).clamp(screen.left() + 40.0, screen.right() - w - 48.0 * u);
-        let y = (site.y - h * 0.62).clamp(screen.top() + 40.0 * u, screen.bottom() - h - 70.0 * u);
-        let r = Rect::from_min_size(pos2(x, y), Vec2::new(w, h));
-        let hook = pos2(r.left() + 4.0, r.top() + (h * 0.62).min(h - 30.0 * u));
-        popped(p, hook, t, on, off, |p| {
-            // The string it hangs by.
-            for (w, col) in [(7.0, hexa(0x0a142080)), (3.5, Color32::WHITE)] {
-                p.line_segment([site, hook], Stroke::new(w * u, col));
-            }
-            p.circle_filled(site, 8.0 * u, Color32::WHITE);
-            p.circle_filled(site, 4.5 * u, hex(0xe8862a));
-            paper(p, r, u);
-            let badge = r.min + Vec2::new(pad + 22.0 * u, pad + 16.0 * u);
-            p.circle_filled(badge, 27.0 * u, theme::GOLD);
-            p.circle_stroke(badge, 27.0 * u, Stroke::new(3.0 * u, INK));
-            match c.kind {
-                Some(k) => sites::mark(p, k, badge, 13.0 * u, Color32::WHITE),
-                None => {
-                    // A flag on the map.
-                    p.line_segment([badge + Vec2::new(-7.0, -13.0) * u, badge + Vec2::new(-7.0, 14.0) * u], Stroke::new(3.0 * u, INK));
-                    p.add(Shape::convex_polygon(vec![badge + Vec2::new(-6.0, -13.0) * u, badge + Vec2::new(12.0, -6.0) * u, badge + Vec2::new(-6.0, 1.0) * u], INK, Stroke::NONE));
-                }
-            }
-            name.paint(p, pos2(badge.x + 40.0 * u, badge.y), Align2::LEFT_CENTER);
-            let mut y = r.top() + pad + 54.0 * u;
-            if !c.chips.is_empty() {
-                let mut x = r.left() + pad;
-                for (text, col) in &c.chips {
-                    let t = txt(text, font(W::Heavy, 15.0 * u), Color32::WHITE);
-                    let b = Rect::from_min_size(pos2(x, y), Vec2::new(t.size(ctx).x + 22.0 * u, 30.0 * u));
-                    p.rect_filled(b, 15.0 * u, *col);
-                    t.paint(p, b.center(), Align2::CENTER_CENTER);
-                    x = b.right() + 7.0 * u;
-                }
-                y += 42.0 * u;
-            }
-            if !c.does.is_empty() {
-                y = does.paint(p, pos2(r.left() + pad, y), Align2::LEFT_TOP).bottom() + 8.0 * u;
-            }
-            say.paint(p, pos2(r.left() + pad, y), Align2::LEFT_TOP);
         });
     }
 
@@ -910,20 +863,16 @@ impl Intro {
             return;
         }
         let ctx = p.ctx();
-        let w = 470.0 * u;
+        let w = 480.0 * u;
         let pad = 24.0 * u;
-        let name = theme::fit_line(txt(&plan.fault.0, font(W::Black, 36.0 * u), INK), w - pad * 2.0, ctx);
-        let line = txt(&plan.fault.1, font(W::Semi, 18.0 * u), hex(0x3f4d5b)).width(w - pad * 2.0).rows(3);
+        let name = theme::fit_line(txt(&plan.fault.0, font(W::Black, 40.0 * u), INK), w - pad * 2.0, ctx);
+        let line = txt(&plan.fault.1, font(W::Bold, 21.0 * u), hex(0x3f4d5b)).width(w - pad * 2.0).rows(2);
         let size = Vec2::new(w, pad * 2.0 + 24.0 * u + name.size(ctx).y + 6.0 * u + line.size(ctx).y);
         let inner = screen.shrink2(Vec2::new(44.0, 40.0) * u);
         // By where the camera will stand, so that it does not hop about.
         let still = plan.legs.iter().rev().nth(1).map(|l| l.pose.camera(screen)).unwrap_or(*cam);
         let busy: Vec<Pos2> = plan.front.iter().flat_map(|f| f.points()).filter_map(|q| still.project(q)).collect();
-        let tags: Vec<Pos2> = self.sides.iter().flat_map(|s| {
-            let n = s.1.starts.len() as f32;
-            let mid = s.1.starts.iter().fold((0.0, 0.0), |a, b| (a.0 + b.0 / n, a.1 + b.1 / n));
-            still.project(Vec3::new(mid.0, 0.0, mid.1))
-        }).collect();
+        let tags: Vec<Pos2> = self.tags.iter().filter_map(|s| still.project(s.2)).collect();
         let spots = [(0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (1.0, 0.86), (0.0, 0.5), (1.0, 0.5), (0.0, 0.75), (1.0, 0.7), (0.5, 1.0), (0.5, 0.0)];
         let r = spots
             .iter()
@@ -949,6 +898,131 @@ impl Intro {
     }
 }
 
+/// Somebody's way over the ground, growing from its far end.
+fn way(p: &egui::Painter, cam: &crate::view3d::Camera, g: &Game, pts: &[P2], col: Color32, t: f32, fade: f32) {
+    if t <= 0.0 || fade <= 0.0 || pts.len() < 3 {
+        return;
+    }
+    let pts = crate::front::smooth(pts, 2.5);
+    let n = pts.len();
+    let k = sstep(0.0, 1.0, t / 0.95);
+    let shown = 2.0 + (n as f32 - 3.0) * k;
+    let at = |s: f32| {
+        let i = (s as usize).min(n - 2);
+        let f = s - i as f32;
+        let (a, b) = (pts[i], pts[i + 1]);
+        let l = crate::front::gap(a, b).max(1e-3);
+        ((a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f), (-(b.1 - a.1) / l, (b.0 - a.0) / l))
+    };
+    let lay = |q: (f32, f32)| cam.project(Vec3::new(q.0, world::ground(g, q.0, q.1) + 0.7, q.1));
+    let head = 5.0;
+    let strip = |half: f32, back: f32, col: &dyn Fn(f32) -> Color32| {
+        let mut m = egui::Mesh::default();
+        let steps = ((shown - head * 0.45 + back) * 1.0).max(1.0) as usize;
+        for i in 0..=steps {
+            let s = (shown - head * 0.45 + back) * i as f32 / steps as f32;
+            let (q, side) = at(s.max(0.0));
+            let (Some(a), Some(b)) = (lay((q.0 + side.0 * half, q.1 + side.1 * half)), lay((q.0 - side.0 * half, q.1 - side.1 * half))) else { return };
+            // Out of nowhere at its far end.
+            let c = theme::alpha(col(s), sstep(0.0, 9.0, s) * fade);
+            m.colored_vertex(a, c);
+            m.colored_vertex(b, c);
+            if i > 0 {
+                let j = m.vertices.len() as u32;
+                m.add_triangle(j - 4, j - 3, j - 2);
+                m.add_triangle(j - 3, j - 1, j - 2);
+            }
+        }
+        p.add(Shape::mesh(m));
+    };
+    let tip = |half: f32, on: f32, back: f32, c: Color32| {
+        let (q, side) = at(shown);
+        let ahead = (side.1, -side.0);
+        let (a, z) = (((q.0 + ahead.0 * on), (q.1 + ahead.1 * on)), ((q.0 - ahead.0 * back), (q.1 - ahead.1 * back)));
+        let l = [a, (z.0 + side.0 * half, z.1 + side.1 * half), (z.0 - side.0 * half, z.1 - side.1 * half)].map(lay);
+        if let [Some(a), Some(b), Some(d)] = l {
+            p.add(Shape::convex_polygon(vec![a, b, d], theme::alpha(c, fade), Stroke::NONE));
+        }
+    };
+    let ink = hexa(0x0a1420b0);
+    strip(3.5, 0.0, &|_| ink);
+    tip(8.6, 7.6, 6.2, ink);
+    let flow = |s: f32| theme::mix(col, Color32::WHITE, 0.16 + 0.34 * (0.5 + 0.5 * (s * 0.62 - t * 7.0).sin()).powi(4));
+    strip(2.5, 0.0, &flow);
+    tip(6.6, 5.4, 5.2, theme::mix(col, Color32::WHITE, 0.2));
+}
+
+/// The place and its card: what it is, and one line why.
+#[allow(clippy::too_many_arguments)]
+fn stop(p: &egui::Painter, c: &Stop, me: Color32, cam: &crate::view3d::Camera, t: f32, on: f32, off: f32, screen: Rect, u: f32, g: &Game) {
+    if t < on - 0.5 || t > off {
+        return;
+    }
+    let ctx = p.ctx();
+    let gone = sstep(off - 0.25, off, t);
+    way(p, cam, g, &c.way, me, t - (on - 0.3), 1.0 - gone);
+    let foot = c.at;
+    if c.way.is_empty() {
+        // A ring on the ground round it, drawn as the camera settles.
+        let k = sstep(on - 0.35, on + 0.3, t);
+        let site = matches!(c.badge, Badge::Site(_));
+        let r = if site { 9.5 } else { c.dist * 0.11 } * (1.0 + 0.03 * (t * 4.0).sin());
+        let ring: Vec<Pos2> = (0..=(56.0 * k) as usize)
+            .filter_map(|i| {
+                let a = i as f32 / 56.0 * TAU - 1.2;
+                let (x, z) = (foot.x + a.cos() * r, foot.z + a.sin() * r);
+                cam.project(Vec3::new(x, world::ground(g, x, z).max(foot.y - 3.0) + 0.3, z))
+            })
+            .collect();
+        for (w, col) in [(9.0, hexa(0x0a142090)), (5.0, theme::GOLD)] {
+            p.add(Shape::line(ring.clone(), Stroke::new(w * u, theme::alpha(col, 1.0 - gone))));
+        }
+    }
+    let Some(site) = cam.project(foot + Vec3::Y * 4.0) else { return };
+    let pad = 20.0 * u;
+    let pic = 92.0 * u;
+    let most = 400.0 * u;
+    let over = theme::fit_line(txt(c.over, font(W::Heavy, 15.0 * u), hex(0x5b6976)), most, ctx);
+    let head = theme::fit_line(txt(&c.head, font(W::Black, 33.0 * u), INK), most, ctx);
+    let line = txt(&c.line, font(W::Bold, 21.0 * u), hex(0x334150)).width(most).rows(2);
+    let chips: Vec<(theme::Txt, Color32)> = c.chips.iter().map(|(t, col)| (txt(t, font(W::Heavy, 15.0 * u), Color32::WHITE), *col)).collect();
+    let row = chips.iter().map(|c| c.0.size(ctx).x + 28.0 * u).sum::<f32>();
+    let w = over.size(ctx).x.max(head.size(ctx).x).max(line.size(ctx).x).max(row) + pic + pad * 3.0;
+    let mut h = over.size(ctx).y + head.size(ctx).y + line.size(ctx).y + 10.0 * u;
+    if !chips.is_empty() {
+        h += 40.0 * u;
+    }
+    let h = h.max(pic) + pad * 2.0;
+    let ring = c.dist * 0.12 * screen.height() / (0.6115 * cam.distance);
+    let x = (site.x + (ring + 34.0 * u).max(120.0 * u)).clamp(screen.left() + 40.0, screen.right() - w - 48.0 * u);
+    let y = (site.y - h * 0.66).clamp(screen.top() + 40.0 * u, screen.bottom() - h - 70.0 * u);
+    let r = Rect::from_min_size(pos2(x, y), Vec2::new(w, h));
+    let hook = pos2(r.left() + 4.0, r.top() + h * 0.66);
+    popped(p, hook, t, on, off, |p| {
+        // The string it hangs by.
+        for (w, col) in [(7.0, hexa(0x0a142080)), (3.5, Color32::WHITE)] {
+            p.line_segment([site, hook], Stroke::new(w * u, col));
+        }
+        p.circle_filled(site, 8.0 * u, Color32::WHITE);
+        p.circle_filled(site, 4.5 * u, hex(0xe8862a));
+        paper(p, r, u);
+        let b = Rect::from_min_size(pos2(r.left() + pad, r.center().y - pic / 2.0), Vec2::splat(pic));
+        badge(p, &c.badge, b, None, u);
+        let x = b.right() + pad;
+        let mut y = r.top() + pad - 2.0 * u;
+        y = over.paint(p, pos2(x, y), Align2::LEFT_TOP).bottom() + 1.0 * u;
+        y = head.paint(p, pos2(x, y), Align2::LEFT_TOP).bottom() + 5.0 * u;
+        y = line.paint(p, pos2(x, y), Align2::LEFT_TOP).bottom() + 10.0 * u;
+        let mut x = x;
+        for (t, col) in &chips {
+            let b = Rect::from_min_size(pos2(x, y), Vec2::new(t.size(ctx).x + 22.0 * u, 29.0 * u));
+            p.rect_filled(b, b.height() / 2.0, *col);
+            t.paint(p, b.center(), Align2::CENTER_CENTER);
+            x = b.right() + 6.0 * u;
+        }
+    });
+}
+
 /* ---------- pictures for the developer ---------- */
 
 struct Shots {
@@ -960,6 +1034,41 @@ struct Shots {
     on: String,
 }
 
+/// "0..10/0.25" as every moment of it.
+fn strip(when: &str) -> Vec<String> {
+    let parts = when.split_once("..").and_then(|(a, r)| r.split_once('/').map(|(b, s)| (a, b, s)));
+    let Some((a, b, s)) = parts else { return vec![when.to_owned()] };
+    let v = |s: &str| s.parse::<f32>().unwrap_or(1.0);
+    let step = v(s).max(0.02);
+    (0..=((v(b) - v(a)) / step + 0.01) as usize).map(|k| format!("{:05.2}", v(a) + k as f32 * step)).collect()
+}
+
+/// "map" or "map:general,*general,-": the setup it stands for.
+fn table(what: &str) -> crate::menu::Setup {
+    let (map, seats) = what.split_once(':').unwrap_or((what, ""));
+    let mut s = crate::menu::Setup::new(map);
+    s.seed = 77;
+    if seats.contains('*') {
+        for sl in &mut s.slots {
+            sl.kind = crate::menu::SlotKind::Ai(1);
+        }
+    }
+    for (sl, who) in s.slots.iter_mut().zip(seats.split(',').filter(|w| !w.is_empty())) {
+        let (who, team) = who.split_once('/').unwrap_or((who, ""));
+        if let Some(g) = who.strip_prefix('*').map(|w| (w, true)).or(Some((who, false))) {
+            if g.1 {
+                sl.kind = crate::menu::SlotKind::You;
+            }
+            if let Some(d) = cat::general(g.0) {
+                sl.faction = cat::PLAYABLE.into_iter().find(|f| f.key() == cat::s(d, "f"));
+                sl.general = Some(g.0.to_owned());
+            }
+        }
+        sl.team = team.parse().unwrap_or(sl.team);
+    }
+    s
+}
+
 /// FL_INTRO_SHOTS, once a frame.
 pub fn shots(ctx: &egui::Context, app: &mut App) {
     static S: Mutex<Option<Shots>> = Mutex::new(None);
@@ -969,37 +1078,41 @@ pub fn shots(ctx: &egui::Context, app: &mut App) {
         let mut f = v.split(';');
         let head = f.next().unwrap_or(".");
         let (dir, wait) = head.split_once(',').map_or((head, 8), |(d, n)| (d, n.parse().unwrap_or(8)));
-        Shots { dir: dir.to_owned(), wait, todo: f.filter_map(|x| x.split_once('@')).map(|(m, t)| (m.to_owned(), t.to_owned())).collect(), at: 0, n: 0, on: String::new() }
+        let todo = f.filter_map(|x| x.split_once('@')).flat_map(|(m, t)| strip(t).into_iter().map(move |t| (m.to_owned(), t))).collect();
+        Shots { dir: dir.to_owned(), wait, todo, at: 0, n: 0, on: String::new() }
     });
     ctx.request_repaint();
     let Some((map, when)) = s.todo.get(s.at).cloned() else { std::process::exit(0) };
-    let short = when.starts_with('s') && when[1..].parse::<f32>().is_ok();
-    let key = format!("{map}{short}");
-    if s.on != key {
-        s.on = key;
+    if s.on != map {
+        s.on = map.clone();
         s.n = 0;
-        if app.launch(crate::menu::Setup::new(&map)).is_err() {
+        if app.launch(table(&map)).is_err() {
             s.at += 1;
             return;
         }
         if let Some(m) = &mut app.m {
             m.quiet = true;
-            m.intro = Intro::new(m, short, false);
+            m.intro = Intro::new(m);
         }
     }
     let Some(m) = &mut app.m else { return };
+    let after = when.strip_prefix("land").map(|a| a.trim_start_matches('+').parse::<f32>().unwrap_or(0.0));
     if let Some(i) = &mut m.intro {
-        let want = if short { when[1..].parse().ok() } else { i.moment(&when) };
-        i.hold = Some(want.unwrap_or(0.0));
-        if when == "land" && s.n == 3 {
+        i.hold = Some(i.moment(if after.is_some() { "base" } else { &when }).unwrap_or(0.0));
+        if after.is_some() && s.n == 3 {
             i.hold = None;
             i.t = 1e4;
         }
     }
+    if let (Some(a), Some(l)) = (after, &mut m.landed) {
+        let then = Instant::now().checked_sub(Duration::from_secs_f32(a)).unwrap_or_else(Instant::now);
+        l.at = then;
+        l.hud = Some(then);
+    }
     s.n += 1;
     // One picture late, or it shows the moment before.
     if s.n == s.wait {
-        let file = format!("{}/{:02}_{map}_{when}.jpg", s.dir, s.at);
+        let file = format!("{}/{:02}_{}_{when}.jpg", s.dir, s.at, map.replace([':', ',', '*', '/'], "-"));
         ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |shot| {
             let rgb: Vec<u8> = shot.pixels().iter().flat_map(|p| [p.r(), p.g(), p.b()]).collect();
             if let Ok(mut f) = std::fs::File::create(&file) {
@@ -1010,7 +1123,8 @@ pub fn shots(ctx: &egui::Context, app: &mut App) {
     if s.n >= s.wait + 3 {
         s.n = 0;
         s.at += 1;
-        if when == "land" {
+        // Landed: the next flight starts afresh, unless it is a later moment.
+        if after.is_some() && !s.todo.get(s.at).is_some_and(|n| n.0 == map && n.1.starts_with("land")) {
             s.on.clear();
         }
     }

@@ -13,10 +13,12 @@ fn blend(a: u32, b: u32, k: f32) -> u32 {
     c(16) << 16 | c(8) << 8 | c(0)
 }
 
-/// The front overhead: what it is and how strong, 0 to 1.
+/// The front overhead: what it is and how strong, 0 to 1. The flight over the
+/// map sees through most of it.
 pub fn now(m: &Match) -> Option<(Sky, f32)> {
     let g = m.game();
-    g.theater.sky(g.tick).map(|(s, k)| (s, k as f32 / 100.0))
+    let thin = m.intro.as_ref().map_or(1.0, |i| 1.0 - 0.7 * i.clear());
+    g.theater.sky(g.tick).map(|(s, k)| (s, k as f32 / 100.0 * thin))
 }
 
 /// `look` under a front of strength `k`.

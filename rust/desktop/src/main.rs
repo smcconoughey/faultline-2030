@@ -57,6 +57,7 @@ mod hover;
 mod hud;
 mod hudshots;
 mod icons;
+mod facts;
 mod intros;
 mod keys;
 mod looks;
@@ -396,6 +397,10 @@ pub struct Match {
     /// The flight over the map; an offline match waits for it.
     pub intro: Option<flyover::Intro>,
     pub landed: Option<flyover::Landed>,
+    /// When the first tick of a hosted match comes, once its host starts it,
+    /// and whether the flight until then has begun.
+    pub opening: Option<Instant>,
+    pub opened: bool,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -683,6 +688,7 @@ impl Match {
                 // While a tick is being run the news waits for the next frame.
                 if let Some(mut guard) = run.free() {
                     let h = &mut guard.side;
+                    self.opening = h.opening();
                     for (s, &c) in self.seats.iter_mut().zip(h.colors()) {
                         s.color = usize::from(c);
                     }
@@ -748,6 +754,7 @@ impl Match {
                 }
                 if let Some(mut guard) = run.free() {
                     let c = &mut guard.side;
+                    self.opening = c.opening();
                     for (s, &col) in self.seats.iter_mut().zip(c.colors()) {
                         s.color = usize::from(col);
                     }
@@ -881,7 +888,11 @@ impl Match {
     }
     /// An online match that has not started yet.
     pub fn in_lobby(&self) -> bool {
-        self.src.online() && self.src.game().tick == 0
+        self.src.online() && self.src.game().tick == 0 && self.opening.is_none()
+    }
+    /// The host has started it, but its first tick is still to come.
+    pub fn waiting(&self) -> bool {
+        self.opening.is_some() && self.src.game().tick == 0
     }
     /// The lobby's map stopped changing, so its scene is worth loading.
     pub fn lobby_settled(&self) -> bool {
@@ -2209,6 +2220,8 @@ impl Match {
             save_new: false,
             leaving: None,
             intro: None,
+            opening: None,
+            opened: false,
             landed: None,
         };
         m.auto_at = m.game().tick;
@@ -2368,16 +2381,18 @@ impl App {
                 }
                 meter::since(meter::Stage::Scene, t);
                 let t = Instant::now();
-                let flying = m.intro.is_some();
-                if flying {
-                    flyover::draw(ui, m, ctx.input(|i| i.stable_dt).min(0.05));
+                let flying = m.intro.is_some() || m.waiting();
+                if m.intro.is_some() {
+                    flyover::draw(ui, m, &mut self.art, ctx.input(|i| i.stable_dt).min(0.05));
+                } else if flying {
+                    flyover::wait(ui, m, &mut self.art);
                 } else {
                     let from = ctx.graphics_mut(|g| g.entry(ui.layer_id()).next_idx());
                     mission_box(ui, m);
                     if !tour::on() && !lobby {
                         hud::draw(ui, m, &mut self.art);
                     }
-                    flyover::rise(ui, m, from);
+                    flyover::rise(ui, m, &mut self.art, from);
                 }
                 meter::since(meter::Stage::Hud, t);
                 // A mission won is saved at once.

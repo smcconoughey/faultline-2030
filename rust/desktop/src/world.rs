@@ -386,6 +386,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
         m.world.map3d = crate::assets3d::world(&m.map_id).map(|mut w| {
             w.starts = g.starts.iter().map(|&(x, z)| (x as f32 / 1000.0, z as f32 / 1000.0)).collect();
+            // The free starts too, or the bare ground would tell which are taken.
+            for s in g.map.iter().flat_map(|m| &m.starts).map(|s| (s.x as f32, s.z as f32)) {
+                if w.starts.iter().all(|q| (q.0 - s.0).hypot(q.1 - s.1) > 12.0) {
+                    w.starts.push(s);
+                }
+            }
             w.keepouts = g
                 .objectives
                 .iter()
@@ -465,8 +471,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let flying = m.intro.is_some();
     if demo {
         crate::director::film(g, &mut m.world, &mut m.cam, dt);
-    } else if let Some(i) = &mut m.intro {
-        i.fly(g, m.world.map3d.as_ref().map(|w| &*w.1), &mut m.cam, rect, dt, m.overlay != Overlay::None);
+    } else if let Some(mut i) = m.intro.take() {
+        i.plan(m, rect);
+        i.fly(g, &mut m.cam, rect, dt, m.overlay != Overlay::None);
+        m.intro = Some(i);
     } else if m.overlay == Overlay::None && m.ended.as_ref().is_none_or(|e| e.can_watch) {
         let c = &mut m.cam;
         let sp = c.dist * 1.25 * dt * crate::prefs::scroll();
