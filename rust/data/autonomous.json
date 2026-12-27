@@ -5,8 +5,8 @@
       "f": "coalition",
       "name": "Gen. Hegseth",
       "title": "Autonomous Systems Command",
-      "desc": "No infantry and no crews: a Robotics Factory builds everything that fights on the ground. New units join an automatic strike plan that attacks only where it has the edge, sends no more than the job needs and pulls out when it is losing. Every unit of a type built makes the next one 3% cheaper, down to 15%. Runs on power: reactors you upgrade in place, solar farms, and data centers that turn electricity into cash and bandwidth. Units never gain rank, so robots are built with 15% more health.",
-      "mods": { "hp": { "bot": 1.15 } },
+      "desc": "No infantry and no crews: a Robotics Factory builds everything that fights on the ground. New units join an automatic strike plan that attacks only where it has the edge, sends no more than the job needs and pulls out when it is losing. Every unit of a type built makes the next one 3% cheaper, down to 15%. Runs on power: reactors you upgrade in place, solar farms, and data centers that turn electricity into cash and bandwidth. Units never gain rank, so robots are built with 20% more health.",
+      "mods": { "hp": { "bot": 1.2 } },
       "powers": ["firmware", "barracuda", "arsenal"]
     }
   },
