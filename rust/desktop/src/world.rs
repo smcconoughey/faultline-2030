@@ -1758,7 +1758,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "jet" => 0.85,
             // Soldiers grow a little as the camera pulls back, or they are lost among the grass.
             "inf" => 1.0 + 0.34 * ((m.cam.dist - 58.0) / 82.0).clamp(0.0, 1.0),
-            _ => 1.0,
+            // Vehicles less, and later. Ships fit their berths as they are.
+            "ship" | "blimp" => 1.0,
+            _ if building => 1.0,
+            _ => 1.0 + 0.2 * ((m.cam.dist - 95.0) / 80.0).clamp(0.0, 1.0),
         } * if building { 1.0 } else { crate::prefs::unit_scale() };
         let bob = if lift.is_some() { 0.0 } else if mk == "blimp" { (time * 0.45 + e.id as f32).sin() * 0.35 } else if alt > 1.0 && !winged { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
         let ship = mk == "ship";
@@ -1966,7 +1969,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // A warm body gets its line in the open too.
             // Red once it is dark: by day everybody sees him anyway.
             let hot = v.heat.min(0.95) * m.world.sense.need;
-            inst.team[3] += if hot > v.shade.k.max(0.05) { 1000.0 + hot * 1000.0 } else { v.shade.k * 1000.0 };
+            // From high up a faint one keeps everybody clear of the ground.
+            let far = 0.45 * ((m.cam.dist - 125.0) / 45.0).clamp(0.0, 1.0);
+            inst.team[3] += if hot > v.shade.k.max(0.05) { 1000.0 + hot * 1000.0 } else { v.shade.k.max(far) * 1000.0 };
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
