@@ -199,7 +199,7 @@ const TEXTS: &[Text] = &[
         points: &[
             p(Near(&[(0.0, 0.0)]), "The great chip plant", 110.0, &["Chips buy robots that money cannot.", "The biggest plant, in the middle of the city."]),
             p(Near(&[(51.0, -124.0), (124.0, -51.0), (124.0, 51.0), (51.0, 124.0), (-51.0, 124.0), (-124.0, 51.0), (-124.0, -51.0), (-51.0, -124.0)]), "The ring road", 145.0, &["It leads into every flank. Yours too.", "The quick way round the city."]),
-            p(Own(Fab), "The chip plant", 105.0, &["Chips buy robots that money cannot."]),
+            p(Own(Fab), "The chip plant", 105.0, &["The closest to your base. Take it early."]),
             p(Own(Derrick), "The ring road well", 100.0, &["Easy money on your way to the ring."]),
         ],
         fault: ("The Iron Ring", &["Eight roads in, one ring, one city.", "Every road ends at the same plant."]),
