@@ -336,7 +336,8 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
     c += near_hue(m) * (m.x * exp(-high * mix(0.1, 0.32, min(2.0 * m.y / m.x, 1.0)))) * lamp_on(l, 0.12, n, v, diff, f0, a * a);
   }
   // They show before it is quite dark.
-  return c * max(g.fine.y, 0.75 * g.fine.z) * (1.0 + g.hemi_sky.w);
+  // Beside a bright moonlit ground they have to be warmer to tell.
+  return c * max(g.fine.y, 0.75 * g.fine.z) * (1.0 + g.hemi_sky.w * vec3(1.5, 0.6, -1.0));
 }
 
 // The lights that reach a place, a bit for each (cull.rs).
