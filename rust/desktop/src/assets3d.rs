@@ -493,6 +493,86 @@ impl Models {
     }
 }
 
+/// A leaf card's vertices, if the triangles are one: a quad, or four round a
+/// raised middle, which comes last.
+fn card(tris: &[u32]) -> Option<Vec<u32>> {
+    let t = |k: usize| [tris[k * 3], tris[k * 3 + 1], tris[k * 3 + 2]];
+    match tris.len() {
+        6 => {
+            // The corner the first triangle lacks goes over its open edge.
+            let (a, b) = (t(0), t(1));
+            let d = *b.iter().find(|i| !a.contains(i))?;
+            let k = (0..3).find(|&k| !b.contains(&a[k]))?;
+            Some(vec![a[k], a[(k + 1) % 3], d, a[(k + 2) % 3]])
+        }
+        12 => {
+            let mid = t(0).into_iter().find(|i| (1..4).all(|k| t(k).contains(i)))?;
+            let edge = |k: usize| {
+                let (q, m) = (t(k), t(k).iter().position(|&i| i == mid)?);
+                Some((q[(m + 1) % 3], q[(m + 2) % 3]))
+            };
+            let mut ring = vec![edge(0)?.0];
+            for _ in 0..3 {
+                let at = *ring.last()?;
+                ring.push((0..4).filter_map(edge).find(|e| e.0 == at)?.1);
+            }
+            ring.push(mid);
+            Some(ring)
+        }
+        _ => None,
+    }
+}
+
+/// A tree far off needs fewer of its leaf cards, and larger ones: raised
+/// cards go flat, and of the flat ones a half, then a quarter stays.
+fn sparser(verts: &mut Vec<ModelVertex>, base: usize, idx: &mut Vec<u32>, level: usize) {
+    let leaf = |verts: &[ModelVertex], i: u32| verts[base + i as usize].kind[0] == 2;
+    let (mut out, mut cards): (Vec<u32>, Vec<Vec<u32>>) = (Vec::with_capacity(idx.len()), Vec::new());
+    for t in idx.chunks_exact(3) {
+        if !leaf(verts, t[0]) {
+            out.extend(t);
+        } else if let Some(c) = cards.last_mut().filter(|c| c.len() < 12 && t.iter().any(|i| c.contains(i))) {
+            c.extend(t);
+        } else {
+            cards.push(t.to_vec());
+        }
+    }
+    let (mut flat, mut bent) = (0, 0);
+    for tris in cards {
+        let Some(c) = card(&tris) else {
+            out.extend(tris);
+            continue;
+        };
+        let (nth, of) = if c.len() == 5 { (&mut bent, [1, 2][level]) } else { (&mut flat, [2, 4][level]) };
+        *nth += 1;
+        if *nth % of != 0 {
+            continue;
+        }
+        let mut q = [c[0], c[1], c[2], c[3]];
+        if of > 1 {
+            let mid = q.iter().map(|&i| Vec3::from(verts[base + i as usize].pos)).sum::<Vec3>() / 4.0;
+            q = q.map(|i| {
+                let mut v = verts[base + i as usize];
+                v.pos = (mid + (Vec3::from(v.pos) - mid) * if of == 2 { 1.32 } else { 1.7 }).to_array();
+                verts.push(v);
+                (verts.len() - 1 - base) as u32
+            });
+        }
+        out.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+    }
+    *idx = out;
+}
+
+/// How far off those levels will do goes by the size of the leaf cards.
+fn leaf_errs(verts: &[ModelVertex], errs: [f32; 2]) -> [f32; 2] {
+    let (mut n, mut len) = (0.0, 0.0);
+    for q in verts.windows(2).filter(|q| q[0].kind[0] == 2 && q[1].kind[0] == 2) {
+        n += 1.0;
+        len += Vec3::from(q[0].pos).distance(Vec3::from(q[1].pos));
+    }
+    if n == 0.0 { errs } else { [errs[0].max(len / n * 0.055), errs[1].max(len / n * 0.3)] }
+}
+
 /// Read a run of models (`exportModels` in tools/rust-geo-entry.js).
 fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
     let mut r = Rd { b: raw, at: 0 };
@@ -514,6 +594,7 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
             let parent = r.i16();
             let scale = r.f32();
             let nv = r.u32() as usize;
+            let tree = id.starts_with("tree:");
             let base = out.vertices.len() as i32;
             // Vertices come by column, each byte as its change from the
             // vertex before.
@@ -571,9 +652,14 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                 if l == 0 {
                     out.indices.extend(&laid);
                 }
+                if tree {
+                    let mut all = out.indices.split_off(first as usize);
+                    sparser(&mut out.vertices, base as usize, &mut all, l);
+                    out.indices.extend(all);
+                }
                 (first, out.indices.len() as u32 - first)
             }));
-            out.errs.push(errs);
+            out.errs.push(if tree { leaf_errs(&out.vertices[base as usize..base as usize + nv], errs) } else { errs });
             parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
         }
         let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);

@@ -43,6 +43,8 @@ struct Meter {
     /// The quickest frame's: the steadiest figure on a busy machine.
     best: [f32; 8],
     sprites: u64,
+    /// Screens full of them drawn over each other.
+    cover: f32,
     /// GPU time: the whole frame, then each pass.
     gpu: f32,
     gpu_n: u32,
@@ -89,6 +91,11 @@ pub fn fixed(pass: Pass, tris: u64) {
     with(|m| m.fixed[pass as usize] += tris);
 }
 
+/// Smoke, fire and dust: `v` screens full this frame.
+pub fn cover(v: f32) {
+    with(|m| m.cover += v);
+}
+
 /// Counts a frame; which one it is since the start.
 pub fn frame(sprites: usize) -> u32 {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -117,7 +124,7 @@ pub fn report() -> String {
         let [s, o] = m.passes[k].map(|r| r.map(|v| v / n));
         out += &format!("  {name:5} scenery {:5} draws {:6} inst {:9} tris | models {:5} draws {:6} inst {:9} tris | ground {:8} tris\n", s[0], s[1], s[2], o[0], o[1], o[2], m.fixed[k] / n);
     }
-    out += &format!("  {} sprites; ms/frame (best):", m.sprites / n);
+    out += &format!("  {} sprites, {:.2} screens full; ms/frame (best):", m.sprites / n, m.cover / n as f32);
     for (k, name) in STAGES.iter().enumerate() {
         out += &format!(" {name} {:.2} ({:.2})", m.secs[k] * 1000.0 / n as f32, m.best[k] * 1000.0);
     }

@@ -103,6 +103,7 @@ mod trenches;
 mod update;
 mod veil;
 mod view3d;
+mod gauge;
 mod ground;
 mod sense;
 mod storms;
@@ -122,6 +123,12 @@ fn main() -> eframe::Result {
         setup.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = base(adapter);
             d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
+            // An older card gets by with what it has.
+            let have = adapter.limits();
+            if !d.required_limits.check_limits(&have) {
+                eprintln!("graphics: this card offers less than usual, going on with what it has");
+                d.required_limits = d.required_limits.or_worse_values_from(&have);
+            }
             d
         });
         #[cfg(target_os = "windows")]
@@ -1219,6 +1226,7 @@ impl App {
             // The default for both is to end the game.
             rs.device.on_uncaptured_error(std::sync::Arc::new(|e: eframe::egui_wgpu::wgpu::Error| prefs::report("graphics error", &e.to_string())));
             rs.device.set_device_lost_callback(|why, text| prefs::report("graphics device lost", &format!("{why:?}: {text}")));
+            gauge::settle(rs);
             view3d::install(rs);
             true
         });
@@ -2274,6 +2282,16 @@ fn mission_box(ui: &mut egui::Ui, m: &Match) {
     });
 }
 
+/// The loading screen.
+fn deploying(ui: &egui::Ui, screen: egui::Rect) {
+    let p = ui.painter();
+    p.rect_filled(screen, 0.0, theme::hex(0x06090d));
+    theme::txt("Deploying…", theme::font(theme::W::Regular, 16.0), theme::DIM)
+        .spaced(0.3)
+        .upper()
+        .paint(p, screen.center(), egui::Align2::CENTER_CENTER);
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         hudshots::mouse(raw);
@@ -2283,7 +2301,14 @@ impl eframe::App for App {
         let _ = saves::flush();
         prefs::clean_exit();
     }
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(rs) = frame.wgpu_render_state() {
+            if self.m.is_none() {
+                gauge::relent();
+            }
+            gauge::settle(rs);
+            view3d::refit(rs);
+        }
         // A match without a picture is no use to anybody either.
         let blank = view3d::BLANK.load(std::sync::atomic::Ordering::Relaxed) > 30;
         if blank {
@@ -2355,12 +2380,7 @@ impl App {
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {
-            let p = ui.painter();
-            p.rect_filled(screen, 0.0, theme::hex(0x06090d));
-            theme::txt("Deploying…", theme::font(theme::W::Regular, 16.0), theme::DIM)
-                .spaced(0.3)
-                .upper()
-                .paint(p, screen.center(), egui::Align2::CENTER_CENTER);
+            deploying(ui, screen);
             if frames < 2 {
                 self.loading = Some((setup, frames + 1));
             } else if let Err(e) = self.launch(setup) {
@@ -2378,7 +2398,11 @@ impl App {
                 flyover::input(&ctx, m);
                 strikes::dev::frame(&ctx, m);
                 tour::frame(&ctx, m);
-                m.step();
+                // A game of my own waits until there is something to see.
+                let loading = view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed);
+                if !loading || !matches!(m.src, Source::Local(_) | Source::Replay(_)) {
+                    m.step();
+                }
                 saves::tend(m, &self.career);
                 let t = Instant::now();
                 // The lobby covers the scene, which loads behind it.
@@ -2389,6 +2413,11 @@ impl App {
                     world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 }
                 meter::since(meter::Stage::Scene, t);
+                if loading && !lobby {
+                    deploying(ui, screen);
+                    ctx.request_repaint();
+                    return;
+                }
                 let t = Instant::now();
                 let flying = m.intro.is_some() || m.waiting();
                 if m.intro.is_some() {
@@ -2516,6 +2545,9 @@ impl App {
         if let Some(d) = &mut self.demo {
             d.step();
             world::draw(ui, d, self.gpu_3d, &mut self.art, true);
+            if view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed) {
+                ui.painter().rect_filled(screen, 0.0, theme::BG);
+            }
         } else {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }

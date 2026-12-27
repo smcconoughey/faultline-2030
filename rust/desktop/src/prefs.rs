@@ -42,6 +42,9 @@ pub struct Prefs {
     pub edge_scroll: bool,
     /// Graphics: 0 Low, 1 Medium, 2 High, 3 Ultra (see `post::Quality`).
     pub graphics: u8,
+    /// The player chose that; else gauge.rs did, for the card with this mark.
+    pub own_graphics: bool,
+    pub card: u32,
     /// The old two-way setting, still read from older files.
     #[serde(skip_serializing)]
     low_graphics: bool,
@@ -84,6 +87,8 @@ impl Default for Prefs {
             scroll: 1.0,
             edge_scroll: true,
             graphics: 2,
+            own_graphics: false,
+            card: 0,
             low_graphics: false,
             badges: true,
             shake: true,
@@ -159,8 +164,8 @@ static PREFS: Mutex<Option<Prefs>> = Mutex::new(None);
 pub const UNIT_SCALE: f32 = 1.25;
 /// Current settings revision. 1: unit size default raised from 100% to
 /// [`UNIT_SCALE`] (a file still at the old default gets the new one). 2: graphics
-/// have four levels, not two.
-const REV: u8 = 2;
+/// have four levels, not two. 3: a new player's level is found out by itself.
+const REV: u8 = 3;
 
 impl Prefs {
     fn migrate(mut self) -> Self {
@@ -169,6 +174,9 @@ impl Prefs {
         }
         if self.rev < 2 && self.low_graphics {
             self.graphics = 0;
+        }
+        if self.rev < 3 {
+            self.own_graphics = true;
         }
         self.low_graphics = false;
         self.rev = REV;
@@ -208,6 +216,7 @@ pub fn get() -> Prefs {
         }
         if let Some(v) = std::env::var("FL_GRAPHICS").ok().and_then(|v| v.parse().ok()) {
             p.graphics = v;
+            p.own_graphics = true;
         }
         if let Some(v) = std::env::var("FL_VISION").ok().and_then(|v| v.parse().ok()) {
             p.vision = v;
@@ -486,8 +495,11 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     row(ui, "Graphics", |ui| {
         for (k, name) in ["Low", "Medium", "High", "Ultra"].into_iter().enumerate() {
             if ui.selectable_label(usize::from(p.graphics) == k, name).clicked() {
-                p.graphics = k as u8;
+                (p.graphics, p.own_graphics) = (k as u8, true);
             }
+        }
+        if ui.selectable_label(!p.own_graphics, "Auto").on_hover_text("Finds the level that suits this machine").clicked() {
+            (p.own_graphics, p.card) = (false, 0);
         }
     });
 
@@ -635,7 +647,7 @@ pub fn crash_guard() -> Option<String> {
     if crashed {
         let mut p = get();
         if p.graphics > 0 {
-            p.graphics = 0;
+            (p.graphics, p.own_graphics) = (0, true);
             set(p);
             return Some("The last session ended unexpectedly, so graphics are now on Low. You can change this in Options.".into());
         }
