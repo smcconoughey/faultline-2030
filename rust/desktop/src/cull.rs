@@ -390,6 +390,11 @@ pub struct Patch {
 }
 
 impl Patch {
+    /// All of it, at one level of detail.
+    pub fn whole(&self, models: &Models, level: u8) -> Run {
+        let (first, count, base) = models.mesh(self.part, level);
+        Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] }
+    }
     pub fn part(&self) -> u32 {
         self.part
     }

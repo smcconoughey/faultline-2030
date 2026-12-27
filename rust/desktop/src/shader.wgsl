@@ -56,6 +56,8 @@ struct G {
   air: vec4<f32>,      // how wet the ground is, how hard it rains, how deep snow lies, how far sand has crept
   front: vec4<f32>,    // 1 sand, 2 snow, 3 fog, 4 rain; its head and its tail, metres along the wind; how soft its edge is
   mist: vec4<f32>,     // mist in the hollows: height of its top, how far that rolls, how thick
+  flood: vec4<f32>,    // how full the hollows are, how full they were at the most, how fresh the mark of that is, 1 once they are known
+  sky: vec4<f32>,      // the map from straight above: 1 / its size in metres (0 none)
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -902,7 +904,7 @@ fn mist(c: vec3<f32>, wp: vec3<f32>, way: vec2<f32>, clear: f32) -> vec3<f32> {
     let lamp = max(textureSampleLevel(t_drift, s_clamp, lamp_page(p), 0.0).rgb, vec3(0.0));
     col += lamp * (0.05 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p));
   }
-  return mix(c, col, min(k, mix(0.8, 0.24, p_stand)));
+  return mix(c, col, min(k, mix(0.68, 0.18, p_stand)));
 }
 
 // What drives on the wind: sand, snow, thin fog, curtains of rain. Three sheets
@@ -929,7 +931,7 @@ fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   let here = turn * wp.xz;
   let lean = turn * way;
   let bed = max(relief_h(wp.xz), 0.0) - wp.y;
-  let show = (1.0 - 0.72 * clear) * mix(1.0, 0.28, p_stand);
+  let show = (1.0 - 0.72 * clear) * mix(1.0, 0.16, p_stand);
   let lit = g.sun_col.rgb * max(g.sun.y, 0.0) * 0.34 + g.hemi_sky.rgb * 0.42;
   let col = g.storm.rgb * lit;
 
@@ -970,7 +972,7 @@ fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   }
   // Their shade, and that of the wall on what lies before it.
   let ahead = select(0.0, 1.0, kind == 1) * exp(-max(here.x - head, 0.0) / 13.0) * smoothstep(-40.0, 0.0, head - here.x) * (1.0 - inside);
-  o *= 1.0 - (0.30 * am + 0.18 * ah + 0.32 * ahead) * (1.0 - p_stand) * select(1.0, 0.4, kind > 2);
+  o *= 1.0 - (0.22 * am + 0.13 * ah + 0.32 * ahead) * (1.0 - p_stand) * select(1.0, 0.4, kind > 2);
   let low = select(vec3(0.9, 0.93, 1.0), vec3(0.80, 0.70, 0.60), kind == 1);
   o = mix(o, col * low, al);
   o = mix(o, col * lm * select(vec3(1.0), vec3(0.98, 0.95, 0.90), kind == 1), am);
@@ -1322,22 +1324,28 @@ fn foliage(i: MV) -> vec4<f32> {
   }
   let l = g.sun.xyz;
   let n = select(normalize(i.n), vec3(0.0, 1.0, 0.0), tuft);
-  albedo = albedo * i.tint.rgb * (1.0 - 0.34 * g.air.x);
-  if (g.air.z > 0.0) {
-    // Snow lies on the crown, where it looks up.
-    let k = smoothstep(0.62, 0.2, g.air.z + 0.55 * n.y - 0.35 * h31(floor(i.w.xyz * 1.4)) - 0.35);
-    albedo = mix(vec3(0.6, 0.655, 0.73), albedo, max(k, 0.25));
+  albedo = albedo * i.tint.rgb;
+  var rough = 0.82;
+  if (g.air.x + g.air.z > 0.0) {
+    // Only the outside of a crown gets rain and snow; leaves shine with the one
+    // and disappear under the other.
+    let sky = under_sky(i.w.xyz + vec3(0.0, select(0.5, 0.2, tuft), 0.0), 0.35);
+    let w = still_wet(0.3) * mix(0.35, 1.0, sky);
+    albedo *= 1.0 - select(0.42, 0.26, leafy) * w;
+    rough = mix(rough, 0.36, w);
+    let bough = clamp(0.35 + 0.9 * n.y, 0.0, 1.0) * mix(0.1, 1.0, sky) * select(0.6, 1.0, leafy);
+    albedo = mix(albedo, vec3(0.63, 0.685, 0.76), 0.92 * smoothstep(0.12, 0.5, g.air.z * bough));
   }
   albedo = dusk(albedo);
   let v = normalize(g.eye.xyz - i.w.xyz);
   // Its own blades don't shade it black.
   let open = sunlit(i.w.xyz + select(vec3(0.0), l * 1.3, tuft), n, i.p.xy);
   p_shade = 1.0 - open;
-  let lamps = point_lights(i.w.xyz, n, v, albedo, 0.82, 0.0);
+  let lamps = point_lights(i.w.xyz, n, v, albedo, rough, 0.0);
   let sh = by_lamp(open, lamps, albedo);
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, 0.55);
-  var c = shade(albedo, n, v, 0.82, 0.0, 0.66, sh);
+  var c = shade(albedo, n, v, rough, 0.0, 0.66, sh);
   // Light through the leaves: yellower, and strongest looking into the sun.
   if (leafy) {
     let thru = 0.34 * max(0.35 - dot(n, l), 0.0) + 0.5 * pow(max(dot(v, -l), 0.0), 4.0);
@@ -1478,6 +1486,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
 @fragment fn fs_model(v0: MV) -> ModelOut {
   var i = v0;
   i.kind = v0.kind & 31u;
+  // How far it has shaken off its snow rides on top of how far it moved.
+  let shed = floor((v0.tz.w + 0.01) * 0.5) / 15.0;
+  i.tz.w = v0.tz.w - 30.0 * shed;
   let mode = i.tint.w;
   if (living(mode)) {
     return hide(i);
@@ -2011,27 +2022,26 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     wn = normalize(wn - bump * 0.75 * near);
     out_alpha = smoothstep(0.02, 0.2, lie);
   }
-  if (g.air.x + g.air.z + g.air.w > 0.0 && emis < 0.01 && !pit && i.mat.w < 0.01) {
-    // Wet, snowed on or dusted by the front; whose it is stays in sight.
-    let own = clamp(i.mat.x, 0.0, 1.0);
-    let on_top = smoothstep(0.4, 0.88, wn.y);
-    let wet = g.air.x * mix(0.6, 1.0, on_top);
-    albedo *= 1.0 - wet * mix(select(0.36, 0.14, unit), 0.06, own);
-    rough = mix(rough, min(rough, select(0.3, 0.24, unit)), wet * 0.85);
-    let rag = select(fb3(i.w.xyz * 0.62 + 5.0), fb3(i.obj * 1.7 + own * 9.0), unit);
-    let snow = on_top * smoothstep(0.0, 0.24, g.air.z * 1.3 - 0.2 - rag * 0.85) * select(0.9, 0.52, unit) * (1.0 - 0.85 * own);
-    albedo = mix(albedo, vec3(0.66, 0.71, 0.785), snow);
-    rough = mix(rough, 0.78, snow);
-    metal *= 1.0 - snow;
-    let dusted = on_top * g.air.w * (0.25 + 0.5 * rag) * select(0.8, 0.35, unit) * (1.0 - 0.9 * own);
-    albedo = mix(albedo, g.env_gnd.rgb * 1.08, dusted);
-    rough = mix(rough, 0.92, dusted);
-  }
   let v = normalize(g.eye.xyz - i.w.xyz);
   // Zoom-invariant world-space geometric curvature for metallic chipped-steel edge wear
   // on painted military armor bevels, turret ridges, ERA blocks & hatches.
   let geom_n = normalize(i.n);
   let world_curv = length(fwidth(geom_n)) / max(length(fwidth(i.w.xyz)), 0.004);
+  if (g.air.x + g.air.z + g.air.w + g.flood.z > 0.0 && emis < 0.01 && !pit) {
+    let soil_c = select(g.env_gnd.rgb * 0.7, bed.rgb, over < 900.0);
+    let l = lain(i, Lain(albedo, rough, metal, wn), geom_n, world_curv, dirt, onp, panel, own, px, soil_c, over, shed);
+    albedo = l.col;
+    rough = l.rough;
+    metal = l.metal;
+    wn = l.n;
+  } else if (pit && g.air.x + g.air.z > 0.0) {
+    // Water stands on the floor of a trench, snow lies on it.
+    let floor_k = smoothstep(0.7, 0.95, geom_n.y);
+    let stands = floor_k * smoothstep(-0.4, -0.8, i.obj.y) * smoothstep(0.35, 0.9, g.air.x);
+    albedo = mix(albedo * (1.0 - 0.42 * g.air.x), vec3(0.62, 0.67, 0.74), floor_k * smoothstep(0.1, 0.6, g.air.z) * 0.9);
+    rough = mix(rough, 0.07, stands);
+    wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), stands * 0.9));
+  }
   if (!fol && !site && !burnt && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
     // The side's colour has to stay readable: an arm band is all tight curve.
     let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.3, 0.8, dirt.b) * (1.0 - du * 0.7) * (1.0 - 0.9 * saturate(i.mat.x));

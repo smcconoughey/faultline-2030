@@ -147,70 +147,6 @@ struct Ground {
 // How deep the ground at hand is driven in.
 var<private> p_rut: f32 = 0.0;
 
-// Rings where drops fall: how the water leans.
-fn rings(p: vec2<f32>) -> vec2<f32> {
-  var s = vec2(0.0);
-  for (var k = 0; k < 2; k++) {
-    let q = p * (1.15 + 0.6 * f32(k)) + f32(k) * vec2(3.7, 1.3);
-    let cell = floor(q);
-    let t = g.eye.w * (1.1 + 0.3 * f32(k)) + 7.0 * h31(vec3(cell, 2.0 + f32(k)));
-    let drop = floor(t) % 61.0;
-    let life = t - floor(t);
-    let to = fract(q) - 0.5 - 0.22 * (vec2(h31(vec3(cell, drop)), h31(vec3(cell.yx, drop + 0.5))) * 2.0 - 1.0);
-    let r = length(to);
-    let off = (r - 0.3 * life) * 26.0;
-    s += to / max(r, 0.02) * (off * exp(-off * off) * (1.0 - life) * step(h31(vec3(cell, drop + 9.0)), g.air.y));
-  }
-  return s;
-}
-
-struct Laid { col: vec3<f32>, pert: vec3<f32>, rough: f32, pool: f32 };
-// What the weather has left on the ground: sand blown over the roads, snow that
-// has settled, and the wet with its puddles. `hard`: how far it is paved.
-fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: vec3<f32>, up: f32, hard: f32, na: vec4<f32>, nb: vec4<f32>, near: f32) -> Laid {
-  var o = Laid(col, pert, rough, 0.0);
-  let p = wp.xz;
-  if (g.air.w > 0.0 && hard > 0.01) {
-    // In long tongues down the wind, thinner where wheels have run.
-    let at = vec2(dot(p, WIND) * 0.017, dot(p, vec2(-WIND.y, WIND.x)) * 0.075);
-    let row = textureSampleLevel(t_noise, s_rep, at, 0.0).g + (nb.b - 0.5) * 0.16 - 0.12 * p_rut;
-    let k = smoothstep(0.0, 0.13, row - mix(0.78, 0.44, g.air.w)) * hard * 0.9;
-    o.col = mix(o.col, sand * (0.94 + 0.12 * nb.g), k);
-    o.rough = mix(o.rough, 0.92, k);
-    o.pert = mix(o.pert, vec3(0.0), k * 0.7);
-  }
-  // Where it is a hand lower or higher: two slow waves that never meet again.
-  let lie = textureSampleLevel(t_noise, s_rep, p * 0.029, 2.0).a * 0.62 + textureSampleLevel(t_noise, s_rep, mat2x2<f32>(0.8, 0.6, -0.6, 0.8) * p * 0.0083, 2.0).g * 0.38;
-  if (g.air.z > 0.0) {
-    // It comes in patches, last of all where it is paved or driven on.
-    let deep = g.air.z * 1.3 - 0.2 * hard - 0.35 * p_rut - lie * 0.86 - (nb.g - 0.5) * 0.16;
-    let k = smoothstep(-0.03, 0.2, deep) * smoothstep(0.52, 0.8, up + (nb.r - 0.5) * 0.14) * mix(0.94, 0.84, hard);
-    o.col = mix(o.col, vec3(0.64, 0.69, 0.765) * (0.95 + 0.1 * na.b), k);
-    o.rough = mix(o.rough, 0.72, k);
-    o.pert = mix(o.pert, o.pert * 0.35, k);
-  }
-  if (g.air.x > 0.0) {
-    let w = g.air.x;
-    o.col = mix(o.col, o.col * mix(vec3(0.62, 0.60, 0.57), vec3(0.50, 0.51, 0.53), hard), w);
-    o.rough = mix(o.rough, mix(0.58, 0.3, hard), w);
-    o.pert *= 1.0 - 0.35 * w;
-    // Water stands where it is level: in hollows, in ruts, along the kerb.
-    let dip = lie + (nb.r - 0.5) * 0.03 + 0.14 * p_rut;
-    let edge = mix(0.74, 0.615, w);
-    o.pool = smoothstep(edge, edge + 0.034, dip) * smoothstep(0.965, 0.992, up) * smoothstep(0.0, 0.3, w);
-    if (o.pool > 0.0) {
-      o.col *= 1.0 - 0.5 * o.pool;
-      o.rough = mix(o.rough, 0.07, o.pool);
-      var lean = vec2(0.0);
-      if (near > 0.0 && g.air.y > 0.0) {
-        lean = rings(p) * 0.5 * near;
-      }
-      o.pert = mix(o.pert, vec3(lean.x, 0.0, lean.y), o.pool);
-    }
-  }
-  return o;
-}
-
 fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32) -> Ground {
   var o: Ground;
   o.col = col0;
@@ -985,6 +921,10 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     let hard = max(top, town * smoothstep(-2.6, -2.4, e0));
     on_road = max(on_road, hard);
     firm = max(firm, hard);
+    // Along the kerb in town, in the ditch outside, and where wheels have run.
+    p_drive = wheel * top;
+    p_bank = smoothstep(-2.3, -1.1, e0) * smoothstep(0.35, -0.5, e0) * open;
+    p_gutter = max(max(smoothstep(0.55, 0.12, e0) * smoothstep(-0.12, 0.02, e0) * (0.4 + 0.6 * town), 0.22 * wheel * top), abs(fall) * 0.6 * f32(!is_sand));
   }
 
   let gc = ground_cover(col, rg, wp, vec4(sp.r, max(sp.g, steep), on_road, sp.a), gx.xz, gy.xz, na.g, nb.a);
@@ -1003,8 +943,8 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     on_road = max(on_road, d.w);
   }
   var pool = 0.0;
-  if (g.air.x + g.air.z + g.air.w > 0.0) {
-    let ld = laid_down(col, pert, rg, select(tone(1) * 1.15, l0.a, is_sand) * land.rgb, wp, wn.y, max(on_road, pave) * f32(built), na, nb, smoothstep(120.0, 60.0, dist));
+  if (g.air.x + g.air.z + g.air.w + g.flood.z > 0.0) {
+    let ld = laid_down(col, pert, rg, select(tone(1) * 1.15, l0.a, is_sand) * land.rgb, wp, wn, max(on_road, pave) * f32(built), on_road, mulch.a * inside, na, nb, smoothstep(120.0, 60.0, dist));
     col = ld.col;
     pert = ld.pert;
     rg = ld.rough;
@@ -1014,7 +954,8 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
   let ao = mix(1.0, mix(0.44, 1.0, mulch.b), inside);
   col = col * mix(vec3(0.88, 0.93, 1.04), vec3(1.0), ao) * ao * (1.0 + (nb.a - 0.5) * 0.16 * (1.0 - max(on_road, pave)));
   // Wet at the water's edge, with a line of drift where it last reached.
-  let wy = over(wp.y, mulch.r);
+  // Open water stands higher after a long rain (basins.rs).
+  let wy = over(wp.y, mulch.r) - risen(1.0 - f32(g.fine.w > 0.5));
   let tide = wy + (na.g - 0.5) * 0.22;
   let wet = smoothstep(0.5, 0.12, tide) * (1.0 - g.misc.w);
   col = col * mix(vec3(1.0), vec3(0.6, 0.6, 0.6), wet);
@@ -1099,8 +1040,9 @@ struct WV {
 };
 @vertex fn vs_water(@location(0) pos: vec4<f32>) -> WV {
   var o: WV;
-  o.p = g.vp * vec4(pos.xyz, 1.0);
-  o.w = vec4(pos.xyz, o.p.w);
+  let at = pos.xyz + vec3(0.0, risen(1.0 - pos.w), 0.0);
+  o.p = g.vp * vec4(at, 1.0);
+  o.w = vec4(at, o.p.w);
   o.still = pos.w;
   return o;
 }
@@ -1163,11 +1105,18 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let p = wp.xz;
   let uv = past(p) * g.misc.y + 0.5;
   let out_m = max(abs(p.x), abs(p.y)) - g.misc.z;
-  let bed = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0;
+  let bed = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0 + risen(1.0 - i.still);
   // The sea floor goes on falling past the border.
   let depth = bed + max(out_m, 0.0) * 0.12 * smoothstep(0.1, 2.6, bed);
   if (depth < -0.12) {
     discard;
+  }
+  if (g.flood.x > 0.0 && g.flood.w > 0.5 && out_m < 0.0 && i.still < 0.5) {
+    // Risen, it stays with its own shores; low ground behind them has its own.
+    let low = hollow_at(p);
+    if (low.x < -50.0 || low.w > 0.5) {
+      discard;
+    }
   }
   let ice = g.misc.w;
   // Surf, swell and whitecaps belong to the open sea; lakes lie still.
@@ -1441,12 +1390,15 @@ struct GrassV {
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
-  // Dark with rain, or its tips under snow.
-  let snow = smoothstep(0.3, 0.95, g.air.z * (0.75 + 0.5 * i.tip));
-  let turf = dusk(mix(i.col * (1.0 - 0.36 * g.air.x), vec3(0.62, 0.67, 0.745), snow * 0.9));
-  let lamps = point_lights(i.w.xyz, n, v, turf, 0.62, 0.0);
+  // Dark and shining with rain; under snow only its tips look out.
+  let w = still_wet(0.2);
+  let deep = g.air.z * 0.22;
+  let snow = smoothstep(0.02, 0.09, deep - 0.12 * i.tip);
+  let turf = dusk(mix(i.col * (1.0 - 0.38 * w), vec3(0.63, 0.68, 0.755), snow * 0.94));
+  let gloss = mix(0.62, 0.34, w);
+  let lamps = point_lights(i.w.xyz, n, v, turf, gloss, 0.0);
   let sh = by_lamp(sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy), lamps, turf);
-  var c = shade(turf, n, v, 0.62, 0.0, 0.58, sh);
+  var c = shade(turf, n, v, gloss, 0.0, 0.58, sh);
   // Warm backlit subsurface translucency through sunlit grass tips!
   let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 2.5) * 0.45 + 0.12;
   c += turf * g.sun_col.rgb * (back * i.tip * 0.6 * sh / PI);

@@ -45,6 +45,7 @@ mod land;
 mod landing;
 mod lawn;
 mod life;
+mod lying;
 mod hands;
 mod herds;
 mod roadside;
@@ -128,6 +129,8 @@ fn main() -> eframe::Result {
         setup.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = base(adapter);
             d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
+            // One picture more than the 16 of the default: the map from above (lying.rs).
+            d.required_limits.max_sampled_textures_per_shader_stage = d.required_limits.max_sampled_textures_per_shader_stage.max(17);
             // An older card gets by with what it has.
             let have = adapter.limits();
             if !d.required_limits.check_limits(&have) {
