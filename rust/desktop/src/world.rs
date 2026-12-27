@@ -4123,8 +4123,14 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     if !zoned.is_empty() && zoned.len() == units.len() && !t.is_some_and(|t| g.players[t.owner].team != m.team()) {
         // Orders that cover the whole map narrow to the one they name for a zone.
         let doc = cat::cat().raw()["autonomousOrders"][zoned[0].1.as_str()]["zone"].as_str().map_or_else(|| zoned[0].1.clone(), String::from);
-        let ids: Vec<EntityId> = zoned.iter().map(|z| z.0).collect();
-        m.submit(Command::Mission { ids, doc, x: milli(x), z: milli(z) });
+        // A Hive Truck drives to the very spot, and its zone goes with it.
+        let (trucks, ids): (Vec<EntityId>, Vec<EntityId>) = zoned.iter().map(|z| z.0).partition(|id| g.entities.get(id).is_some_and(faultline_core::sim::is_hive_truck));
+        if !trucks.is_empty() {
+            m.submit(Command::Move { ids: trucks, x: milli(x), z: milli(z) });
+        }
+        if !ids.is_empty() {
+            m.submit(Command::Mission { ids, doc, x: milli(x), z: milli(z) });
+        }
         m.ping(milli(x), milli(z), theme::hex(0x7fd0ff));
         return;
     }
@@ -4145,7 +4151,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         if g.players[t.owner].team != m.team() {
             let (tx, tz) = (t.x, t.z);
             let tid = t.id;
-            if t.kind != EntityKind::Building && !units.iter().any(|u| u.spec.can_hit(t)) {
+            if t.kind != EntityKind::Building && !units.iter().any(|u| u.spec.can_hit(t) || faultline_core::sim::is_hive_truck(u)) {
                 crate::audio::play(crate::audio::Sfx::Deny);
                 return;
             }
