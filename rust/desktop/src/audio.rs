@@ -126,10 +126,18 @@ pub enum Sfx {
     NightJet,
     /// A commander taken: a door falls shut.
     Locked,
+    // The flight over the map before a match: a swell into the title, a tick
+    // and a note for each card, and the ground splitting.
+    IntroSwell,
+    IntroCard1,
+    IntroCard2,
+    IntroCard3,
+    IntroCard4,
+    IntroCrack,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 64] = [
+    pub const ALL: [Sfx; 70] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -194,6 +202,12 @@ impl Sfx {
         Sfx::NightBomb,
         Sfx::NightJet,
         Sfx::Locked,
+        Sfx::IntroSwell,
+        Sfx::IntroCard1,
+        Sfx::IntroCard2,
+        Sfx::IntroCard3,
+        Sfx::IntroCard4,
+        Sfx::IntroCrack,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
@@ -291,6 +305,12 @@ fn spec(s: Sfx) -> Spec {
         Sfx::NightBomb => ("night-bomb", HEAVY, 0.1, 0.05, 3, 1.6, true),
         Sfx::NightJet => ("night-jet", None, 2.0, 0.05, 2, 1.8, false),
         Sfx::Locked => ("locked", None, 2.0, 0.0, 1, 0.0, true),
+        Sfx::IntroSwell => ("intro-swell", None, 1.0, 0.0, 1, 0.0, true),
+        Sfx::IntroCard1 => ("intro-card1", None, 0.2, 0.0, 2, 0.0, false),
+        Sfx::IntroCard2 => ("intro-card2", None, 0.2, 0.0, 2, 0.0, false),
+        Sfx::IntroCard3 => ("intro-card3", None, 0.2, 0.0, 2, 0.0, false),
+        Sfx::IntroCard4 => ("intro-card4", None, 0.2, 0.0, 2, 0.0, false),
+        Sfx::IntroCrack => ("intro-crack", None, 1.0, 0.0, 1, 0.0, true),
         Sfx::Click => ("ui-click", None, 0.025, 0.02, 2, 0.0, false),
         Sfx::Key => ("ui-click", None, 0.3, 0.04, 1, 0.0, false),
         Sfx::Deny => ("ui-deny", None, 0.15, 0.0, 1, 0.0, false),
