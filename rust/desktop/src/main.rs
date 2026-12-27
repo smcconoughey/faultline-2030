@@ -1554,6 +1554,10 @@ impl App {
                     let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
+                            // FL_DUEL_UPS=<side 0 upgrades>;<side 1 upgrades>: they have these from the start.
+                            for (side, ids) in std::env::var("FL_DUEL_UPS").unwrap_or_default().split(';').take(2).enumerate() {
+                                g.players[side].upgrades.extend(ids.split(',').filter(|s| !s.is_empty()).map(String::from));
+                            }
                             for (side, ids) in list.split(';').take(2).enumerate() {
                                 // FL_DUEL_CASH=1: enough money for a long list.
                                 if std::env::var_os("FL_DUEL_CASH").is_some() {
