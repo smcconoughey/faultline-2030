@@ -3687,6 +3687,7 @@ impl LanClient {
             self.request_resync();
             return;
         };
+        game.chart();
         let same = game.tick >= self.game.tick;
         self.setup_generation += 1;
         let old = std::mem::replace(&mut self.game, game);

@@ -335,10 +335,10 @@ enum Under {
 fn under(e: &Entity) -> Option<Under> {
     let def = abilities::unit_def(e)?;
     if e.kind == EntityKind::Building {
-        if json_truthy(&def["mine"]) {
+        if json_truthy(def.look("mine")) {
             return None;
         }
-        return match def["role"].as_str()? {
+        return match def.look("role").as_str()? {
             "traps" | "sandbag" | "wire" | "mgnest" => Some(Under::Work),
             "turret" | "aa" | "bunker" | "pillbox" | "tower" | "hillgun" => Some(Under::Defense),
             r if r.starts_with("fb_") => Some(Under::Defense),
@@ -350,7 +350,7 @@ fn under(e: &Entity) -> Option<Under> {
     }
     match e.spec.class {
         UnitClass::Infantry => Some(Under::Soldier),
-        UnitClass::LightVehicle if !tagged(e, &["tank", "ifv"]) => Some(Under::Vehicle),
+        UnitClass::LightVehicle if !abilities::fact(def, "tank or ifv", |_| tagged(e, &["tank", "ifv"])) => Some(Under::Vehicle),
         _ => None,
     }
 }
@@ -368,7 +368,7 @@ impl Game {
     pub(crate) fn rolled_ground(&self, entities: &Entities) -> Rolled {
         let grid = |p: usize| {
             let team = self.players[p].team;
-            let keep = |e: &&Entity| self.players[e.owner].team == team || under(e).is_none();
+            let keep = |e: &&Entity| e.kind == EntityKind::Building && (self.players[e.owner].team == team || under(e).is_none());
             BuildingGrid::kept(1 + usize::from(team), self.terrain.as_ref(), entities.values().filter(keep))
         };
         self.rollers().into_iter().enumerate().map(|(p, rolls)| rolls.then(|| grid(p))).collect()

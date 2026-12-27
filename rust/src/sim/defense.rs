@@ -106,7 +106,9 @@ impl Game {
     /// Counter-battery: long-range launchers that fired this tick inside an
     /// enemy radar firebase's reach.
     pub(super) fn counter_battery(&mut self, shooters: &[EntityId]) {
-        if shooters.is_empty() {
+        // Only long range fire is worth a radar's while.
+        let loud = |s: &Entity| s.spec.range_milli >= 40_000 || s.spec.min_range_milli > 0;
+        if !shooters.iter().any(|id| self.entities.get(id).is_some_and(loud)) {
             return;
         }
         let tick = self.tick;
@@ -135,8 +137,7 @@ impl Game {
             if s.cb_until > tick || s.tac.scoot_until > tick {
                 continue;
             }
-            let long = s.spec.range_milli >= 40_000 || s.spec.min_range_milli > 0;
-            if !long {
+            if !loud(s) {
                 continue;
             }
             let (sx, sz, steam) = (s.x, s.z, self.players[s.owner].team);

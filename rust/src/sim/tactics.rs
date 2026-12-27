@@ -289,12 +289,12 @@ impl Spot {
     pub fn link_range(&self, src: &Entity, t: &Entity) -> i64 {
         let team = self.teams[src.owner];
         let d = abilities::unit_def(src);
-        let mut r = if d.is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) {
+        let mut r = if d.is_some_and(|d| has(d.look("link"))) && self.painted(t.id, team) {
             1200
         } else {
             1000
         };
-        if d.is_some_and(|d| has(&d["hull"])) && self.tick.saturating_sub(src.still_since) > 3 * TPS {
+        if d.is_some_and(|d| has(d.look("hull"))) && self.tick.saturating_sub(src.still_since) > 3 * TPS {
             r = r * 1100 / 1000;
         }
         if src.tac.lead_until > self.tick {
@@ -310,7 +310,7 @@ impl Spot {
             && airborne(t)
             && src.spec.class != UnitClass::Aircraft
             && abilities::unit_def(t).is_some_and(|d| tagged(d, "heli"))
-            && abilities::unit_def(src).is_some_and(|d| d["role"] == "aa" || tagged(d, "aa") || d["w"]["ag"] == false);
+            && abilities::unit_def(src).is_some_and(|d| d.look("role") == "aa" || tagged(d, "aa") || d["w"]["ag"] == false);
         if hides { low } else { 1000 }
     }
 
@@ -377,13 +377,12 @@ pub(super) fn facing(t: &Entity, x: i32, z: i32) -> bool {
 impl Game {
     /// Teams with a powered Comms Relay.
     fn relay_teams(&self) -> u32 {
-        let catalog = crate::data::GameCatalog::embedded();
         let mut m = 0;
         for e in self.entities.values() {
             if e.kind != EntityKind::Building || e.construction.is_some() {
                 continue;
             }
-            let relay = e.catalog_id.as_deref().and_then(|id| catalog.building(id)).is_some_and(|b| b.look("role") == "relay");
+            let relay = abilities::unit_def(e).is_some_and(|b| b.look("role") == "relay");
             if let Some(p) = self.players.get(e.owner).filter(|p| relay && !p.defeated && !p.low_power) {
                 m |= bit(p.team);
             }

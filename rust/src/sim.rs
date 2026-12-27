@@ -1499,7 +1499,7 @@ pub struct Game {
     pub rubble: Vec<Rubble>,
     /// The map's civilian buildings.
     #[serde(default)]
-    pub civ: Vec<CivSlot>,
+    pub civ: crate::shared::Shared<Vec<CivSlot>>,
     /// Vehicle wrecks worth scrap to salvagers.
     #[serde(default)]
     pub wrecks: Vec<Wreck>,
@@ -2007,7 +2007,7 @@ impl Game {
             vp: StrategicPoints::default(),
             downed: Vec::new(),
             rubble: Vec::new(),
-            civ: Vec::new(),
+            civ: Default::default(),
             wrecks: Vec::new(),
             trenches: Vec::new(),
             rounds: Vec::new(),
@@ -2037,6 +2037,14 @@ impl Game {
     /// coordinates are expanded from its symmetry definition.
     pub fn new_on_map(cfg: Config, map_id: &str) -> Result<Self, GameError> {
         Self::new_on_map_at(cfg, map_id, &[])
+    }
+
+    /// Works out now what ships will ask of the map in the middle of a tick:
+    /// for a new match and one just loaded.
+    pub fn chart(&self) {
+        if let Some(t) = self.terrain.as_ref().filter(|t| t.water().size.iter().any(|s| *s >= naval::MIN_SEA)) {
+            t.lanes();
+        }
     }
 
     /// [`Self::new_on_map`] with chosen start positions: `spots[i]` is the
@@ -2202,6 +2210,7 @@ impl Game {
         game.init_people();
         game.update_detection();
         game.update_vision();
+        game.chart();
         Ok(game)
     }
 
@@ -3326,6 +3335,9 @@ impl Game {
         let mut found = Vec::new();
         // What each team could shoot at, looked up once for all its units.
         let mut marks: BTreeMap<u8, Vec<&Entity>> = BTreeMap::new();
+        let fog = self.fog && self.vision.size != 0;
+        // Who is out there, and in which cell of the fog.
+        let mut out: Vec<(&Entity, u8, usize)> = Vec::new();
         for e in snapshot.values() {
             if e.kind != EntityKind::Unit
                 || e.spec.damage <= 0
@@ -3424,16 +3436,20 @@ impl Game {
                     && ((t.kind == EntityKind::Unit && d < range + EAGER) || (d < range + HELP && helps(t)))
             };
             let marks = marks.entry(team).or_insert_with(|| {
-                let open = |t: &&Entity| {
-                    t.hp > 0
-                        && t.inside.is_none()
-                        && self.players[t.owner].team != team
+                if out.is_empty() {
+                    let there = snapshot.values().filter(|t| t.hp > 0 && t.inside.is_none());
+                    out.extend(there.map(|t| (t, self.players[t.owner].team, if fog { self.vision.cell(t.x, t.z) } else { 0 })));
+                }
+                let lit = self.vision.teams.get(&team);
+                let open = |&&(t, theirs, cell): &&(&Entity, u8, usize)| {
+                    theirs != team
+                        && (!fog || lit.is_some_and(|v| v.shows(cell, t)))
                         && !self.climbing(team, t.id)
-                        && self.sees(team, t)
+                        && !self.hidden(team, t)
                         // Wire and sandbags are cleared by engineers, not shot at.
                         && !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(d.look("obst"))))
                 };
-                snapshot.values().filter(open).collect()
+                out.iter().filter(open).map(|o| o.0).collect()
             });
             for &t in marks.iter() {
                 let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
@@ -3770,7 +3786,7 @@ impl Game {
     }
 
     fn overlapping_building(&self, foot: &footprint::Footprint) -> Option<EntityId> {
-        self.entities.values().filter(|e| e.kind == EntityKind::Building).find(|e| foot.overlaps(&footprint::under(e))).map(|e| e.id)
+        footprint::overlapped(foot, self.entities.values()).map(|e| e.id)
     }
 
     /// Why `owner` cannot put a building down at (x, z) facing `rot`, or
@@ -3907,8 +3923,7 @@ impl Game {
                 drops[b.owner].push(b);
             }
         }
-        // Where everybody stands, in a short list for the guns to go through.
-        let spots: Vec<(EntityId, i32, i32)> = snapshot.values().filter(|e| e.inside.is_none()).map(|e| (e.id, e.x, e.z)).collect();
+        let spots = entities::Spots::new(self.half_extent_milli, snapshot.values().filter(|e| e.inside.is_none()));
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             entity.tac.scooting = entity.tac.scoot_until > tick;
@@ -4780,8 +4795,7 @@ impl Game {
                             // Not even a cliff stretches it further than this.
                             let most = range * 3 / 2;
                             if let Some(target) = spots
-                                .iter()
-                                .filter(|s| distance_sq(entity.x, entity.z, s.1, s.2) <= most * most)
+                                .within(entity.x, entity.z, most)
                                 .filter_map(|s| snapshot.get(&s.0))
                                 .filter(|e| {
                                     let team = self.players[entity.owner].team;
@@ -4798,7 +4812,7 @@ impl Game {
                                 .filter(|e| {
                                     entity.spec.can_hit(e) && !elevation::barred(terrain, entity, e)
                                 })
-                                .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z))
+                                .min_by_key(|e| (distance_sq(entity.x, entity.z, e.x, e.z), e.id))
                             {
                                 entity.order = Order::Attack { target: target.id };
                             }
@@ -6167,6 +6181,7 @@ fn move_unit(
             foot,
         );
         entity.path_index = 0;
+        entity.path_target = Some(goal_cell);
         entity.path_retry = if entity.path.is_empty() { 30 } else { 0 };
     }
     if let Some(&(wx, wz)) = entity.path.get(entity.path_index) {
@@ -6292,9 +6307,13 @@ impl BuildingGrid {
                 }
             }
             let serial = last.get(&slot).map_or(1, |l| l.2.serial + 1);
+            let known = last.get(&slot).filter(|l| l.0 == size);
             let grid = std::rc::Rc::new(terrain.map_or(
                 Self { serial, slot, n: 0, cells: Vec::new(), gap: Vec::new() },
-                |t| Self { slot, ..Self::measure(serial, t, &prints) },
+                |t| match known.and_then(|(_, stood, grid)| grid.after(t, stood, &prints)) {
+                    Some(grid) => Self { serial, ..grid },
+                    None => Self { slot, ..Self::measure(serial, t, &prints) },
+                },
             ));
             last.insert(slot, (size, prints, grid.clone()));
             grid
@@ -6303,29 +6322,69 @@ impl BuildingGrid {
 
     fn measure(serial: u64, terrain: &crate::terrain::TerrainMap, prints: &[footprint::Footprint]) -> Self {
         let n = terrain.n;
-        let mut cells = vec![false; n * n];
-        let mut gap = vec![u16::MAX; n * n];
+        let mut grid = Self { serial, slot: 0, n, cells: vec![false; n * n], gap: vec![u16::MAX; n * n] };
         for f in prints {
-            // Half a metre of clearance round the walls, so paths keep a
-            // vehicle's body off them, not just its centre.
-            let reach = (f.extent() + GAP_REACH) as i32;
-            let (x0, z0) = terrain.world_cell(f.x - reach, f.z - reach);
-            let (x1, z1) = terrain.world_cell(f.x + reach, f.z + reach);
-            for cz in z0.max(0)..=z1.min(n as i32 - 1) {
-                for cx in x0.max(0)..=x1.min(n as i32 - 1) {
-                    let (wx, wz) = terrain.cell_center(cx, cz);
-                    let d = f.gap(wx, wz);
-                    if d < GAP_REACH {
-                        let at = cz as usize * n + cx as usize;
-                        gap[at] = gap[at].min(d as u16);
-                        if d < 500 {
-                            cells[at] = true;
-                        }
+            grid.draw(terrain, f, Self::around(terrain, f));
+        }
+        grid
+    }
+
+    /// The same grid once some buildings came or went, unless it is quicker
+    /// to start over: only the ground round those is measured again.
+    fn after(&self, terrain: &crate::terrain::TerrainMap, stood: &[footprint::Footprint], prints: &[footprint::Footprint]) -> Option<Self> {
+        let key = |f: &footprint::Footprint| (f.x, f.z, f.half, f.deep, f.facing);
+        let sorted = |of: &[footprint::Footprint]| {
+            let mut of: Vec<_> = of.iter().map(key).collect();
+            of.sort_unstable();
+            of
+        };
+        let (old, new) = (sorted(stood), sorted(prints));
+        let differs = |f: &footprint::Footprint| old.binary_search(&key(f)).is_ok() != new.binary_search(&key(f)).is_ok();
+        let changed: Vec<_> = stood.iter().chain(prints).filter(|f| differs(f)).map(|f| Self::around(terrain, f)).collect();
+        if changed.len() * 4 > prints.len() {
+            return None;
+        }
+        let mut grid = Self { serial: self.serial, slot: self.slot, n: self.n, cells: self.cells.clone(), gap: self.gap.clone() };
+        for &(x0, z0, x1, z1) in &changed {
+            for cz in z0..z1 {
+                let row = cz as usize * self.n;
+                grid.cells[row + x0 as usize..row + x1 as usize].fill(false);
+                grid.gap[row + x0 as usize..row + x1 as usize].fill(u16::MAX);
+            }
+            for f in prints {
+                let at = Self::around(terrain, f);
+                grid.draw(terrain, f, (at.0.max(x0), at.1.max(z0), at.2.min(x1), at.3.min(z1)));
+            }
+        }
+        Some(grid)
+    }
+
+    /// The cells a footprint has a say in, from the first to before the last.
+    fn around(terrain: &crate::terrain::TerrainMap, f: &footprint::Footprint) -> (i32, i32, i32, i32) {
+        let n = terrain.n as i32;
+        let reach = (f.extent() + GAP_REACH) as i32;
+        let (x0, z0) = terrain.world_cell(f.x - reach, f.z - reach);
+        let (x1, z1) = terrain.world_cell(f.x + reach, f.z + reach);
+        let (x0, z0) = (x0.clamp(0, n), z0.clamp(0, n));
+        (x0, z0, (x1 + 1).clamp(x0, n), (z1 + 1).clamp(z0, n))
+    }
+
+    fn draw(&mut self, terrain: &crate::terrain::TerrainMap, f: &footprint::Footprint, (x0, z0, x1, z1): (i32, i32, i32, i32)) {
+        for cz in z0..z1 {
+            for cx in x0..x1 {
+                let (wx, wz) = terrain.cell_center(cx, cz);
+                let d = f.gap(wx, wz);
+                if d < GAP_REACH {
+                    let at = cz as usize * self.n + cx as usize;
+                    self.gap[at] = self.gap[at].min(d as u16);
+                    // Half a metre of clearance round the walls, so paths keep a
+                    // vehicle's body off them, not just its centre.
+                    if d < 500 {
+                        self.cells[at] = true;
                     }
                 }
             }
         }
-        Self { serial, slot: 0, n, cells, gap }
     }
 
     fn blocked_for(&self, cx: i32, cz: i32, need: i64) -> bool {
