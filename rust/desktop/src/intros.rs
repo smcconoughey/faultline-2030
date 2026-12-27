@@ -180,7 +180,7 @@ const TEXTS: &[Text] = &[
         map: "starfall",
         line: "Something big fell here. Something else is about to.",
         stops: &[
-            stop(At::Own(Pad), "The crater pads", "Heavy help from above, if you hold the ground.", 88.0),
+            stop(At::Own(Mine), "The star-metal mines", "What fell here makes the hardest guns there are.", 88.0),
             stop(At::Site(Refinery, 0.0, 0.0), "The crater floor", "Down in the ruins, under everybody's guns.", 95.0),
             stop(At::Own(Derrick), "The breach wells", "In the gap between you and your neighbour.", 82.0),
         ],
@@ -201,7 +201,7 @@ const TEXTS: &[Text] = &[
         map: "circuit",
         line: "Eight bases on one ring road. Mind the traffic.",
         stops: &[
-            stop(At::Site(Derrick, 0.0, 0.0), "The city centre", "In the middle of town, and of everything else.", 88.0),
+            stop(At::Site(Fab, 0.0, 0.0), "The chip plant", "Whoever holds it builds what nobody else can.", 88.0),
             stop(At::Own(Derrick), "The ring road wells", "Lakes and ridges keep the neighbours out. Mostly.", 82.0),
         ],
         fault: ("The Iron Ring", "Neighbours fight for the ring road, and all of them for the city."),
