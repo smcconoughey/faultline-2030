@@ -2173,7 +2173,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let p = base.transform_point3(point(q));
                 if !cid.starts_with("civ_") {
                     // A works at rest only keeps its boiler warm.
-                    let k = if model.meta["works"].is_null() { 1.0 } else { 0.3 + 0.8 * open };
+                    let k = if !model.meta["works"].is_null() {
+                        0.3 + 0.8 * open
+                    } else if def.is_some_and(|d| cat::s(d, "role") == "power") {
+                        // As hard as its own side leans on it; of the others only whether it runs.
+                        let load = g.players.get(e.owner).filter(|_| own_team).map_or(0.7, |p| p.power_use as f32 / p.power.max(1) as f32);
+                        if unlit { 0.0 } else { 0.3 + 0.8 * load.clamp(0.0, 1.0) }
+                    } else {
+                        1.0
+                    };
                     m.world.fx.chimney(p, (1.0 + 0.3 * seed) * (0.6 + 0.4 * k), (4.0 + 1.6 * seed) * (0.5 + 0.5 * k), 0.48, 0.3 * k, seed);
                 } else if seed < 0.45 {
                     // Somebody at home.
