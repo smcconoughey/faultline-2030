@@ -80,19 +80,35 @@ impl World {
         let p = self.pools.iter().find(|p| a >= p.from && a < p.to);
         FILM + p.map_or(0.0, |p| p.now(usize::from(c < 0.0)))
     }
-    /// Triangles of all its water but the open sea's, a corner each.
+    /// Triangles of all its water but the open sea's, a corner each. Where a
+    /// pair of gates parts two levels the water ends along their leaves, which
+    /// point at the higher side.
     pub fn raised(&self) -> Vec<[f32; 4]> {
+        let mean = |i: usize| self.pools.get(i).map_or(0.0, |p| (p.start + p.end) / 2.0);
+        // How far the leaves reach upstream at the near and the far end of pool `i`.
+        let lean = |i: usize| if mean(i) > mean(i.wrapping_sub(1)) { LEAF } else { -LEAF };
         let mut out = Vec::new();
-        for p in &self.pools {
-            let mut sheet = |c0: f32, c1: f32, y: f32| {
-                let q = [(p.from, c0), (p.from, c1), (p.to, c0), (p.to, c0), (p.from, c1), (p.to, c1)];
-                out.extend(q.map(|(a, c)| { let (x, z) = place(a, c); [x, y + FILM, z, 1.0] }));
+        for (i, p) in self.pools.iter().enumerate() {
+            let (near, far) = (lean(i), lean(i + 1));
+            let mut sheet = |at: &[f32], y: f32| {
+                let by = |c: f32, v: f32| if c.abs() == LANE { v } else { 0.0 };
+                for c in at.windows(2) {
+                    let [c0, c1] = [c[0], c[1]];
+                    let q = [(p.from + by(c0, near), c0), (p.from + by(c1, near), c1), (p.to + by(c0, far), c0), (p.to + by(c0, far), c0), (p.from + by(c1, near), c1), (p.to + by(c1, far), c1)];
+                    out.extend(q.map(|(a, c)| { let (x, z) = place(a, c); [x, y + FILM, z, 1.0] }));
+                }
             };
             if p.chamber() {
-                sheet(LANE - WIDE, LANE + WIDE, p.now(0));
-                sheet(-LANE - WIDE, -LANE + WIDE, p.now(1));
+                sheet(&[LANE - WIDE, PIER, LANE, FACE, LANE + WIDE], p.now(0));
+                sheet(&[-LANE - WIDE, -FACE, -LANE, -PIER, -LANE + WIDE], p.now(1));
             } else {
-                sheet(-p.reach, p.reach, p.start);
+                sheet(&[-p.reach, -FACE, -LANE, -PIER, PIER, LANE, FACE, p.reach], p.start);
+            }
+        }
+        // The sea up to the outermost gates.
+        for (a, v) in [self.pools.first().map(|p| (p.from, LEAF)), self.pools.last().map(|p| (p.to, -LEAF))].into_iter().flatten() {
+            for mid in [LANE, -LANE] {
+                out.extend([(a, mid - LANE + PIER), (a + v, mid), (a, mid + LANE - PIER)].map(|(a, c)| { let (x, z) = place(a, c); [x, FILM, z, 0.0] }));
             }
         }
         out
@@ -161,6 +177,8 @@ const PIERS: [(f32, f32); 3] = [(-410.0, -250.0), (246.0, 292.0), (318.0, 428.0)
 const FACE: f32 = 16.5;
 const PIER: f32 = 2.5;
 const BAY: f32 = 6.0;
+/// How far the tip of a closed pair of gates stands upstream of its hinges.
+const LEAF: f32 = 3.2;
 
 /// Lanes of the locks are cut square and deep, sea level or not.
 pub fn deepen(w: &mut World) {

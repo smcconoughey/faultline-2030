@@ -302,6 +302,19 @@ pub fn dev_hook(g: &mut faultline_core::Game, me: usize, what: &str) -> Option<(
                 .ok();
                 cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
             }
+            // Two warships on their way through the Panama locks, one each way.
+            "ships" => {
+                let at = |a: f64, c: f64| (((a + c) / std::f64::consts::SQRT_2 * 1000.0) as i32, ((a - c) / std::f64::consts::SQRT_2 * 1000.0) as i32);
+                for (id, from, to) in [("c_burke", (415.0, 0.0), (200.0, 20.0)), ("c_mkvi", (210.0, 0.0), (430.0, 10.0))] {
+                    let ((x, z), (gx, gz)) = (at(from.0, from.1), at(to.0, to.1));
+                    g.command(me, Command::SpawnCatalogUnit { unit_id: id.into(), x, z }).ok();
+                    let ship = *g.entities.keys().max()?;
+                    let r = g.command(me, Command::Move { ids: vec![ship], x: gx, z: gz });
+                    eprintln!("FL_GROUND ships: {id} at {x},{z}: {r:?}");
+                }
+                let (x, z) = at(383.0, 0.0);
+                cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
+            }
             // A barracks ordered right in the wood, or only the look of the place.
             "wild" | "ghost" => {
                 let id = format!("{fk}_barracks");
