@@ -2377,7 +2377,8 @@ impl App {
                 strikes::dev::frame(&ctx, m);
                 tour::frame(&ctx, m);
                 // A game of my own waits until there is something to see.
-                let loading = view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed);
+                let waiting = view3d::waiting();
+                let loading = waiting || view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed);
                 if !loading || !matches!(m.src, Source::Local(_) | Source::Replay(_)) {
                     m.step();
                 }
@@ -2385,7 +2386,7 @@ impl App {
                 let t = Instant::now();
                 // The lobby covers the scene, which loads behind it.
                 let lobby = m.in_lobby();
-                if lobby && !m.lobby_settled() {
+                if waiting || lobby && !m.lobby_settled() {
                     ui.painter().rect_filled(screen, 0.0, theme::BG);
                 } else {
                     world::draw(ui, m, self.gpu_3d, &mut self.art, false);
@@ -2518,7 +2519,7 @@ impl App {
                 self.demo = self.demo_job.take().and_then(|j| j.join().ok().flatten());
             }
         }
-        if let Some(d) = &mut self.demo {
+        if let Some(d) = self.demo.as_mut().filter(|_| !view3d::waiting()) {
             d.step();
             world::draw(ui, d, self.gpu_3d, &mut self.art, true);
             if view3d::LOADING.load(std::sync::atomic::Ordering::Relaxed) {
