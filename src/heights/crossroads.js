@@ -3,7 +3,7 @@
    terrace at the other. */
 export const CROSS = {
   id: 'crossroads2', name: 'Crossroads', players: 4, N: 208, biome: 'temperate', sym: 4, seed: 31,
-  desc: 'Four hill forts above a market town. The only refinery stands on its square, where the four main roads meet. The ridges between the forts overlook the side roads and the edge of the valley.',
+  flood: 'the side roads under the ridge flood', desc: 'Four hill forts above a market town. The only refinery stands on its square, where the four main roads meet. The ridges between the forts overlook the side roads and the edge of the valley.',
   sector: {
     starts: [[-150, -150]],
     plateaus: [
@@ -20,6 +20,8 @@ export const CROSS = {
       { pts: [[70, -100], [44, -119]], w: 11, h: [4, 10] },
     ],
     lakes: [[-4, -192, 24, 10], [-54, -22, 11, 9]],
+    /* the side road floods between the ridge and the terrace */
+    hollows: [[-46, -117, 28, .5]],
     roads: [
       { pts: [[-150, -150], [-114, -114], [-60, -60], [-24, -24], [0, 0]], w: 7 },
       { pts: [[-150, -150], [-124, -164], [-98, -168], [-60, -172], [-30, -166], [10, -160], [48, -160], [66, -148], [76, -121], [86, -86]], w: 5 },

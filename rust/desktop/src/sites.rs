@@ -7,11 +7,13 @@ use faultline_core::{Objective, ObjectiveKind};
 use std::f32::consts::{PI, TAU};
 
 /// Best paid first.
-pub const KINDS: [ObjectiveKind; 15] = [
+pub const KINDS: [ObjectiveKind; 17] = [
     ObjectiveKind::Bank,
     ObjectiveKind::Lockhouse,
     ObjectiveKind::Refinery,
     ObjectiveKind::Port,
+    ObjectiveKind::Mine,
+    ObjectiveKind::Fab,
     ObjectiveKind::Derrick,
     ObjectiveKind::Depot,
     ObjectiveKind::Landmark,
@@ -45,6 +47,8 @@ pub fn names(k: ObjectiveKind) -> &'static str {
         ObjectiveKind::Bunker => "command bunkers",
         ObjectiveKind::Bank => "gold reserves",
         ObjectiveKind::Lockhouse => "lock houses",
+        ObjectiveKind::Mine => "crash sites",
+        ObjectiveKind::Fab => "chip plants",
     }
 }
 /// What it does besides paying, in a few words; empty for the plain ones.
@@ -59,8 +63,18 @@ pub fn does(k: ObjectiveKind) -> &'static str {
         ObjectiveKind::Hospital => "Heals its holder's troops around it",
         ObjectiveKind::Armsworks => "A free battle tank every 2:30",
         ObjectiveKind::Bunker => "General's powers recharge faster",
+        ObjectiveKind::Mine => "Your dozer builds a mine here: 10 star metal a minute, 20 at the great crash",
+        ObjectiveKind::Fab => "10 chips a minute for your whole side, 20 from the great plant",
         ObjectiveKind::Lockhouse => "Both of a pair shut the locks to enemy ships",
         _ => "",
+    }
+}
+/// The same for one site.
+pub fn does_here(o: &Objective) -> String {
+    match (o.kind, o.kind.material()) {
+        (ObjectiveKind::Mine, Some(m)) => format!("A mine here digs {} {} a minute for your whole side", o.yields(), m.word()),
+        (_, Some(m)) => format!("{} {} a minute for your whole side", o.yields(), m.word()),
+        _ => does(o.kind).into(),
     }
 }
 /// Dollars a minute; a site pays every two seconds.
@@ -72,7 +86,7 @@ pub fn pay(k: ObjectiveKind) -> i64 {
 pub fn points(k: ObjectiveKind) -> i64 {
     match k {
         ObjectiveKind::Derrick | ObjectiveKind::Depot | ObjectiveKind::Battery => 1,
-        ObjectiveKind::Port | ObjectiveKind::Lockhouse | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 2,
+        ObjectiveKind::Port | ObjectiveKind::Lockhouse | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker | ObjectiveKind::Mine | ObjectiveKind::Fab => 2,
         ObjectiveKind::Refinery | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 3,
         ObjectiveKind::Landmark => 4,
     }
@@ -92,7 +106,10 @@ pub fn terms(k: ObjectiveKind, pay: i64) -> String {
     let pts = points(k);
     let pts = format!("{pts} point{}", if pts == 1 { "" } else { "s" });
     match pay {
-        0 => format!("No money · {pts}"),
+        0 => match k.material() {
+            Some(m) => format!("{} · {pts}", m.name()),
+            None => format!("No money · {pts}"),
+        },
         v => format!("${} a minute · {pts}", theme::thousands(v)),
     }
 }
@@ -116,7 +133,7 @@ pub fn holder(m: &Match, o: &Objective) -> (String, Color32) {
 /// Half the size of the mark on the match's minimap, for a 196 point map.
 pub fn mark_size(k: ObjectiveKind) -> f32 {
     match k {
-        ObjectiveKind::Refinery => 6.5,
+        ObjectiveKind::Refinery | ObjectiveKind::Mine | ObjectiveKind::Fab => 6.5,
         ObjectiveKind::Port | ObjectiveKind::Landmark | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank | ObjectiveKind::Lockhouse => 6.0,
         ObjectiveKind::Battery | ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 5.4,
         ObjectiveKind::Derrick => 4.6,
@@ -171,7 +188,18 @@ pub fn mark(p: &Painter, k: ObjectiveKind, c: Pos2, r: f32, col: Color32) {
                 p.add(Shape::line(arc.clone(), s));
             }
         }
-        ObjectiveKind::Depot => {
+        // A cut stone.
+        ObjectiveKind::Mine => {
+            let gem = |g: f32| [(-0.55, -0.85), (0.55, -0.85), (1.0, -0.2), (0.0, 1.0), (-1.0, -0.2)].map(|(x, y): (f32, f32)| c + Vec2::new(x * (r + g), y * (r + g))).to_vec();
+            p.add(Shape::convex_polygon(gem(1.9), dark, Stroke::NONE));
+            p.add(Shape::convex_polygon(gem(0.0), col, Stroke::NONE));
+            let s = Stroke::new((r * 0.16).max(1.0), dark);
+            p.line_segment([c + Vec2::new(-r, -r * 0.2), c + Vec2::new(r, -r * 0.2)], s);
+            for x in [-0.36, 0.36] {
+                p.line_segment([c + Vec2::new(x * r, -r * 0.2), c + Vec2::new(0.0, r * 0.9)], s);
+            }
+        }
+        ObjectiveKind::Depot | ObjectiveKind::Fab => {
             p.rect_filled(Rect::from_center_size(c, Vec2::splat(r * 2.0 + 2.0)), 1.0, dark);
             for i in [-1.0, 1.0] {
                 let o = i * r * 0.36;

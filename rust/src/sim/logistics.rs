@@ -22,13 +22,11 @@ impl Game {
         let Some(p) = self.players.get(owner) else {
             return (1000, 1000);
         };
-        let by_id = &crate::data::GameCatalog::embedded().raw()["upgradesById"];
-        for id in &p.upgrades {
-            let u = &by_id[id.as_str()];
-            if let Some(k) = u["cap"].as_f64() {
+        for u in p.upgrades.iter().filter_map(|id| crate::data::GameCatalog::embedded().upgrade(id)) {
+            if let Some(k) = u.look("cap").as_f64() {
                 cap *= k;
             }
-            if let Some(k) = u["load"].as_f64() {
+            if let Some(k) = u.look("load").as_f64() {
                 load *= k;
             }
         }
@@ -244,7 +242,7 @@ impl Game {
 /// Where a hauler goes to load or unload at (x, z), and how close is close
 /// enough. Helicopters each hover at a spot of their own on a ring; trucks
 /// serve from further back while others stand in front.
-pub(super) fn berth(e: &Entity, x: i32, z: i32, ring: i64, reach: i64, all: &BTreeMap<EntityId, Entity>) -> (i32, i32, i64) {
+pub(super) fn berth(e: &Entity, x: i32, z: i32, ring: i64, reach: i64, all: &Entities) -> (i32, i32, i64) {
     if e.spec.class == UnitClass::Aircraft {
         let (s, c) = footprint::trig((e.id % 24 * 7 % 24) as u8);
         return (x + (s * ring / 1000) as i32, z + (c * ring / 1000) as i32, 2000);

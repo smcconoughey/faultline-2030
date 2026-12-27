@@ -2526,6 +2526,17 @@ pub mod dev {
                     continue;
                 }
                 if let (Source::Local(g), &[x, z], "take") = (&mut m.src, &at[..], id) {
+                    // A mine stands there at once.
+                    if let Some(o) = g.plot_at(x, z).filter(|o| g.plot_free(o)).map(|o| (o.id, o.x, o.z)) {
+                        let dozer = g.entities.values().find(|e| e.owner == seat && crate::cat::role_of(e) == "builder").and_then(|e| e.catalog_id.clone());
+                        g.players[seat].credits += 1200;
+                        g.command(seat, Command::SpawnCatalogUnit { unit_id: dozer.unwrap_or_default(), x: o.1, z: o.2 }).ok();
+                        let id = g.entities.keys().max().copied().unwrap_or_default();
+                        g.command(seat, Command::Capture { ids: vec![id], objective: o.0 }).ok();
+                        (0..90).for_each(|_| g.step());
+                        g.entities.values_mut().filter(|b| (b.x, b.z) == (o.1, o.2)).filter_map(|b| b.construction.as_mut()).for_each(|c| c.ticks_done = c.ticks_required - 1);
+                        continue;
+                    }
                     if let Some(o) = g.objectives.iter_mut().min_by_key(|o| (o.x - x).unsigned_abs() + (o.z - z).unsigned_abs()) {
                         // Whatever it delivers comes at once.
                         (o.owner, o.timer) = (Some(seat), o.timer.max(u32::MAX / 2));

@@ -1,6 +1,6 @@
 import { gunner as crewGunner, rider as crewRider } from './units/people.js';
 import { MB, S as K, surf } from './kit.js';
-import { staff, nation, decal, cloth } from './units/flags.js';
+import { staff, nation, decal, cloth, pennant, aspect } from './units/flags.js';
 import { F, CS } from './data.js';
 import { HP, PI, TAU } from './util.js';
 import { UK } from './buildings/uk.js';
@@ -153,8 +153,10 @@ function crates(b, n = 4, seed = 0) { for (let i = 0; i < n; i++) { const k = (i
 function pallet(b, col = TAND, h = .9) { b.box(1.1, .12, 1.1, 0, .06, 0, WOOD); rb(b, 1.0, h, 1.0, 0, .12 + h / 2, 0, col, .1, { rough: .95 }); for (const s of [-1, 1]) { b.box(.05, h + .02, 1.02, s * .28, .12 + h / 2, 0, 'k'); b.box(1.02, h + .02, .05, 0, .12 + h / 2, s * .28, 'k'); } }
 function drum(b, x, z, col = 0x3a5a7a, y = 0) { b.cyl(.29, .88, x, y + .44, z, col, { seg: 10, metal: .5, rough: .55 }); for (const k of [.3, .6]) b.cyl(.3, .04, x, y + k, z, col, { seg: 10, metal: .5 }); b.cyl(.26, .02, x, y + .885, z, 'm', { seg: 10 }); }
 function tires(b, n = 3, r = .34) { for (let i = 0; i < n; i++) b.torus(r, r * .44, (i % 2) * .06, r * .44 + i * r * .86, ((i * 7) % 3 - 1) * .04, 'k', { rx: HP, seg: 10, rough: .95 }); }
-function flag(b, h = 4.5, w = 1.4) {
-  const H = h * 1.15; b.box(.38, .16, .38, 0, .08, 0, CONC2); staff(b, b.fac && nation(b.fac), 0, 0, 0, H, w * 1.7, { r: .05, seg: 7, ball: 1, col: 's', dir: HP });
+/* `hoist`: its cloth is a part of its own, which the client takes down and runs up */
+function flag(b, h = 4.5, w = 1.4, hoist = 0) {
+  const H = h * 1.15, n = b.fac && nation(b.fac), o = { r: .05, seg: 7, ball: 1, col: 's', dir: HP }; b.box(.38, .16, .38, 0, .08, 0, CONC2); if (!hoist || !n) return staff(b, n, 0, 0, 0, H, w * 1.7, o);
+  staff(b, null, 0, 0, 0, H, 0, { ...o, team: false }); const was = b.cur, y = H - .03; b.part('hoist'); cloth(b, n, 0, y, 0, w * 1.7, HP); pennant(b, 0, y - w * 1.7 / aspect(n) * 1.06, 0, w * 1.22, HP); b.part(was);
 }
 function light(b, h = 3.8, n = 2, ry = 0) { b.cyl(.05, h, 0, h / 2, 0, 'm', { seg: 5 }); b.box(.3, .2, .3, 0, .1, 0, CONC2); b.at(0, h, 0, ry, () => { b.box(n * .34, .05, .05, 0, 0, 0, 'm'); for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * .34; b.box(.26, .14, .2, x, -.02, .12, 'd', { rx: .6 }); b.box(.2, .02, .14, x, -.085, .17, lamp(0xfff0c8), { rx: .6 }); } }); }
 /* draped sheet: hf(u, v) gives the height over u, v in -1..1 */

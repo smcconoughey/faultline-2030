@@ -60,7 +60,7 @@ impl Game {
                 || e.inside.is_some()
                 || e.emp_ticks > 0
                 || e.tac.nade_ready > tick
-                || !unit_def(e).is_some_and(|d| json_truthy(&d["nade"]))
+                || !unit_def(e).is_some_and(|d| json_truthy(d.look("nade")))
             {
                 continue;
             }
@@ -87,7 +87,7 @@ impl Game {
                 }
                 best = Some((d, t.id));
             }
-            if let Some((d, t)) = best.filter(|_| !self.lies_low(e)) {
+            if let Some((d, t)) = best.filter(|_| !self.lies_low(e) && !self.holds_fire(e)) {
                 shots.push((e.id, e.owner, team, (e.x, e.z), t, d));
             }
         }
@@ -184,7 +184,9 @@ impl Game {
             let w = &sd["w"];
             let nade = json_truthy(&sd["nade"]) && w["type"].as_str() != Some("arty");
             // Flare: the landing point is lit for 8 s.
-            if let Some(r) = w["flare"].as_f64() {
+            let star = src.catalog_id.as_deref().map_or(0, theater::lights);
+            let star = if star > 0 && self.theater.dark(tick) >= 50 { Some(star as f64 / 1000.0) } else { None };
+            if let Some(r) = w["flare"].as_f64().or(star) {
                 self.reveals.push(powers::Reveal {
                     team,
                     x: at.0,

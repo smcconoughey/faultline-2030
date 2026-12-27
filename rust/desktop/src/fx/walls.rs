@@ -65,11 +65,10 @@ impl Faces {
         let mut tris = Vec::new();
         // Not what turns or leaves, nor flags, nets and what is painted on.
         let loose = |n: &str| matches!(n, "turret" | "turret2" | "barrel" | "barrel2" | "radar" | "ship" | "booster" | "missile" | "armL" | "armR" | "beam" | "flag" | "cargo");
-        for p in model.parts.iter().filter(|p| !loose(&p.name) && !p.parent.is_some_and(|k| loose(&model.parts[k].name))) {
-            for t in m.indices[p.first as usize..][..p.count as usize].chunks_exact(3) {
-                let v = [0, 1, 2].map(|k| &m.vertices[(p.base + t[k] as i32) as usize]);
-                if !matches!(v[0].kind[0], 1 | 2 | 23) {
-                    tris.push(v.map(|v| Vec3::from(v.pos) + p.pivot));
+        for (k, p) in model.parts.iter().enumerate().filter(|(_, p)| !loose(&p.name) && !p.parent.is_some_and(|k| loose(&model.parts[k].name))) {
+            for v in m.tris(model, k) {
+                if !matches!(v[0].kind, 1 | 2 | 23) {
+                    tris.push(v.map(|v| v.pos + p.pivot));
                 }
             }
         }

@@ -36,6 +36,13 @@ pub struct Rotor {
     wide: bool,
 }
 
+impl Rotor {
+    /// The same with its parts further along in the list.
+    pub fn after(self, p: u32) -> Self {
+        Self { hub: self.hub + p, blade: self.blade + p, ..self }
+    }
+}
+
 /// Axis and speed (a whole number of radians a second, so that angles can
 /// wrap) of a part with this name.
 pub fn speed(name: &str) -> Option<(Vec3, f32)> {

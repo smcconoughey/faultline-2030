@@ -111,6 +111,11 @@ impl Footprint {
     /// Two footprints share ground (touching edges is fine).
     pub fn overlaps(&self, o: &Footprint) -> bool {
         let (dx, dz) = (i64::from(o.x) - i64::from(self.x), i64::from(o.z) - i64::from(self.z));
+        // Most are nowhere near.
+        let far = 2 * (i64::from(self.half) + i64::from(self.deep) + i64::from(o.half) + i64::from(o.deep)) + 2000;
+        if dx.abs().max(dz.abs()) > far {
+            return false;
+        }
         let axes = |f: u8| {
             let (s, c) = trig(f);
             [(c, -s), (s, c)]
@@ -207,16 +212,42 @@ pub(crate) fn of(e: &Entity) -> Option<Footprint> {
     if e.kind != EntityKind::Building {
         return None;
     }
-    // Asked for every building many times a tick: sizes are read once.
-    static SIZES: std::sync::OnceLock<crate::data::Quick<&'static str, (i32, i32)>> = std::sync::OnceLock::new();
-    let sizes = SIZES.get_or_init(|| {
-        let all = crate::data::GameCatalog::embedded().raw()["buildings"].as_object();
-        // Inflatable decoys are driven around, not into.
-        let firm = all.into_iter().flatten().filter(|(_, d)| !json_truthy(&d["soft"]) && !json_truthy(&d["bait"]));
-        firm.map(|(id, d)| (id.as_str(), halves(d))).filter(|(_, h)| h.0 > 0).collect()
-    });
-    let &(half, deep) = sizes.get(e.catalog_id.as_deref()?)?;
+    let (half, deep) = size(e).filter(|s| s.2).map(|s| (s.0, s.1))?;
     Some(Footprint { x: e.x, z: e.z, half, deep, facing: e.facing % FACINGS })
+}
+
+/// The ground a building stands on, blocked or not.
+pub(super) fn under(e: &Entity) -> Footprint {
+    let (half, deep, _) = size(e).unwrap_or_default();
+    Footprint { x: e.x, z: e.z, half, deep, facing: e.facing % FACINGS }
+}
+
+/// [`halves`] of a building and whether it is in the way.
+fn size(e: &Entity) -> Option<(i32, i32, bool)> {
+    crate::data::numbered(e.catalog_id.as_deref()?, true, &e.def_at).map(|n| sizes().0[n])
+}
+
+/// Sizes of all there is, read once, and the largest half-width and
+/// half-depth together.
+fn sizes() -> &'static (Vec<(i32, i32, bool)>, i32) {
+    static SIZES: std::sync::OnceLock<(Vec<(i32, i32, bool)>, i32)> = std::sync::OnceLock::new();
+    SIZES.get_or_init(|| {
+        let of = |d: &serde_json::Value| {
+            let (half, deep) = halves(d);
+            // Inflatable decoys are driven around, not into.
+            (half, deep, !json_truthy(&d["soft"]) && !json_truthy(&d["bait"]) && half > 0)
+        };
+        let all: Vec<_> = crate::data::defined().map(of).collect();
+        let most = all.iter().map(|s| s.0 + s.1).max().unwrap_or(0);
+        (all, most)
+    })
+}
+
+/// The first building whose ground `foot` shares.
+pub(super) fn overlapped<'a>(foot: &Footprint, mut entities: impl Iterator<Item = &'a Entity>) -> Option<&'a Entity> {
+    // Most are nowhere near.
+    let far = 2 * (foot.half + foot.deep + sizes().1).unsigned_abs() + 2000;
+    entities.find(|e| e.kind == EntityKind::Building && e.x.abs_diff(foot.x) <= far && e.z.abs_diff(foot.z) <= far && foot.overlaps(&under(e)))
 }
 
 /// Ground units feel buildings; aircraft and ships do not.

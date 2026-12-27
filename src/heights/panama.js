@@ -123,7 +123,7 @@ const JUNGLE = [[-60, 178, 26, .55], [-250, 292, 20, .5], [-40, 262, 24, .5], [-
 
 export const PANAMA = {
   id: 'panama', name: 'Panama Canal', players: 12, N: 512, biome: 'tropical', sym: 1, seed: 904, ocean: true, desktop: true, teams: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4],
-  desc: 'Twelve commanders in four teams of three, two on each ocean. Ships climb three locks from the Caribbean to Gatun Lake, sail through the Culebra Cut high above the sea and go down three more to the Pacific. Each player has a container port and four oil wells behind the lines. The biggest money lies along the canal: the bank on the island at Gamboa, the refineries in the lake and above the cut, and the lock houses, whose holder decides whose ships get through.',
+  flood: 'the jungle roads flood', desc: 'Twelve commanders in four teams of three, two on each ocean. Ships climb three locks from the Caribbean to Gatun Lake, sail through the Culebra Cut high above the sea and go down three more to the Pacific. Each player has a container port and four oil wells behind the lines. The biggest money lies along the canal: the bank on the island at Gamboa, the refineries in the lake and above the cut, and the lock houses, whose holder decides whose ships get through.',
   /* credits every two seconds, where a site here pays something else than elsewhere */
   pays: { port: 100, bank: 200 },
   pools: POOLS,
@@ -138,6 +138,8 @@ export const PANAMA = {
     bridges: SPANS.flatMap(([a, c1, c2, h]) => c1 ? [1, -1].map(q => ({ pts: [at(a, c1 * q), at(a, c2 * q)], w: 10, top: rnd(h + 1.8) })) : [{ pts: [at(a, c2), at(a, -c2)], w: 11, top: rnd(h + 1.8) }]),
     roads: ROADS,
     mesas: both([[-10, 372, 13, 26, 8], [12, 440, 15, 24, 9], [-22, 196, 9, 12, 6], [24, 276, 9, 10, 6], [92, 118, 11, 9, 6]]),
+    /* the jungle roads flood */
+    hollows: teams([[58, 117, 28, .5], [95, 339, 28, .5]]),
     forests: [...teams(JUNGLE), ...CORNER_WOODS],
     towns: [],
     piles: teams(BASES.flatMap(([a, c]) => [[a - 27, c + 6], [a + 4, c + 28], [a + 24, c - 16]])).concat(both([[-70, 148], [70, 148], [0, 440]])),

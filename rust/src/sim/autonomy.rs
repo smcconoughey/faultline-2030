@@ -4,6 +4,7 @@
 //! limits how many can run; past the cap they hold at home. `autoThink`,
 //! `homeOf`, `coverAt`, `strikeVal` and the `mission` command in sim.js.
 
+use crate::data::Look;
 use super::abilities::unit_def;
 use super::aircraft::{is_fixed_wing, is_jet};
 use super::{Entity, EntityId, EntityKind, Game, GameError, GameEvent, Order, TICKS_PER_SECOND};
@@ -116,7 +117,7 @@ impl Game {
         let mut used = 0;
         for e in self.entities.values().filter(|e| e.owner == owner) {
             let Some(d) = unit_def(e) else { continue };
-            let bw = d["bw"].as_f64().unwrap_or(0.0) as i32;
+            let bw = d.look("bw").as_f64().unwrap_or(0.0) as i32;
             if e.kind == EntityKind::Building {
                 if e.construction.is_none() && e.emp_ticks == 0 {
                     cap += bw;
@@ -124,7 +125,7 @@ impl Game {
                 for it in &e.production {
                     used += catalog()
                         .unit(&it.unit_id)
-                        .and_then(|u| u["bw"].as_f64())
+                        .and_then(|u| u.look("bw").as_f64())
                         .unwrap_or(0.0) as i32;
                 }
             } else {

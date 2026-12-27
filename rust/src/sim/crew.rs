@@ -18,7 +18,7 @@ impl Game {
         let tick = self.tick;
         let mut shots = Vec::new();
         for e in self.entities.values() {
-            if (tick + u64::from(e.id)) % EVERY != 0 || e.hp <= 0 || e.emp_ticks > 0 || !airborne(e) {
+            if (tick + u64::from(e.id)) % EVERY != 0 || e.hp <= 0 || e.emp_ticks > 0 || !airborne(e) || self.holds_fire(e) {
                 continue;
             }
             let Some(gun) = abilities::unit_def(e).map(|d| &d["crew"]).filter(|w| w.is_object()) else { continue };
