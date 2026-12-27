@@ -4,15 +4,17 @@
    the wall look down on the city. The sector is the northern base with the breach to its east. */
 const RIM = 11;
 const at = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a))]; };
-/* the plot lies `reach` metres from the middle of the crater, in the direction `to` */
-const crash = (r, deg, size, heading, to, rich) => { const [x, z] = at(r, deg), [u, v] = at(1000, to), reach = size + 9; return [x, z, size, heading, Math.round(x + u * reach / 1000), Math.round(z + v * reach / 1000), rich]; };
+/* the five of something but for those a crash took away */
+const five = (r, deg, gone = []) => [0, 1, 2, 3, 4].filter(k => !gone.includes(k)).map(k => at(r, deg + 72 * k));
+/* a ruin at x, z, pushed over by what struck at cx, cz */
+const struck = (x, z, cx, cz, kind) => [x, z, Math.round(Math.atan2(cx - x, z - cz) * 100) / 100, kind];
 /* a sand track round the crater floor from one main ramp to the next */
 const ring = [0, 12, 24, 36, 48, 60, 72].map(d => at(80, d));
 
 export const STARFALL = {
   id: 'starfall', name: 'Starfall Basin', players: 5, N: 240, biome: 'desert', sym: 5, seed: 59, table: RIM, rows: 12, joints: true,
   homes: { at: [[18, -209, 2.1]], kinds: ['ksar', 'dish', 'plane', 'watertower', 'furnace'] },
-  desc: 'Five armies on the rim of an impact crater, with a ruined oil city on its floor. Every base has a wide ramp down to the city and a narrow way into the breach on either side, where a derrick stands between it and the neighbour. The meteorites that fell round the city left star metal, for railguns and tanks found on no other map. Whoever sets up a mine beside a crash site digs it, and there are fewer sites than armies.',
+  desc: 'Five armies on the rim of an old crater, with a ruined oil city on its floor. Iron from the sky came down across it in four pieces, and beside each scar there is room for one mine to dig star metal.',
   sector: {
     starts: [[0, -178]],
     plateaus: [[...at(107, 18), 19, 13, 5.5]],
@@ -37,16 +39,24 @@ export const STARFALL = {
       { pts: [[0, -178], [18, -192], [35, -201]], w: 3.6 },
       { pts: [[0, -178], [-22, -154], at(152, -17), at(156, -32), at(150, -35)], w: 4.5 },
       { pts: [[99, -169], [103, -165], [103, -157], [100, -143]], w: 3.6 },
-      /* from the crossing on the floor to the ring road, the pile, the terrace and the breach */
+      /* from the pad to the ring road, the pile, the terrace and the breach */
       { pts: [at(97, 47), at(80, 45)], w: 3.6 }, { pts: [[-41, -87], [-21, -89], [-1, -97]], w: 3.6 }, { pts: [at(97, 47), at(98, 36), at(90, 29), at(97, 22)], w: 3.6 }, { pts: [at(97, 47), at(110, 40), at(126, 37)], w: 3.6 },
       { pts: [[-21, -89], [-19, -79]], w: 3.6 }, { pts: [[-19, -53], [-1, -51]], w: 3.6 }, { pts: [[13, -69], [21, -73], [33, -69], [33, -57], [39, -47], [39, -39], [45, -33]], w: 3.6 },
     ],
     forests: [[...at(222, 33), 30, .55], [...at(214, -12), 16, .3], [...at(118, 38), 9, .3], [...at(168, -28), 12, .3], [...at(180, 24), 16, .7], [...at(224, -17), 12, .55]],
     towns: [[...at(200, 47), 16, 5], [...at(80, 47), 17, 4]],
-    piles: [at(206, -9), at(206, 10), at(196, 30), at(92, -14), at(56, 52)],
+    piles: [at(206, -9), at(206, 10), at(196, 30), at(92, -14)],
     derricks: [at(158, 37), [12, -69]],
+    pads: [at(97, 47)],
   },
-  center: { basins: [[0, 0, 116, 116, 0]], towns: [[0, 0, 56, 60]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.2]], craters: [[0, 33, 7.5]], marks: [[0, 33, .6, 'meteor']],
-    /* where they came down, no two alike: [x, z, radius, heading, middle of the plot for a mine (x, z), 2 for the great one] */
-    crashes: [crash(94, 107, 15, 2.6, 80, 2), crash(100, 246, 8, .7, 232, 1), crash(98, 331, 9, 5.1, 318, 1)] },
+  /* A body of iron broke up in the north-east and came down in four pieces: into the side of a breach, through the
+     quarter by the crossing, into a block of flats and over the edge of the town. */
+  center: {
+    basins: [[0, 0, 116, 116, 0]], towns: [[0, 0, 56, 60]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.2]],
+    piles: [...five(56, 52, [0]), [54, -41]], lost: [[50, -39], [19, 59]],
+    roads: [{ pts: [[33, 45], [16, 49], [-3, 48], [-17, 46], [-30, 41]], w: 6, bare: 1 }],
+    marks: [[12, 66, 0, 'flats'], struck(9, -52, 25, -32, 'husk'), struck(33, -64, 25, -32, 'husk2'), struck(62, -36, 25, -32, 'husk'), struck(29, 53, 11, 54, 'husk2'), struck(-41, 18, -62, 25, 'oiltank')],
+    crashes: [[25, -32, 14, 40, 45, -28, 2], [141, -145, 8, 64, 126, -150, 1], [11, 54, 6, 30, -3, 48, 1], [-62, 25, 8, 52, -69, 11, 1]],
+    scars: [{ len: 46, w: 7.5, rim: 4.2, dep: 1.2, lip: 1.1, small: 7 }, { len: 46, w: 5.5, rim: 2.6, dep: 1.1, lip: .7, small: 3, cut: 1, blow: 1 }, { len: 27, w: 3.6, rim: .9, dep: 1, lip: .3, small: 0, wide: 1.2 }, { len: 27, w: 4.6, rim: 2.4, dep: 1, lip: .6, small: 3 }],
+  },
 };
