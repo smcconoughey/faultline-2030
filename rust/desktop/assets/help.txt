@@ -95,7 +95,7 @@ Each nation has an order of its own for the dark and for storms. Select a unit t
 
 **China: Data Net.** A Command Track that stands still keeps everything your radars find in sight, marked for the artillery. Bring a jammer near the last one, or destroy it, and all Chinese radars and thermal sights go dark for a while.
 
-**Russia: Flares and Full Power.** Msta-S, Tyulpan and Ka-52 light up a stretch of ground for both sides. A Krasukha at full power blinds radar over half the field, and everyone sees where it stands.
+**Russia: Flares and Full Power.** Msta-S and Ka-52 light up a stretch of ground for both sides. A Krasukha at full power blinds radar over half the field, and everyone sees where it stands.
 
 **Ashfall Front: Ambush.** Fighters lie still under blankets until someone walks into them, then all open up at once. Decoys show on radar and in thermal sights like the real thing. Shell the place, or look with your own eyes.
 
