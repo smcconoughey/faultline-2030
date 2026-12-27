@@ -180,7 +180,7 @@ const TEXTS: &[Text] = &[
         map: "starfall",
         line: "Something big fell here. Something else is about to.",
         stops: &[
-            stop(At::Own(Mine), "The star-metal mines", "What fell here makes the hardest guns there are.", 88.0),
+            stop(At::Place(&[(25.0, -32.0), (141.0, -145.0), (11.0, 54.0), (-62.0, 25.0)]), "The fallen iron", "Room for one mine beside each. It makes the hardest guns there are.", 88.0),
             stop(At::Site(Refinery, 0.0, 0.0), "The crater floor", "Down in the ruins, under everybody's guns.", 95.0),
             stop(At::Own(Derrick), "The breach wells", "In the gap between you and your neighbour.", 82.0),
         ],
