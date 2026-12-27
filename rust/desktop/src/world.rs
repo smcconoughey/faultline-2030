@@ -1288,7 +1288,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // What lies loose on this map's ground, and its colours when kicked up.
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
-    let moves = map_look.is_some() && (crate::daylight::hour(m).is_some() || crate::storms::now(m).is_some());
+    let moves = map_look.is_some() && (crate::daylight::hour(m).is_some() || crate::storms::stirs(m));
     let light = map_look.as_ref().map(|(l, w)| crate::daylight::of(m, l, w.info["biome"].as_str().unwrap_or("temperate")));
     let night = light.map_or(0.0, |l| l.night);
     let lamps = crate::daylight::dark(m);

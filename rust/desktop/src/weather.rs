@@ -54,9 +54,21 @@ struct View<'a> {
     /// Metres per screen point at the middle of the view.
     px: f32,
     time: f32,
+    /// The front overhead (`Look::front`), and the share of the weather there is without it.
+    front: [f32; 4],
+    own: f32,
 }
 
 impl View<'_> {
+    /// How much of the weather there is at (x, z): the rest comes and goes with the front.
+    fn under(&self, x: f32, z: f32) -> f32 {
+        let [kind, head, tail, soft] = self.front;
+        if kind == 0.0 {
+            return self.own;
+        }
+        let at = x * WIND.x + z * WIND.y;
+        self.own + (1.0 - self.own) * sstep(0.0, soft, head - at) * sstep(0.0, soft * 1.6, at - tail)
+    }
     fn sees(&self, p: Vec3) -> bool {
         let c = self.cam.view_proj * p.extend(1.0);
         c.w > 0.0 && c.x.abs() < c.w * 1.08 && c.y.abs() < c.w * 1.1
@@ -130,13 +142,17 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         area: area.abs() * 0.5 + 600.0,
         px: 2.0 * cam.distance * (17f32).to_radians().tan() / points_high.max(200.0),
         time,
+        front: look.front,
+        own: if look.weather_k > 0.0 && (look.front[0] > 0.0 || look.own_k < look.weather_k) { (look.own_k / look.weather_k).min(1.0) } else { 1.0 },
     };
     let budget = if low { 0.4 } else { 1.0 };
     let mut out = Vec::new();
     match look.weather {
         Weather::Snow => {
-            snowfall(&v, &mut out, k, budget);
-            streamers(&v, &mut out, [1.5, 1.52, 1.6], 0.4 + 0.6 * k, 0.05 * (0.35 + 0.65 * k), 1500.0 * budget, 6.0 + 5.0 * k);
+            // In a blizzard it hardly falls: it flies.
+            let gale = if look.front[0] == 2.0 { sstep(look.own_k + 0.3, look.own_k + 1.0, look.weather_k) } else { 0.0 };
+            snowfall(&v, &mut out, k, gale, budget);
+            streamers(&v, &mut out, [1.5, 1.52, 1.6], 0.4 + 0.6 * k, 0.05 * (0.35 + 0.65 * k), 1500.0 * budget, 6.0 + 5.0 * k + 4.0 * gale);
         }
         Weather::Diamond => {
             streamers(&v, &mut out, [1.5, 1.52, 1.6], 0.55 * k, 0.03, 900.0 * budget, 8.0);
@@ -144,9 +160,14 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         }
         Weather::Dust => {
             let b = w.bio_rgb("base");
-            let sand = [b[0] * 0.6 + 0.6, b[1] * 0.6 + 0.48, b[2] * 0.6 + 0.32];
+            // Paler the more of it flies.
+            let pale = if look.front[0] == 1.0 { 0.55 } else { 0.0 };
+            let sand = [(b[0] * 0.6 + 0.6, 0.92), (b[1] * 0.6 + 0.48, 0.80), (b[2] * 0.6 + 0.32, 0.62)].map(|(own, to)| own + (to - own) * pale);
             // Any thicker and it lies over a base like smeared paint.
-            streamers(&v, &mut out, sand, 0.2 + 0.3 * k, 0.04, 1300.0 * budget, 8.0);
+            streamers(&v, &mut out, sand, 0.2 + 0.3 * k, 0.04, 1300.0 * budget, 8.0 + 5.0 * look.storm[3]);
+            if look.front[0] == 1.0 {
+                billows(&v, &mut out, low);
+            }
             devils(&v, &mut out, b, look.sun_dir(), low);
         }
         Weather::Leaves => {
@@ -170,9 +191,9 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
 
 /// Snowflakes: small, falling through the last few metres above the ground
 /// on a slant, streaked by their own speed, thicker where a gust passes.
-fn snowfall(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
+fn snowfall(v: &View, out: &mut Vec<Sprite>, k: f32, gale: f32, budget: f32) {
     const TOP: f32 = 8.0;
-    let wind = WIND * (2.2 + 5.0 * k);
+    let wind = WIND * (2.2 + 5.0 * k + 5.0 * gale);
     v.field(72.0, 0.75 * k, 6500.0 * budget, |i, ox, oz, fade| {
         let (r3, r4) = (h(i, 3), h(i, 4));
         let fall = 1.3 + r4 * 0.9;
@@ -186,9 +207,12 @@ fn snowfall(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
             return;
         }
         let g = gust(x, z, v.time);
-        let a = fade * sstep(TOP, TOP - 1.5, up) * (0.5 + 0.5 * g) * 0.9;
-        let size = v.at_least(0.16 + r3 * 0.12, 2.2);
-        let streak = Vec3::new(vel.x, -fall, vel.y) * (0.03 + 0.03 * g);
+        let a = fade * sstep(TOP, TOP - 1.5, up) * (0.5 + 0.5 * g) * (0.9 - 0.3 * gale) * v.under(x, z);
+        if a < 0.02 {
+            return;
+        }
+        let size = v.at_least(0.16 + r3 * 0.12, 2.2 - 0.7 * gale);
+        let streak = Vec3::new(vel.x, -fall, vel.y) * (0.03 + 0.03 * g) * (1.0 + 1.3 * gale);
         out.push(sprite(p, size, [1.5, 1.52, 1.6, a], streak, Vec3::ZERO, 0.0, MOTE));
     });
 }
@@ -209,13 +233,18 @@ fn rainfall(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
         if !v.sees(p) {
             return;
         }
-        if up < 1.1 {
-            let a = fade * (1.0 - up / 1.1) * 0.5;
-            out.push(sprite(Vec3::new(x, gy + 0.12, z), v.at_least(0.12 + 0.2 * up, 1.6), [0.9, 0.98, 1.1, a], Vec3::ZERO, Vec3::ZERO, 0.0, MOTE));
+        // It comes down in curtains.
+        let fade = fade * v.under(x, z) * (0.45 + 0.55 * gust(x, z, v.time * 1.6));
+        if fade < 0.04 {
             return;
         }
-        let a = fade * sstep(TOP, TOP - 2.0, up) * 0.34;
-        out.push(sprite(p, v.at_least(0.035, 0.9), [0.85, 0.94, 1.08, a], Vec3::new(vel.x, -fall, vel.y) * 0.05, Vec3::ZERO, 0.0, MOTE));
+        if up < 1.1 {
+            let a = fade * (1.0 - up / 1.1) * 0.5;
+            out.push(sprite(Vec3::new(x, gy + 0.12, z), v.at_least(0.12 + 0.2 * up, 1.6), [1.2, 1.3, 1.45, a], Vec3::ZERO, Vec3::ZERO, 0.0, MOTE));
+            return;
+        }
+        let a = fade * sstep(TOP, TOP - 2.0, up) * 0.5;
+        out.push(sprite(p, v.at_least(0.05, 1.7), [1.3, 1.4, 1.55, a], Vec3::new(vel.x, -fall, vel.y) * (0.07 + 0.05 * r3), Vec3::ZERO, 0.0, MOTE));
     });
 }
 
@@ -233,7 +262,7 @@ fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per:
         // Ribbons snake a little across the wind as they go.
         let sway = (v.time * 0.5 + r4 * 30.0).sin() * 1.6;
         let (x, z) = (ox + lx - WIND.y * sway, oz + lz + WIND.x * sway);
-        let g = gust(x, z, v.time);
+        let g = gust(x, z, v.time) * v.under(x, z);
         if g < 0.03 {
             return;
         }
@@ -253,6 +282,37 @@ fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per:
         let a = (over * fade * g * strength * 0.27 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
         out.push(sprite(p, 2.2 + r4 * 2.4, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
     });
+}
+
+/// The face of a sandstorm: clouds of dust rolling over each other along its
+/// head, while that is in view.
+fn billows(v: &View, out: &mut Vec<Sprite>, low: bool) {
+    let [_, head, ..] = v.front;
+    let across = Vec2::new(-WIND.y, WIND.x);
+    // Its own drift is part of the way, so they roll with it.
+    let c = Vec2::new(v.cam.target.x, v.cam.target.z);
+    let gap = if low { 26.0 } else { 15.0 };
+    let mid = (c.dot(across) / gap).round() as i32;
+    for row in 0..2 {
+        for j in mid - 9..=mid + 9 {
+            let i = (j + 4096) as u32 * 2 + row;
+            let (r1, r2, r3) = (h(i, 61), h(i, 62), h(i, 63));
+            let turn = v.time * (0.05 + 0.04 * r1) + r2 * TAU;
+            let along = head - 6.0 - 15.0 * row as f32 - 9.0 * r3 + (v.time * 0.6 + r1 * 20.0).sin() * 2.5;
+            let q = WIND * along + across * ((j as f32 + r2 - 0.5) * gap);
+            let size = 13.0 + 9.0 * r1 + 5.0 * row as f32;
+            if q.x.abs() > v.w.half + 20.0 || q.y.abs() > v.w.half + 20.0 {
+                continue;
+            }
+            let p = Vec3::new(q.x, v.soft_ground(q.x, q.y).max(0.0) + size * (0.34 + 0.2 * r3) + 3.0 * row as f32, q.y);
+            if !v.sees(p) {
+                continue;
+            }
+            // The crest in the light, the foot in its own shade.
+            let l = (0.66 + 0.2 * r3 + 0.14 * row as f32) * 0.62;
+            out.push(Sprite { pos: [p.x, p.y, p.z, size], col: [0.82 * l, 0.70 * l, 0.53 * l, 0.62], axis: [0.0; 4], side: [turn, 0.3 + 0.25 * r2, 0.0, 0.98 * r1] });
+        }
+    }
 }
 
 /// Glints close over the ground: ice crystals catching the sun, or sparks
