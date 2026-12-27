@@ -4,7 +4,10 @@
 //! (`uk-:2`). e.g. `25 dustdevil2/b_sf:2,r_tank:2/1`.
 //! `<map>~` gives the last seat the first start and so on.
 //! `general+air` gets $5000 of aircraft a minute from minute 8 on, and the other seats the same in cash:
-//! a player who flies, which bots hardly do. `FL_REC=<file>` also writes the match down as a replay; `rosterprobe replay <file>` plays one back.
+//! a player who flies, which bots hardly do. On the maps with star metal or chips `general+shun` never digs and
+//! gives back every plant it takes, `general+dry` holds them for the points alone and `general+sell` turns all of it into cash.
+//! `ore` in the output: dug, and earned by selling it on purpose.
+//! `FL_REC=<file>` also writes the match down as a replay; `rosterprobe replay <file>` plays one back.
 //! `rosterprobe list` prints what every general trains, builds and can buy.
 use faultline_core::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -101,10 +104,13 @@ fn main() {
         let (map, seed) = (p[0].trim_end_matches('~'), p[2].parse::<u32>().expect("seed"));
         let mut seats: Vec<(Faction, String, u8, u8)> = Vec::new();
         let mut flies: Vec<bool> = Vec::new();
+        let mut ways: Vec<String> = Vec::new();
         for (i, s) in p[1].split(',').enumerate() {
             let (s, team) = s.split_once('@').map_or((s, 100 + i as u8), |(s, t)| (s, t.parse().unwrap()));
             let (s, air) = s.split_once("+air").map_or((s.to_owned(), false), |(a, b)| (format!("{a}{b}"), true));
             flies.push(air);
+            let (s, way) = s.split_once('+').map_or((s.clone(), ""), |(a, w)| (format!("{a}{}", w.find(':').map_or("", |i| &w[i..])), &w[..w.find(':').unwrap_or(w.len())]));
+            ways.push(way.to_owned());
             let (gen, level) = s.split_once(':').map_or((s.as_str(), 2), |(g, l)| (g, l.parse().unwrap()));
             let f = gen.strip_suffix('-').or_else(|| c.general(gen)?["f"].as_str()).expect("general");
             let f = Faction::from_key(f).expect("faction");
@@ -132,6 +138,7 @@ fn main() {
         let mut srcs: Vec<Vec<[i32; 2]>> = vec![Vec::new(); n];
         let mut rows: Vec<Vec<[i64; 3]>> = vec![Vec::new(); n];
         let mut last_in = vec![0i64; n];
+        let mut ore = vec![[0i64; 2]; n];
         // Every half minute from 12:30: points held, points on the map, per mille of a win.
         let mut points: Vec<Vec<[i64; 3]>> = vec![Vec::new(); n];
         // Every four minutes: buildings by job, and what the bot has no room for or misses.
@@ -148,6 +155,25 @@ fn main() {
                 g.ai_step(i, s.2).ok();
             }
             g.step();
+            for i in 0..n {
+                if g.tick % 30 == 0 {
+                    ore[i][0] += i64::from(g.material_income(i));
+                }
+                match ways[i].as_str() {
+                    "shun" => {
+                        let plots: BTreeSet<u32> = g.objectives.iter().filter(|o| o.kind == ObjectiveKind::Mine).map(|o| o.id).collect();
+                        g.entities.values_mut().filter(|e| e.owner == i && matches!(e.order, Order::Capture { objective } if plots.contains(&objective))).for_each(|e| e.order = Order::Idle);
+                        g.objectives.iter_mut().filter(|o| o.kind.material().is_some() && o.owner == Some(i)).for_each(|o| o.owner = None);
+                    }
+                    "dry" => g.players[i].stock = 0,
+                    "sell" if g.players[i].stock >= 10 => {
+                        let had = g.players[i].credits;
+                        g.command(i, Command::SellMaterial { n: 80 }).ok();
+                        ore[i][1] += i64::from(g.players[i].credits - had);
+                    }
+                    _ => {}
+                }
+            }
             if let Some((_, r)) = &mut rec {
                 r.stepped(&g);
             }
@@ -254,7 +280,7 @@ fn main() {
             println!(
                 "{}",
                 serde_json::json!({
-                    "map": p[0], "seed": seed, "seat": i, "gen": seats[i].1, "f": seats[i].0.key(), "level": seats[i].2,
+                    "map": p[0], "seed": seed, "seat": i, "gen": seats[i].1, "way": ways[i], "ore": [ore[i][0] / 60, ore[i][1]], "f": seats[i].0.key(), "level": seats[i].2,
                     "vs": (0..n).filter(|&q| seats[q].3 != seats[i].3).map(|q| seats[q].1.clone()).collect::<Vec<_>>(),
                     "mins": g.tick as f64 / 1800.0, "over": g.over, "share": share, "income": income[i], "spent": spent[i],
                     "rows": rows[i], "points": points[i], "works": works[i], "kinds": k, "gifts": poor[i], "downed": downed[i], "stock": g.players[i].stock, "ups": g.players[i].upgrades.iter().cloned().collect::<Vec<_>>(), "src": srcs[i],

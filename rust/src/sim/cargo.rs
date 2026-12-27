@@ -3,6 +3,7 @@
 //! back. Shoot it down and the money is lost. (`dropzone` and the `drop` /
 //! `leave` orders in sim.js.)
 
+use crate::data::Look;
 use super::abilities::unit_def;
 use super::ai::DIRS;
 use super::{EntityId, EntityKind, Game, GameEvent, Order, TICKS_PER_SECOND};
@@ -20,7 +21,7 @@ impl Game {
         for b in self.entities.values_mut() {
             if b.kind != EntityKind::Building
                 || b.construction.is_some()
-                || unit_def(b).is_none_or(|d| d["role"] != "dropzone")
+                || unit_def(b).is_none_or(|d| d.look("role") != "dropzone")
             {
                 continue;
             }
@@ -92,7 +93,7 @@ impl Game {
                 (false, Some((x, z))) => {
                     if near(x, z, 7.0) {
                         let amount = unit_def(e)
-                            .and_then(|d| d["cost"].as_f64())
+                            .and_then(|d| d.look("cost").as_f64())
                             .unwrap_or(1200.0) as i32;
                         let owner = e.owner;
                         e.cargo_run = Some((zone, ox, oz, true));

@@ -78,8 +78,9 @@ pub(crate) fn pace(e: &Entity, speed: i32) -> i32 {
     if charging(e) { (i64::from(speed) * run().speed / 1000) as i32 } else { speed }
 }
 
-pub(crate) fn shrug(e: &Entity, damage: i32) -> i32 {
-    if charging(e) { (i64::from(damage) * run().take / 1000) as i32 } else { damage }
+pub(crate) fn shrug(e: &mut Entity, damage: i32) -> i32 {
+    let damage = if charging(e) { (i64::from(damage) * run().take / 1000) as i32 } else { damage };
+    national::spared(e, damage)
 }
 
 /// Fewer than this are no charge worth the wait for the next one.
@@ -335,10 +336,10 @@ enum Under {
 fn under(e: &Entity) -> Option<Under> {
     let def = abilities::unit_def(e)?;
     if e.kind == EntityKind::Building {
-        if json_truthy(&def["mine"]) {
+        if json_truthy(def.look("mine")) {
             return None;
         }
-        return match def["role"].as_str()? {
+        return match def.look("role").as_str()? {
             "traps" | "sandbag" | "wire" | "mgnest" => Some(Under::Work),
             "turret" | "aa" | "bunker" | "pillbox" | "tower" | "hillgun" => Some(Under::Defense),
             r if r.starts_with("fb_") => Some(Under::Defense),
@@ -350,7 +351,7 @@ fn under(e: &Entity) -> Option<Under> {
     }
     match e.spec.class {
         UnitClass::Infantry => Some(Under::Soldier),
-        UnitClass::LightVehicle if !tagged(e, &["tank", "ifv"]) => Some(Under::Vehicle),
+        UnitClass::LightVehicle if !abilities::fact(def, "tank or ifv", |_| tagged(e, &["tank", "ifv"])) => Some(Under::Vehicle),
         _ => None,
     }
 }
@@ -365,10 +366,10 @@ impl Game {
     }
 
     /// Nothing the enemy put up against tanks is in their way.
-    pub(crate) fn rolled_ground(&self, entities: &BTreeMap<EntityId, Entity>) -> Rolled {
+    pub(crate) fn rolled_ground(&self, entities: &Entities) -> Rolled {
         let grid = |p: usize| {
             let team = self.players[p].team;
-            let keep = |e: &&Entity| self.players[e.owner].team == team || under(e).is_none();
+            let keep = |e: &&Entity| e.kind == EntityKind::Building && (self.players[e.owner].team == team || under(e).is_none());
             BuildingGrid::kept(1 + usize::from(team), self.terrain.as_ref(), entities.values().filter(keep))
         };
         self.rollers().into_iter().enumerate().map(|(p, rolls)| rolls.then(|| grid(p))).collect()

@@ -1,7 +1,8 @@
 //! Developer hooks for looking at the maps on a slow machine.
-//! FL_VIEWS=<dir>[,<frames>];<x>,<z>[,<dist>[,<yaw>[,<hour>]]];...: with FL_OBSERVE,
+//! FL_VIEWS=<dir>[,<frames>];<x>,<z>[,<dist>[,<yaw>[,<hour>[,<front>[,<sky>]]]]];...: with FL_OBSERVE,
 //! go round those cameras without the HUD, save one picture of each and quit.
-//! An hour below zero is the light with the day standing still.
+//! An hour below zero is the light with the day standing still; <front>: seconds
+//! since a front came, <sky>: 1 sand, 2 snow, 3 fog, 4 rain (or what FL_SKY names).
 //! FL_ASSETS=<dir>: read shader.wgsl, models.bin.gz, leaf.rgba.gz,
 //! <map>.world.gz, <music>.ogg and fx/<sound>.ogg from there when they exist,
 //! instead of the built-in ones.
@@ -45,6 +46,14 @@ pub fn frame(ctx: &egui::Context, m: &mut Match) {
         }
         return;
     };
+    // With FL_PERF: what each of them costs (meter.rs).
+    if crate::meter::on() {
+        match n % p.wait {
+            3 => drop(crate::meter::report()),
+            r if r == p.wait - 1 => eprintln!("cost of {c:?}\n{}", crate::meter::report()),
+            _ => {}
+        }
+    }
     m.quiet = true;
     m.cam.x = c.first().copied().unwrap_or(0.0);
     m.cam.z = c.get(1).copied().unwrap_or(0.0);
@@ -54,6 +63,7 @@ pub fn frame(ctx: &egui::Context, m: &mut Match) {
         *crate::daylight::SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(*h);
         // A jump, so that nothing of the last picture's light is left in this one.
         m.cam.x += if n % p.wait == 0 { 60.0 } else { 0.0 };
+        *crate::storms::SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = c.get(5).map(|&s| (s, c.get(6).and_then(|&n| crate::storms::KINDS.get((n - 1.0) as usize).copied())));
     }
     if n % p.wait == p.wait - if c.len() > 4 { 3 } else { 1 } {
         let file = format!("{}/{k:02}.jpg", p.dir);

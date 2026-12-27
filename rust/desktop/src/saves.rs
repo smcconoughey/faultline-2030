@@ -307,6 +307,7 @@ pub fn tend(m: &mut Match, career: &career::CareerFile) {
 
 fn build(head: &Head, b: Body) -> (Match, Option<career::Tracker>, Vec<career::Contract>) {
     let me = (!b.spectate).then_some(b.me);
+    b.game.chart();
     let mut m = Match::new(Source::Local(Box::new(b.game)), b.seats, me, b.setup);
     m.id = head.id;
     m.me = b.me;

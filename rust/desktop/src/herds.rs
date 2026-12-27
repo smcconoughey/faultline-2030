@@ -1,41 +1,99 @@
-//! Sheep, cattle, goats, camels and reindeer out on the open ground. They
-//! graze, wander and run from guns and hulls. Decoration only, like `city.rs`:
-//! they go by what the viewer can see and change nothing in the match.
+//! Animals on the open ground: herds with their young and a dog that minds
+//! them, hens about the houses, egrets with the buffalo, a fox on its own. They
+//! graze, chew, lie down at night, run from guns and hulls and come back when it
+//! is quiet. Decoration only, like `city.rs`: they go by what the viewer can see
+//! and change nothing in the match.
 use crate::assets3d::{Models, World};
-use crate::city::{Piece, Scene};
+use crate::beasts::Coat;
+use crate::breeds::{coats, PERCHED};
+use crate::city::Scene;
 use crate::fx::Fx;
-use crate::props::Mesh;
-use glam::{Mat4, Vec2, Vec3};
+use crate::life::{Flier, Kind as Bird};
+use crate::paces::{ahead, way, wrap, Act, Mover, Want, Way};
+use crate::view3d::Inst;
+use glam::{Vec2, Vec3};
 use std::f32::consts::TAU;
 
-/// Models with the head down and up, size, how many graze together, how far
-/// apart, walking and running pace.
-type Kind = ([&'static str; 2], f32, (u32, u32), f32, f32, f32);
-const SHEEP: Kind = (["env:sheep_down", "env:sheep"], 1.0, (9, 16), 1.9, 0.5, 5.2);
-const CATTLE: Kind = (["env:cow_down", "env:cow"], 1.0, (5, 9), 3.4, 0.5, 5.6);
-const GOATS: Kind = (["env:goat_down", "env:goat"], 1.0, (6, 11), 2.0, 0.6, 6.0);
-const CAMELS: Kind = (["env:camel_down", "env:camel"], 1.0, (4, 7), 4.0, 0.7, 6.6);
-const DEER: Kind = (["env:deer_down", "env:deer"], 1.0, (6, 10), 2.8, 0.7, 8.0);
+/// Who goes with a herd besides its own.
+#[derive(Clone, Copy, PartialEq)]
+enum With {
+    None,
+    Dog,
+    Egrets,
+}
+
+/// What lives together: kind, breed (`coats`), young, how many, how far apart.
+struct Kind {
+    id: &'static str,
+    breed: usize,
+    young: &'static str,
+    n: (u32, u32),
+    gap: f32,
+    with: With,
+}
+const fn kind(id: &'static str, breed: usize, young: &'static str, n: (u32, u32), gap: f32, with: With) -> Kind {
+    Kind { id, breed, young, n, gap, with }
+}
+const SHEEP: Kind = kind("sheep", 0, "lamb", (12, 20), 1.35, With::Dog);
+const BLACKFACE: Kind = kind("blackface", 0, "lamb", (11, 17), 1.4, With::Dog);
+const DAIRY: Kind = kind("cow", 0, "calf", (6, 10), 2.9, With::None);
+const BROWN: Kind = kind("cow", 1, "calf", (6, 9), 2.9, With::None);
+const PLAINS: Kind = kind("cow", 2, "calf", (7, 10), 3.0, With::Dog);
+const GOATS: Kind = kind("goat", 0, "kid", (8, 13), 1.6, With::None);
+const DARK_GOATS: Kind = kind("goat", 1, "kid", (9, 14), 1.6, With::Dog);
+const CAMELS: Kind = kind("camel", 0, "camelcalf", (4, 7), 3.8, With::None);
+const CARAVAN: Kind = kind("camel", 1, "", (4, 6), 3.4, With::None);
+const DONKEYS: Kind = kind("donkey", 1, "", (2, 4), 2.4, With::None);
+const HORSES: Kind = kind("horse", 0, "foal", (5, 9), 3.2, With::None);
+const DEER: Kind = kind("deer", 0, "fawn", (8, 13), 2.4, With::None);
+const BUFFALO: Kind = kind("buffalo", 0, "buffcalf", (5, 8), 3.0, With::Egrets);
+const HENS: Kind = kind("hen", 0, "", (5, 9), 0.9, With::None);
+const FOX: Kind = kind("fox", 0, "", (1, 1), 1.0, With::None);
+const SNOWFOX: Kind = kind("snowfox", 0, "", (1, 2), 5.0, With::None);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Grazer,
+    /// Keeps to its mother, that one of the herd.
+    Young(usize),
+    Dog,
+    Hen,
+    Egret,
+    Fox,
+}
 
 struct Beast {
-    p: Vec2,
-    /// Where it looks and where it is off to.
-    yaw: f32,
+    id: &'static str,
+    way: &'static Way,
+    coat: Coat,
+    role: Role,
+    m: Mover,
     to: Vec2,
-    /// Seconds until it thinks of something else, and of fright left.
+    pace: f32,
+    act: Act,
+    look: f32,
+    /// Seconds until it thinks of something else, until it takes fright, and
+    /// of fright left.
     rest: f32,
+    wait: f32,
     fear: f32,
-    up: bool,
-    speed: f32,
-    step: f32,
-    size: f32,
-    hue: f32,
+    /// Of an egret in the air.
+    wing: Option<Flier>,
+    /// Which way round the dog goes.
+    round: f32,
     n: u32,
 }
 
 struct Herd {
-    kind: Kind,
+    kind: &'static Kind,
+    /// Where it belongs and where it is.
+    origin: Vec2,
     home: Vec2,
+    threat: Vec2,
+    /// Seconds since the last fright, and out of sight.
+    calm: f32,
+    idle: f32,
+    trees: Vec<Vec2>,
     all: Vec<Beast>,
 }
 
@@ -49,14 +107,37 @@ pub struct Herds {
 fn hash(a: u32, b: u32) -> f32 {
     crate::dressing::hash(a as f32, b as f32, 2203)
 }
-fn way(a: f32) -> Vec2 {
-    Vec2::new(a.sin(), a.cos())
-}
 
 /// Ground an animal would walk on.
 fn firm(w: &World, p: Vec2) -> bool {
     let y = w.height(p.x, p.y);
     p.abs().max_element() < w.half - 6.0 && w.above(p.x, p.y) > 0.5 && (w.height(p.x + 1.2, p.y) - y).abs().max((w.height(p.x, p.y + 1.2) - y).abs()) < 0.5 && !w.civ.iter().any(|c| p.distance(Vec2::new(c.x, c.z)) < (c.w + c.d) * 0.36 + 1.5)
+}
+
+impl Beast {
+    fn new(id: &'static str, breed: usize, role: Role, p: Vec2, n: u32) -> Self {
+        let list = coats(id)[breed % coats(id).len()];
+        let mut coat = list[(hash(n, 120) * list.len() as f32) as usize % list.len()];
+        coat.own = (hash(n, 121) * 255.0) as u32;
+        // Not every one of them carries horns or a bell.
+        if hash(n, 122) < 0.3 && id == "goat" {
+            coat.worn &= !u32::from(crate::breeds::HORNS);
+        }
+        if matches!(role, Role::Hen | Role::Egret) {
+            coat.worn = u32::from(PERCHED);
+        }
+        let m = Mover::new(p, hash(n, 60) * TAU, 0.92 + 0.16 * hash(n, 100), hash(n, 61));
+        Beast { id, way: way(id), coat, role, m, to: p, pace: 0.0, act: Act::Stand, look: 0.0, rest: hash(n, 80) * 6.0, wait: 0.0, fear: 0.0, wing: None, round: 1.0, n }
+    }
+
+    /// Off to `to` at `pace`, with `act` when it gets there or on the way.
+    fn go(&mut self, to: Vec2, pace: f32, act: Act) {
+        (self.to, self.pace, self.act) = (to, pace, act);
+    }
+    fn facing(&self, at: Vec2) -> f32 {
+        let d = at - self.m.p;
+        wrap(d.x.atan2(d.y) - self.m.yaw)
+    }
 }
 
 impl Herds {
@@ -65,27 +146,31 @@ impl Herds {
             return;
         }
         *self = Herds { map: id.to_owned(), ..Herds::default() };
-        let kinds: &[Kind] = match w.info["biome"].as_str().unwrap_or("temperate") {
-            "desert" => &[CAMELS, GOATS],
-            "steppe" => &[SHEEP, CATTLE, GOATS],
-            "winter" | "arctic" => &[DEER],
-            "tropical" => &[GOATS, CATTLE],
-            _ => &[SHEEP, CATTLE],
-        };
         if id == "sanfrancisco" {
             return;
         }
+        let biome = w.info["biome"].as_str().unwrap_or("temperate");
+        let kinds: &[&Kind] = match biome {
+            "desert" => &[&CAMELS, &DARK_GOATS, &DONKEYS, &CARAVAN, &GOATS],
+            "steppe" => &[&HORSES, &SHEEP, &PLAINS, &GOATS],
+            "winter" | "arctic" => &[&DEER],
+            "tropical" => &[&BUFFALO, &GOATS],
+            _ => &[&SHEEP, &DAIRY, &HORSES, &BLACKFACE, &BROWN],
+        };
         let roads = crate::land::joined(id, w);
         let fields = crate::roadside::fields(w, &roads);
+        let scars = crate::scars::of(id);
         let salt = id.bytes().fold(7u32, |a, b| a.wrapping_mul(33).wrapping_add(u32::from(b))) % 9973;
         let most = ((w.half * 2.0 / 62.0).powi(2) as usize).clamp(2, 16);
+        let free = |p: Vec2| firm(w, p) && !fields.iter().any(|f| f.at(p.x, p.y).2 > -1.0) && !roads.iter().any(|r| r.edge(p.x, p.y) > -1.0) && !crate::dressing::paved(w, p.x, p.y);
         for i in 0..900u32 {
             if self.list.len() >= most {
                 break;
             }
             let home = Vec2::new(hash(i, salt) * 2.0 - 1.0, hash(i, salt + 1) * 2.0 - 1.0) * (w.half - 14.0);
-            let open = (0..8).map(|k| home + way(k as f32 * TAU / 8.0) * 7.0).chain([home]).all(|p| firm(w, p) && !fields.iter().any(|f| f.at(p.x, p.y).2 > -1.0) && !roads.iter().any(|r| r.edge(p.x, p.y) > -1.0) && !crate::dressing::paved(w, p.x, p.y));
+            let open = (0..8).map(|k| home + ahead(k as f32 * TAU / 8.0) * 7.0).chain([home]).all(free);
             if !open
+                || crate::scars::clear(&scars, home.x, home.y) < 26.0
                 || w.starts.iter().any(|s| home.distance((*s).into()) < 46.0)
                 || w.keepouts.iter().any(|k| home.distance(Vec2::new(k.0, k.1)) < k.2 + 9.0)
                 || w.trees.iter().filter(|t| home.distance(Vec2::new(t.1.x, t.1.z)) < 8.0).count() > 2
@@ -93,25 +178,82 @@ impl Herds {
             {
                 continue;
             }
-            let kind = kinds[self.list.len() % kinds.len()];
-            let n = kind.2 .0 + (hash(i, salt + 2) * (kind.2 .1 - kind.2 .0 + 1) as f32) as u32;
-            let all = (0..n)
-                .map(|k| {
-                    // Loose, and never two on one spot.
-                    let r = kind.3 * (0.6 + k as f32).sqrt();
-                    let p = home + way(k as f32 * 2.4 + hash(i, k + 40)) * r;
-                    Beast { p, yaw: hash(i, k + 60) * TAU, to: p, rest: hash(i, k + 80) * 9.0, fear: 0.0, up: k % 4 == 0, speed: 0.0, step: hash(k, i) * TAU, size: 0.88 + 0.24 * hash(i, k + 100), hue: hash(i, k + 120), n: i * 64 + k }
-                })
-                .filter(|b: &Beast| firm(w, b.p))
-                .collect();
-            if std::env::var_os("FL_COUNT").is_some() {
-                eprintln!("FL_COUNT herd {} {:.0},{:.0}", kind.0[1], home.x, home.y);
+            self.settle(w, kinds[self.list.len() % kinds.len()], home, i, salt);
+        }
+        // A fox or two, each on its own ground.
+        if matches!(biome, "winter" | "arctic") {
+            let fox: &'static Kind = if biome == "arctic" || w.ice { &SNOWFOX } else { &FOX };
+            let mut left = 2 + (w.half / 160.0) as usize;
+            for i in 1000..1400u32 {
+                let home = Vec2::new(hash(i, salt) * 2.0 - 1.0, hash(i, salt + 1) * 2.0 - 1.0) * (w.half - 20.0);
+                if left > 0 && free(home) && w.starts.iter().all(|s| home.distance((*s).into()) > 50.0) && self.list.iter().all(|h| h.home.distance(home) > 30.0) {
+                    self.settle(w, fox, home, i, salt);
+                    left -= 1;
+                }
             }
-            self.list.push(Herd { kind, home, all });
+        }
+        // Hens in the yards of village houses.
+        if !matches!(biome, "winter" | "arctic") {
+            let mut yards: Vec<Vec2> = Vec::new();
+            for (i, c) in w.civ.iter().enumerate() {
+                let house = matches!(c.model.split(':').nth(2), Some("house" | "house2" | "chalet" | "gable" | "timber"));
+                let mid = Vec2::new(c.x, c.z);
+                if !house || yards.len() >= 6 || yards.iter().any(|y| y.distance(mid) < 34.0) || w.starts.iter().any(|s| mid.distance((*s).into()) < 40.0) {
+                    continue;
+                }
+                let spot = (0..10).map(|k| mid + ahead(hash(i as u32, 7) * TAU + k as f32 * 0.63) * ((c.w + c.d) * 0.36 + 4.0)).find(|p| free(*p) && (0..4).all(|k| free(*p + ahead(k as f32 * 1.57) * 1.6)));
+                if let Some(p) = spot {
+                    yards.push(p);
+                    self.settle(w, &HENS, p, 2000 + i as u32, salt);
+                }
+            }
         }
     }
 
-    pub fn graze(&mut self, c: &Scene) {
+    fn settle(&mut self, w: &World, kind: &'static Kind, home: Vec2, i: u32, salt: u32) {
+        let n = kind.n.0 + (hash(i, salt + 2) * (kind.n.1 - kind.n.0 + 1) as f32) as u32;
+        let mut all: Vec<Beast> = Vec::new();
+        for k in 0..n {
+            // Loose, and never two on one spot.
+            let r = kind.gap * (0.6 + k as f32).sqrt();
+            let p = home + ahead(k as f32 * 2.4 + hash(i, k + 40)) * r;
+            let own = (i % 4000) * 64 + k;
+            // Every fourth or so is a young one, near a grown one.
+            let mother = (!kind.young.is_empty() && k > 1 && k % 4 == 3).then(|| all.iter().rposition(|b| b.role == Role::Grazer)).flatten();
+            let role = match (kind.id, mother) {
+                ("hen", _) => Role::Hen,
+                ("fox" | "snowfox", _) => Role::Fox,
+                (_, Some(m)) => Role::Young(m),
+                _ => Role::Grazer,
+            };
+            let p = mother.map_or(p, |m| all[m].m.p + ahead(hash(i, k + 70) * TAU) * kind.gap * 0.5);
+            if firm(w, p) {
+                all.push(Beast::new(if mother.is_some() { kind.young } else { kind.id }, kind.breed, role, p, own));
+            }
+        }
+        let extra: (Role, &'static str, u32) = match kind.with {
+            With::Dog => (Role::Dog, "dog", 1),
+            With::Egrets => (Role::Egret, "egret", 4),
+            With::None if kind.id == "hen" && hash(i, salt + 9) < 0.5 => (Role::Dog, "dog", 1),
+            With::None => (Role::Dog, "dog", 0),
+        };
+        for k in 0..extra.2 {
+            let p = home + ahead(hash(i, k + 90) * TAU) * (kind.gap * (n as f32).sqrt() + 1.5);
+            all.push(Beast::new(extra.1, 0, extra.0, if firm(w, p) { p } else { home }, (i % 4000) * 64 + 50 + k));
+        }
+        if all.is_empty() {
+            return;
+        }
+        if std::env::var_os("FL_COUNT").is_some() {
+            eprintln!("FL_COUNT herd life:{} {:.0},{:.0}", kind.id, home.x, home.y);
+        }
+        let trees = w.trees.iter().map(|t| Vec2::new(t.1.x, t.1.z)).filter(|t| t.distance(home) < 60.0).collect();
+        self.list.push(Herd { kind, origin: home, home, threat: home, calm: 99.0, idle: 99.0, trees, all });
+    }
+
+    /// `shown`: whether any of a ball may be on the screen. A herd nobody looks
+    /// at stands still and costs nothing.
+    pub fn graze(&mut self, c: &Scene, shown: &dyn Fn(Vec3, f32) -> bool) {
         if c.dt <= 0.0 {
             return;
         }
@@ -119,171 +261,381 @@ impl Herds {
         let bangs: Vec<Vec2> = c.shots.iter().filter(|s| s.2 > self.heard).map(|s| Vec2::new(s.0, s.1)).collect();
         self.heard = c.time;
         for h in &mut self.list {
-            let (_, _, _, gap, walk, run) = h.kind;
-            let scare = bangs.iter().copied().filter(|b| b.distance(h.home) < 48.0).chain(c.army.iter().filter(|a| a.1 > 1.0).map(|a| a.0).filter(|a| a.distance(h.home) < 26.0)).min_by(|a, b| a.distance_squared(h.home).total_cmp(&b.distance_squared(h.home)));
-            if let Some(s) = scare {
-                // All of them the same way, off to somewhere quieter.
-                let off = (h.home - s).normalize_or(Vec2::X);
-                let to = [0.0f32, 0.6, -0.6, 1.2, -1.2].into_iter().map(|a| h.home + Vec2::from_angle(a).rotate(off) * 26.0).find(|p| firm(c.w, *p) && !c.built.iter().any(|b| b.distance(*p) < 16.0));
-                if let Some(to) = to {
-                    let by = to - h.home;
-                    h.home = to;
-                    for b in &mut h.all {
-                        (b.to, b.fear, b.rest) = (b.p + by * (0.85 + 0.3 * hash(b.n, 3)), 6.0, 2.0 + 5.0 * hash(b.n, 5));
-                    }
+            h.calm += dt;
+            h.fright(c, &bangs);
+            let y = c.w.height(h.home.x, h.home.y);
+            if shown(Vec3::new(h.home.x, y, h.home.y), 30.0) {
+                if h.idle > 12.0 {
+                    h.meet(c);
                 }
-            }
-            let spots: Vec<Vec2> = h.all.iter().map(|b| b.p).collect();
-            for (i, b) in h.all.iter_mut().enumerate() {
-                b.fear = (b.fear - dt).max(0.0);
-                b.rest -= dt;
-                let gone = b.to - b.p;
-                let want = if gone.length() < 0.4 { 0.0 } else if b.fear > 0.0 { run * (0.85 + 0.3 * hash(b.n, 7)) } else if gone.length() > 14.0 { walk * 3.0 } else { walk };
-                b.speed += (want - b.speed).clamp(-9.0 * dt, 7.0 * dt);
-                if b.speed > 0.05 && gone.length() > 0.05 {
-                    let aim = gone.x.atan2(gone.y);
-                    let turn = (aim - b.yaw + TAU * 1.5).rem_euclid(TAU) - TAU * 0.5;
-                    b.yaw += turn.clamp(-3.4 * dt, 3.4 * dt);
-                    let on = b.p + way(b.yaw) * b.speed * dt;
-                    // Round whatever is in the way, or stop and think again.
-                    if firm(c.w, on) && !c.built.iter().any(|q| q.distance(on) < 5.0) {
-                        b.p = on;
-                    } else {
-                        b.to = b.p;
-                    }
-                    b.step += dt * b.speed * 2.4;
-                }
-                for (j, q) in spots.iter().enumerate() {
-                    let d = b.p - *q;
-                    if j != i && d.length_squared() < (gap * 0.55).powi(2) {
-                        b.p += d.normalize_or(way(b.yaw)) * dt * 0.8;
-                    }
-                }
-                if b.rest <= 0.0 {
-                    let t = (c.time * 3.0) as u32;
-                    b.rest = 4.0 + 9.0 * hash(b.n, t);
-                    b.up = hash(b.n, t + 1) < 0.3;
-                    if hash(b.n, t + 2) < 0.55 {
-                        b.to = h.home + way(hash(b.n, t + 3) * TAU) * gap * 3.0 * hash(b.n, t + 4).sqrt();
-                    }
+                h.idle = 0.0;
+                h.live(c, dt);
+            } else {
+                h.idle += dt;
+                if h.idle > 12.0 && h.calm > 40.0 {
+                    h.home = h.origin;
                 }
             }
         }
     }
 
-    pub fn pieces(&self, c: &Scene, fx: &mut Fx) -> Vec<Piece> {
+    pub fn pieces(&self, c: &Scene, fx: &mut Fx, models: &Models) -> Vec<(u32, Inst)> {
         let mut out = Vec::new();
-        for h in &self.list {
-            for b in h.all.iter().filter(|b| (c.sees)(b.p.x, b.p.y)) {
-                let running = (b.speed / 4.0).min(1.0);
-                let hop = (b.step.sin().abs() * 0.16 * running, b.step.cos() * 0.13 * running);
-                let y = (c.ground)(b.p.x, b.p.y);
-                let ahead = (c.ground)(b.p.x + b.yaw.sin(), b.p.y + b.yaw.cos()) - y;
-                let up = b.up || b.speed > 0.8;
-                let base = Mat4::from_translation(Vec3::new(b.p.x, y + hop.0, b.p.y)) * Mat4::from_rotation_y(b.yaw) * Mat4::from_rotation_x(-ahead.atan() + hop.1) * Mat4::from_scale(Vec3::splat(h.kind.1 * b.size));
-                // White ones, black ones, and everything a farmer breeds between.
-                let k = if b.hue > 0.88 { 0.32 } else { 0.8 + 0.28 * b.hue };
-                out.push(Piece { model: h.kind.0[usize::from(up)], base, tint: [k, k * 0.985, k * 0.95], moving: 0.0 });
-                fx.contact(Vec3::new(b.p.x, y, b.p.y), b.yaw, [0.3, -0.6, 0.6], 0.0, 0.4);
+        let ground = |p: Vec2| (c.ground)(p.x, p.y);
+        for h in self.list.iter().filter(|h| h.idle == 0.0) {
+            let at = |id: &str| models.by_id.get(&format!("life:{id}")).map(|&k| models.list[k].first);
+            for b in h.all.iter().filter(|b| (c.sees)(b.m.p.x, b.m.p.y)) {
+                let Some(part) = at(b.id) else { continue };
+                if let Some(f) = &b.wing {
+                    out.push((part, f.inst(Bird::Egret, b.m.size)));
+                    continue;
+                }
+                let (base, pose) = b.m.pose(b.way, &ground);
+                let r = b.way.rig;
+                out.push((part, pose.inst(r, base, &b.coat, 0.35 + 0.65 * b.m.v.min(1.0))));
+                let s = r.scale * b.m.size;
+                let (wide, long) = (r.legs[0].x * s * 1.5, r.legs[0].j[4].y.max(r.tall * 0.2) * s * 1.35);
+                let down = if b.m.standing() { 0.42 } else { 0.62 };
+                fx.contact(Vec3::new(b.m.p.x, ground(b.m.p), b.m.p.y), b.m.yaw, [wide, -long, long], 0.0, down);
             }
         }
         out
     }
+
+    /// Who is running, for the dust: where, which way, how big, how hard.
+    pub fn runners(&self) -> impl Iterator<Item = (Vec2, Vec2, f32, f32)> + '_ {
+        let all = self.list.iter().filter(|h| h.idle == 0.0).flat_map(|h| &h.all);
+        all.filter(|b| b.wing.is_none() && b.m.v > 2.6 && b.role != Role::Hen).map(|b| (b.m.p, ahead(b.m.yaw), b.way.rig.tall * b.way.rig.scale * 0.42, (b.m.v / 9.0).min(0.8)))
+    }
 }
 
-/// Trunk, neck, head and legs from a few numbers: length and height of the
-/// trunk, its half width, leg length, neck length, head size.
-struct Shape {
-    len: f32,
-    deep: f32,
-    wide: f32,
-    leg: f32,
-    neck: f32,
-    head: f32,
-    coat: u32,
-    face: u32,
-    shank: u32,
-}
-
-/// A rounded body: rings of eight round the trunk, smaller at both ends.
-fn trunk(m: &mut Mesh, s: &Shape, wool: f32, col: impl Fn(usize, usize) -> u32) {
-    let y = s.leg + s.deep * 0.5;
-    let rings = [(-0.5f32, 0.55f32), (-0.4, 0.9), (-0.12, 1.0), (0.18, 0.98), (0.4, 0.92), (0.5, 0.6)];
-    let mut verts = Vec::new();
-    for (r, (z, k)) in rings.iter().enumerate() {
-        for i in 0..8 {
-            let a = i as f32 / 8.0 * TAU;
-            let k = k * (1.0 + wool * (((i * 3 + r * 5) % 4) as f32 - 1.5));
-            let n = Vec3::new(a.cos(), a.sin(), z * 1.2);
-            verts.push((Vec3::new(a.cos() * s.wide * k, y + a.sin() * s.deep * 0.5 * k, z * s.len), n.normalize(), col(r, i)));
+impl Herd {
+    /// Guns or a hull near by: off they go, all the same way, somewhere quieter.
+    fn fright(&mut self, c: &Scene, bangs: &[Vec2]) {
+        let hen = self.kind.id == "hen";
+        let (ear, eye) = if hen { (26.0, 9.0) } else { (48.0, 24.0) };
+        let home = self.home;
+        let near = |p: &Vec2| p.distance(home);
+        let scare = bangs.iter().copied().filter(|b| near(b) < ear).chain(c.army.iter().filter(|a| a.1 > 1.0).map(|a| a.0).filter(|a| near(a) < eye)).min_by(|a, b| near(a).total_cmp(&near(b)));
+        let Some(s) = scare else { return };
+        if self.calm < 2.5 {
+            self.calm = self.calm.min(1.0);
+            return;
+        }
+        self.calm = 0.0;
+        self.threat = s;
+        let off = (home - s).normalize_or(Vec2::X);
+        let far = if hen { 7.0 } else { 28.0 };
+        let to = [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9].into_iter().map(|a| home + Vec2::from_angle(a).rotate(off) * far).find(|p| firm(c.w, *p) && !c.built.iter().any(|b| b.distance(*p) < 14.0));
+        self.home = to.unwrap_or(home);
+        for b in &mut self.all {
+            // Those next to it first.
+            b.wait = 0.05 + (b.m.p.distance(s) * 0.022).min(1.1) + 0.35 * hash(b.n, (c.time * 3.0) as u32);
+            b.fear = b.wait + 6.0 + 4.0 * hash(b.n, 5);
         }
     }
-    let mut tris = Vec::new();
-    for r in 0..rings.len() - 1 {
-        for i in 0..8 {
-            let (a, b, j) = (r * 8, r * 8 + 8, (i + 1) % 8);
-            tris.extend([[a + i, b + j, b + i], [a + i, a + j, b + j]]);
-        }
-    }
-    let n = rings.len() * 8;
-    verts.push((Vec3::new(0.0, y, -s.len * 0.53), -Vec3::Z, col(0, 0)));
-    verts.push((Vec3::new(0.0, y, s.len * 0.53), Vec3::Z, col(5, 0)));
-    for i in 0..8 {
-        let j = (i + 1) % 8;
-        tris.push([n, j, i]);
-        tris.push([n + 1, n - 8 + i, n - 8 + j]);
-    }
-    m.shell(&verts, &tris, 240, 0);
-}
 
-fn beast(s: &Shape, wool: f32, up: bool, col: impl Fn(usize, usize) -> u32) -> Mesh {
-    let mut m = Mesh::default();
-    trunk(&mut m, s, wool, col);
-    let y = s.leg + s.deep * 0.5;
-    for (x, z) in [(-1.0f32, 0.36f32), (1.0, 0.33), (-1.0, -0.36), (1.0, -0.39)] {
-        m.cube(Vec3::new(x * s.wide * 0.6, (y - 0.05) * 0.5, z * s.len), Vec3::new(s.wide * 0.34, y, s.wide * 0.36), 0.0, 0.0, s.shank, 235, 0, 0, 0);
-    }
-    let from = Vec3::new(0.0, y + s.deep * 0.18, s.len * 0.44);
-    let to = if up { from + Vec3::new(0.0, s.neck * 0.8, s.neck * 0.62) } else { Vec3::new(0.0, s.head * 0.42, from.z + s.neck * 0.62) };
-    crate::marks::beam(&mut m, from, to, s.wide * 0.8, s.coat);
-    let tilt = if up { 0.25 } else { 0.95 };
-    let nose = Vec3::new(0.0, -(tilt as f32).sin(), (tilt as f32).cos());
-    m.cube(to + nose * s.head * 0.35, Vec3::new(s.head * 0.52, s.head * 0.56, s.head * 1.15), 0.0, tilt, s.face, 235, 0, 0, 0);
-    for e in [-1.0f32, 1.0] {
-        m.cube(to + Vec3::new(e * s.head * 0.42, s.head * 0.2, -0.02), Vec3::new(s.head * 0.42, s.head * 0.1, s.head * 0.22), 0.0, 0.0, s.face, 235, 0, 0, 0);
-    }
-    m.cube(Vec3::new(0.0, y + s.deep * 0.05, -s.len * 0.56), Vec3::new(0.06, s.deep * 0.75, 0.06), 0.0, 0.1, s.shank, 235, 0, 0, 0);
-    m
-}
-
-pub fn add_models(out: &mut Models) {
-    for up in [false, true] {
-        let id = |n: &str| format!("env:{n}{}", if up { "" } else { "_down" });
-        let s = Shape { len: 1.25, deep: 0.72, wide: 0.37, leg: 0.42, neck: 0.4, head: 0.34, coat: 0xd8d2c2, face: 0x3a342e, shank: 0x3a342e };
-        beast(&s, 0.045, up, |r, i| [0xded8c8, 0xd2cbba, 0xe6e0d2][(r * 3 + i) % 3]).into_model(out, &id("sheep"));
-        let s = Shape { len: 2.05, deep: 0.95, wide: 0.43, leg: 0.68, neck: 0.7, head: 0.46, coat: 0x6a4630, face: 0xe4ded2, shank: 0x5a3c2a };
-        beast(&s, 0.0, up, |r, i| if (r * 5 + i * 3) % 7 < 3 { 0xe4ded2 } else { 0x6e4830 }).into_model(out, &id("cow"));
-        let s = Shape { len: 1.1, deep: 0.5, wide: 0.24, leg: 0.5, neck: 0.45, head: 0.3, coat: 0xa88a66, face: 0x8a6c4c, shank: 0x6e563e };
-        let mut m = beast(&s, 0.0, up, |r, _| if r < 3 { 0xd6ccb8 } else { 0xa88a66 });
-        if up {
-            for e in [-1.0f32, 1.0] {
-                crate::marks::beam(&mut m, Vec3::new(e * 0.07, 1.3, 0.78), Vec3::new(e * 0.15, 1.52, 0.6), 0.05, 0x5a5044);
+    /// Seen again after a while: everybody somewhere new and at something.
+    fn meet(&mut self, c: &Scene) {
+        let night = c.lit > 0.5;
+        let t = (c.time * 0.5) as u32;
+        for i in 0..self.all.len() {
+            let mother = if let Role::Young(m) = self.all[i].role { Some(self.all[m].m.p) } else { None };
+            let b = &mut self.all[i];
+            let spread = self.kind.gap * (0.6 + i as f32).sqrt() * if b.role == Role::Dog { 1.4 } else { 1.0 };
+            let p = mother.map_or(self.home + ahead(i as f32 * 2.4 + hash(b.n, t)) * spread, |m| m + ahead(hash(b.n, t) * TAU) * self.kind.gap * 0.55);
+            let p = if firm(c.w, p) { p } else { b.m.p };
+            let mut m = Mover::new(p, hash(b.n, t + 1) * TAU, b.m.size, hash(b.n, 61));
+            let lying = match b.role {
+                Role::Egret | Role::Fox => 0.0,
+                Role::Hen => f32::from(u8::from(night)),
+                _ if night => 0.9,
+                _ if self.kind.id == "camel" && self.kind.breed == 1 => 0.6,
+                _ => 0.22,
+            };
+            b.act = if hash(b.n, t + 2) < 0.7 { Act::Graze } else { Act::Stand };
+            if hash(b.n, t + 3) < lying {
+                let asleep = night && hash(b.n, t + 4) < 0.75;
+                b.act = if asleep { Act::Sleep } else { Act::Lie };
+                m = m.laid(asleep);
             }
+            (b.m, b.to, b.wing, b.fear, b.wait) = (m, p, None, 0.0, 0.0);
+            b.rest = 2.0 + 10.0 * hash(b.n, t + 5);
         }
-        m.into_model(out, &id("goat"));
-        let s = Shape { len: 2.0, deep: 0.95, wide: 0.42, leg: 1.1, neck: 1.2, head: 0.4, coat: 0xb8935f, face: 0xb08a58, shank: 0xa07c50 };
-        let mut m = beast(&s, 0.0, up, |r, _| if r % 2 == 0 { 0xbc9762 } else { 0xb28c58 });
-        m.cyl(0.0, -0.1, 1.85, 2.5, 0.42, 0.12, 9, 0xa88350, 240, 0, 0);
-        m.into_model(out, &id("camel"));
-        let s = Shape { len: 1.55, deep: 0.65, wide: 0.29, leg: 0.72, neck: 0.62, head: 0.34, coat: 0xc8bda8, face: 0x6a5a4a, shank: 0x5c4e40 };
-        let mut m = beast(&s, 0.0, up, |r, _| if r > 3 { 0xcfc6b4 } else { 0x7a6856 });
-        let (y, z) = if up { (1.72, 1.12) } else { (0.5, 1.02) };
-        for e in [-1.0f32, 1.0] {
-            let (a, b) = (Vec3::new(e * 0.08, y, z), Vec3::new(e * 0.36, y + 0.48, z - 0.28));
-            crate::marks::beam(&mut m, a, b, 0.05, 0x8a7a64);
-            crate::marks::beam(&mut m, b, b + Vec3::new(e * 0.02, 0.3, 0.24), 0.045, 0x8a7a64);
-            crate::marks::beam(&mut m, a.lerp(b, 0.5), a.lerp(b, 0.5) + Vec3::new(e * 0.05, 0.22, 0.24), 0.04, 0x8a7a64);
+    }
+
+    fn live(&mut self, c: &Scene, dt: f32) {
+        let ground = |p: Vec2| (c.ground)(p.x, p.y);
+        let night = c.lit > 0.5;
+        let t = (c.time * 3.0) as u32;
+        // Quiet for a while: back towards where they belong, a bit at a time.
+        if self.calm > 24.0 && self.home.distance(self.origin) > 1.0 && (self.calm * 0.1).fract() < dt * 0.1 {
+            let to = self.home + (self.origin - self.home).clamp_length_max(9.0);
+            self.home = if firm(c.w, to) { to } else { self.origin };
         }
-        m.into_model(out, &id("deer"));
+        let spots: Vec<Vec2> = self.all.iter().map(|b| b.m.p).collect();
+        let flock: Vec<Vec2> = self.all.iter().filter(|b| !matches!(b.role, Role::Dog | Role::Egret)).map(|b| b.m.p).collect();
+        let mid = flock.iter().sum::<Vec2>() / flock.len().max(1) as f32;
+        let wide = flock.iter().map(|p| p.distance(mid)).fold(0.0, f32::max);
+        let dog = self.all.iter().find(|b| b.role == Role::Dog && b.m.v > 1.0).map(|b| b.m.p);
+        let men: Vec<(Vec2, f32)> = c.army.iter().copied().filter(|a| a.0.distance(mid) < wide + 14.0).collect();
+        let homes = self.home;
+        let (gap, calm, threat) = (self.kind.gap, self.calm, self.threat);
+        let host = self.all.iter().position(|b| b.role == Role::Grazer);
+        for i in 0..self.all.len() {
+            let mother = if let Role::Young(m) = self.all[i].role { Some((self.all[m].m.p, self.all[m].m.yaw, self.all[m].m.v, self.all[m].fear)) } else { None };
+            let ride = host.filter(|_| self.all[i].role == Role::Egret && self.all[i].n % 4 == 2).map(|h| self.all[h].m.p);
+            let b = &mut self.all[i];
+            let p = b.m.p;
+            b.rest -= dt;
+            let was = b.fear;
+            b.fear = (b.fear - dt).max(0.0);
+            let spread = gap * (1.2 + (spots.len() as f32).sqrt());
+
+            if b.role == Role::Egret {
+                let y = ground(p);
+                if let Some(f) = &mut b.wing {
+                    let high = b.fear > 3.0;
+                    let goal = if high {
+                        let q = homes + ahead(c.time * 0.5 + b.n as f32 * 0.9) * 9.0;
+                        Vec3::new(q.x, ground(homes) + 6.5 + (b.n % 4) as f32, q.y)
+                    } else {
+                        Vec3::new(b.to.x, ground(b.to), b.to.y)
+                    };
+                    let done = f.go(Bird::Egret, goal, !high, dt);
+                    b.m.p = Vec2::new(f.p.x, f.p.z);
+                    b.m.yaw = f.yaw;
+                    if done {
+                        b.wing = None;
+                        b.m.lost();
+                    }
+                    continue;
+                }
+                if was > 0.0 && b.wait > 0.0 {
+                    b.wait -= dt;
+                    if b.wait <= 0.0 {
+                        b.wing = Some(Flier::new(Vec3::new(p.x, y + 0.1, p.y), b.m.yaw));
+                        let near = homes + ahead(hash(b.n, t) * TAU) * spread * 0.7;
+                        b.to = if firm(c.w, near) { near } else { homes };
+                    }
+                }
+            }
+
+            // Taking fright: the head goes up, then they are off.
+            if b.fear > 0.0 {
+                if b.wait > 0.0 {
+                    b.wait -= dt;
+                    b.act = Act::Stand;
+                    b.look = b.facing(threat);
+                    if b.wait <= 0.0 {
+                        let off = (homes - threat).normalize_or(Vec2::Y);
+                        // Bunched as they run, the dog behind them.
+                        let to = if b.role == Role::Dog { homes - off * (spread * 0.6 + 2.0) } else { homes + (p - mid) * 0.6 + ahead(hash(b.n, t) * TAU) * gap * 0.5 };
+                        b.go(to, b.way.run * (0.78 + 0.22 * hash(b.n, 7)), Act::Stand);
+                        b.look = 0.0;
+                    }
+                } else if p.distance(b.to) < 0.8 {
+                    // Safe for now: a look back at it.
+                    b.look = b.facing(threat);
+                    b.act = Act::Stand;
+                }
+            } else {
+                if was > 0.0 {
+                    b.rest = 1.0 + 5.0 * hash(b.n, t);
+                }
+                // Out of the way of whoever comes on foot.
+                if let Some(a) = men.iter().find(|a| a.0.distance(p) < if b.role == Role::Hen { 2.6 } else { 2.2 } + a.1) {
+                    let off = (p - a.0).normalize_or(Vec2::X);
+                    b.go(p + off * 3.5, b.way.walk * 2.2, Act::Stand);
+                    b.look = b.facing(a.0);
+                    b.rest = 2.5;
+                }
+                match b.role {
+                    Role::Dog => {
+                        if b.rest <= 0.0 {
+                            let lying = b.act == Act::Lie;
+                            if night && calm > 20.0 && hash(b.n, t) < 0.85 {
+                                b.go(p, 0.0, Act::Sleep);
+                                b.rest = 25.0;
+                            } else if lying || hash(b.n, t + 1) < 0.35 {
+                                // Round the flock for a stretch.
+                                b.round = if hash(b.n, t + 2) < 0.5 { 1.0 } else { -1.0 };
+                                b.go(p, 1.0, Act::Stand);
+                                b.rest = 3.5 + 5.0 * hash(b.n, t + 3);
+                            } else {
+                                b.go(p, 0.0, Act::Lie);
+                                b.rest = 5.0 + 9.0 * hash(b.n, t + 4);
+                            }
+                        }
+                        if b.pace > 0.0 {
+                            let r = p - mid;
+                            let a = r.x.atan2(r.y) + b.round * 0.55;
+                            b.to = mid + ahead(a) * (wide + 2.4);
+                            b.pace = if calm < 90.0 { 5.2 } else { 3.2 };
+                            b.look = b.facing(mid) * 0.5;
+                        } else {
+                            b.look = b.facing(mid).clamp(-1.2, 1.2);
+                        }
+                    }
+                    Role::Hen => {
+                        if let Some(d) = dog.filter(|d| d.distance(p) < 2.2) {
+                            b.go(p + (p - d).normalize_or(Vec2::X) * 2.5, b.way.run, Act::Stand);
+                            b.rest = 1.0;
+                        } else if b.rest <= 0.0 {
+                            b.rest = 0.8 + 2.6 * hash(b.n, t);
+                            if night {
+                                b.go(p, 0.0, Act::Sleep);
+                                b.rest = 20.0;
+                            } else {
+                                let far = p.distance(homes) > spread;
+                                let to = if far { homes } else { p + ahead(b.m.yaw + (hash(b.n, t + 1) - 0.5) * 2.4) * 1.1 * hash(b.n, t + 2) };
+                                b.go(to, b.way.walk, if hash(b.n, t + 3) < 0.72 { Act::Graze } else { Act::Stand });
+                                b.look = 1.4 * (hash(b.n, t + 4) - 0.5);
+                            }
+                        }
+                    }
+                    Role::Fox => {
+                        if b.rest <= 0.0 && !b.m.leaping() {
+                            let r = hash(b.n, t);
+                            b.look = 0.0;
+                            if b.act == Act::Pounce {
+                                b.go(p, 0.0, Act::Graze);
+                                b.rest = 2.5;
+                            } else if p.distance(homes) > 26.0 || r < 0.45 {
+                                let to = homes + ahead(hash(b.n, t + 1) * TAU) * 24.0 * hash(b.n, t + 2).sqrt();
+                                b.go(to, b.way.walk * 2.6, Act::Stand);
+                                b.rest = 3.0 + 6.0 * hash(b.n, t + 3);
+                            } else if r < 0.68 {
+                                b.go(p, 0.0, Act::Stand);
+                                b.look = 2.2 * (hash(b.n, t + 4) - 0.5);
+                                b.rest = 2.0;
+                            } else if r < 0.86 {
+                                b.go(p, 0.0, Act::Pounce);
+                                b.rest = 0.9;
+                            } else {
+                                b.go(p + ahead(b.m.yaw) * 1.5, 0.35, Act::Graze);
+                                b.rest = 3.0;
+                            }
+                        }
+                    }
+                    Role::Egret => {
+                        if let Some(back) = ride {
+                            b.to = back + ahead(b.m.yaw + 1.3) * 1.5;
+                            b.pace = b.way.walk * 1.4;
+                        }
+                        if b.rest <= 0.0 {
+                            b.rest = 1.5 + 4.0 * hash(b.n, t);
+                            let by = spots[(hash(b.n, t + 1) * flock.len() as f32) as usize % spots.len()];
+                            let to = by + ahead(hash(b.n, t + 2) * TAU) * 1.6;
+                            b.go(if p.distance(by) > 3.0 { to } else { p + ahead(b.m.yaw) * 0.8 }, b.way.walk, if hash(b.n, t + 3) < 0.4 && !night { Act::Graze } else { Act::Stand });
+                        }
+                    }
+                    Role::Young(_) => {
+                        let (at, yaw, v, _) = mother.unwrap_or((homes, 0.0, 0.0, 0.0));
+                        let far = p.distance(at);
+                        let side = at + ahead(yaw + if b.n % 2 == 0 { 1.5 } else { -1.5 }) * gap * 0.42;
+                        if far > gap * 1.3 || (v > 0.6 && far > gap * 0.8) {
+                            b.go(side, if far > gap * 2.4 { 2.6 } else { b.way.walk * 1.3 }, Act::Stand);
+                            b.rest = b.rest.max(1.0);
+                        } else if b.rest <= 0.0 {
+                            let r = hash(b.n, t);
+                            b.look = 0.0;
+                            b.rest = 4.0 + 8.0 * hash(b.n, t + 1);
+                            if night {
+                                b.go(p, 0.0, Act::Sleep);
+                                b.rest = 25.0;
+                            } else if r < 0.22 {
+                                // A dash for the joy of it.
+                                b.go(at + ahead(hash(b.n, t + 2) * TAU) * gap * 1.2, b.way.run * 0.6, Act::Stand);
+                                b.rest = 1.6;
+                            } else if r < 0.55 {
+                                b.go(side, 0.3, Act::Graze);
+                            } else if r < 0.75 {
+                                b.go(p, 0.0, Act::Stand);
+                                b.look = 2.0 * (hash(b.n, t + 3) - 0.5);
+                            } else {
+                                b.go(p, 0.0, if r < 0.85 { Act::Sleep } else { Act::Lie });
+                                b.rest = 14.0;
+                            }
+                        }
+                    }
+                    Role::Grazer => {
+                        if let Some(d) = dog.filter(|d| d.distance(p) < 3.4 && b.m.standing()) {
+                            // The dog is at their heels: in with the others.
+                            b.go(p + (mid - p).normalize_or(mid - d) * 2.2, b.way.walk * 2.4, Act::Stand);
+                            b.rest = 2.0;
+                        } else if b.rest <= 0.0 {
+                            let r = hash(b.n, t);
+                            let lying = matches!(b.act, Act::Lie | Act::Sleep);
+                            b.look = 0.0;
+                            b.rest = 5.0 + 10.0 * hash(b.n, t + 1);
+                            // They lie down together, more or less.
+                            let siesta = (c.time * 0.017 + homes.x).sin() > if self.kind.breed == 1 && self.kind.id == "camel" { -0.6 } else { 0.62 };
+                            if night && calm > 20.0 {
+                                b.go(p, 0.0, if r < 0.75 { Act::Sleep } else { Act::Lie });
+                                b.rest = 20.0 + 20.0 * r;
+                            } else if p.distance(homes) > spread {
+                                b.go(homes + ahead(hash(b.n, t + 2) * TAU) * spread * 0.6 * hash(b.n, t + 3), b.way.walk, Act::Stand);
+                            } else if (lying && r < 0.6) || (siesta && r < 0.7) || r < 0.06 {
+                                b.go(p, 0.0, Act::Lie);
+                                b.rest = 18.0 + 16.0 * hash(b.n, t + 4);
+                            } else if r < 0.72 || siesta {
+                                b.go(p + ahead(b.m.yaw + (hash(b.n, t + 5) - 0.5) * 1.6) * (1.0 + 2.5 * hash(b.n, t + 6)), 0.24 * b.way.walk / 0.8, Act::Graze);
+                            } else if r < 0.82 {
+                                b.go(homes + ahead(hash(b.n, t + 2) * TAU) * spread * hash(b.n, t + 3).sqrt(), b.way.walk * 0.9, Act::Stand);
+                            } else if r < 0.95 {
+                                b.go(p, 0.0, Act::Stand);
+                                b.look = 2.4 * (hash(b.n, t + 7) - 0.5);
+                                b.rest = 3.0;
+                            } else {
+                                b.go(p, 0.0, Act::Shake);
+                                b.rest = 0.9;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Which way, round whatever stands there and one another.
+            let gone = b.to - p;
+            let far = gone.length();
+            let mut want = Want { to: b.m.yaw, v: 0.0, look: b.look, act: b.act, afraid: b.fear > 0.0 };
+            if b.pace > 0.0 && far > 0.35 {
+                want.v = b.pace * (far / (0.25 + b.pace * 0.45)).min(1.0);
+                if want.v < 0.12 {
+                    want.v = 0.12;
+                }
+                if matches!(want.act, Act::Lie | Act::Sleep) {
+                    want.act = Act::Stand;
+                }
+                let mut aim = gone / far;
+                for (j, q) in spots.iter().enumerate() {
+                    let d = p - *q;
+                    let near = gap * if b.fear > 0.0 { 0.75 } else { 0.55 };
+                    if j != i && d.length_squared() < near * near {
+                        aim += d.normalize_or(Vec2::X) * (1.0 - d.length() / near) * 1.3;
+                    }
+                }
+                let aim = aim.normalize_or(gone / far);
+                let yaw = aim.x.atan2(aim.y);
+                let reach = 0.8 + b.m.v * 0.35;
+                let clear = |a: f32| {
+                    let q = p + ahead(a) * reach;
+                    firm(c.w, q) && !c.built.iter().any(|k| k.distance(q) < 5.0) && !self.trees.iter().any(|k| k.distance(q) < 0.9)
+                };
+                match [0.0f32, 0.5, -0.5, 1.1, -1.1, 1.8, -1.8].into_iter().map(|a| yaw + a).find(|a| clear(*a)) {
+                    Some(a) => want.to = a,
+                    None if firm(c.w, p) => {
+                        want.v = 0.0;
+                        b.to = p;
+                    }
+                    None => want.to = yaw,
+                }
+            }
+            if b.wait > 0.0 {
+                want.v = 0.0;
+            }
+            b.m.step(b.way, &want, dt, &ground);
+        }
     }
 }

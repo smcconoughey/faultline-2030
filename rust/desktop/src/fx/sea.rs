@@ -22,9 +22,9 @@ impl Form {
         let m = &models.list[mi];
         let [half, stern, bow] = m.foot;
         let mut flats: [Vec<(f32, f32)>; 10] = Default::default();
-        for p in m.parts.iter().filter(|p| p.name == "body") {
-            for t in models.indices[p.first as usize..(p.first + p.count) as usize].chunks_exact(3) {
-                let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(models.vertices[(i as i32 + p.base) as usize].pos) + p.pivot);
+        for (k, p) in m.parts.iter().enumerate().filter(|(_, p)| p.name == "body") {
+            for t in models.tris(m, k) {
+                let [a, b, c] = t.map(|v| v.pos + p.pivot);
                 let n = (b - a).cross(c - a) * 0.5;
                 let mid = (a + b + c) / 3.0;
                 if n.y > n.length() * 0.7 && mid.y > 0.05 {

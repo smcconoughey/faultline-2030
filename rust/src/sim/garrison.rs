@@ -33,8 +33,8 @@ fn def(e: &Entity) -> Option<&'static serde_json::Value> {
     abilities::unit_def(e)
 }
 
-fn num(d: Option<&serde_json::Value>, key: &str) -> i32 {
-    d.and_then(|d| d[key].as_f64()).unwrap_or(0.0) as i32
+fn num(d: Option<&'static serde_json::Value>, key: &'static str) -> i32 {
+    d.and_then(|d| d.look(key).as_f64()).unwrap_or(0.0) as i32
 }
 
 fn is_inf(d: &serde_json::Value) -> bool {
@@ -63,7 +63,7 @@ fn slots(d: &serde_json::Value) -> i32 {
 }
 
 /// Seats a unit takes on a landing craft's deck: any ground vehicle fits.
-fn deck_slots(d: &serde_json::Value) -> i32 {
+fn deck_slots(d: &'static serde_json::Value) -> i32 {
     let n = slots(d);
     if n > 0 {
         n
@@ -74,7 +74,7 @@ fn deck_slots(d: &serde_json::Value) -> i32 {
     }
 }
 
-fn seat_cost(carrier: Option<&serde_json::Value>, d: &serde_json::Value) -> i32 {
+fn seat_cost(carrier: Option<&serde_json::Value>, d: &'static serde_json::Value) -> i32 {
     if carrier.is_some_and(|c| json_truthy(&c["deck"])) {
         deck_slots(d)
     } else {
@@ -622,7 +622,7 @@ impl Game {
 
     /// Whom the helicopter `e` sits in is shooting at, if he has a shot at them
     /// from his door that is worth taking.
-    pub(super) fn called(&self, e: &Entity, snapshot: &BTreeMap<EntityId, Entity>) -> Option<EntityId> {
+    pub(super) fn called(&self, e: &Entity, snapshot: &Entities) -> Option<EntityId> {
         let c = snapshot.get(&e.inside?).filter(|c| e.tac.door > 0 && num(def(c), "strafe") > 0)?;
         let Order::Attack { target } = c.order else { return None };
         let t = snapshot.get(&target).filter(|t| t.hp > 0 && t.inside.is_none())?;

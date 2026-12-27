@@ -138,11 +138,26 @@ impl Mesh {
 
     /// Shared corners with their own normals and colours: a rounded solid.
     pub fn shell(&mut self, verts: &[(Vec3, Vec3, u32)], tris: &[[usize; 3]], rough: u8, kind: u8) {
+        self.shell_of(verts, tris, rough, 0, 0, kind);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn shell_of(&mut self, verts: &[(Vec3, Vec3, u32)], tris: &[[usize; 3]], rough: u8, metal: u8, emis: u8, kind: u8) {
         let first = self.v.len() as u32;
         for &(p, n, col) in verts {
-            self.vert(p, n, col, rough, 0, 0, [0.0, 0.0], kind);
+            self.vert(p, n, col, rough, metal, emis, [0.0, 0.0], kind);
         }
         self.i.extend(tris.iter().flatten().map(|&k| first + k as u32));
+    }
+
+    /// Burnt out: no light, no shine and no glass left, soot along its foot.
+    pub fn gut(&mut self) {
+        for v in &mut self.v {
+            let k = 0.42 + 0.3 * v.pos[1].clamp(0.0, 1.4);
+            let dark = v.col[..3].iter().all(|c| *c < 0x34);
+            v.col = [0, 1, 2, 3].map(|i| if i == 3 { 235 } else if dark { 9 } else { (f32::from(v.col[i]) * k) as u8 });
+            (v.mat[2], v.mat[3], v.kind[0]) = (0, 0, 25);
+        }
     }
 
     /// Another mesh, turned and then moved.

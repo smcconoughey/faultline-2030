@@ -6,7 +6,7 @@ use glam::Vec3;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::art::embedded;
 
@@ -81,9 +81,8 @@ impl<'a> Rd<'a> {
     }
 }
 
-/// GPU vertex of every model, 32 bytes.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+/// Vertex of a model while it is put together; the card gets a [`Packed`].
+#[derive(Clone, Copy)]
 pub struct ModelVertex {
     pub pos: [f32; 3],
     /// snorm8 normal, w unused.
@@ -97,6 +96,115 @@ pub struct ModelVertex {
     /// `nrm`'s fourth and, on 0 and surfaces, `uv` say where on its panel this
     /// corner lies (see `wear`).
     pub kind: [u8; 4],
+}
+
+/// The same in 24 bytes: `open` in shader.wgsl and [`Packed::open`] undo it.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Packed {
+    /// Position as a share of the fourth, which is a share of `REACH` metres.
+    pos: [i16; 4],
+    col: [u8; 4],
+    uv: [u16; 2],
+    /// Normal (10 + 10, folded out of an octahedron), emissive 8, team 1,
+    /// camo 3; then kind 5 + 1 + 7 + 8, the normal's fourth 6, metalness 5.
+    bits: [u32; 2],
+}
+const REACH: f32 = 512.0;
+/// The camo masks there are.
+const CAMO: [u8; 8] = [0, 64, 96, 128, 178, 217, 236, 255];
+
+impl ModelVertex {
+    fn pack(&self, share: i16) -> Packed {
+        let k = f32::from(share) / 32767.0 * REACH;
+        let q = |v: f32| (v / k * 32767.0).round().clamp(-32767.0, 32767.0) as i16;
+        let n = Vec3::new(f32::from(self.nrm[0]), f32::from(self.nrm[1]), f32::from(self.nrm[2]));
+        let n = n / (n.x.abs() + n.y.abs() + n.z.abs()).max(1.0);
+        let one = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+        let (x, y) = if n.z < 0.0 { ((1.0 - n.y.abs()) * one(n.x), (1.0 - n.x.abs()) * one(n.y)) } else { (n.x, n.y) };
+        let ten = |v: f32| ((v * 511.0).round() as i32 & 1023) as u32;
+        let camo = (0..8).min_by_key(|&i| CAMO[i].abs_diff(self.mat[1])).unwrap_or(0) as u32;
+        let [k0, k1, k2, k3] = self.kind.map(u32::from);
+        // An animal's (beasts.rs): two joints; normal 8 + 8, then kind, chain
+        // and what it needs to be there in 9, how far along the chain 7.
+        if self.nrm[3] < 0 {
+            let eight = |v: f32| ((v * 127.0).round() as i32 & 255) as u32;
+            let only = 8 - self.kind[3].leading_zeros();
+            return Packed { pos: [q(self.pos[0]), q(self.pos[1]), q(self.pos[2]), share], col: self.col, uv: self.uv, bits: [u32::from_le_bytes(self.mat), eight(x) | eight(y) << 8 | (k0 + 5 * (only + 8 * k1)) << 16 | k2.min(127) << 25] };
+        }
+        Packed {
+            pos: [q(self.pos[0]), q(self.pos[1]), q(self.pos[2]), share],
+            col: self.col,
+            uv: self.uv,
+            bits: [
+                ten(x) | ten(y) << 10 | u32::from(self.mat[3]) << 20 | u32::from(self.mat[0] > 127) << 28 | camo << 29,
+                k0.min(31) | k1.min(1) << 5 | k2.min(127) << 6 | k3 << 13 | (self.nrm[3].clamp(0, 63) as u32) << 21 | (u32::from(self.mat[2]) * 31 + 127) / 255 << 27,
+            ],
+        }
+    }
+}
+
+/// What code that measures a model wants of a corner.
+#[derive(Clone, Copy)]
+pub struct Corner {
+    pub pos: Vec3,
+    pub col: [u8; 4],
+    pub glow: u8,
+    pub kind: u8,
+}
+impl Packed {
+    fn open(&self) -> Corner {
+        let k = f32::from(self.pos[3]) / 32767.0 * REACH / 32767.0;
+        let [x, y, z, _] = self.pos.map(f32::from);
+        Corner { pos: Vec3::new(x, y, z) * k, col: self.col, glow: (self.bits[0] >> 20) as u8, kind: (self.bits[1] & 31) as u8 }
+    }
+}
+
+/// The triangles of a pack of models as the card takes them. An index is
+/// counted from its part's first vertex, so two bytes nearly always do.
+pub struct Geo {
+    pub v: Vec<Packed>,
+    /// Four bytes each if `wide`.
+    pub i: Vec<u16>,
+    pub wide: bool,
+}
+impl Geo {
+    fn new(m: &Models) -> Self {
+        let mut from: Vec<usize> = m.flat.iter().map(|f| f.2 as usize).collect();
+        from.sort_unstable();
+        from.dedup();
+        from.push(m.vertices.len());
+        let wide = m.indices.iter().any(|&i| i > 0xffff);
+        let v = from.windows(2).flat_map(|w| {
+            let part = &m.vertices[w[0]..w[1]];
+            let far = part.iter().flat_map(|v| v.pos).fold(0.0f32, |a, b| a.max(b.abs()));
+            let share = (far / REACH * 32767.0).ceil().clamp(1.0, 32767.0) as i16;
+            part.iter().map(move |v| v.pack(share))
+        });
+        let i = if wide { bytemuck::cast_slice(&m.indices).to_vec() } else { m.indices.iter().map(|&i| i as u16).collect() };
+        Self { v: v.collect(), i, wide }
+    }
+    pub fn indices(&self) -> usize {
+        self.i.len() / if self.wide { 2 } else { 1 }
+    }
+    fn index(&self, k: usize) -> usize {
+        if self.wide { usize::from(self.i[k * 2]) | usize::from(self.i[k * 2 + 1]) << 16 } else { usize::from(self.i[k]) }
+    }
+}
+
+/// A gzip stream of the pack, or everything made here: loaded as one.
+pub struct Unit {
+    src: Option<(&'static [u8], usize, usize)>,
+    geo: Mutex<Option<Arc<Geo>>>,
+    /// Vertices and indices, known without unpacking it.
+    pub size: (usize, usize),
+    pub wide: bool,
+}
+impl Unit {
+    /// Made here rather than unpacked.
+    pub fn made(&self) -> bool {
+        self.src.is_none()
+    }
 }
 
 pub struct Part {
@@ -129,17 +237,25 @@ impl Model {
 }
 
 pub struct Models {
+    /// Only while they are being made: then they are in `units`.
     pub vertices: Vec<ModelVertex>,
     pub indices: Vec<u32>,
+    pub units: Vec<Unit>,
+    /// The unit each part of `flat` is in.
+    pub home: Vec<u16>,
     pub list: Vec<Model>,
     pub by_id: HashMap<String, usize>,
-    /// Every part of every model: (first index, index count, base vertex).
+    /// Every part of every model: (first index, index count, base vertex)
+    /// in its unit.
     pub flat: Vec<(u32, u32, i32)>,
     /// Its two simplified levels: (first index, index count) into the same
     /// vertices.
     pub lods: Vec<[(u32, u32); 2]>,
     /// How far, metres, each level is off the full model.
     pub errs: Vec<[f32; 2]>,
+    /// Trees as they are drawn from far above, near and far: (first index,
+    /// index count, base vertex).
+    pub crowns: HashMap<u32, [(u32, u32, i32); 2]>,
     /// A sphere round each part.
     pub balls: Vec<(Vec3, f32)>,
     /// Figures split at the joints, and which one starts at each part.
@@ -175,19 +291,112 @@ impl Models {
             }
         }
     }
+    /// The triangles of a unit, unpacked now if nobody has yet.
+    pub fn geo(&self, unit: u16) -> Arc<Geo> {
+        let u = &self.units[unit as usize];
+        let mut g = u.geo.lock().unwrap_or_else(|e| e.into_inner());
+        g.get_or_insert_with(|| {
+            let (b, nv, ni) = u.src.expect("made here, kept");
+            Arc::new(Geo::new(&stream(b, nv, ni)))
+        })
+        .clone()
+    }
+    /// Have these in memory, unpacked side by side, and let go of the rest.
+    pub fn keep(&self, units: &[u16]) {
+        for (k, u) in self.units.iter().enumerate().filter(|(_, u)| u.src.is_some()) {
+            if !units.contains(&(k as u16)) {
+                *u.geo.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
+        }
+        side_by_side(units.len(), |k| drop(self.geo(units[k])));
+    }
+    /// The unit a model is in.
+    pub fn unit(&self, model: usize) -> u16 {
+        self.home[self.list[model].first as usize]
+    }
+    /// Triangles of part `k` of a model, for measuring it.
+    pub fn tris(&self, m: &Model, k: usize) -> Vec<[Corner; 3]> {
+        let part = m.first as usize + k;
+        let ((first, count, base), geo) = (self.flat[part], self.geo(self.home[part]));
+        let at = |i: usize| geo.v[base as usize + geo.index(i)].open();
+        (first as usize..(first + count) as usize).step_by(3).map(|i| [at(i), at(i + 1), at(i + 2)]).collect()
+    }
     fn sized(vertices: usize, indices: usize) -> Self {
         Self {
             vertices: Vec::with_capacity(vertices),
             indices: Vec::with_capacity(indices),
+            units: Vec::new(),
+            home: Vec::new(),
             list: Vec::new(),
             by_id: HashMap::new(),
             flat: Vec::new(),
             lods: Vec::new(),
             errs: Vec::new(),
+            crowns: HashMap::new(),
             balls: Vec::new(),
             figures: Vec::new(),
             figure_at: Vec::new(),
             rotors: HashMap::new(),
+        }
+    }
+    /// Every tree with fewer and bigger leaf cards on plainer wood, twice: a
+    /// wood seen from far above has thousands of them, each a few points high.
+    fn crowns(&mut self) {
+        let mut trees: Vec<u32> = self.by_id.iter().filter(|(id, _)| id.starts_with("tree:")).flat_map(|(_, &k)| (0..self.list[k].parts.len() as u32).map(move |p| (k, p))).map(|(k, p)| self.list[k].first + p).collect();
+        trees.sort_unstable();
+        for part in trees {
+            let (from, n, base) = self.mesh(part, 2);
+            let at = |i: u32| (base + i as i32) as usize;
+            let (mut cards, mut wood): (Vec<Vec<u32>>, Vec<[u32; 3]>) = Default::default();
+            for t in self.indices[from as usize..][..n as usize].chunks_exact(3) {
+                if self.vertices[at(t[0])].kind[0] != 2 {
+                    wood.push([t[0], t[1], t[2]]);
+                } else if let Some(c) = cards.last_mut().filter(|c| t.iter().any(|i| c.contains(i))) {
+                    c.extend(t);
+                } else {
+                    cards.push(t.to_vec());
+                }
+            }
+            if cards.len() < 20 {
+                continue;
+            }
+            let made = [(90.0, 0.5, 1.7), (15.0, 1.3, 3.0)].map(|(keep, cell, most)| {
+                let (from, base) = (self.indices.len() as u32, self.vertices.len() as i32);
+                let every = (cards.len() as f32 / keep).max(1.0);
+                let grow = (every.sqrt() * 0.86).clamp(1.0, most);
+                let mut k = 0.0;
+                while (k as usize) < cards.len() {
+                    let c = &cards[k as usize];
+                    let mut own = c.clone();
+                    own.sort_unstable();
+                    own.dedup();
+                    let mid = own.iter().map(|&i| Vec3::from(self.vertices[at(i)].pos)).sum::<Vec3>() / own.len() as f32;
+                    let first = self.vertices.len() as i32 - base;
+                    for &i in &own {
+                        let mut v = self.vertices[at(i)];
+                        v.pos = (mid + (Vec3::from(v.pos) - mid) * grow).into();
+                        self.vertices.push(v);
+                    }
+                    self.indices.extend(c.iter().map(|i| first as u32 + own.binary_search(i).unwrap_or(0) as u32));
+                    k += every;
+                }
+                // The wood's points run together, one to a cell.
+                let mut cells: HashMap<[i32; 3], u32> = HashMap::new();
+                for t in &wood {
+                    let t = t.map(|i| {
+                        let v = self.vertices[at(i)];
+                        *cells.entry(v.pos.map(|p| (p / cell).round() as i32)).or_insert_with(|| {
+                            self.vertices.push(v);
+                            (self.vertices.len() as i32 - 1 - base) as u32
+                        })
+                    });
+                    if t[0] != t[1] && t[1] != t[2] && t[0] != t[2] {
+                        self.indices.extend(t);
+                    }
+                }
+                (from, self.indices.len() as u32 - from, base)
+            });
+            self.crowns.insert(part, made);
         }
     }
     /// Join up the parts of every figure, from their smallest versions.
@@ -240,22 +449,25 @@ impl Models {
         }
         self.figure_at.resize(self.flat.len(), None);
     }
-    /// Take over the models of another pack.
-    fn append(&mut self, m: Models) {
-        let (v, i, p, n) = (self.vertices.len() as i32, self.indices.len() as u32, self.flat.len() as u32, self.list.len());
-        self.vertices.extend_from_slice(&m.vertices);
-        self.indices.extend_from_slice(&m.indices);
-        self.flat.extend(m.flat.iter().map(|f| (f.0 + i, f.1, f.2 + v)));
-        self.lods.extend(m.lods.iter().map(|l| l.map(|l| (l.0 + i, l.1))));
+    /// Take over what is known of the models of a stream; its triangles stay behind.
+    fn append(&mut self, m: Models, unit: Unit) {
+        let (p, n, f) = (self.flat.len() as u32, self.list.len(), self.figures.len() as u16);
+        self.flat.extend(m.flat);
+        self.lods.extend(m.lods);
         self.errs.extend(m.errs);
         self.balls.extend(m.balls);
+        self.home.resize(self.flat.len(), self.units.len() as u16);
+        self.units.push(unit);
+        self.figure_at.extend(m.figure_at.iter().map(|k| k.map(|k| k + f)));
+        self.figures.extend(m.figures.into_iter().map(|mut g| {
+            g.joins.iter_mut().for_each(|j| j.part += p);
+            g
+        }));
+        self.crowns.extend(m.crowns.into_iter().map(|(k, c)| (k + p, c)));
+        self.rotors.extend(m.rotors.into_iter().map(|(k, r)| (k + p, r.after(p))));
         self.by_id.extend(m.by_id.into_iter().map(|(k, at)| (k, at + n)));
         self.list.extend(m.list.into_iter().map(|mut m| {
             m.first += p;
-            for part in &mut m.parts {
-                part.first += i;
-                part.base += v;
-            }
             m
         }));
     }
@@ -288,6 +500,86 @@ impl Models {
     }
 }
 
+/// A leaf card's vertices, if the triangles are one: a quad, or four round a
+/// raised middle, which comes last.
+fn card(tris: &[u32]) -> Option<Vec<u32>> {
+    let t = |k: usize| [tris[k * 3], tris[k * 3 + 1], tris[k * 3 + 2]];
+    match tris.len() {
+        6 => {
+            // The corner the first triangle lacks goes over its open edge.
+            let (a, b) = (t(0), t(1));
+            let d = *b.iter().find(|i| !a.contains(i))?;
+            let k = (0..3).find(|&k| !b.contains(&a[k]))?;
+            Some(vec![a[k], a[(k + 1) % 3], d, a[(k + 2) % 3]])
+        }
+        12 => {
+            let mid = t(0).into_iter().find(|i| (1..4).all(|k| t(k).contains(i)))?;
+            let edge = |k: usize| {
+                let (q, m) = (t(k), t(k).iter().position(|&i| i == mid)?);
+                Some((q[(m + 1) % 3], q[(m + 2) % 3]))
+            };
+            let mut ring = vec![edge(0)?.0];
+            for _ in 0..3 {
+                let at = *ring.last()?;
+                ring.push((0..4).filter_map(edge).find(|e| e.0 == at)?.1);
+            }
+            ring.push(mid);
+            Some(ring)
+        }
+        _ => None,
+    }
+}
+
+/// A tree far off needs fewer of its leaf cards, and larger ones: raised
+/// cards go flat, and of the flat ones a half, then a quarter stays.
+fn sparser(verts: &mut Vec<ModelVertex>, base: usize, idx: &mut Vec<u32>, level: usize) {
+    let leaf = |verts: &[ModelVertex], i: u32| verts[base + i as usize].kind[0] == 2;
+    let (mut out, mut cards): (Vec<u32>, Vec<Vec<u32>>) = (Vec::with_capacity(idx.len()), Vec::new());
+    for t in idx.chunks_exact(3) {
+        if !leaf(verts, t[0]) {
+            out.extend(t);
+        } else if let Some(c) = cards.last_mut().filter(|c| c.len() < 12 && t.iter().any(|i| c.contains(i))) {
+            c.extend(t);
+        } else {
+            cards.push(t.to_vec());
+        }
+    }
+    let (mut flat, mut bent) = (0, 0);
+    for tris in cards {
+        let Some(c) = card(&tris) else {
+            out.extend(tris);
+            continue;
+        };
+        let (nth, of) = if c.len() == 5 { (&mut bent, [1, 2][level]) } else { (&mut flat, [2, 4][level]) };
+        *nth += 1;
+        if *nth % of != 0 {
+            continue;
+        }
+        let mut q = [c[0], c[1], c[2], c[3]];
+        if of > 1 {
+            let mid = q.iter().map(|&i| Vec3::from(verts[base + i as usize].pos)).sum::<Vec3>() / 4.0;
+            q = q.map(|i| {
+                let mut v = verts[base + i as usize];
+                v.pos = (mid + (Vec3::from(v.pos) - mid) * if of == 2 { 1.32 } else { 1.7 }).to_array();
+                verts.push(v);
+                (verts.len() - 1 - base) as u32
+            });
+        }
+        out.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+    }
+    *idx = out;
+}
+
+/// How far off those levels will do goes by the size of the leaf cards.
+fn leaf_errs(verts: &[ModelVertex], errs: [f32; 2]) -> [f32; 2] {
+    let (mut n, mut len) = (0.0, 0.0);
+    for q in verts.windows(2).filter(|q| q[0].kind[0] == 2 && q[1].kind[0] == 2) {
+        n += 1.0;
+        len += Vec3::from(q[0].pos).distance(Vec3::from(q[1].pos));
+    }
+    if n == 0.0 { errs } else { [errs[0].max(len / n * 0.055), errs[1].max(len / n * 0.3)] }
+}
+
 /// Read a run of models (`exportModels` in tools/rust-geo-entry.js).
 fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
     let mut r = Rd { b: raw, at: 0 };
@@ -309,6 +601,7 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
             let parent = r.i16();
             let scale = r.f32();
             let nv = r.u32() as usize;
+            let tree = id.starts_with("tree:");
             let base = out.vertices.len() as i32;
             // Vertices come by column, each byte as its change from the
             // vertex before.
@@ -366,9 +659,14 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                 if l == 0 {
                     out.indices.extend(&laid);
                 }
+                if tree {
+                    let mut all = out.indices.split_off(first as usize);
+                    sparser(&mut out.vertices, base as usize, &mut all, l);
+                    out.indices.extend(all);
+                }
                 (first, out.indices.len() as u32 - first)
             }));
-            out.errs.push(errs);
+            out.errs.push(if tree { leaf_errs(&out.vertices[base as usize..base as usize + nv], errs) } else { errs });
             parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
         }
         let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
@@ -379,49 +677,87 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
     out
 }
 
+/// The models of one gzip stream of the pack, finished.
+fn stream(b: &[u8], nv: usize, ni: usize) -> Models {
+    let mut out = unpack(&gunzip(b), nv, ni);
+    plain_roofs(&mut out);
+    crate::wear::stacks(&mut out);
+    // The bare hubs, the joined figures and their spheres.
+    crate::rotor::split(&mut out);
+    out.join_figures();
+    out.balls();
+    out.crowns();
+    out
+}
+
+/// Do `n` jobs on all cores.
+pub fn side_by_side(n: usize, job: impl Fn(usize) + Sync) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let cores = std::thread::available_parallelism().map_or(4, |c| c.get()).min(n).min(12);
+    std::thread::scope(|s| {
+        for _ in 0..cores {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if k >= n {
+                    break;
+                }
+                job(k);
+            });
+        }
+    });
+}
+
 pub fn models() -> &'static Models {
     static M: OnceLock<Models> = OnceLock::new();
     M.get_or_init(|| {
         let t0 = std::time::Instant::now();
-        // A few gzip streams of whole models, unpacked side by side.
+        // Gzip streams of whole models. Each is gone through once for what has
+        // to be known of it, and unpacked again when a match needs it.
         let mut r = Rd { b: crate::tour::asset("models.bin.gz", MODELS_GZ), at: 4 };
         let heads: Vec<[usize; 3]> = (0..r.u32()).map(|_| [0; 3].map(|_| r.u32() as usize)).collect();
-        let packs: Vec<(&'static [u8], [usize; 3])> = heads.iter().map(|&h| (r.take(h[0]), h)).collect();
-        let done: Vec<Models> = std::thread::scope(|s| {
-            let jobs: Vec<_> = packs.iter().map(|&(b, [_, nv, ni])| s.spawn(move || unpack(&gunzip(b), nv, ni))).collect();
-            jobs.into_iter().map(|j| j.join().expect("embedded models are valid")).collect()
+        let packs: Vec<(&'static [u8], usize, usize)> = heads.iter().map(|&h| (r.take(h[0]), h[1], h[2])).collect();
+        let done: Vec<OnceLock<(Models, Unit)>> = packs.iter().map(|_| OnceLock::new()).collect();
+        side_by_side(packs.len(), |k| {
+            let (b, nv, ni) = packs[k];
+            let mut m = stream(b, nv, ni);
+            let size = (m.vertices.len(), m.indices.len());
+            let wide = m.indices.iter().any(|&i| i > 0xffff);
+            (m.vertices, m.indices) = Default::default();
+            let _ = done[k].set((m, Unit { src: Some(packs[k]), geo: Mutex::new(None), size, wide }));
         });
-        let mut out = Models::sized(heads.iter().map(|h| h[1]).sum(), heads.iter().map(|h| h[2]).sum());
+        let mut out = Models::sized(0, 0);
         for m in done {
-            out.append(m);
+            let (m, unit) = m.into_inner().expect("embedded models are valid");
+            out.append(m, unit);
         }
-        plain_roofs(&mut out);
         crate::trenches::add_models(&mut out);
         crate::edges::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
         crate::marks::add_models(&mut out);
+        crate::scars::add_models(&mut out);
         crate::homes::add_models(&mut out);
         crate::boulders::add_models(&mut out);
         crate::city::add_models(&mut out);
         crate::scenes::add_models(&mut out);
         crate::sights::add_models(&mut out);
-        crate::herds::add_models(&mut out);
+        crate::beasts::add_models(&mut out);
         crate::motors::add_models(&mut out);
         crate::crew::add_models(&mut out);
         crate::folk::add_models(&mut out);
-        crate::wear::stacks(&mut out);
         crate::scaffold::add_models(&mut out);
         out.balls();
         crate::rubble::add_models(&mut out);
-        // Levels for the ones made here, then the bare hubs, the joined
-        // figures and their spheres.
+        // Levels for the ones made here, and their spheres.
         out.balls();
-        crate::rotor::split(&mut out);
-        out.join_figures();
-        out.balls();
+        crate::beasts::plain(&mut out);
+        out.figure_at.resize(out.flat.len(), None);
+        out.home.resize(out.flat.len(), out.units.len() as u16);
+        let made = Geo::new(&Models { flat: out.flat[out.home.iter().position(|&h| h as usize == out.units.len()).unwrap_or(0)..].to_vec(), vertices: std::mem::take(&mut out.vertices), indices: std::mem::take(&mut out.indices), ..Models::sized(0, 0) });
+        out.units.push(Unit { src: None, size: (made.v.len(), made.indices()), wide: made.wide, geo: Mutex::new(Some(Arc::new(made))) });
         if crate::meter::on() {
-            eprintln!("models: {} vertices, {} indices, {:.0} ms", out.vertices.len(), out.indices.len(), t0.elapsed().as_secs_f32() * 1000.0);
+            let all = |f: fn(&Unit) -> usize| out.units.iter().map(f).sum::<usize>();
+            eprintln!("models: {} vertices, {} indices in {} units, {:.0} ms", all(|u| u.size.0), all(|u| u.size.1), out.units.len(), t0.elapsed().as_secs_f32() * 1000.0);
         }
         out
     })

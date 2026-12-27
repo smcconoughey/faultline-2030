@@ -93,10 +93,9 @@ impl Plan {
         // Per cell: its top, and what of it is really taken.
         let mut top = vec![0.0f32; n * n];
         let mut pts: Vec<Vec3> = Vec::new();
-        for p in &model.parts {
-            let at = |i: u32| Vec3::from(m.vertices[(p.base + i as i32) as usize].pos) + p.pivot;
-            for t in m.indices[p.first as usize..][..p.count as usize].chunks_exact(3) {
-                let (a, b, c) = (at(t[0]), at(t[1]), at(t[2]));
+        for (k, p) in model.parts.iter().enumerate() {
+            for t in m.tris(model, k) {
+                let [a, b, c] = t.map(|v| v.pos + p.pivot);
                 let steps = (((b - a).length().max((c - a).length()).max((c - b).length()) / 0.7).ceil() as usize).clamp(1, 60);
                 for i in 0..=steps {
                     for j in 0..=steps - i {
