@@ -30,7 +30,7 @@ export const SIXWINDS = {
     /* a ledge behind each camp, between its two supply piles */
     mesas: [[0, -231, 25, 8, 8], [...at(226, 30), 20, 9, 9], [...at(99, 13), 8, 5, 5]],
     /* the ravine floods between the ring and the derrick */
-    hollows: [[63, -104, 16, .55]],
+    hollows: [[63, -104, 30, .5]],
     lakes: [[...at(98, -15), 12, 8]],
     hills: [[...at(206, 14), 18, 14, 3.4], [...at(206, -14), 18, 14, 3.4]],
     roads: [
