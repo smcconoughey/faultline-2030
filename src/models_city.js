@@ -6,6 +6,7 @@ import { battery } from './buildings/battery.js';
 import { landpad } from './buildings/landpad.js';
 import { ALPINE, alpineFoot, STRONGHOLDS } from './models_alpine.js';
 import { lockhouse } from './models_canal.js';
+import { PANAMA, panamaFoot } from './models_panama.js';
 
 /* ---------- San Francisco ----------
    Front on +z, y up. Windows are single panes, a third of them lit: at night they are the light. The desktop draws a room
@@ -517,10 +518,10 @@ const CITY = { terrace: [18, 10, terrace], flats: [12, 11, flats], high1: [14, 1
 /* foundations: the wall below the ground floor that shows where a street drops away */
 const FOOT = { terrace: ring(17.6, 6.4, 0, -.67), flats: ring(11.2, 8.25, 0, -.2), high1: ring(12.5, 10.2), high2: cut(10, 10, 2.9), high3: ring(14.6, 10.4), pyramid: cut(13.3, 13.3, 1.4), ferry: ring(25.7, 8.7), cityhall: ring(19.7, 13.5), coit: cut(6.7, 6.7, 1.2), cellhouse: ring(25.7, 10.7), palace: ngon(6.8, 16), sutro: ngon(4.8, 9) };
 const made = new Map();
-export const isCity = type => type in CITY || type in ALPINE;
+export const isCity = type => type in CITY || type in ALPINE || type in PANAMA;
 export function cityModel(type, seed) {
   const v = seed % 4, k = type + v; let m = made.get(k); if (m) return m;
-  const b = new MB(0x3a3a3a, 2.2), [, , fn] = CITY[type] || ALPINE[type], K = kit(b, v, type.length * 31 + type.charCodeAt(0)); fn(K, v); K.G.prism(FOOT[type] || alpineFoot(type), -2.4, .02, 0x7a756b, { top: null });
+  const b = new MB(0x3a3a3a, 2.2), [, , fn] = CITY[type] || ALPINE[type] || PANAMA[type], K = kit(b, v, type.length * 31 + type.charCodeAt(0)); fn(K, v); K.G.prism(FOOT[type] || panamaFoot(type) || alpineFoot(type), -2.4, .02, 0x7a756b, { top: null });
   m = b.build(); m.meta.h = 5; made.set(k, m); return m;
 }
 
@@ -604,4 +605,4 @@ function datacenter(b) {
 }
 const SF_SITES = { port, landmark, depot: datacenter, heavygun: battery, landpad, lockhouse };
 export const siteOf = role => SF_SITES[role] || STRONGHOLDS[role];
-export { kit, ring, cut, shade, sides, row, beam, spin, disc, archPane, pole, mast };
+export { kit, ring, cut, shade, sides, row, beam, spin, disc, archPane, pole, mast, grow, lobby, plant, box20 };

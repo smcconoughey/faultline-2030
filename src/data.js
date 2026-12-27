@@ -683,6 +683,11 @@ civ('flats', 'Flats', 5, 1500, 1); civ('terrace', 'Painted Ladies', 6, 1400, 1);
 civ('pyramid', 'Pyramid Tower', 8, 4200, 1); civ('ferry', 'Ferry Building', 8, 3200, 1); civ('cityhall', 'City Hall', 10, 4200, 1); civ('coit', 'Hilltop Tower', 3, 2200, 1); civ('cellhouse', 'Alcatraz Cellhouse', 10, 4200, 1); civ('palace', 'Palace of Fine Arts', 5, 2400);
 /* the towns and villages of Falkenjoch */
 civ('church', 'Village Church', 5, 2600, 1); civ('chalet', 'Chalet', 4, 1200, 1); civ('timber', 'Half-timbered House', 4, 1300, 1); civ('gable', 'Merchant House', 5, 1500, 1); civ('barn', 'Barn', 5, 1100); civ('rathaus', 'Town Hall', 8, 3400, 1); civ('keep', 'Castle', 10, 6000, 1);
+/* the corners of the Panama Canal: Panama City, Colon, Fort Sherman, Howard Field */
+civ('twist', 'Twisted Tower', 8, 4200, 1); civ('sail', 'Bay Tower', 8, 4000, 1); civ('twins', 'Podium Towers', 10, 4400, 1); civ('condo', 'Apartment Tower', 6, 2600, 1); civ('pointtower', 'Apartment Tower', 6, 2600, 1); civ('banktower', 'Bank Tower', 8, 3200, 1); civ('office', 'Office Block', 6, 2200, 1); civ('midrise', 'Apartment House', 6, 1900, 1); civ('mall', 'Shopping Center', 8, 2400);
+civ('arcade', 'Arcaded House', 5, 1400, 1); civ('cornerhouse', 'Corner House', 5, 1500, 1); civ('tenement', 'Tenement', 6, 1800, 1); civ('steeple', 'Stone Church', 5, 2800, 1); civ('oldhotel', 'Waterfront Hotel', 8, 3200, 1); civ('freezone', 'Free Zone Warehouse', 6, 2000);
+civ('barracks', 'Canal Zone Barracks', 6, 1600, 1); civ('casemate', 'Old Coastal Battery', 8, 5200); civ('quonset', 'Quonset Hut', 4, 900); civ('lookout', 'Lookout Tower', 2, 700, 1);
+civ('hangar', 'Hangar', 8, 3000); civ('ctower', 'Control Tower', 3, 1400, 1); civ('quarters', 'Base Quarters', 5, 1200, 1);
 
 export const POW = {
   recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds. Enemy buildings in it are marked for 30 seconds: datalinked fire hits them harder.', cd: 80, init: 20, r: 44 },
