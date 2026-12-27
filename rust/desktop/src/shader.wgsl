@@ -868,13 +868,11 @@ fn fow_at(xz: vec2<f32>) -> f32 {
 
 /* ---------- models ---------- */
 
-struct VIn {
-  @location(0) pos: vec3<f32>,
-  @location(1) nrm: vec4<f32>,
-  @location(2) col: vec4<f32>,
-  @location(3) mat: vec4<f32>,
-  @location(4) uv: vec2<f32>,
-  @location(5) kind: vec4<u32>,
+struct VRaw {
+  @location(0) pos: vec4<f32>,
+  @location(1) col: vec4<f32>,
+  @location(2) uv: vec2<f32>,
+  @location(3) bits: vec2<u32>,
   @location(6) m0: vec4<f32>,
   @location(7) m1: vec4<f32>,
   @location(8) m2: vec4<f32>,
@@ -886,6 +884,53 @@ struct VIn {
   @location(14) tint: vec4<f32>,
   @location(15) dust: vec4<f32>,
 };
+struct VIn {
+  pos: vec3<f32>,
+  nrm: vec4<f32>,
+  col: vec4<f32>,
+  mat: vec4<f32>,
+  uv: vec2<f32>,
+  kind: vec4<u32>,
+  m0: vec4<f32>,
+  m1: vec4<f32>,
+  m2: vec4<f32>,
+  m3: vec4<f32>,
+  team: vec4<f32>,
+  pa: vec4<f32>,
+  pb: vec4<f32>,
+  pc: vec4<f32>,
+  tint: vec4<f32>,
+  dust: vec4<f32>,
+};
+// Undo `Packed` in assets3d.rs.
+const CAMO: array<f32, 8> = array<f32, 8>(0.0, 0.2509804, 0.3764706, 0.5019608, 0.6980392, 0.8509804, 0.9254902, 1.0);
+fn open(r: VRaw) -> VIn {
+  var v: VIn;
+  let a = r.bits.x;
+  let b = r.bits.y;
+  v.pos = r.pos.xyz * (r.pos.w * 512.0);
+  let e = vec2(f32(extractBits(i32(a), 0u, 10u)), f32(extractBits(i32(a), 10u, 10u))) / 511.0;
+  var n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  let t = max(-n.z, 0.0);
+  n = vec3(n.xy - select(vec2(-t), vec2(t), n.xy >= vec2(0.0)), n.z);
+  v.nrm = vec4(normalize(n), f32(extractBits(b, 21u, 6u)) / 127.0);
+  v.col = r.col;
+  var camo = CAMO;
+  v.mat = vec4(f32(extractBits(a, 28u, 1u)), camo[a >> 29u], f32(b >> 27u) / 31.0, f32(extractBits(a, 20u, 8u)) / 255.0);
+  v.uv = r.uv;
+  v.kind = vec4(extractBits(b, 0u, 5u), extractBits(b, 5u, 1u), extractBits(b, 6u, 7u), extractBits(b, 13u, 8u));
+  v.m0 = r.m0;
+  v.m1 = r.m1;
+  v.m2 = r.m2;
+  v.m3 = r.m3;
+  v.team = r.team;
+  v.pa = r.pa;
+  v.pb = r.pb;
+  v.pc = r.pc;
+  v.tint = r.tint;
+  v.dust = r.dust;
+  return v;
+}
 struct MV {
   @builtin(position) p: vec4<f32>,
   @location(0) w: vec4<f32>,
@@ -1000,7 +1045,8 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
   return vec3(q.x, q.y * (1.0 - 1.2 * k * k), q.z) + k * vec3(sin(q.y * 1.7 + q.z * 0.9), sin(q.x * 0.8 + q.z * 1.1 + 1.0), sin(q.y * 1.5 + q.x * 1.0 + 2.0));
 }
 
-@vertex fn vs_model(v: VIn) -> MV {
+@vertex fn vs_model(raw: VRaw) -> MV {
+  let v = open(raw);
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   let part = torn(v, swayed(v, m));
   var wp = m * vec4(buckled(v, part.xyz), 1.0);
@@ -2097,7 +2143,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
 // colour. How far the line round it has come up, 0 to 1, rides on the build
 // cut height.
 struct Hid { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c: vec4<f32> };
-@vertex fn vs_hid(v: VIn) -> Hid {
+@vertex fn vs_hid(raw: VRaw) -> Hid {
+  let v = open(raw);
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: Hid;
   o.p = g.vp * m * vec4(swayed(v, m), 1.0);
@@ -2164,7 +2211,8 @@ struct SV {
 @vertex fn vs_terrain_shadow(@location(0) pos: vec4<f32>, @location(1) nrm: vec4<f32>) -> @builtin(position) vec4<f32> {
   return g.svp * vec4(pos.xyz, 1.0);
 }
-@vertex fn vs_shadow(v: VIn) -> SV {
+@vertex fn vs_shadow(raw: VRaw) -> SV {
+  let v = open(raw);
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
   var wp = m * vec4(buckled(v, torn(v, swayed(v, m)).xyz), 1.0);

@@ -486,8 +486,7 @@ pub struct Resources {
     grass_ib: wgpu::Buffer,
     tufts: crate::lawn::Tufts,
     grass_idx_count: u32,
-    model_vb: wgpu::Buffer,
-    model_ib: wgpu::Buffer,
+    depot: crate::depot::Depot,
     noise: Tex,
     skin: Tex,
     leaf: Tex,
@@ -890,10 +889,10 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let blended = [Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })];
     let terr_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let terr_buf = [Some(wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &terr_attrs })];
-    let model_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4, 3 => Unorm8x4, 4 => Unorm16x2, 5 => Uint8x4];
+    let model_attrs = wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Unorm8x4, 2 => Unorm16x2, 3 => Uint32x2];
     let inst_attrs = wgpu::vertex_attr_array![6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4, 12 => Float32x4, 13 => Float32x4, 14 => Float32x4, 15 => Float32x4];
     let model_bufs = [
-        Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<assets3d::ModelVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &model_attrs }),
+        Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<assets3d::Packed>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &model_attrs }),
         Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Inst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &inst_attrs }),
     ];
     let cull = wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Back), ..Default::default() };
@@ -1046,9 +1045,6 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         usage: wgpu::BufferUsages::INDEX,
     });
 
-    let models: &Models = assets3d::models();
-    let model_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("models"), contents: bytemuck::cast_slice(&models.vertices), usage: wgpu::BufferUsages::VERTEX });
-    let model_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("models idx"), contents: bytemuck::cast_slice(&models.indices), usage: wgpu::BufferUsages::INDEX });
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
     let lin = wgpu::TextureFormat::Rgba8Unorm;
     let (n, px) = crate::books::sheets(crate::prefs::get().low());
@@ -1202,8 +1198,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         grass_ib,
         tufts,
         grass_idx_count,
-        model_vb,
-        model_ib,
+        depot: Default::default(),
         noise,
         skin,
         leaf,
@@ -2736,14 +2731,12 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
     }
 }
 
-fn draw_runs(pass: &mut wgpu::RenderPass<'_>, runs: &[cull::Run], id: meter::Pass, scenery: bool) {
+fn draw_runs(pass: &mut wgpu::RenderPass<'_>, depot: &crate::depot::Depot, runs: &[cull::Run], id: meter::Pass, scenery: bool) {
     if meter::on() {
         let (n, tris) = runs.iter().fold((0, 0), |a, r| (a.0 + u64::from(r.n), a.1 + u64::from(r.count / 3) * u64::from(r.n)));
         meter::drawn(id, scenery, runs.len() as u64, n, tris);
     }
-    for r in runs {
-        pass.draw_indexed(r.first..r.first + r.count, r.base, r.start..r.start + r.n);
-    }
+    depot.draw(pass, runs);
 }
 
 fn draw_terrain(pass: &mut wgpu::RenderPass<'_>, map: &MapRes, runs: &[(u32, u32)], id: meter::Pass) {
@@ -2859,6 +2852,11 @@ impl Frame {
         if fow_new || res.map.as_ref().is_none_or(|m| m.id != self.map_id || !Arc::ptr_eq(&m.world, &self.world)) {
             let fow = &res.fow.as_ref().expect("made above").3;
             let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow, self.ground.as_deref());
+            let parts = map.scenery.iter().flat_map(|s| s.1.iter().map(cull::Patch::part));
+            // The town, and what is left of it.
+            let m = assets3d::models();
+            let town = self.world.civ.iter().flat_map(|c| [m.get(&c.model), m.get(&assets3d::ruin_of(&c.model, &self.world))]).flatten().map(|k| m.list[k].first);
+            res.depot.fill(device, queue, m, parts.chain(self.draws.iter().chain(&self.units).map(|d| d.part)).chain(town));
             res.map = Some(map);
             res.post.loaded();
             res.far_drawn = false;
@@ -3011,7 +3009,7 @@ impl Frame {
         lists.ghosts.clear();
         for d in &self.ghosts {
             let (first, count, base) = models.mesh(d.part, 0);
-            lists.ghosts.push(cull::Run { first, count, base, start: insts.len() as u32, n: 1 });
+            lists.ghosts.push(cull::Run { first, count, base, start: insts.len() as u32, n: 1, unit: models.home[d.part as usize] });
             insts.push(d.inst);
         }
         if !insts.is_empty() {
@@ -3027,8 +3025,10 @@ impl Frame {
                 queue.write_buffer(b, 0, bytes);
             }
         }
-        meter::since(meter::Stage::Pack, t1);
         let lists = &res.lists;
+        let all = [&lists.scenery, &lists.draws, &lists.units].into_iter().flat_map(|r| r.0.iter().flatten());
+        res.depot.follow(device, queue, models, all.chain(&lists.ghosts));
+        meter::since(meter::Stage::Pack, t1);
         gl.svp = svp_near.to_cols_array_2d();
         gl.svp_far = svp_far.to_cols_array_2d();
         gl.sun[3] *= 1.0 + self.flash;
@@ -3122,16 +3122,14 @@ impl Frame {
 
                 pass.set_pipeline(&res.shadow_pipe);
                 pass.set_bind_group(0, group, &[]);
-                pass.set_vertex_buffer(0, res.model_vb.slice(..));
-                pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
                 if let Some((b, _)) = &map.scenery {
                     pass.set_vertex_buffer(1, b.slice(..));
-                    draw_runs(&mut pass, &lists.scenery.0[k], id, true);
+                    draw_runs(&mut pass, &res.depot, &lists.scenery.0[k], id, true);
                 }
                 if let Some((b, _)) = &res.instances {
                     pass.set_vertex_buffer(1, b.slice(..));
-                    draw_runs(&mut pass, &lists.draws.0[k], id, false);
-                    draw_runs(&mut pass, &lists.units.0[k], id, false);
+                    draw_runs(&mut pass, &res.depot, &lists.draws.0[k], id, false);
+                    draw_runs(&mut pass, &res.depot, &lists.units.0[k], id, false);
                 }
             };
             render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, true, meter::Pass::Near, cull::NEAR, Slot::Near);
@@ -3165,16 +3163,14 @@ impl Frame {
             rpass.set_bind_group(0, &map.refl_group, &[]);
             rpass.set_bind_group(1, res.post.no_feed(), &[]);
             rpass.set_pipeline(&res.refl_model_pipe);
-            rpass.set_vertex_buffer(0, res.model_vb.slice(..));
-            rpass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             if let Some((b, _)) = &map.scenery {
                 rpass.set_vertex_buffer(1, b.slice(..));
-                draw_runs(&mut rpass, &lists.scenery.0[cull::REFL], meter::Pass::Refl, true);
+                draw_runs(&mut rpass, &res.depot, &lists.scenery.0[cull::REFL], meter::Pass::Refl, true);
             }
             if let Some((b, _)) = &res.instances {
                 rpass.set_vertex_buffer(1, b.slice(..));
-                draw_runs(&mut rpass, &lists.draws.0[cull::REFL], meter::Pass::Refl, false);
-                draw_runs(&mut rpass, &lists.units.0[cull::REFL], meter::Pass::Refl, false);
+                draw_runs(&mut rpass, &res.depot, &lists.draws.0[cull::REFL], meter::Pass::Refl, false);
+                draw_runs(&mut rpass, &res.depot, &lists.units.0[cull::REFL], meter::Pass::Refl, false);
             }
             rpass.set_pipeline(&res.refl_terrain_pipe);
             draw_terrain(&mut rpass, map, &lists.terrain[cull::REFL], meter::Pass::Refl);
@@ -3216,10 +3212,8 @@ impl Frame {
             pass.set_pipeline(&res.hid_pipe);
             pass.set_bind_group(0, &map.group, &[]);
             pass.set_bind_group(1, res.post.no_feed(), &[]);
-            pass.set_vertex_buffer(0, res.model_vb.slice(..));
-            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, veiled, meter::Pass::Xray, false);
+            draw_runs(&mut pass, &res.depot, veiled, meter::Pass::Xray, false);
         }
 
         let target = res.post.scene.as_ref().expect("made in begin");
@@ -3255,15 +3249,13 @@ impl Frame {
         let units = &lists.units.0[cull::MAIN];
         // Buildings and scenery first, then the ground and the units.
         pass.set_pipeline(&res.model_pipe);
-        pass.set_vertex_buffer(0, res.model_vb.slice(..));
-        pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
         if let Some((b, _)) = &map.scenery {
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, &lists.scenery.0[cull::MAIN], meter::Pass::Main, true);
+            draw_runs(&mut pass, &res.depot, &lists.scenery.0[cull::MAIN], meter::Pass::Main, true);
         }
         if let Some((b, _)) = &res.instances {
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, &lists.draws.0[cull::MAIN], meter::Pass::Main, false);
+            draw_runs(&mut pass, &res.depot, &lists.draws.0[cull::MAIN], meter::Pass::Main, false);
         }
         pass.set_pipeline(&res.terrain_pipe);
         draw_terrain(&mut pass, map, &lists.terrain[cull::MAIN], meter::Pass::Main);
@@ -3279,10 +3271,8 @@ impl Frame {
         }
         if let (Some((b, _)), false) = (&res.instances, units.is_empty()) {
             pass.set_pipeline(&res.model_pipe);
-            pass.set_vertex_buffer(0, res.model_vb.slice(..));
-            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, units, meter::Pass::Main, false);
+            draw_runs(&mut pass, &res.depot, units, meter::Pass::Main, false);
         }
         pass.set_pipeline(&res.water_pipe);
         pass.set_bind_group(1, if refl_on { &res.refl_feed } else { res.post.no_feed() }, &[]);
@@ -3306,18 +3296,18 @@ impl Frame {
             pass.set_bind_group(0, &map.group, &[]);
         }
         if let (Some((b, _)), false) = (&res.instances, lists.ghosts.is_empty()) {
-            pass.set_vertex_buffer(0, res.model_vb.slice(..));
-            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, b.slice(..));
             for p in [&res.ghost_depth, &res.ghost_pipe] {
                 pass.set_pipeline(p);
-                draw_runs(&mut pass, &lists.ghosts, meter::Pass::Main, false);
+                draw_runs(&mut pass, &res.depot, &lists.ghosts, meter::Pass::Main, false);
             }
         }
         drop(pass);
 
         res.post.run(device, encoder, haze > 0.02);
-        meter::frame(self.sprites.len());
+        if meter::frame(self.sprites.len()) == 30 {
+            meter::memory(device);
+        }
         meter::since(meter::Stage::Prepare, t0);
         Vec::new()
     }

@@ -89,11 +89,14 @@ pub fn fixed(pass: Pass, tris: u64) {
     with(|m| m.fixed[pass as usize] += tris);
 }
 
-pub fn frame(sprites: usize) {
+/// Counts a frame; which one it is since the start.
+pub fn frame(sprites: usize) -> u32 {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     with(|m| {
         m.frames += 1;
         m.sprites += sprites as u64;
     });
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub fn since(stage: Stage, t: Instant) {
@@ -126,6 +129,29 @@ pub fn report() -> String {
         }
     }
     out
+}
+
+/// What lies on the card, by name, the largest first (Vulkan and DX12 can
+/// tell), and what the game takes in main memory (Linux can).
+pub fn memory(device: &eframe::egui_wgpu::wgpu::Device) {
+    if !on() {
+        return;
+    }
+    let mut by: std::collections::BTreeMap<String, (u32, u64)> = Default::default();
+    for a in device.generate_allocator_report().map(|r| r.allocations).unwrap_or_default() {
+        let e = by.entry(a.name).or_default();
+        *e = (e.0 + 1, e.1 + a.size);
+    }
+    let mut all: Vec<_> = by.into_iter().collect();
+    all.sort_by_key(|a| std::cmp::Reverse(a.1 .1));
+    let mb = |v: u64| v as f64 / 1048576.0;
+    eprintln!("on the card: {:.0} MB", mb(all.iter().map(|a| a.1 .1).sum()));
+    for (name, (n, size)) in all.iter().filter(|a| a.1 .1 > 1 << 19) {
+        eprintln!("  {:8.1} MB {n:4} x {name}", mb(*size));
+    }
+    if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
+        s.lines().filter(|l| ["VmHWM", "VmRSS", "RssAnon"].iter().any(|k| l.starts_with(k))).for_each(|l| eprintln!("  {l}"));
+    }
 }
 
 /// `FL_TOUR=<x>,<z>,<distance>[,full];...`: hold each view in turn for a few

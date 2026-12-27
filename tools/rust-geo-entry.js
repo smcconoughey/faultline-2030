@@ -184,7 +184,7 @@ export function exportModels(cache) {
   }
   /* aircraft and weapons of the commander powers */
   for (const k of Object.keys(POWERS)) model('pw:' + k, powersModel(k));
-  /* packed as a few separate gzip streams of whole models, so the game can unpack them side by side */
+  /* one gzip stream to a model, so the game unpacks them side by side, and later only those a match needs */
   const tris = [0, 0, 0], done = []; let fresh = 0;
   for (const row of list) {
     const [id, meta, , kind, ao] = row, file = cache && `${cache.dir}/${stamp(cache.salt, row)}`; let d;
@@ -200,11 +200,9 @@ export function exportModels(cache) {
     }
     d.n.forEach((t, k) => { tris[k] += t; }); done.push({ data: Buffer.from(d.data), verts: d.verts, idx: 3 * (d.n[0] + d.n[1] + d.n[2]) });
   }
-  const CHUNKS = 4, total = done.reduce((a, d) => a + d.data.length, 0), chunks = Array.from({ length: CHUNKS }, () => []); let at = 0;
-  for (const d of done) { chunks[Math.min(CHUNKS - 1, Math.floor(at / total * CHUNKS))].push(d); at += d.data.length; }
-  const w = new W(), gz = chunks.map(c => gzipSync(Buffer.concat(c.map(d => d.data)), { level: 9 }));
-  w.raw(Buffer.from('FLM2')); w.u32(CHUNKS);
-  chunks.forEach((c, k) => { w.u32(gz[k].length); w.u32(c.reduce((a, d) => a + d.verts, 0)); w.u32(c.reduce((a, d) => a + d.idx, 0)); });
+  const w = new W(), gz = done.map(d => gzipSync(d.data, { level: 9 }));
+  w.raw(Buffer.from('FLM2')); w.u32(done.length);
+  done.forEach((d, k) => { w.u32(gz[k].length); w.u32(d.verts); w.u32(d.idx); });
   for (const g of gz) w.raw(g);
   return { bytes: w.out(), count: list.length, fresh, tris };
 }

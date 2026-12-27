@@ -29,6 +29,7 @@ mod debrief;
 mod bases;
 mod digs;
 mod director;
+mod depot;
 mod dressing;
 mod edges;
 mod flora;
@@ -115,8 +116,6 @@ fn main() -> eframe::Result {
         setup.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = base(adapter);
             d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
-            // All models lie in one buffer, past the 256 MB asked for by default.
-            d.required_limits.max_buffer_size = d.required_limits.max_buffer_size.max(adapter.limits().max_buffer_size);
             d
         });
         #[cfg(target_os = "windows")]
@@ -2144,6 +2143,7 @@ impl Match {
             .find(|e| e.owner == me && e.kind == faultline_core::EntityKind::Building)
             .map_or((0.0, 0.0), |e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0));
         let map_id = setup.map.clone();
+        depot::expect(&g.players.iter().map(|p| p.faction.key()).collect::<Vec<_>>());
         let prev_credits = g.players.iter().map(|p| p.credits).collect();
         let mut m = Self {
             src,

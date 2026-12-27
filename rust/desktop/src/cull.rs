@@ -22,6 +22,8 @@ pub struct Run {
     pub base: i32,
     pub start: u32,
     pub n: u32,
+    /// The unit of models it is in.
+    pub unit: u16,
 }
 
 /// The runs of each pass.
@@ -34,7 +36,7 @@ impl Runs {
     }
     fn add(&mut self, pass: usize, r: Run) {
         match self.0[pass].last_mut() {
-            Some(l) if l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
+            Some(l) if l.unit == r.unit && l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
             _ => self.0[pass].push(r),
         }
     }
@@ -247,7 +249,7 @@ fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), star
         if mask & 1 << pass != 0 {
             let (first, count, base) = models.mesh(part, level);
             if count > 0 {
-                runs.add(pass, Run { first, count, base, start, n });
+                runs.add(pass, Run { first, count, base, start, n, unit: models.home[part as usize] });
             }
         }
     }
@@ -386,6 +388,12 @@ pub struct Patch {
     size: f32,
     /// Trees and bushes.
     leaf: bool,
+}
+
+impl Patch {
+    pub fn part(&self) -> u32 {
+        self.part
+    }
 }
 
 /// Side of a patch, metres.
