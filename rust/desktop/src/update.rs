@@ -604,7 +604,7 @@ fn install(l: &Latest, manual: bool) -> Result<Phase, String> {
     let staged = fetch(l, asset, payload, &dir, &CANCEL, &|p| st().phase = p).inspect_err(|_| discard(&dir))?;
     let Some(live) = live else {
         let folder = dir.join("app");
-        open_folder(&folder);
+        let _ = open_folder(&folder);
         return Ok(Phase::Manual(folder));
     };
     st().phase = Phase::Swap;
@@ -652,13 +652,13 @@ fn relaunch(live: &Path) -> Result<(), String> {
     c.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-fn open_folder(dir: &Path) {
+pub fn open_folder(dir: &Path) -> std::io::Result<()> {
     let mut c = match OS {
         Os::Mac => tool("open"),
         Os::Win => Command::new("explorer"),
         Os::Other => Command::new("xdg-open"),
     };
-    let _ = c.arg(dir).spawn();
+    c.arg(dir).spawn().map(|_| ())
 }
 
 /// Earlier copies of the game left by installing builds by hand: folders
@@ -911,7 +911,9 @@ pub fn overlay(ctx: &egui::Context, in_match: bool) {
         Some(Act::Manual) => start_install(true),
         Some(Act::Cancel) if s.confirm => st().confirm = false,
         Some(Act::Cancel) => CANCEL.store(true, Ordering::Relaxed),
-        Some(Act::Folder(dir)) => open_folder(&dir),
+        Some(Act::Folder(dir)) => {
+            let _ = open_folder(&dir);
+        }
         None => {}
     }
 }

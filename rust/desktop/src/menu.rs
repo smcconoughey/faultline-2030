@@ -1379,6 +1379,9 @@ fn credits_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
         head(ui, "Terrain");
         line(ui, "Ground, rock, road and concrete textures", "Poly Haven (polyhaven.com) · CC0");
         line(ui, "Wake Island shoreline", "traced from ISS033-E-7873, NASA Expedition 33 crew · public domain");
+        head(ui, "Voices and music");
+        line(ui, "Every spoken line", "synthetic, made with Kokoro-82M by hexgrad (Apache License 2.0) and its stock voices. Nobody was recorded and no real person's voice was cloned");
+        line(ui, "Music", "original to this game, rendered with sample libraries by Versilian Studios and the FreePats project, among others · CC0");
         head(ui, "Photographs");
         ui.label(egui::RichText::new("Unit, building and power portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY. Portraits of Gen. Hegseth's force and 22 other units are alpha placeholders from press pictures and are not covered by this list.").size(theme::readable(12.5)).color(theme::DIM));
         ui.add_space(4.0);
@@ -1567,6 +1570,16 @@ fn replays_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
             app.replay_note = Some(e);
         }
         return;
+    }
+    // Files to send to someone else, or theirs to put in the list.
+    let open = Rect::from_min_size(pos2(r.right() - 24.0 - 180.0, r.bottom() - 24.0 - 48.0), Vec2::new(180.0, 48.0));
+    if theme::big_button(ui, open, "Open folder", false) {
+        app.replay_note = match crate::replays::dir() {
+            Some(d) => std::fs::create_dir_all(&d).and_then(|()| crate::update::open_folder(&d)).err().map(|e| format!("Could not open the folder: {e}")),
+            None => Some("There is no folder for replays.".into()),
+        };
+        // Read the list again, for files put there by hand.
+        app.replay_list = None;
     }
     let back = Rect::from_min_size(pos2(r.center().x - 150.0, r.bottom() - 24.0 - 48.0), Vec2::new(300.0, 48.0));
     if theme::big_button(ui, back, "Back", false) {

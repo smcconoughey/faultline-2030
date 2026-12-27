@@ -1,39 +1,86 @@
 # Store and press copy
 
-The one sentence leads every page, listing and trailer card, word for word:
+The one sentence that leads press pages and trailer cards, word for word:
 
 > **Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground.**
 
-## Short description (up to 300 characters)
+Rules for this page: say only what the current build does, name no real company or weapon (a lawyer is still to check those), give no counts that a later build can make false except where marked, and leave out links, awards and "coming soon", which Steam does not allow in the description. Check every line marked **recheck** against the build before publishing.
 
-Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground. Six nations, real 2030 hardware, a six-mission campaign, seventeen maps, four AI levels and online play.
+## Short description (Steam: plain text, about 300 characters)
 
-## About the game
+Find the target. Mark it. Let guns far away destroy it. Faultline 2030 is a modern real-time strategy game where scouts and drones decide the battle before the tanks arrive. Six nations fight over oil, passes and straits, alone against the AI or online with friends.
 
-**Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground.**
+## About this game (Steam)
 
-It is 2030. The arms-control treaties lapsed in 2028, and the great powers' spheres now meet along the Faultline: a belt of straits, mountain passes, oil coasts and Arctic ice where nobody will back down and nobody will declare war. Each power sends a named task force to hold what it can. The Ashfall Front fights all of them for the burned coast it calls home.
+**A scout sees a gun battery. The guns that kill it are far behind the hill.**
 
-Every nation is a different answer to the same sentence:
+Faultline 2030 is a real-time strategy game about the kill chain: find, mark, strike. A scout or a drone marks what it sees. A marked target takes more damage, and your artillery can reach it from beyond its own sight. Lose the scout and the guns go blind. The enemy is hunting your scouts for the same reason.
 
-- **United States, Joint Task Force Lancer.** See first. Scouts and drones mark targets, and a marked target dies fast. You win by marking.
-- **China, PLA Western Expeditionary Group.** Stay together. Formations, an air-defense umbrella that reaches and industry that outbuilds. You win by staying together.
-- **Ashfall Front (Jabhat al-Ramad), out of the Sabkha Rift.** Be everywhere. No grid to bomb, tunnels under every town, cheap fighters and drones. You win by being everywhere.
-- **United Kingdom, UK Strike Group Talisman.** Lose nothing. Few units, all veterans, precision from long range. Every loss is a decision.
-- **Russia, 9th Expeditionary Corps.** Fires. Drones find, massed guns and rockets strike. You win by fires.
-- **North Korea, KPA Expeditionary Corps.** Weight of fire. Cheap everything, old vehicles, tunnels and the longest guns. You win by weight of fire.
+**See first**
 
-## Features
+- Fog of war that scouts, drones, high ground and satellites open, and that jammers and decoys close again.
+- Height matters. From a ridge you see farther, shoot farther and hit harder. From below you may not see who is firing.
 
-- **High ground matters.** Firing down hits harder and reaches farther, long-range weapons most of all from a mountain, crests block direct fire, and height adds sight.
-- **Dig in or move.** Infantry dig trenches in stages, bases dig zigzag lines toward the enemy, and towns can be garrisoned.
-- **The kill chain.** Scouts, drones and agents mark targets for artillery, rockets and aircraft; jammers, decoys and point defense break the chain.
-- **Logistics bite.** An army bigger than its supply chain costs upkeep.
-- **Land, sea and air.** Four ships per nation, airships, drones, autonomous wingmen and superweapons.
-- **A six-mission campaign** with Task Force Kestrel that teaches the kill chain one piece at a time: build and capture, high ground, trenches, marking for artillery, the fleet, and logistics.
-- **Seventeen maps** for 2 to 8 players, four AI levels, LAN and internet multiplayer with invites that need no setup, replays with every player's view, and a career with medals, contracts and after-action reports.
-- **Easy to read.** Interface size, text size and unit size options, a paged How to play with every control, and tooltips that give ranges in metres and times in seconds.
+**Strike at range**
+
+- Artillery, rockets, aircraft and warships that hit far past what they can see, if somebody is marking.
+- Point defense that shoots shells down, and radar that finds the guns that fired them.
+
+**Hold the ground**
+
+- Infantry who stop and stay together dig a trench, then improve it. Towns can be garrisoned. Bridges can be blown and rebuilt.
+- An army bigger than its supply line costs you every minute it stands.
+
+**Six nations, six ways to fight**
+
+- **United States.** Marks targets, then hits them with everything.
+- **China.** Fights in formation under an air-defense umbrella, backed by heavy industry.
+- **United Kingdom.** Few units, all of them veterans. Every loss is a decision.
+- **Russia.** Drones find, massed guns answer.
+- **North Korea.** Cheap, old, numerous, with the longest guns on the map.
+- **The Ashfall Front.** A fictional insurgency with no power grid to bomb and tunnels under every town.
+
+**Play it your way**
+
+- A campaign that teaches one part of the kill chain at a time. **recheck: replace when the story missions are approved**
+- Skirmish on 21 maps, from two-player duels to large free-for-alls, against four levels of AI. **recheck: map count**
+- Online and local network games by invite, with no account to make.
+- Replays of every skirmish and multiplayer match, seen from any player's side, and live observers.
+- Interface, text and unit size, and color vision settings.
+
+*The forces, commanders and events in this game are fiction. It is not affiliated with or endorsed by any government, armed force or manufacturer.*
+
+## Tags, in order
+
+Real Time Strategy, Strategy, RTS, Base Building, Military, Modern, War, Tactical, Multiplayer, Singleplayer, PvP, Naval Combat, Tanks, Replay Value, Isometric, 3D, Drones (if offered), Simulation
+
+The first few carry the most weight, and the Real-Time Strategy Fest picks games by their tags.
+
+## Features to tick
+
+Single-player, Online PvP, LAN PvP, Steam Achievements (only once built), Steam Cloud (only once built), Full controller support: no. Languages: English interface and full audio.
+
+## System requirements (draft, not measured on low-end hardware)
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| Windows | Windows 10 64-bit | Windows 11 64-bit |
+| Mac | Apple silicon, macOS 11 | Apple silicon, macOS 14 |
+| Processor | 4 cores | 6 cores or more |
+| Memory | 8 GB | 16 GB |
+| Graphics | Direct3D 12 or Vulkan card with 4 GB | 8 GB |
+| Storage | 1 GB | 1 GB |
+
+Processor, memory and graphics lines are guesses until the playtest reports come in. Intel Macs are not supported.
+
+## Mature content description
+
+Battles between modern armed forces, seen from above. Soldiers and vehicles are shot, shelled and burned, without gore. Civilians walk about on some maps and can be recruited as agents; they cannot be shot. Suicide drones and car bombs are used as weapons by an invented insurgent faction. No sexual content.
 
 ## Fiction note
 
 The forces, commanders, places and events of Faultline 2030 are fiction. The nations are real, and so is the hardware, in service or announced for 2030. The Ashfall Front and the Sabkha Rift are invented. This game is not affiliated with or endorsed by any manufacturer or armed force.
+
+## The war, for press
+
+It is 2030. The arms-control treaties lapsed in 2028, and the great powers' spheres now meet along the Faultline: a belt of straits, mountain passes, oil coasts and Arctic ice where nobody will back down and nobody will declare war. Each power sends a named task force to hold what it can. The Ashfall Front fights all of them for the burned coast it calls home.

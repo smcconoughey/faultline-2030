@@ -25,6 +25,8 @@ jobs:
   windows:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-tests')
     runs-on: windows-latest
+    env:
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
     defaults:
       run:
         working-directory: rust/desktop
@@ -34,11 +36,29 @@ jobs:
         with:
           workspaces: rust/desktop -> target
       - run: cargo build --release --locked
-      - name: Package
+      - name: Collect
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/faultline-desktop.exe dist/Faultline2030.exe
+      # Signs once the secrets exist (docs/signing.md); until then the build stays unsigned.
+      - name: Sign
+        if: env.AZURE_CLIENT_SECRET != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ env.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\rust\desktop\dist\Faultline2030.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Package
+        shell: pwsh
+        run: |
           Compress-Archive -Path dist/Faultline2030.exe -DestinationPath Faultline2030-windows-x64.zip -Force
       - uses: actions/upload-artifact@v7
         with:
@@ -69,6 +89,12 @@ jobs:
     timeout-minutes: 30
     env:
       ASSET: Faultline2030-macos-arm64.zip
+      # With these set the app is signed and notarized (docs/signing.md); without, ad-hoc signed.
+      MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+      MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+      NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+      NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+      NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     defaults:
@@ -122,7 +148,11 @@ jobs:
           </dict></plist>
           PLIST
           sed -i '' 's/^          //' "$APP/Contents/Info.plist"
-          codesign --force --deep --sign - "$APP"
+          if [ -n "$MAC_CERT_P12" ]; then
+            bash ../../tools/sign-mac.sh "$APP"
+          else
+            codesign --force --deep --sign - "$APP"
+          fi
           ditto -c -k --keepParent "$APP" Faultline2030-macos-arm64.zip
       - uses: actions/upload-artifact@v7
         if: steps.build.outputs.built
