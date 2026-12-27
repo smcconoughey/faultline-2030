@@ -5,8 +5,8 @@
       "f": "coalition",
       "name": "Gen. Hegseth",
       "title": "Autonomous Systems Command",
-      "desc": "No infantry and no crews: a Robotics Factory builds everything that fights on the ground. New units join an automatic strike plan that attacks only where it has the edge, sends no more than the job needs and pulls out when it is losing. Every unit of a type built makes the next one 3% cheaper, down to 15%. Runs on power: reactors you upgrade in place, solar farms, and data centers that turn electricity into cash and bandwidth. Units never gain rank.",
-      "mods": {},
+      "desc": "No infantry and no crews: a Robotics Factory builds everything that fights on the ground. New units join an automatic strike plan that attacks only where it has the edge, sends no more than the job needs and pulls out when it is losing. Every unit of a type built makes the next one 3% cheaper, down to 15%. Runs on power: reactors you upgrade in place, solar farms, and data centers that turn electricity into cash and bandwidth. Units never gain rank, so robots are built with 15% more health.",
+      "mods": { "hp": { "bot": 1.15 } },
       "powers": ["firmware", "barracuda", "arsenal"]
     }
   },
@@ -121,7 +121,7 @@
       "f": "coalition", "name": "Optimus", "cls": "Humanoid marksman",
       "desc": "Goes anywhere a soldier can: buildings, bunkers, towers, trenches and transports. Captures oil sites. Precision rifle drops infantry in two shots from beyond their range, and its first shot from hiding does double damage. Hidden while standing still until it fires. Takes one kit in the field: Javelin, Sapper or Signals. Expensive and thinly built. Entrenches after 8 s in place: 20% less damage until it moves.",
       "kind": "unit", "armor": "inf", "r": 0.6, "sight": 36, "turn": 12, "tags": ["bot", "humanoid"],
-      "ghillie": 1, "dig": 1, "capt": true, "hp": 120, "speed": 6, "cost": 900, "time": 11, "auton": ["nest", "hold"], "bw": 1, "mk": "inf", "mo": { "type": "optimus" },
+      "ghillie": 1, "dig": 1, "capt": true, "hp": 120, "speed": 6, "cost": 750, "time": 11, "auton": ["nest", "hold"], "bw": 1, "mk": "inf", "mo": { "type": "optimus" },
       "w": { "type": "bullet", "dmg": 90, "range": 34, "reload": 2.7, "proj": "tracer" }
     },
     "c_optimus_at": {

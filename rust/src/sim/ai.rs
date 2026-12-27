@@ -1729,8 +1729,14 @@ impl Game {
                     return false;
                 }
                 // Medics and snipers support an army; they are not one.
-                if ((has_k("heal") && !def["w"].is_object()) || has_k("ghillie"))
-                    && n >= 1 + army.len() / if has_k("ghillie") { 10 } else { 8 }
+                // Robots are counted in the whole force, and their marksmen are
+                // the only ones who take sites.
+                let most = if robots {
+                    if has_k("ghillie") { 2 + (t / 300.0) as usize } else { 1 + bulk / 8 }.min(4)
+                } else {
+                    1 + army.len() / if has_k("ghillie") { 10 } else { 8 }
+                };
+                if ((has_k("heal") && !def["w"].is_object()) || has_k("ghillie")) && n >= most
                 {
                     return false;
                 }
