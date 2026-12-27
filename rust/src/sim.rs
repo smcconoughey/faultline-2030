@@ -3528,7 +3528,7 @@ impl Game {
                 // that can move prefer targets they can already hit.
                 let clear = elevation::clear_shot(terrain, e, t);
                 if (e.inside.is_some() || lock::fixed(e))
-                    && (!clear || dd > elevation::range_vs(terrain, e, t, range))
+                    && (!clear || dd > elevation::range_vs(terrain, e, t, if spot.called(t.id, team) { range * link } else { range }))
                 {
                     continue;
                 }

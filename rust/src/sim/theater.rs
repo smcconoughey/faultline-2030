@@ -591,8 +591,8 @@ impl Game {
         let (Some(v), Some(p)) = (self.entities.get(&victim), self.players.get(by)) else { return false };
         let quiet = || self.entities.get(&shooter).is_some_and(|e| craft::opening(e, tick) || abilities::unit_def(e).is_some_and(|d| json_truthy(&d["quiet"])));
         let secs = match p.faction {
-            Faction::Ashfall => 12,
-            Faction::Korea => 7,
+            Faction::Ashfall => 15,
+            Faction::Korea => 8,
             _ if quiet() => 9,
             _ => return false,
         };
