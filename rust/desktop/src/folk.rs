@@ -1,9 +1,11 @@
 //! Who lives at the scenes and sights of a map: a beekeeper at the hives, two
 //! brushing at old bones, children at football, somebody by the campfire at
 //! night. Townspeople going about their own work, a few to a place, awake only
-//! near the camera. The sails of the mill turn at any distance. Decoration
+//! near the camera. In town and on the farms somebody sweeps before the door,
+//! two talk, goods are carried in, and they call on each other; they run indoors
+//! from a fight and most stay in after dark. The sails of the mill turn at any distance. Decoration
 //! only.
-use crate::assets3d::Models;
+use crate::assets3d::{Models, World};
 use crate::city::{Piece, Scene};
 use crate::crew::{hash, Figure, Hold, Man, Show};
 use crate::fx::Fx;
@@ -26,6 +28,8 @@ enum Job {
     Point,
     Write,
     Sit,
+    /// Brings a box along and puts it down there.
+    Load,
 }
 use Job::*;
 
@@ -76,12 +80,21 @@ fn life(id: &str) -> Life {
         "sg:coffee" => (2, false, &[(0.0, -0.2, 3.14, Rake), (2.6, 0.0, 0.0, Rake), (5.2, -1.6, 1.57, Mend), (-2.5, 0.0, 3.14, Rake), (-4.9, 4.0, 3.14, Rake)]),
         "sg:lotus" => (1, false, &[(0.4, 1.3, 3.14, Look), (0.4, 1.0, 3.14, Kneel), (0.6, 4.7, 3.14, Look)]),
         "sg:bonfire" => (4, false, &[(3.35, 1.0, -1.86, Sit), (1.0, 3.35, -2.85, Sit), (-2.4, 2.55, 2.4, Sit), (-3.4, -1.0, 1.28, Sit), (-1.0, -3.4, 0.29, Sit), (4.3, -2.0, 0.9, Mend)]),
+        // At buildings: shares of the way to the walls, and past 1 metres beyond them.
+        "cv:house" => (2, false, &[(0.15, 2.3, 1.57, Talk), (0.55, 2.3, -1.57, Talk), (-0.5, 1.9, 3.14, Rake), (2.0, 0.2, -1.57, Mend), (-2.0, 0.3, 1.57, Kneel), (-0.2, 2.4, 0.0, Look), (0.7, 1.9, 3.14, Mend)]),
+        "cv:shop" => (3, false, &[(-0.5, 2.5, 1.57, Talk), (-0.15, 2.5, -1.57, Talk), (0.5, 1.9, 3.14, Load), (0.8, 2.2, 2.6, Write), (-0.75, 1.9, 3.14, Rake), (0.1, 2.8, 0.0, Look)]),
+        "cv:works" => (3, false, &[(0.3, 1.9, 3.14, Load), (2.0, 0.4, -1.57, Load), (-0.45, 2.4, 0.4, Write), (-2.0, 0.2, 1.57, Mend), (2.1, -0.5, -1.57, Mend), (-0.1, 2.6, 0.0, Point)]),
+        "cv:farm" => (2, false, &[(0.4, 2.6, 2.6, Rake), (-0.6, 2.2, 3.14, Mend), (2.4, 0.3, -1.57, Rake), (-2.4, -0.2, 1.57, Load), (0.2, 3.0, 0.0, Look)]),
         _ => (0, false, &[]),
     }
 }
 
 struct Home {
     place: Place,
+    /// Half the building they live in, and its number on the map.
+    walls: Option<(Vec2, usize)>,
+    /// Where they may be, facing which way, at what.
+    spots: Vec<(Vec2, f32, Job)>,
     men: Vec<(Man, usize, f32)>,
     /// Where the ball came from, whom it is going to, and how far it has got.
     ball: (Vec2, usize, f32),
@@ -98,6 +111,36 @@ impl Home {
     fn at(&self) -> Vec2 {
         Vec2::new(self.place.x, self.place.z)
     }
+    /// Everywhere they work, as far as there is room.
+    fn plan(&mut self, w: &World) {
+        let yaw = self.place.yaw;
+        let half = self.walls.map(|h| h.0);
+        let out = |v: f32, h: f32| v.clamp(-1.0, 1.0) * h + v - v.clamp(-1.0, 1.0);
+        self.spots = life(self.place.id).2.iter().map(|p| match half {
+            Some(h) => (self.spot(if p.0.abs() > 1.0 { out(p.0, h.x) } else { p.0 * h.x }, if p.1.abs() > 1.0 { out(p.1, h.y) } else { p.1 * h.y }), yaw + p.2, p.3),
+            None => (self.spot(p.0, p.1), yaw + p.2, p.3),
+        }).collect();
+        if half.is_some() {
+            let y = w.above(self.place.x, self.place.z);
+            self.spots.retain(|s| !crate::city::walled(w, s.0, 0.35) && w.above(s.0.x, s.0.y) > 0.4 && (w.above(s.0.x, s.0.y) - y).abs() < 1.6);
+        }
+    }
+    fn door(&self) -> Vec2 {
+        self.spot(0.0, self.walls.map_or(0.0, |h| h.0.y - 0.1))
+    }
+    /// How they get from one place to another: round the house, and out by the
+    /// front to a neighbour's.
+    fn way(&self, a: Vec2, b: Vec2) -> Vec<Vec2> {
+        let Some((half, _)) = self.walls else { return vec![b] };
+        let (at, r) = (self.at(), half.length() + 3.6);
+        let front = self.spot(0.0, half.y + 2.6);
+        let past = |p: Vec2, q: Vec2| crate::crew::round(at, self.place.yaw, half, false, p, q);
+        match (a.distance(at) > r, b.distance(at) > r) {
+            (false, true) => { let mut v = past(a, front); v.push(b); v }
+            (true, false) => { let mut v = vec![front]; v.extend(past(front, b)); v }
+            _ => past(a, b),
+        }
+    }
     fn plays(&self) -> bool {
         matches!(self.place.id, "sc:pitch" | "sg:rink")
     }
@@ -112,44 +155,77 @@ pub struct Folk {
 }
 
 impl Folk {
-    pub fn begin(&mut self, id: &str) {
+    pub fn begin(&mut self, id: &str, w: &World) {
         if self.map == id {
             return;
         }
         *self = Folk::default();
         let found = crate::scenes::FOUND.lock().unwrap_or_else(|e| e.into_inner());
-        if found.0 == id {
-            self.map = id.to_owned();
-            self.homes = found.1.iter().map(|p| Home { place: *p, men: Vec::new(), ball: (Vec2::new(p.x, p.z), 0, 0.0), fear: 0.0, gone: false }).collect();
+        if found.0 != id {
+            return;
+        }
+        self.map = id.to_owned();
+        let home = |place: Place, walls| Home { place, walls, spots: Vec::new(), men: Vec::new(), ball: (Vec2::new(place.x, place.z), 0, 0.0), fear: 0.0, gone: false };
+        self.homes = found.1.iter().map(|p| home(*p, None)).collect();
+        // In a big town not at every door.
+        let apart = if w.civ.len() > 100 { 26.0 } else { 15.0 };
+        for (k, c) in w.civ.iter().enumerate() {
+            let is = |list: &[&str]| list.iter().any(|n| c.model.contains(n));
+            let id = if is(&["fort", "ruin", "tank", "container", "cellhouse", "pyramid", "bridge"]) || !c.model.starts_with("civ:") {
+                continue;
+            } else if is(&["silo", "barn", "farm"]) {
+                "cv:farm"
+            } else if is(&["warehouse", "factory", "works", "depot"]) {
+                "cv:works"
+            } else if is(&["shop", "arcade", "corner", "market"]) {
+                "cv:shop"
+            } else {
+                "cv:house"
+            };
+            let at = Vec2::new(c.x, c.z);
+            if c.w.max(c.d) > 34.0 || self.homes.iter().any(|h| h.at().distance(at) < apart * if h.walls.is_some() { 1.0 } else { 0.6 }) {
+                continue;
+            }
+            self.homes.push(home(Place { id, x: c.x, z: c.z, yaw: -c.rot }, Some((Vec2::new(c.w, c.d) * 0.5, k))));
+        }
+        self.homes.iter_mut().for_each(|h| h.plan(w));
+        // Whoever has a neighbour in plain sight calls on him.
+        let fronts: Vec<Option<(Vec2, f32)>> = self.homes.iter().map(|h| h.walls.map(|k| (h.spot(0.4, k.0.y + 2.6), h.place.yaw))).collect();
+        for (n, h) in self.homes.iter_mut().enumerate() {
+            let Some((from, _)) = fronts[n] else { continue };
+            let open = |b: Vec2| { let n = (from.distance(b) / 1.2).ceil(); (0..=n as i32).all(|i| { let p = from.lerp(b, i as f32 / n); !crate::city::walled(w, p, 0.5) && w.above(p.x, p.y) > 0.4 }) };
+            let calls = fronts.iter().flatten().filter(|f| (9.0..46.0).contains(&f.0.distance(from)) && open(f.0)).min_by(|a, b| a.0.distance(from).total_cmp(&b.0.distance(from)));
+            h.spots.extend(calls.map(|f| (f.0, f.1 + std::f32::consts::PI, Talk)));
         }
     }
 
-    /// `eye`: where the camera looks, and how far off people are drawn.
-    pub fn work(&mut self, c: &Scene, eye: (Vec2, f32)) {
+    /// `eye`: where the camera looks, and how far off people are drawn; `down`: buildings in ruins.
+    pub fn work(&mut self, c: &Scene, eye: (Vec2, f32), down: &[usize]) {
         let bangs: Vec<Vec2> = c.shots.iter().filter(|s| s.2 > self.heard).map(|s| Vec2::new(s.0, s.1)).collect();
         self.heard = c.time;
         self.near.clear();
         for (n, h) in self.homes.iter_mut().enumerate() {
             let at = h.at();
-            if at.distance(eye.0) > eye.1 + 10.0 {
+            if at.distance(eye.0) > if h.walls.is_some() { eye.1 * 0.8 } else { eye.1 + 10.0 } {
                 continue;
             }
-            h.gone |= c.built.iter().chain(c.dug).any(|b| b.distance(at) < 9.0);
-            if h.gone || !(c.sees)(at.x, at.y) {
+            h.gone |= c.built.iter().chain(c.dug).any(|b| b.distance(at) < 9.0) || h.walls.is_some_and(|k| down.contains(&k.1));
+            if h.gone || h.spots.is_empty() || !(c.sees)(at.x, at.y) {
                 continue;
             }
             self.near.push(n);
             let (count, kids, posts) = life(h.place.id);
+            let (seed, town) = (n as u32 * 16 + 40_000, h.walls.is_some());
+            let count = if town { 1 + (hash(seed, 11) * count as f32) as usize } else { count }.min(h.spots.len());
             // After dark only those with a fire stay up, and children go home.
-            let late = c.lit > 0.0 && !posts.iter().any(|p| p.3 == Sit) && h.place.id != "sg:rink";
+            let late = c.lit > 0.0 && !posts.iter().any(|p| p.3 == Sit) && h.place.id != "sg:rink" && !(town && hash(seed, 12) < 0.3);
             if h.men.is_empty() {
-                let seed = n as u32 * 16 + 40_000;
                 h.men = (0..count).map(|k| {
                     let k = k as u32;
-                    let post = (hash(seed + k, 1) * posts.len() as f32) as usize;
-                    let post = if h.plays() { k as usize } else { (post + k as usize) % posts.len() };
-                    let p = posts[post];
-                    let mut m = Man::new(h.spot(p.0, p.1), h.place.yaw + p.2, seed + k);
+                    let post = (hash(seed + if town { 0 } else { k }, 1) * h.spots.len() as f32) as usize;
+                    let post = if h.plays() { k as usize } else { (post + k as usize) % h.spots.len() };
+                    let p = h.spots[post];
+                    let mut m = Man::new(p.0, p.1, seed + k);
                     m.inside = false;
                     m.pace = if kids { 2.6 } else { 0.95 + 0.25 * hash(seed, k) };
                     (m, post, 6.0 + 20.0 * hash(seed + k, 2))
@@ -157,6 +233,20 @@ impl Folk {
             }
             h.fear = if bangs.iter().any(|b| b.distance(at) < EARSHOT) { 12.0 + 8.0 * hash(n as u32, 8) } else { (h.fear - c.dt).max(0.0) };
             let dt = c.dt.min(0.1);
+            if h.fear > 0.0 && town {
+                // Indoors, and out again when it has been quiet for a while.
+                let door = h.door();
+                let mut men = std::mem::take(&mut h.men);
+                for (m, _, _) in men.iter_mut().filter(|m| !m.0.inside) {
+                    if m.way.last().is_none_or(|w| w.distance(door) > 0.2) {
+                        m.way = h.way(m.p, door);
+                    }
+                    m.walk(dt, 3.6);
+                    m.inside = m.there();
+                }
+                h.men = men;
+                continue;
+            }
             if h.fear > 0.0 || dt <= 0.0 {
                 h.men.iter_mut().for_each(|m| m.0.speed = 0.0);
                 continue;
@@ -166,24 +256,27 @@ impl Folk {
                 continue;
             }
             let taken: Vec<usize> = h.men.iter().map(|m| m.1).collect();
-            let turn = h.place;
-            let (s, k) = turn.yaw.sin_cos();
-            let spot = |x: f32, z: f32| Vec2::new(turn.x + x * k + z * s, turn.z - x * s + z * k);
-            for (m, post, left) in &mut h.men {
+            let mut men = std::mem::take(&mut h.men);
+            for (m, post, left) in &mut men {
                 *left -= dt;
-                if *left <= 0.0 {
+                if *left <= 0.0 && m.there() {
                     // Somewhere nobody else is or was going.
                     let r = hash(m.n, (c.time * 3.0) as u32);
-                    let to = (0..posts.len()).map(|i| (i + (r * posts.len() as f32) as usize) % posts.len()).find(|i| !taken.contains(i));
+                    let n = h.spots.len();
+                    let to = (0..n).map(|i| (i + (r * n as f32) as usize) % n).find(|i| !taken.contains(i));
                     *post = to.unwrap_or(*post);
-                    *left = if posts[*post].3 == Sit { 40.0 + 60.0 * r } else { 12.0 + 24.0 * r };
+                    *left = if h.spots[*post].2 == Sit { 40.0 + 60.0 * r } else { 12.0 + 24.0 * r };
                 }
-                let p = posts[*post];
-                m.send(spot(p.0, p.1), turn.yaw + p.2);
+                let p = h.spots[*post];
+                m.face = p.1;
+                if m.way.last().map_or(m.p, |w| *w).distance(p.0) > 0.12 {
+                    m.way = h.way(m.p, p.0);
+                }
                 m.walk(dt, m.pace);
                 m.dodge(c, dt);
                 m.inside = late;
             }
+            h.men = men;
         }
     }
 
@@ -244,16 +337,20 @@ impl Folk {
         let mut out = Vec::new();
         for n in &self.near {
             let h = &mut self.homes[*n];
-            let (_, kids, posts) = life(h.place.id);
+            let (_, kids, _) = life(h.place.id);
             let (plays, fear) = (h.plays(), h.fear > 0.0);
+            let all: Vec<Vec2> = h.men.iter().map(|m| m.0.p).collect();
             for (m, post, _) in h.men.iter_mut().filter(|m| !m.0.inside && m.0.p.distance(eye.0) < eye.1) {
                 let Some(mi) = models.get(&crate::people::model_id(LOOKS[(hash(m.n, 5) * 4.99) as usize])) else { continue };
-                let job = posts[*post].3;
+                let job = h.spots[*post].2;
                 let (act, hold) = match job {
+                    Load if !m.there() && !fear => (Act::Carry, Hold::Box),
                     _ if plays || !m.there() || fear => (Act::Idle, Hold::None),
-                    Mend => (Act::Mend, Hold::None),
+                    Mend | Load => (Act::Mend, Hold::None),
                     Rake => (Act::Rake, Hold::Rake),
                     Look => (Act::Idle, Hold::None),
+                    // Not to himself.
+                    Talk if h.walls.is_some() && all.iter().filter(|p| p.distance(m.p) < 2.6).count() < 2 => (Act::Idle, Hold::None),
                     Talk => (Act::Talk, Hold::None),
                     Kneel => (Act::Tend, Hold::None),
                     Haul => (Act::Haul(true), Hold::None),

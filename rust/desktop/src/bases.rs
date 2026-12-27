@@ -608,11 +608,11 @@ fn eased(pts: &[[f32; 2]]) -> Vec<[f32; 2]> {
 /// What a side leaves lying about: desert tan or field green.
 fn stores(cover: Cover, tan: bool, h: f32) -> &'static str {
     let list: [&str; 6] = match (cover, tan) {
-        (Cover::Concrete, true) => ["env:load_tan", "env:drums_tan", "env:genset_tan", "env:box_tan", "env:reel", "env:barrier"],
+        (Cover::Concrete, true) => ["env:load_tan", "env:drums_tan", "env:genset_tan", "env:box_tan", "env:reel", "env:drums_tan"],
         (Cover::Earth | Cover::Cinder, true) => ["env:drums_tan", "env:crates", "env:drums_tan", "env:load_tan", "env:woodpile", "env:crates"],
         (Cover::Earth | Cover::Cinder, false) => ["env:drums", "env:crates", "env:load", "env:drums", "env:reel", "env:woodpile"],
         (Cover::Slabs, _) => ["env:load", "env:drums", "env:genset", "env:box", "env:reel", "env:slabs"],
-        _ => ["env:load", "env:drums", "env:genset", "env:box", "env:reel", "env:barrier"],
+        _ => ["env:load", "env:drums", "env:genset", "env:box", "env:reel", "env:load"],
     };
     list[((h * 6.0) as usize).min(5)]
 }
@@ -692,6 +692,9 @@ impl Base {
                 let len = (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]);
                 let (ux, uz) = ((p[1][0] - p[0][0]) / len.max(1e-3), (p[1][1] - p[0][1]) / len.max(1e-3));
                 let steps = len.ceil() as i32;
+                // Lamps line the straight stretches, square to the buildings.
+                let along = (ux * self.trig.1 - uz * self.trig.0).abs();
+                let square = len > 7.0 && (along < 0.12 || along > 0.993);
                 for k in 0..steps {
                     let t = k as f32 / steps as f32 * len;
                     let (x, z) = (p[0][0] + ux * t, p[0][1] + uz * t);
@@ -700,12 +703,12 @@ impl Base {
                         gate = Some([x, z, ux.atan2(uz)]);
                     }
                     was = e;
-                    if run + t >= next {
-                        next += 27.0;
-                        let side = if (next / 27.0) as i32 % 2 == n as i32 % 2 { 1.0 } else { -1.0 };
+                    if run + t >= next && square && t > 2.0 && t < len - 2.0 {
+                        let side = if n % 2 == 0 { 1.0 } else { -1.0 };
                         let (mx, mz) = (x + uz * (HALF + 0.9) * side, z - ux * (HALF + 0.9) * side);
                         if e > 0.5 && walls(mx, mz) < -0.7 && road(mx, mz) > HALF + 0.5 && kit.iter().all(|k| (k.1[0] - mx).hypot(k.1[1] - mz) > 1.8) {
                             kit.push(("env:mast", [mx, mz, (-uz * side).atan2(ux * side)]));
+                            next = run + t + 24.0;
                         }
                     }
                 }
@@ -715,6 +718,18 @@ impl Base {
         if let Some(g) = gate {
             let clear = |k: &[f32; 3]| (k[0] - g[0]).hypot(k[1] - g[1]) > 5.5;
             kit.retain(|(_, k)| clear(k));
+            // Blocks end to end from the gate along the edge of the yard.
+            let (sn, c) = g[2].sin_cos();
+            for side in [-1.0f32, 1.0] {
+                for k in 0..3 {
+                    let out = side * (6.9 + 2.5 * k as f32);
+                    let (x, z) = (g[0] + c * out, g[1] - sn * out);
+                    if self.edge(x, z).abs() > 4.0 || walls(x, z) > -1.6 || road(x, z) < HALF + 1.4 || w.above(x, z) < 0.5 || (w.above(x, z) - w.above(g[0], g[1])).abs() > 0.7 {
+                        break;
+                    }
+                    kit.push(("env:barrier", [x, z, g[2]]));
+                }
+            }
             kit.push((if tan { "env:gate_tan" } else if matches!(self.cover, Cover::Concrete | Cover::Pale | Cover::Brick) { "env:gate" } else { "env:gate_east" }, g));
         }
         self.kit = kit;
