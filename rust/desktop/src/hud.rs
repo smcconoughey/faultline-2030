@@ -519,6 +519,14 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.alert_ping(x, z, theme::GOLD);
             }
         }
+        GameEvent::Flooding { id, owner, at } => {
+            if mine(owner) {
+                let name = m.game().entities.get(&id).and_then(cat::def_of).map_or("base", |d| cat::s(d, "name")).to_owned();
+                if m.msg_every(20, &format!("Your {name} is flooding. It takes slow damage until the rain stops."), MsgKind::Warn, "flood") {
+                    m.alert_ping(at.0, at.1, theme::GOLD);
+                }
+            }
+        }
         GameEvent::LowPower { owner, active } => {
             if mine(owner) && active {
                 m.msg_every(30, "Low power: production is slowed and defenses are offline. Build more power.", MsgKind::Warn, "lp");
@@ -2189,7 +2197,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.on = here;
                 btn.ore = ore_of(m, u);
                 if let Some((k, n, _)) = btn.ore {
-                    btn.sub = Some(format!("{} · {n} {}", price(cost), k.word()));
+                    btn.tip.cls = format!("{} · {n} {}", btn.tip.cls, k.word());
                 }
                 btn.off = !here && (blocker.is_some() || b.research.is_some() || g.researching(me, &id) || pl.credits < cost || btn.ore.is_some_and(|o| !o.2));
                 out.push(btn);
@@ -3289,6 +3297,9 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
         if let Some(t) = st {
             t.paint(p, pos2(r.center().x, y), Align2::CENTER_TOP);
         }
+        if let Some(o) = b.ore {
+            ore_tag(p, pos2(r.right() - 3.0, r.top() + if b.off { 18.0 } else { 3.0 }), o);
+        }
     }
     // Gloss and edges (::before).
     let gloss = Rect::from_min_max(r.min, pos2(r.right(), r.top() + r.height() * 0.5));
@@ -4019,6 +4030,20 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         }
     }
     let k = side / (2.0 * half / 1000.0);
+    // Ground that rain has closed.
+    if let Some(t) = g.terrain.as_ref().filter(|t| !t.lay.cells.is_empty()) {
+        let shut = faultline_core::basins::SHUT;
+        for (z, row) in t.lay.cells.chunks_exact(t.n).enumerate().filter(|(_, r)| r.contains(&shut)) {
+            let mut x = 0;
+            for run in row.chunk_by(|a, b| (*a == shut) == (*b == shut)) {
+                if run[0] == shut {
+                    let at = |x: usize, z: usize| r.min + Vec2::new(x as f32, z as f32) * (side / t.n as f32);
+                    p.rect_filled(Rect::from_min_max(at(x, z), at(x + run.len(), z + 1)), 0.0, hexa(0x4a86a8ff));
+                }
+                x += run.len();
+            }
+        }
+    }
     for pile in &g.piles {
         if pile.amount > 0 && (!fog || g.sees_point(team, pile.x, pile.z)) {
             p.rect_filled(Rect::from_center_size(to(pile.x, pile.z), Vec2::splat(5.0)), 0.0, theme::gold());

@@ -1,6 +1,7 @@
 //! What a base's own people do all day: fuel the aircraft, carry shells to a
 //! howitzer, weld and mend while the works is busy, bring its tanks out, drill,
-//! run up the flag, and sit round a fire at night. Every nation's in its own
+//! run up the flag, sit round a fire at night, and keep house at headquarters,
+//! where every nation has habits of its own (`court`). Each in its own
 //! working clothes (`CREWS` in `src/units/people.js`). They stand where the
 //! buildings leave room inside their own plots, and run indoors when shots
 //! fall. Decoration only: nobody can select, shoot or meet them.
@@ -45,6 +46,7 @@ pub struct House {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Role {
+    Hq,
     Barracks,
     Factory,
     Airfield,
@@ -202,6 +204,8 @@ struct Van {
     last: u32,
     /// Seconds it has stood there with the crew out.
     pump: f32,
+    /// Where along its lane it is wanted.
+    stop: f32,
 }
 
 struct Post {
@@ -255,20 +259,118 @@ const LANE: [[[f32; 2]; 2]; 6] = [
     [[0.0, 0.0], [0.0, 1.0]],
 ];
 
+/// The front door of each headquarters, inside its plot.
+const PORCH: [[f32; 2]; 6] = [[0.0, 1.7], [-0.6, 1.0], [0.0, 3.8], [0.0, 3.1], [0.0, 3.5], [-0.8, -0.5]];
+/// Where the brazier stands at those that have one.
+const HEARTH: [Option<[f32; 2]>; 6] = [None, None, None, Some([-3.7, 3.4]), None, Some([-0.2, 1.9])];
+
+/// Where someone is wanted (x, z in the plot), facing which way, at what, how fast he goes there.
+type Duty = ([f32; 2], f32, Act, Hold, f32);
+
+/// To and fro over `n` places, one to each `span` seconds.
+fn shuttle(t: f32, span: f32, n: usize) -> usize {
+    let k = (t / span).max(0.0) as usize % (n * 2 - 2);
+    k.min(n * 2 - 2 - k)
+}
+
+/// What the five at a headquarters do. Americans check whoever comes in at the
+/// gate and see to a truck, coffee in hand; the British keep a garden, a sentry
+/// on his beat and tea; the Chinese exercise in a row; Russians sit at the
+/// brazier while one sweeps; Koreans sweep in line past the guard; at Ashfall
+/// they sit on the ground round a fire with one on the lookout.
+#[rustfmt::skip]
+fn court(n: usize, i: usize, t: f32) -> Duty {
+    let now = |span: f32, share: f32| (t / span + 0.37 * i as f32).fract() < share;
+    match (n, i) {
+        (0, 0) => if now(38.0, 0.45) { ([0.15, 4.75], 0.0, Act::Tally, Hold::Board, 1.2) } else { ([0.15, 4.75], 0.0, Act::Idle, Hold::None, 1.2) },
+        (0, 1) => ([2.6, 4.7], if now(21.0, 0.5) { 0.0 } else { -0.7 }, Act::Idle, Hold::None, 1.2),
+        (0, 2) => ([-2.3, 4.5], PI, if now(17.0, 0.75) { Act::Mend } else { Act::Idle }, Hold::None, 1.2),
+        (0, 3) => ([1.3, 3.0], FRAC_PI_2, Act::Talk, Hold::Mug, 1.2),
+        (0, _) => ([2.35, 3.0], -FRAC_PI_2, Act::Talk, Hold::None, 1.2),
+        (1, 0) => { let k = shuttle(t, 9.0, 2); ([if k == 0 { -1.1 } else { -5.0 }, 4.65], 0.0, Act::Wait, Hold::None, 0.95) }
+        (1, 1) => { let k = shuttle(t, 14.0, 3); ([[-4.4, -3.5, -2.6][k], [3.9, 3.5, 3.1][k]], PI, Act::Rake, Hold::Rake, 0.8) }
+        (1, 2) => ([-4.3, 1.6], FRAC_PI_2, Act::Talk, Hold::Mug, 1.2),
+        (1, 3) => ([-3.25, 1.6], -FRAC_PI_2, if now(23.0, 0.5) { Act::Talk } else { Act::Idle }, Hold::Mug, 1.2),
+        (1, _) => ([0.05, 2.9], 1.25, if now(19.0, 0.7) { Act::Mend } else { Act::Idle }, Hold::None, 1.2),
+        (2, 4) => ([0.0, 5.55], PI, if now(24.0, 0.6) { Act::Talk } else { Act::Tally }, Hold::Board, 1.2),
+        (2, _) => ([-2.25 + 1.5 * i as f32, 4.35], 0.0, match (t / 11.0) as u32 % 7 { 0..=3 => Act::Drill, 4 => Act::Idle, 5 => Act::Salute, _ => Act::Wait }, Hold::None, 1.4),
+        (3, 0) | (3, 1) => ([if i == 0 { -1.0 } else { 1.0 }, 3.3], 0.0, Act::Wait, Hold::None, 1.2),
+        (3, 4) => { let k = shuttle(t, 12.0, 4); ([2.6 + 0.85 * k as f32, 3.6], FRAC_PI_2, Act::Rake, Hold::Rake, 0.9) }
+        (4, 3) | (4, 4) => ([2.95, if i == 3 { 3.7 } else { 5.1 }], 0.0, if (t / 13.0) as u32 % 5 == 4 { Act::Salute } else { Act::Wait }, Hold::None, 1.2),
+        (4, _) => { let k = shuttle(t, 10.0, 5); ([-3.2 + 1.15 * k as f32, 3.95 + 0.62 * i as f32], FRAC_PI_2, Act::Rake, Hold::Rake, 0.9) }
+        (5, 3) => ([0.9, 4.75], if now(27.0, 0.5) { 0.0 } else { 0.8 }, if now(31.0, 0.3) { Act::Point } else { Act::Idle }, Hold::None, 1.2),
+        (5, 4) => ([0.95, 0.5], FRAC_PI_2, if now(18.0, 0.75) { Act::Mend } else { Act::Idle }, Hold::None, 1.2),
+        // At the brazier.
+        _ => {
+            let seat = if n == 3 && i == 2 { 0.5 } else { i as f32 + 0.5 };
+            let (a, [x, z]) = (seat * FRAC_PI_2, HEARTH[n].unwrap_or_default());
+            let act = if now(47.0, 0.55) { Act::Warm(SEAT) } else { Act::Eat(SEAT) };
+            ([x + 1.08 * a.sin(), z + 1.08 * a.cos()], a + PI, act, if matches!(act, Act::Eat(_)) { Hold::Mug } else { Hold::None }, 1.2)
+        }
+    }
+}
+
+/// What four of them do on an airfield without aircraft: metres along the
+/// lane, metres in from it, which way they face from its line. The Americans
+/// walk it abreast and pick up whatever lies there, the British have tea, the
+/// Chinese exercise and run, the Russians see to the lorry, the Koreans sweep.
+#[rustfmt::skip]
+fn apron(n: usize, i: usize, t: f32, len: f32) -> Duty {
+    let row = i as f32;
+    let steps = ((len - 6.0) / 3.0).max(2.0) as usize;
+    let (k, on) = (shuttle(t, 8.0, steps), (t / 8.0) as usize % (steps * 2 - 2) < steps - 1);
+    let ahead = if on { 0.0 } else { PI };
+    match (n, i) {
+        (0, _) => ([4.8 + 3.0 * k as f32, 1.35 * row - 0.7], ahead, if (t / 8.0) as usize % 4 == i { Act::Tend } else { Act::Idle }, Hold::None, 0.95),
+        (4, _) => ([4.8 + 3.0 * k as f32, 1.35 * row - 0.7], ahead, Act::Rake, Hold::Rake, 0.8),
+        (2, _) => {
+            let lap = t % 74.0;
+            if lap < 30.0 { return ([len * 0.5 + 1.5 * (row - 1.5), 1.3], FRAC_PI_2, Act::Drill, Hold::None, 1.6); }
+            let run = ((lap - 30.0) * 2.4 - 1.5 * row).max(0.0) % ((len - 6.0) * 2.0);
+            ([4.8 + run.min((len - 6.0) * 2.0 - run), 0.4], FRAC_PI_2, Act::Idle, Hold::None, 2.8)
+        }
+        (_, 0) => ([5.2, 0.9], 0.0, Act::Talk, Hold::Mug, 1.2),
+        (_, 1) => ([6.25, 0.9], PI, if (t / 21.0).fract() < 0.6 { Act::Idle } else { Act::Talk }, Hold::Mug, 1.2),
+        (3, 2) => ([1.2, 1.35], -FRAC_PI_2, Act::Mend, Hold::None, 1.2),
+        (_, 2) => ([[7.0f32, 11.0, 15.0][shuttle(t, 25.0, 3)].min(len), 2.3], FRAC_PI_2, Act::Tally, Hold::Board, 1.2),
+        _ => ([(8.0 + 1.5 * shuttle(t, 11.0, 6) as f32).min(len), 0.0], ahead, Act::Rake, Hold::Rake, 0.8),
+    }
+}
+
 impl Post {
     fn new(h: &House, c: &Scene, plan: &Plan, sites: &[Site]) -> Post {
         let n = h.id.wrapping_mul(8);
         let count = match h.role {
-            Role::Barracks => 5,
-            Role::Factory => 4,
-            Role::Airfield => 2,
+            Role::Hq | Role::Barracks => 5,
+            Role::Factory | Role::Airfield => 4,
             Role::Gun => 3,
             Role::Other => 0,
         };
         let men = (0..count).map(|k| Man::new(h.at, h.yaw, n + k)).collect();
-        let fire = (h.role == Role::Barracks).then(|| sitting(h, c, plan, sites)).flatten();
-        let van = (h.role == Role::Airfield && h.built < 5).then(|| Van { at: 0.0, speed: 0.0, drive: Drive { load: true, ..Drive::default() }, goal: None, last: 0, pump: 0.0 });
+        let fire = match h.role {
+            Role::Barracks => sitting(h, c, plan, sites),
+            Role::Hq => HEARTH[h.built].map(|p| h.spot(p[0], p[1])),
+            _ => None,
+        };
+        let van = (h.role == Role::Airfield && h.built < 5).then(|| Van { at: 0.0, speed: 0.0, drive: Drive { load: true, ..Drive::default() }, goal: None, last: 0, pump: 0.0, stop: 1.5 });
         Post { house: *h, men, van, fire, fear: 0.0, low: 0.0, busy: if h.busy { 99.0 } else { -99.0 }, seen: c.time }
+    }
+
+    /// Whoever looks this way for the first time finds them hard at it.
+    fn settle(&mut self, c: &Scene, craft: &[Craft]) {
+        for _ in 0..4 {
+            self.work(c, &[], craft, 0.05);
+            if let Some(v) = self.van.as_mut().filter(|v| v.pump == 0.0) {
+                (v.at, v.speed) = (v.stop, 0.0);
+                v.pump = if v.goal.is_some() { 3.0 + 18.0 * hash(self.house.id, 21) } else { 0.0 };
+            }
+            for m in self.men.iter_mut().filter(|m| !m.inside) {
+                if let Some(to) = m.way.last().copied() {
+                    (m.p, m.yaw, m.speed, m.still) = (to, m.face, 0.0, 2.0);
+                    m.way.clear();
+                }
+            }
+        }
     }
 
     /// The door they come out of and run back to.
@@ -280,6 +382,7 @@ impl Post {
                 (h.spot(d[0], d[1]), h.yaw)
             }
             Role::Factory => h.door.map_or((h.at, h.yaw), |d| (h.spot(d[0] - d[3] * 0.3, d[2]), h.yaw)),
+            Role::Hq => (h.spot(PORCH[h.built][0], PORCH[h.built][1]), h.yaw),
             _ => (h.at, h.yaw),
         }
     }
@@ -309,11 +412,25 @@ impl Post {
             return;
         }
         match h.role {
+            Role::Hq => self.court(c, door, front, dt),
             Role::Barracks => self.barracks(c, door, front, dt),
             Role::Factory => self.factory(c, door, front, dt),
             Role::Airfield => self.airfield(c, craft, dt),
             Role::Gun => self.gun(c, dt),
             Role::Other => {}
+        }
+    }
+
+    fn court(&mut self, c: &Scene, door: Vec2, front: f32, dt: f32) {
+        let h = self.house;
+        let t = c.time + 41.0 * hash(h.id, 3);
+        for (i, m) in self.men.iter_mut().enumerate() {
+            m.out(door, front);
+            // Nobody quite in step with the next.
+            let ([x, z], face, act, hold, pace) = court(h.built, i, t + if act_together(h.built, i) { 0.35 * hash(m.n, 6) } else { 7.0 * hash(m.n, 6) });
+            m.send(h.spot(x, z), h.yaw + face);
+            (m.act, m.hold) = (if m.there() { act } else { Act::Idle }, if m.there() || hold == Hold::Rake { hold } else { Hold::None });
+            m.walk(dt, pace);
         }
     }
 
@@ -382,6 +499,12 @@ impl Post {
                     }
                     (m.act, m.hold, hide) = (Act::Idle, Hold::None, true);
                 }
+            } else if i >= 3 {
+                // One on guard, one at the chores.
+                let [x, z] = if i == 4 { lead } else { places[(c.time / 33.0 + hash(m.n, 8) * 4.0) as usize % 4] };
+                m.send(h.spot(x, z), h.yaw + if i == 4 { 0.0 } else { 2.4 });
+                let chore = [(Act::Mend, Hold::None), (Act::Rake, Hold::Rake), (Act::Tally, Hold::Board), (Act::Rake, Hold::Rake), (Act::Rake, Hold::Rake), (Act::Tend, Hold::None)][h.nation.min(5)];
+                (m.act, m.hold) = if !m.there() { (Act::Idle, Hold::None) } else if i == 4 { (Act::Wait, Hold::None) } else { chore };
             } else {
                 m.send(door, front);
                 (m.act, m.hold, hide) = (Act::Idle, Hold::None, true);
@@ -400,6 +523,19 @@ impl Post {
         let busy = self.busy > 0.5 || self.busy < 0.0 && self.busy > -9.0;
         let exit = h.spot(dx, h.half.y + 1.5);
         for (i, m) in self.men.iter_mut().enumerate() {
+            if !busy && matches!(i, 1 | 2) {
+                // At rest one tidies the yard and one sees to the vehicle there.
+                let at = shuttle(c.time + 9.0 * hash(m.n, 7), 13.0, 3) as f32;
+                m.out(door, front);
+                m.send(if i == 1 { h.spot(mx, mz) } else { h.spot(bx - 0.75, bz).lerp(h.spot(dx, h.half.y + 0.6), at * 0.5) }, h.yaw + if i == 1 { my } else { 0.5 });
+                (m.act, m.hold) = match (i, m.there()) {
+                    (1, true) => (if (c.time / 21.0 + hash(m.n, 3)).fract() < 0.6 { Act::Mend } else { Act::Idle }, Hold::None),
+                    (2, true) => (Act::Rake, Hold::Rake),
+                    _ => (Act::Idle, if i == 2 { Hold::Rake } else { Hold::None }),
+                };
+                m.walk(dt, 1.0);
+                continue;
+            }
             if m.inside && (!busy || self.busy < 1.0 + i as f32 * 1.7 && self.busy > 0.0) {
                 continue;
             }
@@ -519,7 +655,7 @@ impl Post {
         if v.goal.is_some_and(|g| !mine.iter().any(|k| k.id == g.id && k.at.distance(g.at) < 0.3)) {
             v.goal = None;
         }
-        let home = self.men.iter().all(|m| m.inside);
+        let home = self.men.iter().take(2).all(|m| m.inside);
         if v.goal.is_none() && home {
             v.pump = 0.0;
             v.goal = mine.iter().filter(|k| k.id > v.last).min_by_key(|k| k.id).or_else(|| mine.iter().min_by_key(|k| k.id)).map(|k| **k);
@@ -536,7 +672,25 @@ impl Post {
             (g.at - fwd * g.half * 0.42 + side * 0.62, side, g)
         });
         let stop = tail.map_or(1.5, |t| (t.0 + t.1 * 1.6 - a).dot(dir) + if t.1.dot(dir).abs() > 0.7 { 0.4 } else { 2.2 }).clamp(0.0, len);
+        v.stop = stop;
         let gap = stop - v.at;
+        let right = Vec2::new(-dir.y, dir.x);
+        let inward = right * if (h.at - a).dot(right) < 0.0 { -1.0 } else { 1.0 };
+        if mine.is_empty() && gap.abs() < 0.4 {
+            (v.speed, v.pump) = (0.0, 0.0);
+            let t = c.time + 53.0 * hash(h.id, 3);
+            for (i, m) in self.men.iter_mut().enumerate() {
+                let ([s, off], face, act, hold, pace) = apron(h.built, i, t, len);
+                let to = a + dir * s + inward * off;
+                m.out(a + dir * 3.4 + inward * 1.3, toward(a, b));
+                // A quarter turn is towards the middle of the field.
+                let line = dir * face.cos() + inward * face.sin();
+                m.send(to, line.x.atan2(line.y));
+                (m.act, m.hold) = (if m.there() { act } else { Act::Idle }, if m.there() || hold == Hold::Rake { hold } else { Hold::None });
+                m.walk(dt, pace);
+            }
+            return;
+        }
         let shut = { let q = a + dir * (v.at + gap.signum() * 3.6); c.army.iter().any(|k| k.0.distance(q) < k.1 + 1.2) };
         let want = if !home || shut { 0.0 } else { gap.signum() * (gap.abs() * 0.7).clamp(0.0, 3.2) * if gap < 0.0 { 0.55 } else { 1.0 } };
         let was = v.speed;
@@ -546,7 +700,6 @@ impl Post {
         v.drive.dip += (-(v.speed - was) / dt.max(1e-3) * 0.012 - v.drive.dip) * (dt * 4.0).min(1.0);
         let here = v.speed.abs() < 0.05 && gap.abs() < 0.35;
         let spot = a + dir * v.at;
-        let right = Vec2::new(-dir.y, dir.x);
         let to_craft = tail.map_or(right, |t| t.0 - spot);
         let side = right * if to_craft.dot(right) < 0.0 { -1.0 } else { 1.0 };
         let cab = spot + dir * 1.5 + side * 1.45;
@@ -557,7 +710,17 @@ impl Post {
             return;
         }
         for (i, m) in self.men.iter_mut().enumerate() {
-            if done || !here {
+            if i == 2 {
+                // One with wands past the last stand, for whoever comes in.
+                let to = b + dir * 1.0;
+                m.out(to, toward(b, a));
+                let near = c.army.iter().any(|k| k.1 > 1.5 && k.0.distance(to) < 7.0);
+                m.send(to, toward(b, a));
+                (m.act, m.hold) = (if near && m.there() { Act::Beckon } else { Act::Wait }, Hold::Wands);
+                m.walk(dt, m.pace);
+                continue;
+            }
+            if done || !here || i > 2 {
                 if !m.inside {
                     m.send(cab, toward(cab, spot));
                     (m.act, m.hold) = (Act::Idle, Hold::None);
@@ -589,11 +752,23 @@ impl Post {
 
 const SEAT: f32 = 0.4;
 
+/// Those who move as one, a beat apart at most.
+fn act_together(n: usize, i: usize) -> bool {
+    matches!((n, i), (2, 0..=3) | (4, _))
+}
+
 /// Round the corner of a building where the straight way leads through it.
 fn corner(h: &House, a: Vec2, b: Vec2) -> Vec<Vec2> {
-    let (p, q) = (h.local(a), h.local(b));
-    let (x, z) = (h.half.x + 0.8, h.half.y + 0.8);
-    let through = |u: Vec2, v: Vec2| (1..12).any(|i| { let m = u.lerp(v, i as f32 / 12.0); m.x.abs() < h.half.x + 0.3 && m.y.abs() < h.half.y + 0.3 && !(m.y > 0.0 && m.x.abs() < h.half.x * 0.9) });
+    round(h.at, h.yaw, h.half, true, a, b)
+}
+
+/// The same for any walls; `open`: the front of the plot is free to cross.
+pub fn round(at: Vec2, yaw: f32, half: Vec2, open: bool, a: Vec2, b: Vec2) -> Vec<Vec2> {
+    let (s, c) = yaw.sin_cos();
+    let local = |p: Vec2| { let d = p - at; Vec2::new(d.x * c - d.y * s, d.x * s + d.y * c) };
+    let (p, q) = (local(a), local(b));
+    let (x, z) = (half.x + 0.8, half.y + 0.8);
+    let through = |u: Vec2, v: Vec2| (1..12).any(|i| { let m = u.lerp(v, i as f32 / 12.0); m.x.abs() < half.x + 0.3 && m.y.abs() < half.y + 0.3 && !(open && m.y > 0.0 && m.x.abs() < half.x * 0.9) });
     if !through(p, q) {
         return vec![b];
     }
@@ -613,7 +788,7 @@ fn corner(h: &House, a: Vec2, b: Vec2) -> Vec<Vec2> {
             }
         }
     }
-    best.map_or(vec![b], |v| v[1..].iter().map(|l| h.spot(l.x, l.y)).collect())
+    best.map_or(vec![b], |v| v[1..].iter().map(|l| at + Vec2::new(l.x * c + l.y * s, l.y * c - l.x * s)).collect())
 }
 
 /// Room for a fire and four seats at the side or the back of a barracks.
@@ -647,7 +822,9 @@ impl Crew {
                 Some(p) => (p.house, p.seen) = (*h, c.time),
                 None => {
                     let sites: Vec<Site> = plan.staffed().filter(|b| b.0 == h.owner).flat_map(|b| b.1.iter().copied()).collect();
-                    self.posts.push(Post::new(h, c, plan, &sites));
+                    let mut p = Post::new(h, c, plan, &sites);
+                    p.settle(c, craft);
+                    self.posts.push(p);
                 }
             }
         }

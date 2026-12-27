@@ -52,7 +52,7 @@ const LOOKS = [
 ];
 export const NPEOPLE = LOOKS.length;
 /* those with both hands free bend their elbows: they work the fields, ride and drive (HANDY in the client's folk.rs) */
-const HANDY = [0, 3, 4, 8, 9];
+const HANDY = [0, 2, 3, 4, 8, 9];
 const hoodUp = (b, J, hex) => { const c = J.F.chest, f = blend([cone(at(c, -.09, .375, -.03), at(c, -.04, .32, -.125), .036, .042), cone(at(c, .09, .375, -.03), at(c, .04, .32, -.125), .036, .042), cone(at(c, -.04, .3, -.125), at(c, .04, .3, -.125), .045, .045), cone(at(c, -.07, .385, .03), at(c, 0, .35, .08), .026, .02), cone(at(c, .07, .385, .03), at(c, 0, .35, .08), .026, .02)], .035), k = lin(hex); put(b, mesh(f, .03), p => k.map(v => v * (.75 + .25 * noise(p[0] * 20, p[1] * 40, p[2] * 20))), { tile: () => C('knit') }); };
 /* turned-back edges of an open jacket */
 const lapels = (b, J, hex, w, y0) => { for (const q of [-1, 1]) { const P = [], N = [], I = [], c = lin(hex); for (let i = 0; i <= 6; i++) { const t = i / 6, m = spot(J, J.skin, J.F.chest, y0 + (.385 - y0) * t, 0, .0), k = w * (.2 + .8 * t), o = .008 + .036 * Math.sin(Math.min(1, t * 1.1) * 2.6); for (const [x, z] of [[k - .006, .015], [k + o * .5, .017], [k + o, .003]]) { P.push(at(m, q * x, 0, z - x * x * 2.2)); N.push(dirOf(m, q * x * 4, 0, 1)); } } for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) { const A = i * 3 + j; I.push(A, A + 1, A + 4, A, A + 4, A + 3); } put(b, { P, N, I }, () => c.map(v => v * .8), { tile: () => C('weave') }); } };
@@ -86,7 +86,7 @@ const BOOT = (hex, shaft = .13) => ({ hex, sole: 0x17140f, shaft, lace: 0x2a241c
 const shine = (b, J, f, F, ys, hex = 0xe6e6da) => { for (const y of ys) belt(b, J, f, F, y, .036, .012, hex, { rough: .3 }); };
 export const CREWS = {
   coalition: [
-    { skin: 0xc08c68, face: 'm2', top: [C('knit'), 0x9a8560], legs: [['ranger', 'cloth'], 0xffffff], j: { hem: .03, short: 1, loose: .012 }, boot: BOOT(0x96805c), glove: 0x6a5a40, do(b, J) { cap(b, J, { hex: 0x7c6c4c, peak: .066, wide: .85, up: .034, h: .13 }); hair(b, J, 0x3a2818, 'crop', 0, 1); headset(b, J, 0x5d6b3a, { band: 1 }); belt(b, J, J.skin, J.F.pelvis, .085, .045, .012, 0x5c4f38); pouch(b, J, J.skin, .04, 1.3, .1, .13, .06, null, { hex: 0x6c5c40, F: J.F.pelvis }); } },
+    { skin: 0xc08c68, face: 'm2', top: [C('knit'), 0x8e3a30], legs: [['ranger', 'cloth'], 0xffffff], j: { hem: .03, short: 1, loose: .012 }, boot: BOOT(0x96805c), glove: 0x6a5a40, do(b, J) { cap(b, J, { hex: 0x7a2f28, peak: .066, wide: .85, up: .034, h: .13 }); hair(b, J, 0x3a2818, 'crop', 0, 1); headset(b, J, 0xd8a83a, { band: 1 }); belt(b, J, J.skin, J.F.pelvis, .085, .045, .012, 0x5c4f38); pouch(b, J, J.skin, .04, 1.3, .1, .13, .06, null, { hex: 0x6c5c40, F: J.F.pelvis }); } },
     { skin: 0x7a4e34, face: 'm1', top: [C('weave'), 0x7b8060], legs: [C('weave'), 0x7b8060], j: { hem: .06, loose: .016 }, l: { loose: .016 }, boot: BOOT(0x3a3026), glove: 0x2c2d2a, do(b, J) { cap(b, J, HARD(0xd8d4c6)); glasses(b, J, { h: .018, hex: 0x2a3438 }); headset(b, J, 0x2c2d2b); const v = vest(b, J, { hex: 0xd4dc38, thick: .02, y0: -.02 }); shine(b, J, v, J.F.chest, [.05, .19]); } },
   ],
   meridian: [

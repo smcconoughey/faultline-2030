@@ -200,20 +200,20 @@ const KEYS: [Key; 14] = [
     Key { h: 4.3, mist: 0.06, ..NIGHT },
     // Blue hour, a rose rim over the hills, mist in the valleys.
     Key { h: 5.2, own: 0.0, sun: 0x92b2ff, sky: 0x6c8cf0, gnd: 0x4a4c60, top: 0x2c4a8a, hor: 0xc0948e, fog: 0x55688e, haze: 0x7488ae, shade: 0x28365e, light: 0xf0eaf0, amb: 3.6, exp: 1.36, mist: 0.22, sat: 1.0, con: 1.05, night: 0.62, lamps: 0.95, level: 0.3 },
-    Key { h: 5.85, own: 0.0, sun: 0xffb08c, sky: 0x92aee8, gnd: 0x5a5254, top: 0x587ac6, hor: 0xf4baa4, fog: 0x9892b6, haze: 0xb4a6c0, shade: 0x36426e, light: 0xffeae0, amb: 3.0, exp: 1.24, mist: 0.32, sat: 1.0, con: 1.0, night: 0.18, lamps: 0.45, level: 0.5 },
+    Key { h: 5.85, own: 0.0, sun: 0xffb08c, sky: 0x94b4e4, gnd: 0x5a5250, top: 0x587ac6, hor: 0xf4bc9e, fog: 0x9896b0, haze: 0xb0acbc, shade: 0x36426e, light: 0xffeae0, amb: 3.0, exp: 1.24, mist: 0.32, sat: 1.0, con: 1.0, night: 0.18, lamps: 0.45, level: 0.5 },
     // Sunrise.
-    Key { h: 6.6, own: 0.08, sun: 0xffc294, sky: 0xa9b8f6, gnd: 0x6a5c4a, top: 0x7098da, hor: 0xf8caa2, fog: 0xd4bebc, haze: 0xe0c8c2, shade: 0x40507e, light: 0xfff0de, amb: 2.4, exp: 1.16, mist: 0.28, sat: 1.02, con: 1.02, night: 0.0, lamps: 0.0, level: 0.8 },
+    Key { h: 6.6, own: 0.08, sun: 0xffc68e, sky: 0xacc2ee, gnd: 0x6a5c4a, top: 0x7098da, hor: 0xf8cca0, fog: 0xd4c2b8, haze: 0xe0ccba, shade: 0x46506c, light: 0xfff0de, amb: 2.4, exp: 1.16, mist: 0.28, sat: 1.02, con: 1.02, night: 0.0, lamps: 0.0, level: 0.8 },
     Key { h: 8.2, own: 0.5, sun: 0xffdaaa, sky: 0xc0d2ff, gnd: 0x6a5e46, top: 0x82aee6, hor: 0xeedec6, fog: 0xccd0d4, haze: 0xd6d6d4, shade: 0x42506c, light: 0xfff4e2, amb: 1.45, exp: 1.05, mist: 0.08, sat: 1.0, con: 1.02, night: 0.0, lamps: 0.0, level: 1.0 },
     // Full day: the map's own look, under a whiter sun.
     Key { h: 10.4, own: 0.88, sun: 0xfff4e4, sky: 0xd2e4ff, gnd: 0x6a5e46, top: 0x8cbaec, hor: 0xdce6ec, fog: 0xc8d6dc, haze: 0xd0dade, shade: 0x404a5a, light: 0xfff6e8, amb: 1.0, exp: 1.0, mist: 0.0, sat: 1.0, con: 1.0, night: 0.0, lamps: 0.0, level: 1.0 },
     Key { h: 14.4, own: 0.92, sun: 0xfff2de, sky: 0xd2e4ff, gnd: 0x6a5e46, top: 0x8cbaec, hor: 0xdee6e8, fog: 0xc8d6dc, haze: 0xd0dade, shade: 0x404a5a, light: 0xfff6e6, amb: 1.0, exp: 1.0, mist: 0.0, sat: 1.0, con: 1.0, night: 0.0, lamps: 0.0, level: 1.0 },
     Key { h: 15.8, own: 0.55, sun: 0xffe0ae, sky: 0xc2d2fc, gnd: 0x6e5e42, top: 0x82aae2, hor: 0xf0dcb8, fog: 0xd2cec2, haze: 0xd8d0c0, shade: 0x424e6c, light: 0xfff2dc, amb: 1.35, exp: 1.05, mist: 0.02, sat: 1.0, con: 1.02, night: 0.0, lamps: 0.0, level: 0.97 },
     // Golden hour.
-    Key { h: 16.9, own: 0.1, sun: 0xffca8e, sky: 0xa6b6f4, gnd: 0x72593c, top: 0x7699da, hor: 0xf8cf98, fog: 0xd8c2a6, haze: 0xdec4a8, shade: 0x3e487a, light: 0xfff0dc, amb: 2.1, exp: 1.14, mist: 0.08, sat: 1.03, con: 1.03, night: 0.0, lamps: 0.0, level: 0.86 },
+    Key { h: 16.9, own: 0.1, sun: 0xffcc8a, sky: 0xa8c0ee, gnd: 0x72593c, top: 0x7699da, hor: 0xf8cf98, fog: 0xd8c2a6, haze: 0xdec6a6, shade: 0x444c66, light: 0xfff0dc, amb: 2.1, exp: 1.14, mist: 0.08, sat: 1.03, con: 1.03, night: 0.0, lamps: 0.0, level: 0.86 },
     // Sunset.
-    Key { h: 17.7, own: 0.0, sun: 0xffb084, sky: 0x98b0ee, gnd: 0x62564e, top: 0x5a72be, hor: 0xf4b492, fog: 0xb6989e, haze: 0xc4a6b0, shade: 0x343e6e, light: 0xffeadc, amb: 2.8, exp: 1.28, mist: 0.1, sat: 1.0, con: 1.02, night: 0.06, lamps: 0.2, level: 0.62 },
+    Key { h: 17.7, own: 0.0, sun: 0xffb67e, sky: 0x9cb8e8, gnd: 0x625648, top: 0x5a76be, hor: 0xf4ba8c, fog: 0xb69c98, haze: 0xc8ae9e, shade: 0x3a4462, light: 0xffeadc, amb: 2.8, exp: 1.28, mist: 0.1, sat: 1.0, con: 1.02, night: 0.06, lamps: 0.2, level: 0.62 },
     // Afterglow.
-    Key { h: 18.35, own: 0.0, sun: 0xffa680, sky: 0x82a2ec, gnd: 0x4e4e58, top: 0x3a5eac, hor: 0xeaa282, fog: 0x6c7ca0, haze: 0x7c8cb0, shade: 0x22386c, light: 0xfaece2, amb: 3.0, exp: 1.32, mist: 0.14, sat: 1.04, con: 1.07, night: 0.32, lamps: 0.8, level: 0.42 },
+    Key { h: 18.35, own: 0.0, sun: 0xffa680, sky: 0x82a2ec, gnd: 0x4e4e58, top: 0x3a5eac, hor: 0xeaa282, fog: 0x6c7ca0, haze: 0x7c8cb0, shade: 0x22386c, light: 0xfaece2, amb: 3.0, exp: 1.32, mist: 0.14, sat: 0.96, con: 1.05, night: 0.32, lamps: 0.8, level: 0.42 },
     // Blue hour.
     Key { h: 19.0, own: 0.0, sun: 0x92b2ff, sky: 0x6c90f0, gnd: 0x444a5e, top: 0x26467e, hor: 0x8c80a0, fog: 0x3a4e76, haze: 0x4c648e, shade: 0x24325a, light: 0xf2ecee, amb: 2.7, exp: 1.42, mist: 0.08, sat: 1.0, con: 1.06, night: 0.72, lamps: 0.96, level: 0.28 },
     NIGHT,
@@ -333,6 +333,12 @@ fn ground(l: &Look) -> [f32; 3] {
     let y = |c: u32| lum(lin(c));
     let high = l.sun_el.to_radians().sin();
     [y(l.sun) * l.sun_i * 1.3 * high, 0.6 * y(l.hemi_sky) * l.amb_i, 0.6 * (0.65 * y(l.env_top) + 0.45 * lum([l.glow[0], l.glow[1], l.glow[2]]))]
+}
+
+/// The same under the clouds there are, as the eye has it.
+pub fn given(l: &Look) -> [f32; 3] {
+    let [sun, sky, rest] = ground(l);
+    [sun * (1.0 - l.clouds.min(1.0) * l.cloud_dark), sky, rest].map(|v| v * l.exposure)
 }
 
 /// Least light on the ground at any hour, of what the map has at noon: under a

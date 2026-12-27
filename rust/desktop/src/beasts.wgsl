@@ -176,8 +176,8 @@ fn coat(what: i32, p: vec3<f32>, up: f32, s: vec2<f32>, e: f32) -> f32 {
       return smoothstep(0.30 - e, 0.34 + e, f);
     }
     case 5: {
-      // Dapples: round pale spots in a grey coat.
-      let c = q * 9.0;
+      // Dapples: small pale rings run together, soft, on flanks and croup.
+      let c = q * 15.0 + 0.5 * vn3(q * 7.0);
       var d = 9.0;
       let i0 = floor(c);
       for (var k = 0; k < 8; k++) {
@@ -185,7 +185,9 @@ fn coat(what: i32, p: vec3<f32>, up: f32, s: vec2<f32>, e: f32) -> f32 {
         let at = i + 0.6 * vec3(h31(i), h31(i + 3.7), h31(i + 9.1));
         d = min(d, distance(c, at));
       }
-      return smoothstep(0.62, 0.3, d) * smoothstep(0.5, 0.75, p.y) * smoothstep(1.0, 0.5, p.z);
+      let spot = mix(smoothstep(0.85, 0.1, d), 0.4, smoothstep(0.012, 0.04, e));
+      let where_ = smoothstep(0.55, 0.85, p.y) * smoothstep(0.45, 0.05, p.z);
+      return (0.08 + 0.36 * vn3(q * 2.1)) * (1.0 - where_) + (0.08 + 0.56 * spot) * where_;
     }
     case 6: {
       // Dirt worked into a fleece, most of it low down and behind.

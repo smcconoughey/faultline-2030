@@ -266,7 +266,11 @@ fn gap(g: &Game, x: f32, z: f32) -> bool {
 
 /// Height of the ground, or of the water over it.
 pub fn surface(g: &Game, x: i32, z: i32) -> f64 {
-    g.terrain_height_at(x, z).unwrap_or(0.0).max(g.terrain.as_ref().map_or(0.0, |t| t.water_level(x, z)))
+    let h = g.terrain_height_at(x, z).unwrap_or(0.0);
+    let level = g.terrain.as_ref().map_or(0.0, |t| t.water_level(x, z));
+    // Who swims rides up with it in a long rain, who wades does not.
+    let up = if level == 0.0 { f64::from(crate::lying::risen()) * (level - h).clamp(0.0, 1.0) } else { 0.0 };
+    h.max(level + up)
 }
 
 /// Height of the bridge at a point, or of the nearest.
@@ -276,7 +280,7 @@ pub fn deck_top(x: f32, z: f32) -> f32 {
 
 /// The waterline a ship floats at.
 fn tide(x: f32, z: f32) -> f32 {
-    MAP.with(|m| m.borrow().as_ref().map_or(0.0, |w| w.level(x, z)))
+    MAP.with(|m| m.borrow().as_ref().map_or(0.0, |w| w.level(x, z) + if w.pools.is_empty() && !w.ice { crate::lying::risen() } else { 0.0 }))
 }
 
 /// Height under a point; over water this is the surface, not the seabed,
@@ -1293,6 +1297,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let night = light.map_or(0.0, |l| l.night);
     let lamps = crate::daylight::dark(m);
     m.world.light = light.filter(|_| moves);
+    let full = light.map_or(0.0, |l| l.flood[0]);
+    crate::lying::rise(full);
+    let snowed = light.is_some_and(|l| l.air[2] > 0.0);
+    let basins = g.terrain.as_ref().filter(|_| full > 0.0).map(faultline_core::basins::Basins::of);
     // Lamps come on one after another, each by its number.
     let on = |id: u32| crate::daylight::on(lamps, id);
     let dark = lamps > 0.0;
@@ -1312,6 +1320,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
+    // Snow flies off the wheels, wet ground gives spray and no dust.
+    let spray = light.and_then(|l| match l.air {
+        [_, _, s, _] if s > 0.25 => Some((crate::weather::Cover::Snow, [[0.74, 0.78, 0.84]; 3], 0.8)),
+        [w, ..] if w > 0.3 => Some((crate::weather::Cover::Snow, [[0.4, 0.42, 0.44]; 3], 0.45)),
+        _ => None,
+    });
     if let Some((l, w)) = &map_look {
         // Only what this viewer sees or knows of moves or stops anybody.
         let at = |e: &faultline_core::Entity| glam::Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0);
@@ -1359,7 +1373,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.herds.begin(&m.map_id, w);
         m.world.hands.begin(&m.map_id);
         m.world.crew.begin(&m.map_id);
-        m.world.folk.begin(&m.map_id);
+        m.world.folk.begin(&m.map_id, w);
         let (houses, craft) = std::mem::take(&mut m.world.houses);
         if !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
@@ -1374,7 +1388,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let dug: Vec<glam::Vec2> = m.world.digs.list.iter().filter(|d| d.what == crate::digs::What::Trench).flat_map(|d| d.at.iter().map(|p| glam::Vec2::from(*p))).collect();
             let mut shots = m.world.shots.clone();
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
-            let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
+            let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), view: (glam::Vec2::new(m.cam.x, m.cam.z), m.cam.dist * 1.25 + 14.0), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
             m.world.herds.graze(&view, &shown);
             let nation = |owner: usize| g.players.get(owner).and_then(|p| flag_no(p.faction.key())).unwrap_or(0);
@@ -1397,7 +1411,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let mut people = Vec::new();
             let eye = (glam::Vec2::new(m.cam.x, m.cam.z), if near { m.cam.dist * 1.1 + 20.0 } else { 0.0 });
             if near {
-                m.world.folk.work(&view, eye);
+                let down: Vec<usize> = g.civ.iter().filter(|c| c.ruined).map(|c| c.site as usize).collect();
+                m.world.folk.work(&view, eye, &down);
             }
             m.world.folk.pieces(&view, &mut m.world.fx, &mut scene, eye, &mut alive);
             if near {
@@ -1825,8 +1840,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // What it is at, for its own people and to look at.
         let mut open = 0.0;
         if let (true, true, Some(d)) = (building, e.construction.is_none(), def) {
-            use crate::crew::{Craft, House, Role};
+            use crate::crew::{House, Role};
             let role = match cat::s(d, "role") {
+                "hq" => Role::Hq,
                 "barracks" => Role::Barracks,
                 "factory" => Role::Factory,
                 "airfield" => Role::Airfield,
@@ -1844,7 +1860,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     aim: building_yaw(e) + turret, fired: time - v.recoil_at,
                     door: door.is_array().then(|| std::array::from_fn(|k| f(door, k))), hoist: staff.is_array().then(|| std::array::from_fn(|k| f(staff, k))),
                 };
-                if role != Role::Other && role != Role::Gun {
+                if matches!(role, Role::Barracks | Role::Factory | Role::Airfield) {
                     open = m.world.shops.tend(house.id, house.busy, if m.paused { 0.0 } else { dt });
                     crate::works::Works::glow(&house, &model.meta["works"]["vents"], &base, open, dark, time, &mut m.world.fx, &mut scene);
                 }
@@ -1885,6 +1901,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
         inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne || time - v.recoil_at < 0.5 { 0.5 } else { 0.0 });
+        if !building && snowed {
+            // Snow stays on whoever stands still, in a minute and a half.
+            let (to, secs) = if airborne || moving > 0.2 || v.spin.k > 0.2 { (1.0, 5.0) } else { (if mk == "inf" { 0.6 } else { 0.0 }, 90.0) };
+            v.cleared += (to - v.cleared).clamp(-dt / secs, dt / secs);
+            inst.m[0][3] += 2.0 * (v.cleared * 15.0).round();
+        }
         if !building {
             // No two look alike: its own number, dirt and patched plate.
             inst.tint[3] = (e.id as u32 % 62) as f32 / 62.0 * 0.4;
@@ -2189,8 +2211,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     m.world.fx.wake(Vec3::new(x, gy, z), fwd, 0.45, moving, dt);
                 }
             }
-            if !paved && gy > tide(x, z) + 0.3 {
-                m.world.fx.kick(Vec3::new(x, gy, z), fwd, if mk == "inf" { r * 0.5 } else { r }, moving.min(1.0), cover, &cover_cols, dt);
+            // Through standing water.
+            let deep = basins.as_ref().and_then(|b| crate::lying::level(b, x, z, full)).filter(|l| *l > gy + 0.07);
+            if let Some(l) = deep {
+                if mk == "inf" {
+                    m.world.fx.wade(Vec3::new(x, l, z), dt);
+                } else {
+                    m.world.fx.wake(Vec3::new(x, l, z), fwd, r * 0.9, moving, dt);
+                }
+            }
+            if (!paved || spray.is_some()) && deep.is_none() && gy > tide(x, z) + 0.3 {
+                let (cover, cols, k) = spray.unwrap_or((cover, cover_cols, 1.0));
+                m.world.fx.kick(Vec3::new(x, gy, z), fwd, if mk == "inf" { r * 0.5 } else { r }, moving.min(1.0) * k, cover, &cols, dt);
             }
         }
         if ship && (!fogged || g.sees(team, e)) {
@@ -2508,7 +2540,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
             let ok = facing.is_some() && seen && paid && !g.hq_too_near(m.me, d, mx, mz);
             hint = if ok {
-                wild.map(|w| format!("Clears the ground first: +{} s", w.1.div_ceil(faultline_core::TICKS_PER_SECOND)))
+                let floods = g.floods(d, mx, mz, facing.unwrap_or(0)).then(|| "This ground floods in the rain.".to_owned());
+                floods.or(wild.map(|w| format!("Clears the ground first: +{} s", w.1.div_ceil(faultline_core::TICKS_PER_SECOND))))
             } else if let Some(b) = g.placement_blocker(m.me, d, mx, mz, m.world.place_rot) {
                 Some(block_text(g, team, b))
             } else if !seen {
@@ -2791,7 +2824,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 ground: Some(m.world.ground_of(g)),
                 plan: m.world.plan.clone(),
                 digs: m.world.digs.clone(),
+                basins: g.terrain.as_ref().filter(|_| moves).map(faultline_core::basins::Basins::of),
                 night: scene,
+                trod: m.world.herds.trod(),
                 look: light.unwrap_or_else(|| crate::looks::Look::biome("temperate")),
                 moves,
             },
@@ -4001,7 +4036,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     } else if (hover_id.is_some() || site_at.is_some()) && !over_hud {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    } else if !over_hud && m.world.ground.is_some_and(|(x, z)| under_water(m, milli(x), milli(z))) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
     }
+}
+
+/// Rain has closed that place to everyone selected.
+fn under_water(m: &Match, x: i32, z: i32) -> bool {
+    let g = m.game();
+    let ids = own_units(m);
+    g.under_water(x, z) && !ids.is_empty() && !ids.iter().any(|id| faultline_core::Game::wades(&g.entities[id]))
 }
 
 /// Middle drag pans (the ground follows the pointer, 4 px of slop);
@@ -4743,6 +4787,8 @@ pub struct View {
     shade: crate::veil::Shade,
     /// How far it is see-through, because the enemy cannot see it (0 to 1).
     unseen: f32,
+    /// How far driving or its rotors have cleared it of snow, 0 to 1.
+    cleared: f32,
     /// Where a building's radar has got to, and how fast it goes.
     sweep: (f32, f32),
 }
@@ -4767,7 +4813,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], charge: 0, spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, heat: 0.0, stood: None, shade: Default::default(), unseen: 0.0, sweep: (x * 0.31, 1.0) }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], charge: 0, spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, heat: 0.0, stood: None, shade: Default::default(), unseen: 0.0, sweep: (x * 0.31, 1.0), cleared: 1.0 }
     }
 }
 
