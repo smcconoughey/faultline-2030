@@ -9,13 +9,15 @@ const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 const START: u64 = 16 * MINUTE;
 const LATER: u64 = 4 * MINUTE;
 /// Added to what buildings take at the start and with every minute after it,
-/// thousandths; twice as much a minute once it has gone on for `HARDER`
-/// minutes; and the most it comes to.
+/// thousandths; four times as much a minute once it has gone on for `HARDER`
+/// minutes, for sides too worn down to break a base; and the most it comes to.
 const STEP: i64 = 250;
 /// The first step in percent.
 pub const FINALE_START: i64 = STEP / 10;
-const HARDER: i64 = 6;
+const HARDER: i64 = 3;
 const MOST: i64 = 9_000;
+/// Percentages that are announced once it has begun.
+const MARKS: [i64; 3] = [100, 400, MOST / 10];
 
 impl Game {
     /// Turn the final offensive on or off (it is off by default).
@@ -37,7 +39,7 @@ impl Game {
         match self.final_offensive_at() {
             Some(from) if tick >= from => {
                 let minutes = ((tick - from) / MINUTE) as i64;
-                (STEP * (1 + minutes + (minutes - HARDER).max(0))).min(MOST)
+                (STEP * (1 + minutes + 3 * (minutes - HARDER).max(0))).min(MOST)
             }
             _ => 0,
         }
@@ -65,8 +67,8 @@ impl Game {
         };
         let pct = self.final_offensive();
         let before = self.finale_extra(self.tick.saturating_sub(1)) / 10;
-        // As it begins, and with each hundred percent.
-        if self.tick + MINUTE == from || pct > 0 && before == 0 || pct / 100 > before / 100 {
+        // A minute ahead, as it begins, and now and then as it grows.
+        if self.tick + MINUTE == from || pct > 0 && before == 0 || MARKS.iter().any(|m| (before + 1..=pct).contains(m)) {
             self.events.push(GameEvent::FinalOffensive { pct: pct as u16 });
         }
     }

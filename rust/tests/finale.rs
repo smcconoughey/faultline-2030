@@ -19,7 +19,7 @@ fn it_is_off_unless_asked_for() {
 fn it_begins_at_sixteen_minutes_and_grows() {
     let mut g = game(2);
     g.set_final_offensive(true);
-    for (minute, pct) in [(15, 0), (16, 25), (17, 50), (22, 175), (24, 275), (90, 900)] {
+    for (minute, pct) in [(15, 0), (16, 25), (17, 50), (19, 100), (22, 400), (90, 900)] {
         g.tick = minute * MINUTE;
         assert_eq!(g.final_offensive(), pct, "minute {minute}");
     }
@@ -33,14 +33,14 @@ fn it_is_announced_a_minute_ahead_and_when_it_begins() {
     let mut g = game(2);
     g.set_final_offensive(true);
     let mut heard = vec![];
-    for minute in [15, 16, 17, 19, 23] {
+    for minute in [15, 16, 17, 19, 20, 22, 23, 27, 28] {
         g.tick = minute * MINUTE - 1;
         for _ in 0..3 {
             g.step();
             heard.extend(g.drain_events().into_iter().filter_map(|e| if let GameEvent::FinalOffensive { pct } = e { Some((minute, pct)) } else { None }));
         }
     }
-    assert_eq!(heard, [(15, 0), (16, 25), (19, 100), (23, 225)]);
+    assert_eq!(heard, [(15, 0), (16, 25), (19, 100), (22, 400), (27, 900)]);
 }
 
 fn hq(g: &Game, owner: usize) -> EntityId {

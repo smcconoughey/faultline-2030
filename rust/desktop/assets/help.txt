@@ -6,7 +6,7 @@ It is 2030. The arms-control treaties lapsed in 2028, and the great powers now m
 
 **How a match is won.** Destroy every enemy building. With Strategic victory on, you can also win by holding the map: from minute 12, the side holding the most (derricks, refineries, strongpoints, and on San Francisco ports, campuses and landmarks) fills its Points bar, and a full bar wins.
 
-**The final offensive.** Late in a match (from minute 16 with two players, 4 minutes later for each one more) every building takes 25% more damage from the enemy, and another 25% with each minute (50% from the seventh on). Base defenses fire more slowly to match. A base that held at minute 15 will not hold at minute 25, so keep an army to finish with. It can be turned off in the match setup.
+**The final offensive.** Late in a match (from minute 16 with two players, 4 minutes later for each one more) every building takes 25% more damage from the enemy, and another 25% with each minute (100% from the fourth on). Base defenses fire more slowly to match. A base that held at minute 15 will not hold at minute 25, so keep an army to finish with. It can be turned off in the match setup.
 
 **Your first minutes.** Your Dozer (Worker for some nations) builds the base. Haulers carry supplies from supply piles to a supply depot or your headquarters. Rifle infantry capture oil derricks and refineries for steady income. Build a barracks, take the oil, then build a vehicle factory.
 

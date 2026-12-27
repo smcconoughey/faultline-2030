@@ -2262,7 +2262,11 @@ impl Game {
             let out: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
             strike.len() >= 4 && self.tick % 60 < 15 && (attackers.is_empty() || t - a.sent_at > 40.0 && force > (out * 0.5).max(0.6 * self.bot_need(team, foe, self.bot_match(a, foe), homes[&foe])))
         } else if whole {
-            false
+            // While a wave is out only another that could do it alone follows, so
+            // that whoever is far ahead doesn't finish them with a handful.
+            let force: f64 = strike.iter().map(|e| super::threat::strength(e)).sum();
+            let out: f64 = attackers.iter().map(|e| super::threat::strength(e)).sum();
+            !attackers.is_empty() && self.tick % 60 < 15 && t - a.sent_at > 30.0 && strike.len() >= 6 && force > (self.bot_need(team, foe, self.bot_match(a, foe), homes[&foe]) * 1.2).max(out * 0.5)
         } else if drilled && t < super::threat::turns(level) && self.players[foe].bot.is_none() {
             // A person has his turns.
             false
