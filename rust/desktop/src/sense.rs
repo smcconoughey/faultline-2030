@@ -1,0 +1,162 @@
+//! What sensors see, drawn quietly over the battlefield: the cone a thermal
+//! sight looks down, the turning beam of a radar and the shadows it leaves
+//! behind, frozen where something was at the last sweep and fading until the
+//! next. The rules are in the core's `theater.rs`.
+use crate::assets3d::Models;
+use crate::view3d::{Draw, Inst};
+use crate::world::View;
+use crate::Match;
+use faultline_core::theater::{jams, radar, FADE, SWEEP};
+use faultline_core::{EntityId, Game};
+use glam::{Mat4, Vec2, Vec3};
+use std::collections::HashMap;
+
+pub const CONES: usize = 24;
+pub const BEAMS: usize = 6;
+
+/// For the shaders: how many of each, then two rows for every cone (where,
+/// reach, strength; which way) and every beam (the same with its angle).
+#[repr(C)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Sensed {
+    pub n: [f32; 4],
+    pub cones: [[f32; 4]; CONES],
+    pub ways: [[f32; 4]; CONES],
+    pub beams: [[f32; 4]; BEAMS],
+    pub turns: [[f32; 4]; BEAMS],
+}
+
+/// Cones ease from one look to the next: (direction, strength).
+#[derive(Default)]
+pub struct Sense {
+    cones: HashMap<EntityId, (Vec2, f32)>,
+    /// How dark or thick it is, 0 to 1.
+    pub need: f32,
+}
+
+/// How much the dark and the weather take from the eyes, 0 to 1.
+pub fn need(g: &Game) -> f32 {
+    if !g.theater.on {
+        return 0.0;
+    }
+    ((100 - g.theater.left(g.tick)[0]) as f32 / 38.0).clamp(0.0, 1.0)
+}
+
+impl Sense {
+    pub fn frame(&mut self, m: &MatchView, views: &HashMap<EntityId, View>, dt: f32) -> Sensed {
+        let g = m.g;
+        self.need += (need(g) - self.need) * (dt * 2.0).min(1.0);
+        let mut out = Sensed::default();
+        if !g.theater.on || m.team == u8::MAX {
+            return out;
+        }
+        let ours = |id: &EntityId| g.entities.get(id).filter(|e| g.players[e.owner].team == m.team);
+        // Whoever is selected shows his; in the dark the rest do too, fainter.
+        let mut want: Vec<(EntityId, f32, f32)> = Vec::new();
+        for id in g.theater.gaze.keys() {
+            let Some(e) = ours(id) else { continue };
+            let Some(v) = views.get(id) else { continue };
+            let picked = m.sel.contains(id);
+            let k = if picked { 0.55 + 0.45 * self.need } else if e.owner == m.me { 0.34 * self.need } else { 0.18 * self.need };
+            let d = v.spot().distance(m.look);
+            if k > 0.02 && d < m.far {
+                want.push((*id, k, if picked { d * 0.2 } else { d }));
+            }
+        }
+        want.sort_by(|a, b| a.2.total_cmp(&b.2));
+        want.truncate(CONES);
+        self.cones.retain(|id, _| want.iter().any(|w| w.0 == *id));
+        for (i, (id, k, _)) in want.iter().enumerate() {
+            let gaze = &g.theater.gaze[id];
+            let to = Vec2::new(gaze.look.0 as f32, gaze.look.1 as f32).normalize_or(Vec2::Y);
+            let c = self.cones.entry(*id).or_insert((to, 0.0));
+            c.0 = c.0.lerp(to, (dt * 5.0).min(1.0)).normalize_or(to);
+            c.1 += (k - c.1) * (dt * 4.0).min(1.0);
+            let at = views[id].spot();
+            out.cones[i] = [at.x, at.y, gaze.reach as f32 / 1000.0, c.1];
+            out.ways[i] = [c.0.x, c.0.y, 0.0, 0.0];
+        }
+        let mut b = 0;
+        for id in m.sel {
+            let Some(e) = ours(id).filter(|e| g.radiates(e)) else { continue };
+            let (ground, air) = e.catalog_id.as_deref().map_or((0, 0), radar);
+            if ground.max(air) == 0 || b == BEAMS {
+                continue;
+            }
+            let at = Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+            let at = views.get(id).map_or(at, |v| v.spot());
+            // Each at its own moment, the way the rules sweep.
+            let turn = (g.tick as f32 / SWEEP as f32 + *id as f32 * 8.0 / SWEEP as f32).fract();
+            out.beams[b] = [at.x, at.y, ground.max(air) as f32 / 1000.0, 1.0];
+            out.turns[b] = [turn * std::f32::consts::TAU, 0.0, 0.0, 0.0];
+            b += 1;
+        }
+        out.n = [want.len() as f32, b as f32, self.need, 0.0];
+        out
+    }
+}
+
+/// What the overlay needs of a match.
+pub struct MatchView<'a> {
+    pub g: &'a Game,
+    pub team: u8,
+    pub me: usize,
+    pub sel: &'a [EntityId],
+    pub look: Vec2,
+    pub far: f32,
+}
+
+/// The shadows our radars left: each the shape of what was there, where it was.
+pub fn echoes(g: &Game, team: u8, models: &Models, y: impl Fn(f32, f32) -> f32, out: &mut Vec<Draw>, push: impl Fn(&mut Vec<Draw>, &crate::assets3d::Model, Mat4, Inst)) {
+    for c in g.theater.echoes.iter().filter(|c| c.team == team) {
+        let Some(mi) = models.get(&format!("u:{}", c.what)) else { continue };
+        let (x, z) = (c.x as f32 / 1000.0, c.z as f32 / 1000.0);
+        // Seen with our own eyes meanwhile.
+        if g.entities.get(&c.who).is_some_and(|e| g.sees(team, e)) {
+            continue;
+        }
+        let left = 1.0 - g.tick.saturating_sub(c.tick) as f32 / FADE as f32;
+        let up = faultline_core::data::GameCatalog::embedded().unit(&c.what).filter(|d| d["fly"].as_bool() == Some(true)).map_or(0.0, |d| crate::cat::n(d, "alt") as f32 * 0.8);
+        let base = Mat4::from_translation(Vec3::new(x, y(x, z) + up + 0.05, z)) * Mat4::from_rotation_y((c.dir.0 as f32).atan2(c.dir.1 as f32));
+        let mut inst = Inst::new(Mat4::IDENTITY);
+        inst.dust[3] = 2.0 + left.clamp(0.0, 1.0).powf(0.7);
+        push(out, &models.list[mi], base, inst);
+    }
+}
+
+/// A body in a thermal sight glows a little: `parts` again, in heat.
+pub fn heat(parts: &[Draw], k: f32, out: &mut Vec<Draw>) {
+    out.extend(parts.iter().map(|d| {
+        let mut inst = d.inst;
+        (inst.tint, inst.dust[3]) = ([1.0; 4], k.clamp(0.01, 1.0));
+        inst.tint[3] = 0.0;
+        Draw { part: d.part, inst }
+    }));
+}
+
+/// What a unit or building card says about its sensors.
+pub fn says(id: &str) -> Vec<String> {
+    let m = |v: i64| v / 1000;
+    let mut out = Vec::new();
+    let th = faultline_core::theater::thermal(id);
+    if th > 0 {
+        out.push(format!("Thermal sight, {} m ahead", m(th)));
+    }
+    match radar(id) {
+        (0, 0) => {}
+        (g, 0) => out.push(format!("Ground radar, {} m", m(g))),
+        (0, a) => out.push(format!("Air radar, {} m", m(a))),
+        (g, a) => out.push(format!("Radar, {} m to the ground, {} m in the air", m(g), m(a))),
+    }
+    if jams(id) > 0 {
+        out.push(format!("Blinds enemy radar within {} m", m(jams(id))));
+    }
+    if faultline_core::theater::sneaks(id) > 0 {
+        out.push("Unseen in the dark and in thick weather until something is close".into());
+    }
+    out
+}
+
+pub fn dim(m: &Match) -> f32 {
+    need(m.game())
+}

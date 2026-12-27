@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 22;
+pub const LAN_PROTOCOL: u32 = 23;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -562,6 +562,8 @@ pub struct MatchRules {
     pub fog: bool,
     pub drops: bool,
     pub vp: bool,
+    /// Day, night and weather.
+    pub sky: bool,
 }
 
 impl Default for MatchRules {
@@ -570,13 +572,14 @@ impl Default for MatchRules {
             fog: true,
             drops: false,
             vp: false,
+            sky: false,
         }
     }
 }
 
 impl MatchRules {
     fn json(&self) -> Value {
-        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp})
+        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp,"sky":self.sky})
     }
     fn parse(v: &Value) -> Self {
         let d = Self::default();
@@ -584,6 +587,7 @@ impl MatchRules {
             fog: v["fog"].as_bool().unwrap_or(d.fog),
             drops: v["drops"].as_bool().unwrap_or(d.drops),
             vp: v["vp"].as_bool().unwrap_or(d.vp),
+            sky: v["sky"].as_bool().unwrap_or(d.sky),
         }
     }
     /// Apply to a freshly made game.
@@ -591,6 +595,7 @@ impl MatchRules {
         game.set_fog(self.fog);
         game.set_drops(self.drops, seed);
         game.set_strategic_points(self.vp);
+        game.set_theater(self.sky, seed);
     }
 }
 

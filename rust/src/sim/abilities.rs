@@ -180,7 +180,8 @@ impl Game {
         let cloaked = e.tac.cloak_until > self.tick && e.kind == EntityKind::Unit;
         let netted = e.dig.stage() == super::DigStage::Concealed;
         let ambush = has(def, "ambush") && still_secs(e, self.tick) >= AMBUSH_STILL;
-        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted || ambush) {
+        let dark = self.in_the_dark(e);
+        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted || ambush || dark) {
             return false;
         }
         let quiet = if let Some(s) = def.and_then(|d| d["show"].as_f64()) {
@@ -212,7 +213,8 @@ impl Game {
             .values()
             .filter_map(|t| {
                 let net = if t.dig.stage() == super::DigStage::Concealed { super::fieldworks::CONCEAL_SPOT } else { 0 };
-                let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64).max(self.found_within(t));
+                let dark = if self.in_the_dark(t) { super::theater::sneaks(t.catalog_id.as_deref().unwrap_or_default()) } else { 0 };
+                let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64).max(self.found_within(t)).max(dark);
                 (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r))
             })
             .collect();
@@ -269,6 +271,7 @@ impl Game {
             found.extend(self.entities.values().filter(|t| teams[t.owner] != teams[p] && (distance_sq(x, z, t.x, t.z) as f64) < far * far).map(|t| (t.id, teams[p])));
         }
         self.covert_detection(&mut found);
+        self.thermal_finds(&mut found);
         for e in self.entities.values_mut() {
             e.detected.retain(|&(_, t)| t > self.tick);
         }

@@ -45,6 +45,7 @@ mod rounds;
 pub mod battery;
 mod strongholds;
 pub mod materials;
+pub mod theater;
 mod walls;
 mod scrap;
 mod tow;
@@ -1537,6 +1538,9 @@ pub struct Game {
     /// What the generals' own abilities keep track of (see `edges.rs`).
     #[serde(default)]
     pub edges: edges::Edges,
+    /// Day, night, weather and sensors (see `theater.rs`).
+    #[serde(default)]
+    pub theater: theater::Theater,
     next_id: EntityId,
 }
 
@@ -2014,6 +2018,7 @@ impl Game {
             raids: Vec::new(),
             patrols: Vec::new(),
             edges: edges::Edges::default(),
+            theater: theater::Theater::default(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -3839,6 +3844,7 @@ impl Game {
         let mut haul_events = Vec::new();
         let mut laid_off = Vec::new();
         if self.tick % VISION_TICKS == 0 {
+            self.update_theater();
             self.update_detection();
             self.update_vision();
         }
@@ -5189,6 +5195,7 @@ impl Game {
                     self.players[by].xp += (part * cost * 300.0) as i64;
                 }
             }
+            let hushed = amount > 0 && src.is_some() && hit_by.get(&id).is_some_and(|&(by, _)| self.hush(by, id));
             if let Some(e) = self.entities.get_mut(&id) {
                 let amount = edges::armor::shrug(e, amount);
                 e.hp = e.hp.saturating_sub(amount);
@@ -5203,7 +5210,8 @@ impl Game {
                             sx,
                             sz,
                         };
-                        if let Some(p) = self.players.get_mut(e.owner) {
+                        if hushed {
+                        } else if let Some(p) = self.players.get_mut(e.owner) {
                             p.alert = Some(alert);
                         }
                     }
@@ -5299,7 +5307,8 @@ impl Game {
                     sz,
                 };
                 let victim = t.owner;
-                if let Some(p) = self.players.get_mut(victim) {
+                if self.hush(owner, target) {
+                } else if let Some(p) = self.players.get_mut(victim) {
                     p.alert = Some(alert);
                 }
             }
@@ -5641,6 +5650,9 @@ impl Game {
         }
         if self.edges != edges::Edges::default() {
             digest::add(&mut h, &self.edges);
+        }
+        if self.theater.on {
+            digest::add(&mut h, &self.theater);
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);

@@ -34,6 +34,8 @@ pub struct Setup {
     pub fog: bool,
     pub drops: bool,
     pub vp: bool,
+    /// Day, night and weather.
+    pub sky: bool,
     pub seed: u32,
     pub error: Option<String>,
 }
@@ -46,6 +48,7 @@ impl Setup {
             fog: true,
             drops: true,
             vp: true,
+            sky: true,
             seed: seed_now(),
             error: None,
         };
@@ -137,6 +140,7 @@ impl Setup {
         s.fog = host.rules.fog;
         s.drops = host.rules.drops;
         s.vp = host.rules.vp;
+        s.sky = host.rules.sky;
         s
     }
     fn remember(&self) {
@@ -1044,6 +1048,9 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     ox += 156.0;
     opt_label(p, ox, "Strategic victory");
     combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ovp", &mut s.vp, &onoff);
+    ox += 156.0;
+    opt_label(p, ox, "Night and weather");
+    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "osky", &mut s.sky, &onoff);
     // Buttons.
     let by = oy + 17.0 + 30.0 + 16.0;
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
@@ -1922,7 +1929,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     let f = &mut app.lan;
     let mut host = LanHost::open(&setup.map, setup.seed, seats, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT)
         .map_err(|e| format!("Could not open the game: {e}"))?;
-    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp })?;
+    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp, sky: setup.sky })?;
     host.set_manual_start(true);
     host.set_host_name(&f.name);
     host.advertise_code = f.show_code;
@@ -2287,9 +2294,9 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
 
     /* ---------- rules ---------- */
     y += 12.0;
-    let step = tw / 4.0;
+    let step = tw / 5.0;
     let opt = |k: usize| Rect::from_min_size(pos2(tl + step * k as f32, y + 17.0), Vec2::new((step - 14.0).min(150.0), 30.0));
-    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory"];
+    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory", "Night and weather"];
     for (k, t) in names.iter().enumerate() {
         theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.06).upper(), step - 8.0, &ctx).paint(p, pos2(opt(k).left(), y), Align2::LEFT_TOP);
     }
@@ -2305,12 +2312,13 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
         combo(ui, opt(1), "lfog", &mut new.fog, &onoff);
         combo(ui, opt(2), "ldrop", &mut new.drops, &onoff);
         combo(ui, opt(3), "lvp", &mut new.vp, &onoff);
+        combo(ui, opt(4), "lsky", &mut new.sky, &onoff);
         if new != rules {
             edits.push(LobbyEdit::Rules(new));
         }
     } else {
         let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
-        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp)].iter().enumerate() {
+        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp), on(rules.sky)].iter().enumerate() {
             txt(t, font(W::Semi, 13.0), theme::TX).paint(p, opt(k).left_center(), Align2::LEFT_CENTER);
         }
     }

@@ -1,0 +1,29 @@
+{
+  "thermal": {
+    "c_ranger": 24, "c_javelin": 34, "c_sniper": 38, "c_delta": 26, "c_seal": 26, "c_humvee": 32, "c_avenger": 32, "c_guardian": 30, "c_lav": 38,
+    "c_bradley": 36, "c_abrams": 38, "c_m1e3": 40, "c_apache": 42, "c_dap": 36, "c_littlebird": 32, "c_gunship": 46, "c_reaper": 48, "c_altius": 36,
+    "m_t90": 32, "m_99a": 36, "m_armata": 40, "m_btr": 30, "m_zbd03": 28, "m_aft10": 36, "m_escort": 30, "m_kornet": 30, "m_sniper": 32, "m_wolf": 26,
+    "m_hind": 38, "m_wingloong": 44, "m_hive": 40,
+    "a_sniper": 26,
+    "b_rifle": 22, "b_sniper": 36, "b_sas": 28, "b_jackal": 34, "b_ajax": 44, "b_warrior": 32, "b_challenger": 40, "b_stormer": 32, "b_bush": 30, "b_viking": 26,
+    "b_wildcat": 40, "b_apache": 42, "b_protector": 48,
+    "r_kornet": 32, "r_sniper": 28, "r_spetsnaz": 24, "r_btr": 26, "r_bmp3": 30, "r_bmd4": 32, "r_sprut": 32, "r_t72": 30, "r_t90m": 36, "r_t14": 38,
+    "r_bmpt": 36, "r_robot": 28, "r_pantsir": 30, "r_ka52": 40, "r_orlan": 42, "r_lancet": 22,
+    "k_chonma": 28, "k_bulsae": 28, "k_saetbyol": 36,
+    "c_embt": 38, "m_embt": 38, "a_embt": 38, "b_embt": 38, "r_embt": 38, "k_embt": 38,
+    "c_typex": 34, "m_typex": 34, "a_typex": 34, "b_typex": 34, "r_typex": 34, "k_typex": 34
+  },
+  "ground": {
+    "c_reaper": 70, "c_apache": 48, "coalition_fb_radar": 75,
+    "m_command": 58, "m_wingloong": 56,
+    "b_protector": 68, "b_wildcat": 56, "b_apache": 48,
+    "r_ka52": 44,
+    "c_burke": 90, "b_type45": 90, "b_type26": 80, "m_renhai": 90, "m_buyan": 80, "r_gorshkov": 80, "k_choe": 70
+  },
+  "air": {
+    "c_avenger": 44, "coalition_fb_radar": 75, "m_kj500": 100, "m_tunguska": 50, "m_escort": 40, "r_pantsir": 60, "k_spaag": 40,
+    "c_burke": 110, "b_type45": 120, "b_type26": 90, "m_renhai": 110, "m_buyan": 100, "r_gorshkov": 95, "k_choe": 80
+  },
+  "batteries": 70,
+  "jams": { "r_krasukha": 45, "b_shroud": 34, "c_jammer": 30, "a_van": 26 }
+}

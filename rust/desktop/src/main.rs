@@ -94,6 +94,7 @@ mod update;
 mod veil;
 mod view3d;
 mod ground;
+mod sense;
 mod voice;
 mod wear;
 mod weather;
@@ -1097,7 +1098,7 @@ impl Match {
         let far = |e: &faultline_core::Entity, x: i32, z: i32| f64::from(e.x - x).hypot(f64::from(e.z - z));
         let mut fresh: Option<(i32, i32, &str, bool)> = None;
         // The clock has moved on since the hit, by a few ticks if several came at once.
-        for e in g.entities.values().filter(|e| e.owner == me && e.hit_at > 0 && tick <= e.hit_at + 5) {
+        for e in g.entities.values().filter(|e| e.owner == me && e.hit_at > 0 && tick <= e.hit_at + 5 && !g.hushed(e)) {
             let Some(d) = cat::def_of(e) else { continue };
             let building = own(&e);
             if (building && cat::earthwork(d)) || (!building && d["role"].is_null()) {
@@ -1828,6 +1829,42 @@ impl App {
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0);
                         }
                     }
+                    // FL_SENSE=<x>,<z>[,<radar unit>] (with FL_PLAY): a patrol of yours looks out
+                    // from there at an enemy column, some of it too far to see.
+                    if let Ok(v) = std::env::var("FL_SENSE") {
+                        let mut it = v.split(',');
+                        let mut num = || it.next().and_then(|n| n.trim().parse::<f32>().ok()).unwrap_or(0.0) as i32 * 1000;
+                        let (x, z) = (num(), num());
+                        let radar = it.next().map(str::to_owned);
+                        let me = m.me;
+                        if let Source::Local(g) = &mut m.src {
+                            let foe = (0..g.players.len()).find(|p| g.players[*p].team != g.players[me].team).unwrap_or(me);
+                            let mut put = |g: &mut faultline_core::Game, who: usize, id: &str, dx: i32, dz: i32| {
+                                g.command(who, Command::SpawnCatalogUnit { unit_id: id.into(), x: x + dx * 1000, z: z + dz * 1000 }).ok().map(|_| *g.entities.keys().max().unwrap())
+                            };
+                            let ids: &[&str] = match g.players[me].faction.key() {
+                                "uk" => &["b_challenger", "b_ajax", "b_rifle", "b_rifle"],
+                                "russia" => &["r_t90m", "r_bmp3", "r_spetsnaz", "r_spetsnaz"],
+                                "meridian" => &["m_99a", "m_btr", "m_sniper", "m_sniper"],
+                                _ => &["c_abrams", "c_bradley", "c_ranger", "c_ranger"],
+                            };
+                            let mut sel: Vec<EntityId> = ids.iter().enumerate().filter_map(|(k, id)| put(g, me, id, k as i32 * 5 - 8, k as i32 % 2 * 3)).collect();
+                            sel.extend(radar.and_then(|r| put(g, me, &r, 0, 9)));
+                            let theirs: &[&str] = match g.players[foe].faction.key() {
+                                "ashfall" => &["a_technical", "a_t55", "a_militia", "a_militia", "a_rpg", "a_technical", "a_grad", "a_t55"],
+                                _ => &["r_btr", "r_t72", "r_motor", "r_motor", "r_kornet", "r_msta", "r_t72", "r_btr"],
+                            };
+                            for (k, id) in theirs.iter().enumerate() {
+                                let far = if k < 5 { -24 } else { -52 };
+                                if let Some(e) = put(g, foe, id, k as i32 % 5 * 6 - 12, far - k as i32 % 2 * 4) {
+                                    g.command(foe, Command::Move { ids: vec![e], x: x + 40_000, z: z + (far - 6) * 1000 }).ok();
+                                }
+                            }
+                            m.sel = sel;
+                            (m.cam.x, m.cam.z) = (x as f32 / 1000.0, z as f32 / 1000.0 - 18.0);
+                            m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(75.0);
+                        }
+                    }
                     // FL_COVERT=1 (with FL_PLAY): your recruiter wins over the civilian
                     // nearest your base, more recruiters and disguised soldiers stand by,
                     // all selected, camera on them (screenshots).
@@ -2040,6 +2077,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     game.set_fog(setup.fog && !demo);
     game.set_drops(setup.drops && !demo, setup.seed);
     game.set_strategic_points(setup.vp && !demo);
+    game.set_theater(setup.sky, setup.seed);
     let me = active.iter().position(|s| s.kind == menu::SlotKind::You);
     let seats: Vec<Seat> = active
         .iter()

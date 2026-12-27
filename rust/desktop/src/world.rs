@@ -121,6 +121,8 @@ pub struct WorldCache {
     /// The walls of those that have been shot at, to find what a shot meets.
     faces: std::collections::HashMap<usize, crate::fx::Faces>,
     going: Vec<crate::scaffold::Going>,
+    /// Thermal cones and radar beams (sense.rs).
+    pub sense: crate::sense::Sense,
     falls: Vec<crate::rubble::Fall>,
     strewn: std::collections::HashMap<u16, crate::rubble::Strewn>,
     /// The match's ground as last handed to the renderer.
@@ -1913,6 +1915,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let trot = |half: f32| (time * 12.0 + e.id as f32 + half * std::f32::consts::PI).sin_cos();
         // Aircraft are drawn after the outlines, or they would show the men
         // and vehicles below them through their wings.
+        let first = if xray || airborne { units.len() } else { draws.len() };
         push_model(if xray || airborne { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" | "turret2" => Some(Mat4::from_rotation_y(turret)),
@@ -1944,6 +1947,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             _ => crate::rotor::turn(name, spin.turned),
         });
+        let warm = !building && fogged && g.players[e.owner].team != team && g.theater.warm(team, e.id) && g.sees(team, e);
+        v.heat += (f32::from(u8::from(warm)) - v.heat) * (dt * if warm { 6.0 } else { 1.5 }).min(1.0);
+        if v.heat > 0.03 && (!fogged || g.sees(team, e)) {
+            let list = if xray || airborne { &units } else { &draws };
+            crate::sense::heat(&list[first..], v.heat * (0.3 + 0.7 * m.world.sense.need), &mut ghosts);
+        }
         if spin.k > 0.0 {
             let list = if xray || airborne { &mut units } else { &mut draws };
             let from = list.len() - model.parts.len();
@@ -2557,6 +2566,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if dark {
         m.world.fx.fires(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), &mut scene);
     }
+    let sensed = {
+        let view = crate::sense::MatchView { g, team, me: m.me, sel: &m.sel, look: glam::Vec2::new(m.cam.x, m.cam.z), far: m.cam.dist * 1.6 + 60.0 };
+        m.world.sense.frame(&view, &m.world.views, dt)
+    };
+    if fogged {
+        crate::sense::echoes(g, team, models, |x, z| ground(g, x, z), &mut ghosts, |out, model, base, inst| push_model(out, model, base, inst, |_| None));
+    }
     let painter = ui.painter_at(rect);
     if let (true, Some((_, w))) = (gpu && !crate::strikes::dev::blind(), &m.world.map3d) {
         painter.add(egui::Shape::Callback(eframe::egui_wgpu::Callback::new_paint_callback(
@@ -2576,6 +2592,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 lights,
                 flash: m.world.strikes.exposure(),
                 dark: m.world.strikes.raid.dark(),
+                sensed,
                 time,
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),
@@ -4462,6 +4479,8 @@ pub struct View {
     spin: crate::rotor::Spin,
     /// How far down in a trench it stands, metres.
     sunk: f32,
+    /// How much it glows in one of our thermal sights.
+    heat: f32,
     /// A building as last drawn.
     stood: Option<(usize, Mat4, view3d::Inst)>,
     /// The line round it behind buildings and trees.
@@ -4471,6 +4490,9 @@ pub struct View {
 }
 
 impl View {
+    pub fn spot(&self) -> glam::Vec2 {
+        glam::Vec2::new(self.drawn[0], self.drawn[2])
+    }
     pub fn at(&self) -> (f32, f32) {
         (self.x, self.z)
     }
@@ -4487,7 +4509,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, stood: None, shade: Default::default(), unseen: 0.0 }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, heat: 0.0, stood: None, shade: Default::default(), unseen: 0.0 }
     }
 }
 

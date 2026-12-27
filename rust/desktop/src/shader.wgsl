@@ -45,6 +45,11 @@ struct G {
   near: vec4<f32>,     // near light picture: corner x, z, texels a metre, texels across
   ruts: vec4<f32>,     // picture of the tracks: corner x, z, 1 / its size, metres to a texel (0 none)
   dark: array<vec4<f32>, 2>, // power cut for now: middle x, z, radius, how far gone (0 none)
+  sensed: vec4<f32>,         // how many thermal cones and radar beams, how dark it is
+  cones: array<vec4<f32>, 24>, // x, z, reach, strength
+  ways: array<vec4<f32>, 24>,  // which way it looks
+  beams: array<vec4<f32>, 6>,  // x, z, reach, strength
+  turns: array<vec4<f32>, 6>,  // angle of the sweep
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -749,7 +754,50 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let dim = grey * mix(mix(0.21, 0.46, night), mix(0.47, 0.66, night), mem);
     o = mix(dim, o, vis);
   }
+  return sensors(o, wp);
+}
+
+// Thermal cones and the turning beams of radars (sense.rs).
+fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
+  var o = c;
+  var k = 0.0;
+  var rim = 0.0;
+  for (var i = 0u; i < u32(g.sensed.x); i++) {
+    let a = g.cones[i];
+    let d = wp.xz - a.xy;
+    let l = length(d);
+    if (l > a.z || l < 0.8) { continue; }
+    let side = dot(d, g.ways[i].xy) / l;
+    if (side < 0.85) { continue; }
+    let out = l / a.z;
+    k = max(k, smoothstep(0.878, 0.925, side) * smoothstep(1.0, 0.55, out) * smoothstep(0.8, 5.0, l) * a.w);
+    // Its two edges, a hair wide whatever the zoom.
+    let off = abs(acos(clamp(side, -1.0, 1.0)) - 0.476) * l / max(fwidth_at(wp), 0.02);
+    rim = max(rim, (1.0 - smoothstep(0.6, 1.8, off)) * smoothstep(1.0, 0.35, out) * smoothstep(1.0, 6.0, l) * a.w);
+  }
+  if (k > 0.0 || rim > 0.0) {
+    // The sight gathers what light there is: brighter by night, hardly there by day.
+    let y = lumi(o);
+    let seen = vec3(1.0, 0.8, 0.58) * (y * mix(1.08, 1.55, g.sensed.z) + 0.02 * g.sensed.z);
+    o = mix(o, seen, k * mix(0.2, 0.5, g.sensed.z));
+    o += vec3(1.0, 0.55, 0.22) * rim * mix(0.10, 0.05, g.sensed.z);
+  }
+  for (var i = 0u; i < u32(g.sensed.y); i++) {
+    let b = g.beams[i];
+    let d = wp.xz - b.xy;
+    let l = length(d);
+    if (l > b.z + 0.5) { continue; }
+    let behind = fract((g.turns[i].x - atan2(d.x, d.y)) / 6.2831853);
+    let beam = exp(-behind * 16.0) * 0.55 + (1.0 - smoothstep(0.0, 0.004, behind)) * 0.5;
+    let edge = 1.0 - smoothstep(0.6, 1.8, abs(l - b.z) / max(fwidth_at(wp), 0.02));
+    o += vec3(0.10, 0.62, 0.66) * (beam * smoothstep(1.0, 0.7, l / b.z) * 0.10 + edge * 0.08) * b.w * mix(1.0, 0.45, g.sensed.z);
+  }
   return o;
+}
+
+// Metres to a pixel here.
+fn fwidth_at(wp: vec3<f32>) -> f32 {
+  return distance(wp, g.eye.xyz) * 0.61 / max(g.light_n.z, 1.0);
 }
 
 fn fow_at(xz: vec2<f32>) -> f32 {
@@ -1959,6 +2007,18 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
 // that the ground under it shows.
 @fragment fn fs_ghost(i: MV) -> @location(0) vec4<f32> {
   let n = normalize(i.n);
+  if (i.dust.w > 0.0) {
+    let rim = pow(1.0 - abs(dot(n, normalize(g.eye.xyz - i.w.xyz))), 1.6);
+    let bright = mix(1.0, 0.5, step(0.01, g.fine.y));
+    if (i.dust.w > 2.0) {
+      // A radar's shadow: a cold shape made of lines, gone before the next sweep.
+      let k = i.dust.w - 2.0;
+      let lines = 0.55 + 0.45 * step(0.45, fract(i.w.y * 3.0));
+      return vec4(vec3(0.08, 0.58, 0.66) * (0.3 + rim * 1.1) * lines * bright, k * (0.42 + rim * 0.4));
+    }
+    let hot = clamp(0.35 + n.y * 0.3 + rim * 0.5, 0.0, 1.0);
+    return vec4(mix(vec3(1.0, 0.38, 0.10), vec3(1.0, 0.86, 0.62), hot) * bright, i.dust.w * (0.22 + rim * 0.5));
+  }
   let l = 0.22 + 0.42 * max(n.y, 0.0) + 0.36 * max(dot(n, g.sun.xyz), 0.0);
   let own = lumi(srgb_dec(i.col.rgb)) * 1.6 + 0.12;
   return vec4(srgb_dec(i.tint.rgb) * own * l * mix(1.6, 0.6, g.fine.y), 0.55);

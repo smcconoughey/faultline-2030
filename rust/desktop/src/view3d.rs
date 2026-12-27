@@ -206,6 +206,8 @@ pub struct Frame {
     pub flash: f32,
     /// Where the power is cut for a while: middle (x, z), radius, how far gone.
     pub dark: [[f32; 4]; 2],
+    /// Thermal cones and radar beams.
+    pub sensed: crate::sense::Sensed,
     pub time: f32,
     pub shadows: bool,
     /// The match's ground (graded pads, cleared and fallen trees), when
@@ -280,6 +282,7 @@ struct Globals {
     ruts: [f32; 4],
     /// Power cuts: middle (x, z), radius, how far gone.
     dark: [[f32; 4]; 2],
+    sensed: crate::sense::Sensed,
 }
 
 #[repr(C)]
@@ -2143,6 +2146,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         near: [0.0; 4],
         ruts: [0.0; 4],
         dark: [[0.0; 4]; 2],
+        sensed: Default::default(),
     };
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
     let soil = crate::soil::Soil::new(&w, &look, &land.texels, land.size as usize, &hd);
@@ -2877,6 +2881,7 @@ impl Frame {
         gl.near = near.unwrap_or_default();
         gl.ruts = ruts;
         gl.dark = self.dark;
+        gl.sensed = self.sensed;
         gl.vp = vp_main.to_cols_array_2d();
         gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
         gl.prev_vp = prev_vp.to_cols_array_2d();

@@ -250,6 +250,48 @@ impl Vision {
     }
 }
 
+impl Vision {
+    /// Every cell from here to `reach` for which `lit` holds, given how far
+    /// off it is.
+    fn cells(&self, (x, z): (i32, i32), reach: i64, lit: impl Fn(i64, i64) -> bool) -> Vec<usize> {
+        let (size, half, wide) = (self.size as i64, i64::from(self.half_extent_milli), i64::from(VISION_CELL) * 1000);
+        let at = |v: i32, d: i64| (i64::from(v) + d + half).div_euclid(wide).clamp(0, size - 1);
+        let mid = |k: i64, v: i32| k * wide + wide / 2 - half - i64::from(v);
+        let mut out = Vec::new();
+        for cz in at(z, -reach)..=at(z, reach) {
+            for cx in at(x, -reach)..=at(x, reach) {
+                if lit(mid(cx, x), mid(cz, z)) {
+                    out.push((cz * size + cx) as usize);
+                }
+            }
+        }
+        out
+    }
+
+    /// The cone of a thermal sight.
+    fn cone(&mut self, team: u8, at: (i32, i32), look: (i32, i32), reach: i64, cap: f32) {
+        let cells = self.cells(at, reach, |dx, dz| super::theater::within(look, reach, dx, dz));
+        let Some(v) = self.teams.get_mut(&team) else { return };
+        for k in cells.into_iter().filter(|&k| self.relief.cells.get(k).is_none_or(|h| *h <= cap)) {
+            v.now[k / 64] |= 1 << (k % 64);
+            v.seen[k / 64] |= 1 << (k % 64);
+        }
+    }
+
+    /// The reach of a radar that follows what flies.
+    fn dish(&mut self, team: u8, x: i32, z: i32, r_milli: f64) {
+        let r = r_milli as i64;
+        let cells = self.cells((x, z), r, |dx, dz| dx * dx + dz * dz <= r * r);
+        let Some(v) = self.teams.get_mut(&team) else { return };
+        if v.veiled.is_empty() {
+            v.veiled = vec![0; v.now.len()];
+        }
+        for k in cells {
+            v.veiled[k / 64] |= 1 << (k % 64);
+        }
+    }
+}
+
 impl Game {
     /// Recompute what every team sees now. Called every [`VISION_TICKS`].
     pub(crate) fn update_vision(&mut self) {
@@ -266,6 +308,9 @@ impl Game {
         let catalog = crate::data::GameCatalog::embedded();
         let table = self.table_level();
         let mut stamps = Vec::new();
+        let mut cones = Vec::new();
+        let mut dishes = Vec::new();
+        let left = self.theater.on.then(|| self.theater.left(self.tick));
         let mut mults: BTreeMap<(usize, &str), f64> = BTreeMap::new();
         for e in self.entities.values() {
             let active = e.kind == EntityKind::Unit
@@ -303,6 +348,13 @@ impl Game {
             if let Some(s) = self.covert_sight(e) {
                 sight = sight.max(s);
             }
+            if let (Some(left), Some(id)) = (&left, e.catalog_id.as_deref()) {
+                // Radar follows what flies as far as eyes do on a clear day.
+                if super::theater::radar(id).1 > 0 && self.radiates(e) {
+                    dishes.push((team, e.x, e.z, sight * left[3] as f64 / 100.0));
+                }
+                sight *= self.sight_left(left, e) as f64 / 100.0;
+            }
             // A scout quadcopter goes up while its vehicle stands (`quad`).
             let quad = def
                 .and_then(|d| d["quad"].as_f64())
@@ -316,6 +368,9 @@ impl Game {
                 (self.terrain.as_ref().map_or(0.0, |t| super::elevation::ground(t, e.x, e.z)) + BLIND_UP) as f32
             };
             stamps.push((team, e.x, e.z, sight, cap));
+            if let Some(g) = self.theater.gaze.get(&e.id) {
+                cones.push((team, e.x, e.z, g.look, i64::from(g.reach), cap));
+            }
         }
         stamps.extend(self.site_sight());
         stamps.extend(self.radars().map(|(p, x, z)| (self.players[p].team, x, z, super::strongholds::RADAR_SIGHT, f32::MAX)));
@@ -324,6 +379,12 @@ impl Game {
         }
         for (team, x, z, r, cap) in stamps {
             self.vision.stamp(team, x, z, r, cap);
+        }
+        for (team, x, z, look, reach, cap) in cones {
+            self.vision.cone(team, (x, z), look, reach, cap);
+        }
+        for (team, x, z, r) in dishes {
+            self.vision.dish(team, x, z, r);
         }
         self.watch_from_rims();
         if self.vision.relief.top <= 0.0 {

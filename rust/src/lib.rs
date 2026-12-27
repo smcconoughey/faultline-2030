@@ -43,6 +43,7 @@ pub use sim::{
 };
 pub use sim::battery;
 pub use sim::covert;
+pub use sim::theater;
 pub use sim::landpad;
 pub use sim::orders;
 pub use terrain::TerrainMap;
