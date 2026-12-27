@@ -4014,6 +4014,7 @@ fn command_value(c: &Command) -> Value {
         Command::Lock { ids, on } => json!({"k":"lock","ids":ids,"on":on}),
         Command::Patrol { ids, on } => json!({"k":"patrol","ids":ids,"on":on}),
         Command::Edge { ids, at, target, on } => json!({"k":"edge","ids":ids,"at":at,"target":target,"on":on}),
+        Command::Craft { ids, at, on } => json!({"k":"craft","ids":ids,"at":at,"on":on}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
         Command::RallyPad { pad, x, z } => json!({"k":"rallypad","pad":pad,"x":x,"z":z}),
@@ -4267,6 +4268,15 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             target: if v["target"].is_null() { None } else { Some(u32_value(&v["target"])?) },
             on: v["on"].as_bool()?,
         },
+        "craft" => Command::Craft {
+            ids: ids()??,
+            at: match v["at"].as_array() {
+                Some(a) if a.len() == 2 => Some((i32_value(&a[0])?, i32_value(&a[1])?)),
+                Some(_) => return None,
+                None => None,
+            },
+            on: v["on"].as_bool()?,
+        },
         "unload" => Command::Unload {
             carrier: u32_value(&v["carrier"])?,
             one: if v["one"].is_null() {
@@ -4509,6 +4519,8 @@ mod tests {
             Command::Patrol { ids: vec![12, 13], on: true },
             Command::Edge { ids: vec![12, 13], at: Some((5, -6)), target: None, on: true },
             Command::Edge { ids: vec![14], at: None, target: Some(9), on: false },
+            Command::Craft { ids: vec![12, 13], at: Some((5, -6)), on: true },
+            Command::Craft { ids: vec![14], at: None, on: false },
             Command::Unload {
                 carrier: 12,
                 one: None,

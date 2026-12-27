@@ -8,7 +8,7 @@ use crate::world::View;
 use crate::theme;
 use eframe::egui;
 use faultline_core::theater::{jams, radar, FADE, SWEEP};
-use faultline_core::{EntityId, Game};
+use faultline_core::{EntityId, Faction, Game};
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 
@@ -53,27 +53,27 @@ impl Sense {
         }
         let ours = |id: &EntityId| g.entities.get(id).filter(|e| g.players[e.owner].team == m.team);
         // Whoever is selected shows his; in the dark the rest do too, fainter.
-        let mut want: Vec<(EntityId, f32, f32)> = Vec::new();
+        let mut want: Vec<(EntityId, f32, f32, Vec2)> = Vec::new();
         for id in g.theater.gaze.keys() {
             let Some(e) = ours(id) else { continue };
-            let Some(v) = views.get(id) else { continue };
-            let picked = m.sel.contains(id);
+            // Those in a house have no body of their own to draw.
+            let spot = views.get(id).filter(|_| e.inside.is_none()).map_or(Vec2::new(e.x as f32, e.z as f32) / 1000.0, |v| v.spot());
+            let picked = m.sel.contains(id) || e.inside.is_some_and(|c| m.sel.contains(&c));
             let k = if picked { 0.55 + 0.45 * self.need } else if e.owner == m.me { 0.34 * self.need } else { 0.18 * self.need };
-            let d = v.spot().distance(m.look);
+            let d = spot.distance(m.look);
             if k > 0.02 && d < m.far {
-                want.push((*id, k, if picked { d * 0.2 } else { d }));
+                want.push((*id, k, if picked { d * 0.2 } else { d }, spot));
             }
         }
         want.sort_by(|a, b| a.2.total_cmp(&b.2));
         want.truncate(CONES);
         self.cones.retain(|id, _| want.iter().any(|w| w.0 == *id));
-        for (i, (id, k, _)) in want.iter().enumerate() {
+        for (i, (id, k, _, at)) in want.iter().enumerate() {
             let gaze = &g.theater.gaze[id];
             let to = Vec2::new(gaze.look.0 as f32, gaze.look.1 as f32).normalize_or(Vec2::Y);
             let c = self.cones.entry(*id).or_insert((to, 0.0));
             c.0 = c.0.lerp(to, (dt * 5.0).min(1.0)).normalize_or(to);
             c.1 += (k - c.1) * (dt * 4.0).min(1.0);
-            let at = views[id].spot();
             out.cones[i] = [at.x, at.y, gaze.reach as f32 / 1000.0, c.1];
             out.ways[i] = [c.0.x, c.0.y, 0.0, 0.0];
         }
@@ -135,6 +135,25 @@ pub fn heat(parts: &[Draw], k: f32, out: &mut Vec<Draw>) {
     }));
 }
 
+/// What our radars found out of everyone's sight, on the minimap: small dots
+/// that fade until the next sweep.
+pub fn blips(g: &Game, team: u8, p: &egui::Painter, to: impl Fn(i32, i32) -> egui::Pos2) {
+    for c in g.theater.echoes.iter().filter(|c| c.team == team) {
+        if g.entities.get(&c.who).is_some_and(|e| g.sees(team, e)) {
+            continue;
+        }
+        let left = 1.0 - g.tick.saturating_sub(c.tick) as f32 / FADE as f32;
+        p.circle_filled(to(c.x, c.z), 1.8, egui::Color32::from_rgba_unmultiplied(150, 236, 244, (190.0 * left.clamp(0.0, 1.0)) as u8));
+    }
+}
+
+/// Where a radar shadow lies under the pointer.
+pub fn echo_at(g: &Game, team: u8, x: i32, z: i32) -> Option<(i32, i32)> {
+    let d = |c: &faultline_core::theater::Echo| (i64::from(c.x) - i64::from(x)).pow(2) + (i64::from(c.z) - i64::from(z)).pow(2);
+    let c = g.theater.echoes.iter().filter(|c| c.team == team && d(c) < 3500i64.pow(2)).min_by_key(|c| d(c))?;
+    Some((c.x, c.z))
+}
+
 /// The cones of the selected on the minimap, once it is dark: `to` puts a place on it.
 pub fn wedges(g: &Game, team: u8, sel: &[EntityId], p: &egui::Painter, to: impl Fn(i32, i32) -> egui::Pos2) {
     let k = need(g);
@@ -155,7 +174,7 @@ pub fn wedges(g: &Game, team: u8, sel: &[EntityId], p: &egui::Painter, to: impl 
 }
 
 /// What a unit or building card says about its sensors.
-pub fn says(id: &str) -> Vec<String> {
+pub fn says(nation: &str, id: &str) -> Vec<String> {
     use faultline_core::theater::{sneaks, thermal};
     let m = |v: i64| v / 1000;
     let mut out = Vec::new();
@@ -172,19 +191,32 @@ pub fn says(id: &str) -> Vec<String> {
         out.push(format!("Jams radar {}", m(jams(id))));
     }
     if sneaks(id) > 0 {
-        out.push("Unseen in the dark".into());
+        out.push(format!("Unseen in the dark beyond {}", m(sneaks(id))));
+    }
+    if let Some(k) = Faction::from_key(nation).and_then(|f| faultline_core::sim::craft::kind_of(f, id)) {
+        out.push(faultline_core::sim::craft::words(k).0.into());
     }
     out
 }
 
 /// The hour and the weather for the top bar: what it is, how long, what it means.
-pub fn sky(g: &Game) -> Option<(String, bool, String)> {
+pub fn sky(g: &Game, me: usize) -> Option<(String, bool, String)> {
     let t = &g.theater;
     let at = |ticks: u64| theme::clock(ticks as f64 / f64::from(faultline_core::TICKS_PER_SECOND));
     let left = t.left(g.tick);
     let sees = format!("Sight now: eyes {} %, drones {} %, thermal {} %, radar {} %.", left[0], left[1], left[2], left[3]);
+    let live = g.players.iter().enumerate().filter(|(_, p)| !p.defeated);
+    let sneaks = |f: Faction| matches!(f, Faction::Ashfall | Faction::Korea);
+    let own = g.players.get(me);
+    let hint = if own.is_some_and(|p| sneaks(p.faction)) {
+        " Your men go unseen in it until someone comes close or has a thermal sight. Far from guards your attacks are reported late."
+    } else if live.clone().any(|(_, p)| sneaks(p.faction) && own.is_some_and(|o| o.team != p.team)) {
+        " Enemy infantry slips past plain eyes in it. Post a thermal sight or a tower at every edge of your base."
+    } else {
+        ""
+    };
     if let Some(f) = t.fronts.iter().find(|f| f.from <= g.tick && g.tick < f.until) {
-        return Some((format!("{} {}", f.sky.name(), at(f.until - g.tick)), true, format!("{} {sees}", crate::storms::means(f.sky))));
+        return Some((format!("{} {}", f.sky.name(), at(f.until - g.tick)), true, format!("{} {sees}{hint}", crate::storms::means(f.sky))));
     }
     if let Some(f) = t.fronts.iter().find(|f| f.from > g.tick && f.from - g.tick <= faultline_core::theater::NOTICE) {
         return Some((format!("{} in {}", f.sky.name(), at(f.from - g.tick)), true, format!("{} {sees}", crate::storms::means(f.sky))));
@@ -196,6 +228,11 @@ pub fn sky(g: &Game) -> Option<(String, bool, String)> {
         (_, true) => "Dawn",
         _ => "Dusk",
     };
-    let rule = "In the dark eyes lose reach; thermal sights and radar don't. Attacks far from any guard or sensor raise the alarm later.";
-    Some((format!("{name} {:02}:{:02}", h / 1000, h % 1000 * 60 / 1000), t.dark(g.tick) >= 50, format!("{rule} {sees}")))
+    let dark = t.dark(g.tick) >= 50;
+    let rule = match t.dusk_in(g.tick) {
+        Some(k) if k < 30 * 60 * u64::from(faultline_core::TICKS_PER_SECOND) => format!("Dark in {}. Then eyes lose reach; thermal sights and radar don't.", at(k)),
+        _ if dark => "Eyes lose reach in the dark; thermal sights and radar don't.".into(),
+        _ => "Eyes see their full reach by day.".into(),
+    };
+    Some((format!("{name} {:02}:{:02}", h / 1000, h % 1000 * 60 / 1000), dark, format!("{rule} {sees}{}", if dark { hint } else { "" })))
 }

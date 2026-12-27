@@ -156,13 +156,13 @@ fn worn(left: i64, strength: i64) -> i64 {
     100 - (100 - left) * strength / 100
 }
 
-fn sensors() -> &'static serde_json::Value {
+pub(super) fn data() -> &'static serde_json::Value {
     static DATA: OnceLock<serde_json::Value> = OnceLock::new();
     DATA.get_or_init(|| serde_json::from_str(include_str!("../../data/sensors.json")).unwrap_or_default())
 }
 
 fn reach(kind: &str, id: &str) -> i64 {
-    sensors()[kind][id].as_i64().unwrap_or(0) * 1000
+    data()[kind][id].as_i64().unwrap_or(0) * 1000
 }
 
 /// Reach of the thermal sight of a unit type, milli-units, 0 without one.
@@ -173,7 +173,7 @@ pub fn thermal(id: &str) -> i64 {
 /// Reach of the radar of a unit or building type against what drives and
 /// against what flies, milli-units.
 pub fn radar(id: &str) -> (i64, i64) {
-    let sky = if id.ends_with("_aa") && id != "ashfall_aa" { sensors()["batteries"].as_i64().unwrap_or(0) * 1000 } else { 0 };
+    let sky = if id.ends_with("_aa") && id != "ashfall_aa" { data()["batteries"].as_i64().unwrap_or(0) * 1000 } else { 0 };
     (reach("ground", id), reach("air", id).max(sky))
 }
 
@@ -375,7 +375,7 @@ impl Game {
         if !self.theater.on {
             return;
         }
-        let mut t = std::mem::take(&mut self.theater);
+        let mut t = self.theater.clone();
         let left = t.left(self.tick);
         self.turn_sights(&mut t, left[2]);
         self.sweep(&mut t, left[3]);
@@ -388,8 +388,8 @@ impl Game {
         let mut gaze = BTreeMap::new();
         for e in self.entities.values() {
             let Some(id) = e.catalog_id.as_deref() else { continue };
-            let far = thermal(id);
-            if far == 0 || e.hp <= 0 || e.emp_ticks > 0 || e.jam_until > self.tick {
+            let far = thermal(id).max(self.searchlight(e));
+            if far == 0 || self.net_down(e.owner) || e.hp <= 0 || e.emp_ticks > 0 || e.jam_until > self.tick {
                 continue;
             }
             // Men in a house look out of the window, men in a vehicle at each other.
@@ -428,7 +428,7 @@ impl Game {
         for (id, g) in &gaze {
             let team = self.players[self.entities[id].owner].team;
             for o in self.entities.values() {
-                if o.kind == EntityKind::Unit
+                if (o.kind == EntityKind::Unit || self.theater_dummy(o, t))
                     && o.inside.is_none()
                     && self.players[o.owner].team != team
                     && o.tac.smoke_until <= self.tick
@@ -459,21 +459,26 @@ impl Game {
             let (ground, air) = (ground * left / 100, air * left / 100);
             let team = self.players[e.owner].team;
             for o in self.entities.values() {
-                if o.kind != EntityKind::Unit || o.inside.is_some() || self.players[o.owner].team == team {
+                if o.inside.is_some() || self.players[o.owner].team == team {
                     continue;
                 }
                 let d = abilities::unit_def(o);
+                // A dummy tank carries a reflector.
+                let dummy = o.kind == EntityKind::Building && self.theater_dummy(o, t);
+                if o.kind != EntityKind::Unit && !dummy {
+                    continue;
+                }
                 let flies = airborne(o);
                 let mut far = if flies { air } else { ground };
                 // Too small to give an echo, or standing still among the clutter.
-                if !flies && (o.spec.class == UnitClass::Infantry || o.still_since + 1 < self.tick) {
+                if !flies && !dummy && (o.spec.class == UnitClass::Infantry || o.still_since + 1 < self.tick) {
                     continue;
                 }
                 // An old biplane of wood and cloth, or a jet shaped for it.
                 if o.catalog_id.as_deref() == Some("k_an2") || d.is_some_and(|d| json_truthy(&d["stealth"])) {
                     far = far * 3 / 10;
                 }
-                if far == 0 || distance_sq(e.x, e.z, o.x, o.z) > far * far || self.sees(team, o) {
+                if far == 0 || distance_sq(e.x, e.z, o.x, o.z) > far * far || self.sees(team, o) && !self.tracked(team, o.id) {
                     continue;
                 }
                 if jammers.iter().any(|j| j.0 != team && distance_sq(j.1, j.2, o.x, o.z) < j.3 * j.3) {
@@ -484,7 +489,7 @@ impl Game {
                 t.echoes.push(Echo {
                     team,
                     who: o.id,
-                    what: o.catalog_id.clone().unwrap_or_default(),
+                    what: if dummy { "a_t55".into() } else { o.catalog_id.clone().unwrap_or_default() },
                     x: o.x,
                     z: o.z,
                     dir: unit(to).unwrap_or((0, 1024)),
@@ -494,12 +499,18 @@ impl Game {
         }
     }
 
+    /// Whether a building is a dummy that shows on radar and in thermal sights.
+    fn theater_dummy(&self, e: &Entity, t: &Theater) -> bool {
+        t.live() && e.construction.is_none() && abilities::unit_def(e).is_some_and(|d| json_truthy(&d["bait"]))
+    }
+
     /// Everything that blinds radar: its team, place and reach.
     pub(super) fn jammers(&self) -> Vec<(u8, i32, i32, i64)> {
         self.entities
             .values()
             .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && e.emp_ticks == 0 && (e.spec.class != UnitClass::Aircraft || airborne(e)))
-            .filter_map(|e| Some((self.players[e.owner].team, e.x, e.z, jams(e.catalog_id.as_deref()?))).filter(|j| j.3 > 0))
+            .map(|e| (self.players[e.owner].team, e.x, e.z, self.blinds(e)))
+            .filter(|j| j.3 > 0)
             .collect()
     }
 
@@ -513,6 +524,7 @@ impl Game {
     pub fn radiates(&self, e: &Entity) -> bool {
         e.construction.is_none()
             && e.inside.is_none()
+            && !self.net_down(e.owner)
             && (e.kind == EntityKind::Building || e.spec.class != UnitClass::Aircraft || airborne(e))
             && e.hp > 0
             && e.emp_ticks == 0
@@ -532,7 +544,7 @@ impl Game {
 
     /// Whether the entity goes unseen under cover of the dark or the weather.
     pub(super) fn in_the_dark(&self, e: &Entity) -> bool {
-        self.theater.on && e.kind == EntityKind::Unit && e.catalog_id.as_deref().is_some_and(|id| sneaks(id) > 0) && self.theater.cover(self.tick)
+        self.theater.on && e.kind == EntityKind::Unit && self.unseen_within(e) > 0 && self.theater.cover(self.tick)
     }
 
     /// Whether `team` has light on the entity: a scan, a flare, a fix on its gun.
@@ -553,9 +565,11 @@ impl Game {
                     .iter()
                     .filter(|h| h.0 == team)
                     .filter_map(|h| self.entities.get(&h.1))
-                    .filter(|o| !airborne(o) && within(g.look, near, i64::from(o.x - e.x), i64::from(o.z - e.z)))
+                    .filter(|o| !airborne(o) && within(g.look, if self.blanketed(o) { near / 2 } else { near }, i64::from(o.x - e.x), i64::from(o.z - e.z)))
                     .map(|o| (o.id, team)),
             );
+            // A base with its lights out is warm all the same.
+            found.extend(self.unlit().filter(|(b, _)| self.players[b.owner].team != team && within(g.look, near, i64::from(b.x - e.x), i64::from(b.z - e.z))).map(|(b, _)| (b.id, team)));
         }
     }
 
@@ -565,7 +579,7 @@ impl Game {
     pub(super) fn hush(&mut self, by: usize, shooter: EntityId, victim: EntityId, amount: i32) -> bool {
         let tick = self.tick;
         let (Some(v), Some(p)) = (self.entities.get(&victim), self.players.get(by)) else { return false };
-        let quiet = || self.entities.get(&shooter).and_then(abilities::unit_def).is_some_and(|d| json_truthy(&d["quiet"]));
+        let quiet = || self.entities.get(&shooter).is_some_and(|e| craft::opening(e, tick) || abilities::unit_def(e).is_some_and(|d| json_truthy(&d["quiet"])));
         let secs = match p.faction {
             Faction::Ashfall => 12,
             Faction::Korea => 7,

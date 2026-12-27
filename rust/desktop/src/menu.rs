@@ -1051,6 +1051,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     ox += 156.0;
     opt_label(p, ox, "Night and weather");
     combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "osky", &mut s.sky, &onoff);
+    ui.interact(Rect::from_min_size(pos2(ox, oy), Vec2::new(140.0, 16.0)), ui.scope_id().with("osky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
     // Buttons.
     let by = oy + 17.0 + 30.0 + 16.0;
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
@@ -1214,6 +1215,9 @@ fn rich(ctx: &egui::Context, text: &str, width: f32, size: f32) -> std::sync::Ar
     job.wrap.max_width = width;
     ctx.fonts_mut(|f| f.layout_job(job))
 }
+
+/// What the switch for hour and weather does.
+const SKY_TIP: &str = "Day turns to night, and storms, fog or rain come and go. Eyes see less in them; thermal sights and radar matter more, and some armies sneak.";
 
 /// One page of How to play: a `# Title` line and the paragraphs under it.
 struct HelpPage {
@@ -2303,6 +2307,7 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
     for (k, t) in names.iter().enumerate() {
         theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.06).upper(), step - 8.0, &ctx).paint(p, pos2(opt(k).left(), y), Align2::LEFT_TOP);
     }
+    ui.interact(Rect::from_min_size(pos2(opt(4).left(), y), Vec2::new(step - 14.0, 16.0)), ui.scope_id().with("lsky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
     let money = |c: i32| format!("${}", theme::thousands(i64::from(c)));
     let mut new = rules;
     if host {

@@ -73,6 +73,34 @@ The Fullscreen button in the top bar switches between fullscreen and a window. M
 
 **Force attack.** Some targets need to be shot on purpose: bring down a bridge, flatten an empty building, or shell a crossing. Rifles only hurt people; it takes cannon, rockets or shells to drop a bridge or a building. Destroyed bridges can be rebuilt by your builders.
 
+# Night and weather
+
+**What it does.** Day turns to night and back, and sandstorms, blizzards, fog or rain pass over. Plain eyes lose reach in all of them. The gauge in the top bar shows the hour or the front; point at it to see what every sense has left. A front is announced half a minute ahead.
+
+**Thermal sights** look down a cone and see almost as far at night. The cones show faintly in the dark. Watchtowers have one that turns all the way round, and men with thermal sights use them from inside a house.
+
+**Radar** finds vehicles far out of sight, once every sweep, and leaves a shadow where each one was. Right click a shadow: guns shell the spot, everyone else goes to look. Air radar follows aircraft. Jammers blind both around them.
+
+**Going unseen.** Infantry and light trucks of the Ashfall Front, and North Korean infantry, stay unseen in the dark until someone comes close, looks through a thermal sight, or they fire. A scan or a flare over them shows them as well. Hit a building out of reach of every guard and sensor, and the alarm is raised late.
+
+**Losing sight.** In the dark and in storms nobody shoots at what he cannot see. Units sent after something that vanishes go to where it was last.
+
+# Six nations at night
+
+Each nation has an order of its own for the dark and for storms. Select a unit that can do it and press the button, or O.
+
+**United States: Call Targets.** A thermal sight stops shooting and points a laser. Every gun of yours reaches that target farther and hits it harder. Jam it, or shoot the one who points.
+
+**United Kingdom: Silent Approach.** Infantry, Jackals and Bushmasters creep up unseen, mark what they see for the big guns, and open with a volley. Thermal sights, towers and flares find them.
+
+**China: Data Net.** A Command Track that stands still keeps everything your radars find in sight, marked for the artillery. Bring a jammer near the last one, or destroy it, and all Chinese radars and thermal sights go dark for a while.
+
+**Russia: Flares and Full Power.** Msta-S, Tyulpan and Ka-52 light up a stretch of ground for both sides. A Krasukha at full power blinds radar over half the field, and everyone sees where it stands.
+
+**Ashfall Front: Ambush.** Fighters lie still under blankets until someone walks into them, then all open up at once. Decoys show on radar and in thermal sights like the real thing. Shell the place, or look with your own eyes.
+
+**North Korea: Blackout.** The headquarters puts out the lights. Fire from afar does half damage to a base nobody sees, but its works are slower. With the lights on, searchlights on the lookouts find who sneaks up. Get close, put a thermal sight on it, or scan it.
+
 # Economy
 
 **Supplies and oil.** Haulers bring in supplies; captured oil derricks and refineries pay a steady income. Oil is what both sides fight over, so guard it.

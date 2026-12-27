@@ -2834,6 +2834,12 @@ impl Game {
         } else {
             army.iter().copied().filter(|e| !e.flag("fly")).collect()
         };
+        // What its nation makes of the night.
+        if level > 0 {
+            let n = group.len().max(1) as f64;
+            let mid = (milli(group.iter().map(|e| e.x).sum::<f64>() / n), milli(group.iter().map(|e| e.z).sum::<f64>() / n));
+            self.bot_craft(owner, a.target.filter(|_| out).map(|(x, z)| (mid, (milli(x), milli(z)))));
+        }
         if !inv.support.is_empty() && !group.is_empty() {
             let n = group.len() as f64;
             let cx = group.iter().map(|e| e.x).sum::<f64>() / n;

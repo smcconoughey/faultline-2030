@@ -1735,8 +1735,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.team[3] += 2000.0 * (n + 1) as f32;
         }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
-        // A raid cut its power.
-        let unlit = building && m.world.strikes.raid.unlit(e);
+        // A raid cut its power, or its owner had the lights put out.
+        let unlit = building && (m.world.strikes.raid.unlit(e) || g.craft.unlit.contains(&e.owner));
         if unlit && inst.team[3] == 1e4 {
             inst.team[3] = view3d::IDLE;
         }
@@ -2593,7 +2593,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         None => (0, Arc::new(Vec::new()), crate::weather::Drifts::SIZE as u32),
     };
-    let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
+    let mut lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
+    for l in g.craft.lights.iter().filter(|l| l.from <= g.tick) {
+        let (x, z, t) = (l.x as f32 / 1000.0, l.z as f32 / 1000.0, (g.tick - l.from) as f32 / (l.until - l.from).max(1) as f32);
+        m.world.fx.dot(Vec3::new(x, ground(g, x, z) + 24.0 - 14.0 * t, z), [3.0, 2.7, 2.1], 1.6 - t);
+    }
+    crate::storms::lit(g, night, |x, z| ground(g, x, z), &in_sight, &mut lights);
     if night > 0.0 {
         m.world.fx.fires(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), &mut scene);
     }
@@ -3289,6 +3294,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             Mode::Sweep => (14.0, theme::GOLD),
             Mode::RopeDown => (4.0, theme::sig(0x66ff99)),
             Mode::Edge => (3.0, theme::GOLD),
+            Mode::Craft => (faultline_core::sim::craft::LIGHT as f32 / 1000.0, theme::GOLD),
             Mode::Clear => (faultline_core::sim::clearing::CLEAR_RADIUS as f32 / 1000.0, theme::hex(0xc8a060)),
             Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
             _ => (0.0, Color32::WHITE),
@@ -4054,6 +4060,14 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             }
             m.mode = None;
         }
+        Mode::Craft => {
+            if let Some(b) = m.game().craft_button(m.me, &units) {
+                if m.submit(Command::Craft { ids: b.ids, at: Some((milli(x), milli(z))), on: true }) {
+                    m.ping(milli(x), milli(z), theme::GOLD);
+                }
+            }
+            m.mode = None;
+        }
         Mode::Sweep => {
             let engs: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).and_then(cat::def_of).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).collect();
             m.submit(Command::Sweep { ids: engs, x: milli(x), z: milli(z) });
@@ -4403,6 +4417,26 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             }
             m.submit(Command::Move { ids: vec![gid], x: cx, z: cz });
             m.ping(cx, cz, theme::GOLD);
+            return;
+        }
+    }
+    // A radar shadow: big guns shell the spot, the rest go and look.
+    if let Some((ex, ez)) = target.is_none().then(|| crate::sense::echo_at(g, m.team(), mx, mz)).flatten() {
+        let big = |e: &&faultline_core::Entity| e.spec.min_range_milli > 0 && faultline_core::sim::fireat::can_fire_at(e);
+        let guns: Vec<EntityId> = units.iter().copied().filter(|e| big(&e)).map(|e| e.id).collect();
+        let go: Vec<EntityId> = units.iter().copied().filter(|e| !big(&e) && e.spec.damage > 0).map(|e| e.id).collect();
+        let rest: Vec<EntityId> = units.iter().copied().filter(|e| e.spec.damage <= 0).map(|e| e.id).collect();
+        if !guns.is_empty() || !go.is_empty() {
+            if !guns.is_empty() {
+                m.submit(Command::FireAt { ids: guns, x: ex, z: ez });
+            }
+            if !go.is_empty() {
+                m.submit(Command::AttackMove { ids: go, x: ex, z: ez });
+            }
+            if !rest.is_empty() {
+                m.submit(Command::Move { ids: rest, x: ex, z: ez });
+            }
+            m.ping(ex, ez, theme::sig(0xff5544));
             return;
         }
     }

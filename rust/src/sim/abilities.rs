@@ -214,10 +214,11 @@ impl Game {
             .values()
             .filter_map(|t| {
                 let net = if t.dig.stage() == super::DigStage::Concealed { super::fieldworks::CONCEAL_SPOT } else { 0 };
-                let dark = if self.in_the_dark(t) { super::theater::sneaks(t.catalog_id.as_deref().unwrap_or_default()) } else { 0 };
+                let dark = if self.in_the_dark(t) { self.unseen_within(t) } else { 0 };
                 let r = net.max((number(unit_def(t), "ambush") * 1000.0) as i64).max(self.found_within(t)).max(dark);
                 (r > 0).then_some((t.id, teams[t.owner], t.x, t.z, r, dark))
             })
+            .chain(self.unlit().map(|(t, r)| (t.id, teams[t.owner], t.x, t.z, r, 0)))
             .collect();
         for e in self.entities.values() {
             let def = unit_def(e);
