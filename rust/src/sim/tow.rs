@@ -23,6 +23,7 @@ impl Game {
                 || e.emp_ticks > 0
                 || e.tac.tow_ready > tick
                 || e.still_since + 1 >= tick
+                || self.holds_fire(e) && !matches!(e.order, Order::Attack { .. })
             {
                 continue;
             }
