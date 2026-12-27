@@ -88,7 +88,7 @@ pub struct Camera {
     pub target: Vec3,
     pub distance: f32,
     /// Tangent of half the view, across and up.
-    lens: [f32; 2],
+    pub lens: [f32; 2],
 }
 
 impl Camera {
@@ -2872,8 +2872,14 @@ impl Frame {
         });
         let ruts = res.press.draw(device, queue, encoder, &self.tracks, &self.camera);
         let map = res.map.as_ref().expect("built above");
-        let mut grass_on = !low && map.has_grass;
+        // Seen from higher than a player gets: no grass or mirrored scenery,
+        // plainer models, and the air stays clear.
+        let high = (self.camera.distance - 190.0).max(0.0);
+        let mut grass_on = !low && map.has_grass && high < 60.0;
         let mut gl = map.base;
+        gl.fog[3] += high * 1.6;
+        gl.misc[0] += high * 2.0;
+        gl.haze[3] *= 1.0 - 0.8 * (high / 250.0).min(1.0);
         gl.near = near.unwrap_or_default();
         gl.ruts = ruts;
         gl.dark = self.dark;
@@ -2919,7 +2925,7 @@ impl Frame {
             &vp_unjit,
             eye,
             size[1] as f32,
-            LOD_PX * (size[1] as f32 / 1080.0).max(1.0).sqrt() * if low { 1.6 } else { 1.0 },
+            LOD_PX * (size[1] as f32 / 1080.0).max(1.0).sqrt() * if low { 1.6 } else { 1.0 } * (1.0 + (high / 100.0).min(3.0)),
             sun,
             &map.floor,
             self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
@@ -2927,9 +2933,10 @@ impl Frame {
             (!low && map.has_water).then_some(vp_unjit * m_refl),
             &map.shore,
         );
+        views.thin = ((high - 60.0) / 240.0).clamp(0.0, 1.0);
         // No water in view, nothing to reflect.
         let water_on = map.shore.seen(|b| views.seen(b));
-        let refl_on = !low && map.has_water && water_on;
+        let refl_on = !low && map.has_water && water_on && high < 60.0;
         if !refl_on {
             views.no_reflection();
         }
