@@ -770,6 +770,8 @@ fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
 
 // 0 for what gives light itself.
 var<private> p_dusk: f32 = 1.0;
+// How much light the fog of war leaves here, for the air above it too.
+var<private> p_seen: f32 = 1.0;
 fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   var o = max(c, vec3(0.0));
   let view_dir = normalize(wp - g.eye.xyz);
@@ -808,14 +810,16 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   // not what is there now); only what is in sight has full colour.
   // fow_k is the raw grid value: 0 never seen, ~0.41 seen before, 1 in sight.
   let k = clamp(fow_k, 0.0, 1.0);
+  p_seen = 1.0;
   if (k < 0.995) {
     let mem = smoothstep(0.02, 0.4, k);
     let vis = smoothstep(0.43, 0.97, k);
     // At night there is far less to dim, and a city's lights carry anyway.
     let night = g.fine.y;
     let grey = mix(vec3(lumi(o)), o, mix(mix(0.25, 0.6, night), mix(0.5, 0.7, night), mem)) * vec3(0.86, 0.93, 1.07);
-    let dim = grey * mix(mix(0.21, 0.46, night), mix(0.47, 0.66, night), mem);
-    o = mix(dim, o, vis);
+    let left = mix(mix(0.21, 0.46, night), mix(0.47, 0.66, night), mem);
+    o = mix(grey * left, o, vis);
+    p_seen = mix(left, 1.0, vis);
   }
   return sensors(o, wp);
 }
@@ -926,13 +930,15 @@ fn mist(c: vec3<f32>, wp: vec3<f32>, way: vec2<f32>, clear: f32) -> vec3<f32> {
   }
   // Moonlit it is grey and not blue, or sides could not be told by it.
   col = mix(col, vec3(lumi(col)) * vec3(0.8, 0.85, 0.94), 0.5 * g.fine.y);
-  return mix(c, col, min(k, mix(select(0.42, 0.49, g.front.x > 2.5 && g.front.x < 3.5), 0.14, p_stand)));
+  // White it dazzles: it takes light away, it does not give any.
+  col *= p_seen * mix(0.7, 1.0, g.fine.y);
+  return mix(c, col, min(k, mix(0.42, 0.14, p_stand)));
 }
 
 // What drives on the wind: sand, snow, thin fog, curtains of rain. Three sheets
-// one over the other, each at its own pace: streaks close over the ground, clouds
-// that roll some nine metres up with the light on one side, thin veils above
-// them. There are gaps the ground shows through. The head of a sandstorm stands
+// one over the other: streaks close over the ground, clouds that roll some eight
+// metres up with the light on one side, thin veils above them. They go nearly as
+// one and not fast, or it turns the stomach. The ground shows through everywhere. The head of a sandstorm stands
 // as a wall and throws its shade ahead. A thermal sight looks through.
 fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   if (g.storm.w <= 0.0 && g.mist.z <= 0.0) { return c; }
@@ -956,10 +962,10 @@ fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   let show = (1.0 - 0.72 * clear) * mix(1.0, 0.16, p_stand);
   let lit = g.sun_col.rgb * max(g.sun.y, 0.0) * 0.34 + g.hemi_sky.rgb * 0.42;
   // Sand and snow in the air are pale, but the night stays night.
-  let col = g.storm.rgb * lit * select(1.0, mix(1.0, 0.4, g.fine.y), kind < 3);
+  let col = g.storm.rgb * lit * select(1.0, mix(1.0, 0.4, g.fine.y), kind < 3) * p_seen;
 
   // The clouds in the middle.
-  let up = bed + 9.0;
+  let up = bed + 8.0;
   let m = here + lean * max(up, 0.0);
   var size = vec2(0.0084, 0.0142);
   if (kind == 2) { size = vec2(0.0056, 0.0165); }
@@ -970,28 +976,28 @@ fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   let n1 = textureSampleLevel(t_noise, s_rep, uv, 0.0).g;
   let n2 = textureSampleLevel(t_noise, s_rep, uv * 3.1 - vec2(t * 0.02, 0.0), 0.0).r;
   let n = n1 * 0.64 + n2 * 0.36;
-  let fold = clamp((n1 - textureSampleLevel(t_noise, s_rep, uv + sun * 0.05, 0.0).g) * 5.2 + (n2 - 0.5) * 1.7, -1.0, 1.0);
-  let gap = smoothstep(0.33, 0.56, textureSampleLevel(t_noise, s_rep, (m - vec2(t * 11.0, 0.0)) * 0.0024 + 0.37, 0.0).a);
+  let fold = clamp((n1 - textureSampleLevel(t_noise, s_rep, uv + sun * 0.05, 0.0).g) * 4.0 + (n2 - 0.5) * 1.0, -1.0, 1.0);
+  let gap = mix(0.3, 1.0, smoothstep(0.3, 0.64, textureSampleLevel(t_noise, s_rep, (m - vec2(t * 13.0, 0.0)) * 0.0024 + 0.37, 0.0).a));
   let torn = (n - 0.5) * 46.0;
   let lead = head - m.x + torn;
   let inside = smoothstep(0.0, e, lead) * smoothstep(0.0, e * 2.6, m.x - tail + torn * 1.4);
   let wall = select(select(0.0, 0.4, kind == 2), 1.0, kind == 1) * smoothstep(0.0, 7.0, lead) * exp(-max(lead - 14.0, 0.0) / 26.0) * step(tail, m.x);
-  let am = clamp(0.95 * g.storm.w * smoothstep(select(0.40, 0.28, kind > 2), select(0.60, 0.74, kind > 2), n) * gap * inside + 0.88 * wall * smoothstep(0.10, 0.36, n), 0.0, 0.92) * show * smoothstep(0.0, 3.0, up);
-  let lm = (0.80 + 0.40 * fold) * (1.0 - 0.34 * wall * smoothstep(16.0, 0.0, lead) + 0.10 * wall);
+  let am = clamp(0.95 * g.storm.w * mix(select(0.3, 0.0, kind > 2), 1.0, smoothstep(select(0.34, 0.28, kind > 2), select(0.68, 0.74, kind > 2), n)) * gap * inside + 0.8 * wall * smoothstep(0.10, 0.36, n), 0.0, 0.8) * show * smoothstep(0.0, 3.0, up);
+  let lm = (select(1.0, 1.16, kind == 1) + 0.3 * fold) * (1.0 - 0.34 * wall * smoothstep(16.0, 0.0, lead) + 0.10 * wall);
 
   // Streaks close over the ground.
   var al = 0.0;
   if (kind < 3 && p_stand < 0.9) {
     let l = here + lean * max(bed + 1.0, 0.0);
-    let un = textureSampleLevel(t_noise, s_rep, (l - vec2(t * 22.0, 0.0)) * vec2(0.0042, 0.031) + 0.13, 0.0).g;
-    al = smoothstep(0.0, e, head - 6.0 - l.x + torn) * smoothstep(0.0, e * 2.0, l.x - tail + torn) * g.storm.w * 0.62 * smoothstep(0.47, 0.70, un) * show * (1.0 - p_stand) * step(-1.0, bed);
+    let un = textureSampleLevel(t_noise, s_rep, (l - vec2(t * 17.0, 0.0)) * vec2(0.0042, 0.031) + 0.13, 0.0).g;
+    al = smoothstep(0.0, e, head - 6.0 - l.x + torn) * smoothstep(0.0, e * 2.0, l.x - tail + torn) * g.storm.w * 0.4 * smoothstep(0.42, 0.76, un) * show * (1.0 - p_stand) * step(-1.0, bed);
   }
   // Thin veils high up.
   var ah = 0.0;
-  if (kind < 4 && bed > -24.0) {
-    let h = here + lean * (bed + 24.0);
-    let hn = textureSampleLevel(t_noise, s_rep, (h - vec2(t * 27.0, 0.0)) * vec2(0.0046, 0.0088) + 0.71, 0.0).g;
-    ah = smoothstep(0.0, e * 1.5, head - 14.0 - h.x + torn) * smoothstep(0.0, e * 3.0, h.x - tail) * g.storm.w * 0.4 * smoothstep(0.44, 0.72, hn) * show;
+  if (kind < 4 && bed > -14.0) {
+    let h = here + lean * (bed + 14.0);
+    let hn = textureSampleLevel(t_noise, s_rep, (h - vec2(t * 17.0, 0.0)) * vec2(0.0046, 0.0088) + 0.71, 0.0).g;
+    ah = smoothstep(0.0, e * 1.5, head - 14.0 - h.x + torn) * smoothstep(0.0, e * 3.0, h.x - tail) * g.storm.w * 0.24 * smoothstep(0.40, 0.78, hn) * show;
   }
   // Their shade, and that of the wall on what lies before it.
   let ahead = select(0.0, 1.0, kind == 1) * exp(-max(here.x - head, 0.0) / 13.0) * smoothstep(-40.0, 0.0, head - here.x) * (1.0 - inside);
@@ -999,7 +1005,7 @@ fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
   let low = select(vec3(0.9, 0.93, 1.0), vec3(0.80, 0.70, 0.60), kind == 1);
   o = mix(o, col * low, al);
   o = mix(o, col * lm * select(vec3(1.0), vec3(0.98, 0.95, 0.90), kind == 1), am);
-  return mix(o, col * 1.1, ah);
+  return mix(o, col, ah);
 }
 
 // Metres to a pixel here.
