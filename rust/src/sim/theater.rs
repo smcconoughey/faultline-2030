@@ -411,7 +411,8 @@ impl Game {
             let was = t.gaze.get(&e.id);
             let aim = match e.order {
                 Order::Attack { target } => self.entities.get(&target).map(|t| (i64::from(t.x - e.x), i64::from(t.z - e.z))),
-                _ => None,
+                // Calling a target it keeps its eye on it.
+                _ => self.craft.called.iter().find(|c| c.2 == e.id).and_then(|c| self.entities.get(&c.1)).map(|t| (i64::from(t.x - e.x), i64::from(t.z - e.z))),
             };
             let gone = was.map_or((0, 0), |g| (i64::from(e.x - g.at.0), i64::from(e.z - g.at.1)));
             let moves = gone.0 * gone.0 + gone.1 * gone.1 > 150 * 150;
@@ -422,7 +423,14 @@ impl Game {
                 // Nobody looks at his own base first.
                 .or_else(|| unit((-i64::from(e.x), -i64::from(e.z))))
                 .unwrap_or((1024, 0));
-            let look = if aim.is_some() || moves { ahead } else { pan(ahead, self.tick / (VISION_TICKS * 2) + u64::from(e.id) * 5) };
+            let look = if aim.is_some() || moves {
+                ahead
+            } else if self.calls(e) {
+                // Out to find something, it searches all round.
+                turned(self.tick / VISION_TICKS + u64::from(e.id) * 5)
+            } else {
+                pan(ahead, self.tick / (VISION_TICKS * 2) + u64::from(e.id) * 5)
+            };
             gaze.insert(e.id, Gaze { ahead, at: (e.x, e.z), look, reach });
         }
         for (id, g) in &gaze {

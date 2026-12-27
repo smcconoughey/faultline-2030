@@ -3562,6 +3562,7 @@ impl Game {
                 || self.players[src.owner].team == team
                 || aircraft::is_fixed_wing(t)
                 || limp::away(t)
+                || self.holds_fire(t)
                 || lock::fixed(t)
                 || abilities::unit_def(t).is_some_and(|d| {
                     d["role"].as_str().is_some_and(|r| !r.is_empty()) || json_truthy(&d["auton"])
@@ -4427,12 +4428,11 @@ impl Game {
                                     amount = amount * weapons::ramp(entity, target) / 1000;
                                     let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
                                     amount = amount * mods.milli / 1000;
-                                    if craft::opening(entity, tick) {
-                                        amount = amount * 3 / 2;
-                                    }
                                     // Ambush: the first shot from hiding hits twice as hard, a tank's three times.
                                     if abilities::in_ambush(entity, tick) {
                                         amount *= 3;
+                                    } else if craft::opening(entity, tick) {
+                                        amount *= 2;
                                     } else if abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["ghillie"]))
                                         && tick.saturating_sub(entity.still_since) >= 8 * u64::from(TICKS_PER_SECOND)
                                         && entity.fired_at.is_none_or(|f| tick.saturating_sub(f) >= 8 * u64::from(TICKS_PER_SECOND))

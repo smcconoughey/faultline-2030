@@ -994,6 +994,11 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                         job.append(&format!("\nOpening: {}", cat::s(op, "win")), 0.0, fmt(theme::TX, W::Bold));
                         job.append(&format!(" {}", cat::s(op, "plan")), 0.0, fmt(theme::DIM, W::Regular));
                     }
+                    let (name, rest) = faultline_core::sim::craft::nation(f.key()).split_once(". ").unwrap_or_default();
+                    if s.sky && !name.is_empty() {
+                        job.append(&format!("\nAt night: {name}."), 0.0, fmt(theme::TX, W::Bold));
+                        job.append(&format!(" {rest}"), 0.0, fmt(theme::DIM, W::Regular));
+                    }
                     match you.general.as_ref().and_then(|g| cat::general(g)) {
                         Some(g) => {
                             job.append(&format!("\n{}, {}.", cat::s(g, "name"), cat::s(g, "title")), 0.0, fmt(theme::TX, W::Bold));
