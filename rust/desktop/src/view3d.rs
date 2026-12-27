@@ -383,6 +383,8 @@ struct MapRes {
     refl_group: [wgpu::BindGroup; 2],
     /// Water in its hollows, and whose they are.
     pools: Option<(Arc<faultline_core::basins::Basins>, wgpu::Buffer, u32)>,
+    /// The same being worked out: the layer of the land's texture and the sheet.
+    pooling: Option<(Arc<faultline_core::basins::Basins>, std::thread::JoinHandle<(Vec<u16>, Vec<[f32; 5]>)>)>,
     fx_group: wgpu::BindGroup,
     refl_fx_group: wgpu::BindGroup,
     /// The terrain's squares in its index buffer.
@@ -2482,7 +2484,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     });
     let floor = cull::Floor::new(&live.fine, sn, scs);
     resoil(queue, &soil, &live, w.splat_size, [f32::MIN, f32::MIN, f32::MAX, f32::MAX]);
-    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, pools: None, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live, soil }
+    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, pools: None, pooling: None, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live, soil }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -3081,16 +3083,26 @@ impl Frame {
             if map.world.pools.is_empty() && !map.world.ice && self.basins.is_some() {
                 map.shore.plane += crate::lying::risen();
             }
+            let mut pooled = None;
             if let Some(b) = self.basins.as_ref().filter(|b| map.pools.as_ref().is_none_or(|p| !Arc::ptr_eq(&p.0, b))) {
-                let land = map.live.land.texture();
-                let n = land.width();
+                let n = map.live.land.texture().width();
+                let job = map.pooling.take().filter(|j| Arc::ptr_eq(&j.0, b)).unwrap_or_else(|| {
+                    let (of, hts, reach) = (b.clone(), map.live.hts.clone(), map.world.half + crate::land::MARGIN);
+                    (b.clone(), std::thread::spawn(move || (crate::lying::layer(&of, &hts, n as usize, reach), crate::lying::sheet(&of, &hts))))
+                });
+                if at_once() || job.1.is_finished() {
+                    pooled = job.1.join().ok().map(|(layer, sheet)| (b.clone(), n, layer, sheet));
+                } else {
+                    map.pooling = Some(job);
+                }
+            }
+            if let Some((b, n, layer, sheet)) = pooled {
                 queue.write_texture(
-                    wgpu::TexelCopyTextureInfo { texture: land, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: crate::lying::LAYER }, aspect: wgpu::TextureAspect::All },
-                    bytemuck::cast_slice(&crate::lying::layer(b, &map.live.hts, n as usize, map.world.half + crate::land::MARGIN)),
+                    wgpu::TexelCopyTextureInfo { texture: map.live.land.texture(), mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: crate::lying::LAYER }, aspect: wgpu::TextureAspect::All },
+                    bytemuck::cast_slice(&layer),
                     wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 8), rows_per_image: Some(n) },
                     wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
                 );
-                let sheet = crate::lying::sheet(b, &map.live.hts);
                 let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("flood"), contents: bytemuck::cast_slice(if sheet.is_empty() { &[[0.0f32; 5]] } else { &sheet[..] }), usage: wgpu::BufferUsages::VERTEX });
                 if std::env::var_os("FL_COUNT").is_some() {
                     let mut deep: Vec<_> = sheet.chunks(6).filter_map(|c| { let i = b.rim.len().min((((c[0][2] + b.n as f32) / 2.0) as usize) * (b.n + 1) + ((c[0][0] + b.n as f32) / 2.0) as usize); Some((c[0][3] - map.live.hts.get(i)?, c[0][0], c[0][2])) }).collect();
@@ -3103,7 +3115,7 @@ impl Frame {
                     }
                     eprintln!("FL_COUNT {}: {} cells of water, deepest {:?}", map.id, sheet.len() / 6, &far[..far.len().min(14)]);
                 }
-                map.pools = Some((b.clone(), buf, sheet.len() as u32));
+                map.pools = Some((b, buf, sheet.len() as u32));
             }
             if map.live.dug.behind(&self.digs) {
                 dig_up(map, queue, &self.digs);
