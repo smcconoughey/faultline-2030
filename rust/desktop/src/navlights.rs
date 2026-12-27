@@ -21,9 +21,9 @@ pub struct Nav {
 impl Nav {
     pub fn of(models: &Models, mi: usize, ship: bool, big: bool) -> Self {
         let mut tris: Vec<[Vec3; 3]> = Vec::new();
-        for p in models.list[mi].parts.iter().filter(|p| !["rotor", "prop", "blade", "fan"].iter().any(|t| p.name.starts_with(t))) {
-            let at = |i: u32| Vec3::from(models.vertices[(p.base + i as i32) as usize].pos) + p.pivot;
-            tris.extend(models.indices[p.first as usize..(p.first + p.count) as usize].chunks_exact(3).map(|t| [at(t[0]), at(t[1]), at(t[2])]));
+        let m = &models.list[mi];
+        for (k, p) in m.parts.iter().enumerate().filter(|(_, p)| !["rotor", "prop", "blade", "fan"].iter().any(|t| p.name.starts_with(t))) {
+            tris.extend(models.tris(m, k).iter().map(|t| t.map(|v| v.pos + p.pivot)));
         }
         let most = |f: &dyn Fn(Vec3) -> f32| tris.iter().flatten().copied().max_by(|a, b| f(*a).total_cmp(&f(*b))).unwrap_or(Vec3::ZERO);
         let top = most(&|p| p.y);

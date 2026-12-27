@@ -2,7 +2,7 @@
    up to the terrace face the bases, the ways up to the summit lie between them. */
 export const TRI = {
   id: 'tripoint2', name: 'Tripoint', players: 3, N: 208, biome: 'temperate', sym: 3, seed: 37,
-  desc: 'Three valley bases around one mountain. The only refinery stands on its summit, the oil wells on the terrace below. Take the terrace for its wells, take the summit to hold the middle.',
+  flood: 'the short cuts behind the outlooks flood', desc: 'Three valley bases around one mountain. The only refinery stands on its summit, the oil wells on the terrace below. Take the terrace for its wells, take the summit to hold the middle.',
   sector: {
     starts: [[0, -150]],
     plateaus: [[40, -23, 30, 30, 6], [30, -38, 26, 26, 6], [-58, -92, 18, 16, 6]],
@@ -12,6 +12,8 @@ export const TRI = {
       { pts: [[-33, -117], [-51.5, -98.5]], w: 11, h: [0, 6] },
     ],
     mesas: [[-72, -165, 18, 8, 7]],
+    /* the short cut behind the outlook floods */
+    hollows: [[-51, -65, 25, .5]],
     hills: [[112, -150, 20, 16, 3.8], [-46, -76, 40, 34, 2], [-120, -192, 66, 48, 2.4], [-172, -132, 48, 44, 2.4], [-38, -204, 46, 36, 2.2]],
     lakes: [[-117, -139, 16, 10]],
     roads: [

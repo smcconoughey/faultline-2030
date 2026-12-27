@@ -2,7 +2,7 @@
 //! than the window), temporal upscaling, ambient occlusion, glow, shafts, the
 //! final grade, and the clock that keeps the frame rate up by choosing how
 //! many pixels the scene gets.
-use crate::view3d::{COLOR, DEPTH, MSAA};
+use crate::view3d::{samples, COLOR, DEPTH};
 use eframe::egui_wgpu::wgpu;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
@@ -39,29 +39,43 @@ impl Quality {
 }
 
 /// Picks the scene's share of the window's pixels so the GPU finishes a frame
-/// inside its budget: down quickly, up slowly.
+/// inside its budget. In steps too small to see: the targets stay as they are,
+/// only the part of them that is drawn on grows and shrinks.
 struct Governor {
     k: f32,
     ms: f32,
-    over: f32,
-    under: f32,
+    /// Seconds and frames since the last step.
+    wait: (f32, u32),
+    /// Seconds at the smallest size, and still too slow.
+    stuck: f32,
     last: Instant,
     /// The scale that last proved too much, and when.
     tried: Option<(f32, Instant)>,
-    /// Frames to let pass: loading, or readings still of the size before.
+    /// Frames to let pass while loading.
     skip: u32,
     /// Frames a GPU timer has kept us waiting for its first reading.
     mute: u32,
+    /// Milliseconds and frames far over the budget, one after the other.
+    heavy: f32,
+    rush: u32,
     pinned: Option<f32>,
 }
 
 const BUDGET_MS: f32 = 13.5;
-const STEP: f32 = 0.88;
+
+/// The smallest scene was too much for the card for a while (gauge.rs).
+pub static STRAINED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The largest share of a window's width and height the scene is drawn at.
+fn top_scale(out: [u32; 2], q: &Quality) -> f32 {
+    let total = out[0] as f32 * out[1] as f32 / 1e6;
+    (q.pixels / total).min(q.share).sqrt()
+}
 
 impl Governor {
     fn new() -> Self {
         let pinned = std::env::var("FL_SCALE").ok().and_then(|v| v.parse().ok());
-        Self { k: 1.0, ms: 0.0, over: 0.0, under: 0.0, last: Instant::now(), tried: None, skip: 8, mute: 0, pinned }
+        Self { k: 1.0, ms: 0.0, wait: (0.0, 0), stuck: 0.0, last: Instant::now(), tried: None, skip: 8, mute: 0, heavy: 0.0, rush: 0, pinned }
     }
 
     /// The scale for this frame, given what the GPU took lately. Without GPU
@@ -71,41 +85,57 @@ impl Governor {
             return k.clamp(0.25, 1.0);
         }
         let total = out[0] as f32 * out[1] as f32 / 1e6;
-        let top = (q.pixels / total).min(q.share).sqrt();
+        let top = top_scale(out, q);
         let floor = (0.9 / total).sqrt().max(top * 0.5).min(top);
         let dt = self.last.elapsed().as_secs_f32().min(0.25);
         self.last = Instant::now();
         let timed = gpu_ms.is_some();
         self.mute = if timed { 0 } else { self.mute + 1 };
+        self.k = self.k.clamp(floor, top);
         if self.skip > 0 || timer && !timed && self.mute < 200 {
             self.skip = self.skip.saturating_sub(1);
-            self.k = self.k.clamp(floor, top);
             return self.k;
         }
         let ms = gpu_ms.unwrap_or(dt * 1000.0);
-        self.ms = if self.ms == 0.0 { ms } else { self.ms + (ms - self.ms) * 0.08 };
-        let most = if timed { BUDGET_MS } else { 21.0 };
-        self.over = if self.ms > most { self.over + dt } else { 0.0 };
-        // Without timers a frame never reads shorter than the screen's refresh.
-        let next = (self.k / STEP).min(top);
-        let fits = if timed { self.ms * (next / self.k).powi(2) < BUDGET_MS * 0.86 } else { self.ms < 17.6 };
-        self.under = if fits { self.under + dt } else { 0.0 };
-        self.k = self.k.clamp(floor, top);
-        if self.over > 0.5 && self.k > floor {
+        self.ms = if self.ms == 0.0 { ms } else { self.ms + (ms - self.ms) * 0.1 };
+        self.wait = (self.wait.0 + dt, self.wait.1 + 1);
+        // A fight breaks out: straight down to what the card can do, and slowly
+        // back up afterwards. One slow frame alone is no fight.
+        self.heavy = if timed && ms > BUDGET_MS * 1.2 { self.heavy + ms.min(80.0) } else { 0.0 };
+        self.rush = if self.heavy > 0.0 { self.rush + 1 } else { 0 };
+        if self.rush >= 5 && self.wait.1 >= 5 && self.k > floor {
+            let ms = self.heavy / self.rush as f32;
             self.tried = Some((self.k, Instant::now()));
-            let want = if timed { self.k * (BUDGET_MS * 0.86 / self.ms).sqrt() } else { self.k * STEP };
-            while self.k > want && self.k > floor {
-                self.k = (self.k * STEP).max(floor);
+            self.k = (self.k * (BUDGET_MS * 0.95 / ms).sqrt().max(0.8)).max(floor);
+            // Readings come some frames late: those of the old size don't count.
+            (self.ms, self.heavy, self.rush, self.wait, self.skip) = (0.0, 0.0, 0, (0.0, 0), 5);
+            return self.k;
+        }
+        // Long enough for the last step to show in the reading.
+        if self.wait.0 < 0.2 || self.wait.1 < 14 {
+            return self.k;
+        }
+        // Without timers a frame never reads shorter than the screen's refresh.
+        let (most, least) = if timed { (BUDGET_MS, BUDGET_MS * 0.84) } else { (21.0, 17.6) };
+        let was = self.k;
+        if self.ms > most {
+            let want = if timed { self.k * (BUDGET_MS * 0.92 / self.ms).sqrt() } else { self.k * 0.97 };
+            self.tried = Some((self.k, Instant::now()));
+            // Two steps in a hundred, more only when it is far too slow.
+            self.k = want.max(self.k * if self.ms > most * 1.5 { 0.93 } else { 0.98 }).max(floor);
+            self.stuck = if was <= floor { self.stuck + self.wait.0 } else { 0.0 };
+            if self.stuck > 25.0 && self.ms > most * 1.8 {
+                STRAINED.store(true, Ordering::Relaxed);
             }
-            (self.over, self.under, self.ms, self.skip) = (0.0, 0.0, 0.0, 8);
-        } else if self.under > 2.5 && next > self.k {
-            let burnt = self.tried.is_some_and(|(k, at)| next >= k * 0.99 && at.elapsed().as_secs() < 45);
+        } else if self.ms < least {
+            let next = (self.k * 1.01).min(top);
+            let burnt = !timed && self.tried.is_some_and(|(k, at)| next >= k * 0.99 && at.elapsed().as_secs() < 45);
             if !burnt {
                 self.k = next;
-                (self.ms, self.skip) = (0.0, 8);
             }
-            self.under = 0.0;
+            self.stuck = 0.0;
         }
+        self.wait = (0.0, 0);
         self.k
     }
 }
@@ -218,10 +248,12 @@ impl Clock {
 
 /* ---------- targets ---------- */
 
-/// What the scene is drawn into.
+/// What the scene is drawn into: targets for the largest size it may have,
+/// and the size it has now, from their top left corner.
 pub struct Scene {
+    pub full: [u32; 2],
     pub size: [u32; 2],
-    pub msaa: wgpu::TextureView,
+    pub msaa: Option<wgpu::TextureView>,
     pub color: wgpu::TextureView,
     pub depth: wgpu::TextureView,
     ao_raw: wgpu::TextureView,
@@ -282,6 +314,8 @@ pub struct Post {
     white: wgpu::BindGroup,
     feed: Option<wgpu::BindGroup>,
     jitter: [f32; 2],
+    /// Part of the occlusion the last frame drew on.
+    part: [f32; 2],
 }
 
 pub fn view(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages) -> wgpu::TextureView {
@@ -334,7 +368,10 @@ pub fn feed_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tex: &w
 
 impl Post {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, screen: wgpu::TextureFormat, globals: &wgpu::Buffer, sampler: &wgpu::Sampler, compare: &wgpu::Sampler, shadow_far: &wgpu::TextureView, feed_layout: wgpu::BindGroupLayout) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("post"), source: wgpu::ShaderSource::Wgsl(crate::tour::text("post.wgsl", include_str!("post.wgsl"))) });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("post"), source: wgpu::ShaderSource::Wgsl({
+            let text = crate::tour::text("post.wgsl", include_str!("post.wgsl"));
+            if samples() == 1 { text.replace("texture_depth_multisampled_2d", "texture_depth_2d").replace("const LITE: bool = false;", "const LITE: bool = true;").into() } else { text }
+        }) });
         let pipe = |entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
@@ -397,6 +434,7 @@ impl Post {
             white,
             feed: None,
             jitter: [0.0; 2],
+            part: [1.0; 2],
         }
     }
 
@@ -420,11 +458,22 @@ impl Post {
             self.scene = None;
             self.warm = false;
         }
-        let want = size.map(|v| (((v as f32 * k / 2.0).round() as u32) * 2).clamp(2, v.max(2)));
-        if self.scene.as_ref().is_none_or(|s| s.size != want) {
-            self.scene = Some(self.make_scene(device, want));
+        let even = |k: f32| size.map(|v| (((v as f32 * k / 2.0).round() as u32) * 2).clamp(2, v.next_multiple_of(2)));
+        let full = even(self.governor.pinned.unwrap_or(1.0).max(top_scale(size, &self.q)));
+        if self.scene.as_ref().is_none_or(|s| s.full != full) {
+            self.scene = Some(self.make_scene(device, full));
             self.feed = None;
         }
+        if let Some(s) = &mut self.scene {
+            self.part = [0, 1].map(|a| s.size[a].div_ceil(2) as f32 / full[a].div_ceil(2) as f32);
+            s.size = [0, 1].map(|a| even(k)[a].min(full[a]));
+        }
+    }
+
+    /// The part of last frame's occlusion that holds anything, and of the
+    /// targets that this frame is drawn on.
+    pub fn part(&self) -> [f32; 2] {
+        self.part
     }
 
     fn make_scene(&self, device: &wgpu::Device, size: [u32; 2]) -> Scene {
@@ -432,7 +481,7 @@ impl Post {
         let (draw, read) = (wgpu::TextureUsages::RENDER_ATTACHMENT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let part = |n: u32| size.map(|v| v.div_ceil(n));
         let color = view(device, "scene", size, COLOR, 1, read);
-        let depth = view(device, "scene depth", size, DEPTH, MSAA, read);
+        let depth = view(device, "scene depth", size, DEPTH, samples(), read);
         let ao_raw = view(device, "occlusion raw", part(2), AO, 1, read);
         let ao = view(device, "occlusion", part(2), AO, 1, read);
         let shafts = view(device, "shafts", part(4), SHAFT, 1, read);
@@ -442,10 +491,11 @@ impl Post {
         let lin = Sampler(&self.sampler);
         let one = |pipe: &wgpu::RenderPipeline, t: &wgpu::TextureView| bind(device, pipe, &[(2, lin.clone()), (3, Tex(t))]);
         Scene {
+            full: size,
             size,
-            msaa: view(device, "scene msaa", size, COLOR, MSAA, draw | wgpu::TextureUsages::TRANSIENT_ATTACHMENT),
+            msaa: (samples() > 1).then(|| view(device, "scene msaa", size, COLOR, samples(), draw | wgpu::TextureUsages::TRANSIENT_ATTACHMENT)),
             ao_bind: bind(device, &self.ao, &[(1, p.clone()), (6, Tex(&depth))]),
-            blur_bind: bind(device, &self.ao_blur, &[(3, Tex(&ao_raw))]),
+            blur_bind: bind(device, &self.ao_blur, &[(1, p.clone()), (3, Tex(&ao_raw))]),
             shaft_bind: bind(device, &self.shafts, &[(0, g.clone()), (1, p.clone()), (6, Tex(&depth)), (7, Tex(&self.shadow_far)), (8, Sampler(&self.compare))]),
             upscale_bind: [0, 1].map(|k| bind(device, &self.upscale, &[(0, g.clone()), (1, p.clone()), (2, lin.clone()), (3, Tex(&color)), (4, Tex(&out.history[1 - k])), (6, Tex(&depth))])),
             glow_first: [0, 1].map(|k| one(&self.glow_first, &out.history[k])),
@@ -473,6 +523,9 @@ impl Post {
 
     pub fn size(&self) -> [u32; 2] {
         self.scene.as_ref().map_or([1, 1], |s| s.size)
+    }
+    pub fn full(&self) -> [u32; 2] {
+        self.scene.as_ref().map_or([1, 1], |s| s.full)
     }
 
     /// This frame's shift of the scene, as clip-space offsets.
@@ -528,7 +581,7 @@ impl Post {
         Some(wgpu::RenderPassTimestampWrites { query_set: &c.set, beginning_of_pass_write_index: start.then_some(k), end_of_pass_write_index: end.then_some(k + 1) })
     }
 
-    fn pass(encoder: &mut wgpu::CommandEncoder, label: &str, to: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, group: &wgpu::BindGroup, keep: bool, stamps: Option<wgpu::RenderPassTimestampWrites<'_>>) {
+    fn pass(encoder: &mut wgpu::CommandEncoder, label: &str, to: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, group: &wgpu::BindGroup, keep: bool, stamps: Option<wgpu::RenderPassTimestampWrites<'_>>, part: Option<[u32; 2]>) {
         let load = if keep { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
@@ -540,6 +593,9 @@ impl Post {
         });
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, group, &[]);
+        if let Some([w, h]) = part {
+            pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
+        }
         pass.draw(0..3, 0..1);
     }
 
@@ -558,22 +614,23 @@ impl Post {
             self.time(Slot::Shafts);
         }
         let (Some(s), Some(o)) = (&self.scene, &self.out) else { return };
+        let half = s.size.map(|v| v.div_ceil(2));
         if self.q.ao {
-            Self::pass(encoder, "occlusion", &s.ao_raw, &self.ao, &s.ao_bind, false, self.stamp(Slot::Ao, true, false));
-            Self::pass(encoder, "occlusion blur", &s.ao, &self.ao_blur, &s.blur_bind, false, self.stamp(Slot::Ao, false, true));
+            Self::pass(encoder, "occlusion", &s.ao_raw, &self.ao, &s.ao_bind, false, self.stamp(Slot::Ao, true, false), Some(half));
+            Self::pass(encoder, "occlusion blur", &s.ao, &self.ao_blur, &s.blur_bind, false, self.stamp(Slot::Ao, false, true), Some(half));
         }
-        Self::pass(encoder, "upscale", &o.history[w], &self.upscale, &s.upscale_bind[w], false, self.stamps(Slot::Upscale));
+        Self::pass(encoder, "upscale", &o.history[w], &self.upscale, &s.upscale_bind[w], false, self.stamps(Slot::Upscale), None);
         if self.q.bloom {
-            Self::pass(encoder, "glow", &s.glow[0], &self.glow_first, &s.glow_first[w], false, self.stamp(Slot::Glow, true, false));
+            Self::pass(encoder, "glow", &s.glow[0], &self.glow_first, &s.glow_first[w], false, self.stamp(Slot::Glow, true, false), None);
             for (k, group) in s.glow_down.iter().enumerate() {
-                Self::pass(encoder, "glow down", &s.glow[k + 1], &self.glow_down, group, false, None);
+                Self::pass(encoder, "glow down", &s.glow[k + 1], &self.glow_down, group, false, None, None);
             }
             for (k, group) in s.glow_up.iter().enumerate().rev() {
-                Self::pass(encoder, "glow up", &s.glow[k], &self.glow_up, group, true, self.stamp(Slot::Glow, false, k == 0));
+                Self::pass(encoder, "glow up", &s.glow[k], &self.glow_up, group, true, self.stamp(Slot::Glow, false, k == 0), None);
             }
         }
         if shafts {
-            Self::pass(encoder, "shafts", &s.shafts, &self.shafts, &s.shaft_bind, false, self.stamps(Slot::Shafts));
+            Self::pass(encoder, "shafts", &s.shafts, &self.shafts, &s.shaft_bind, false, self.stamps(Slot::Shafts), None);
         }
         if self.q.ao && self.feed.is_none() {
             self.feed = Some(feed_group(device, &self.feed_layout, &s.ao));

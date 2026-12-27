@@ -24,8 +24,8 @@ const CLEAR: i64 = 13_000;
 
 pub(super) fn foot_of(e: &Entity) -> Foot {
     if e.spec.class != UnitClass::Infantry {
-        Foot::Wheels
-    } else if abilities::unit_def(e).is_some_and(|d| tactics::has(&d["swim"])) {
+        waters::foot(e)
+    } else if abilities::unit_def(e).is_some_and(|d| tactics::has(d.look("swim"))) {
         Foot::Fins
     } else {
         Foot::Boots

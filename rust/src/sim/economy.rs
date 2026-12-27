@@ -93,7 +93,7 @@ pub(crate) fn strain_skips(band: u8, tick: u64) -> bool {
 pub(super) fn site_points(kind: ObjectiveKind) -> i64 {
     match kind {
         ObjectiveKind::Refinery => VP_REFINERY,
-        ObjectiveKind::Port | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Lockhouse => VP_PORT,
+        ObjectiveKind::Port | ObjectiveKind::HeavyGun | ObjectiveKind::Pad | ObjectiveKind::Lockhouse | ObjectiveKind::Mine | ObjectiveKind::Fab => VP_PORT,
         ObjectiveKind::Landmark => VP_LANDMARK,
         ObjectiveKind::Derrick | ObjectiveKind::Depot | ObjectiveKind::Battery => VP_DERRICK,
         ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => VP_POST,
@@ -141,6 +141,7 @@ impl Game {
                 self.update_strain(owner);
             }
         }
+        self.dig_material();
         if self.vp.on {
             self.update_vp();
         }

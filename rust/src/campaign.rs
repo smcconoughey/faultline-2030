@@ -1311,7 +1311,7 @@ mod trenches {
                     run.markers = vec![Marker { x: theirs.0, z: theirs.1, r: 16_000, label: "Hold here".into(), hostile: false }];
                     run.focus = Some(theirs);
                     let at = ground(g, offset(theirs, line, 45_000, 0));
-                    squad(g, 0, &[("c_bradley", 2), ("c_ranger", 4), ("c_javelin", 2)], at, theirs);
+                    squad(g, 0, &[("c_bradley", 2), ("c_ranger", 6), ("c_javelin", 3)], at, theirs);
                     run.say(Tone::Warn, "Their counter-offensive is forming behind the post. Two Bradleys and a rifle section are coming up behind you: turn their trench around and hold it until relief arrives.");
                     run.say(Tone::Tip, "Get infantry into the captured trench: they dig it to your side while they stand. Javelins and the Bradley for the armour, and keep the Paladin firing where the Humvee can see.");
                 } else if count_units(g, 0, |e| e.spec.damage > 0) == 0 && g.players[0].credits < 200 {
@@ -1325,7 +1325,7 @@ mod trenches {
                 let waves: [(u64, &[(&str, usize)], i32); 3] = [
                     (25, &[("r_motor", 6), ("r_btr", 2)], 0),
                     (60, &[("r_shturm", 6), ("r_bmp3", 2), ("r_kornet", 2)], 24_000),
-                    (120, &[("r_t72", 2), ("r_shturm", 6), ("r_motor", 4), ("r_kornet", 1)], -24_000),
+                    (120, &[("r_t72", 1), ("r_shturm", 6), ("r_motor", 3), ("r_kornet", 1)], -24_000),
                 ];
                 for (k, (at, list, side)) in waves.iter().enumerate() {
                     if t >= *at && run.flag(10 + k as u32) {
@@ -1333,7 +1333,7 @@ mod trenches {
                         let ids = run.foe_squad(g, 1, list, from, theirs);
                         attack_move(g, 1, &ids, theirs);
                         run.groups[COUNTER].extend(ids);
-                        run.say(Tone::Warn, ["First counter-attack wave: motor rifles and BTRs.", "Second wave: assault infantry with BMP-3s, from the right.", "Third wave: T-72s leading assault infantry, from the left."][k]);
+                        run.say(Tone::Warn, ["First counter-attack wave: motor rifles and BTRs.", "Second wave: assault infantry with BMP-3s, from the right.", "Third wave: a T-72 leading assault infantry, from the left."][k]);
                     }
                 }
                 if g.tick % (TPS * 8) == 0 {

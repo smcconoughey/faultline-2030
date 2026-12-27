@@ -464,8 +464,11 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
     }
     // Cars drawn up on the verge where people live.
     let cars: &[&'static str] = match biome {
-        "desert" | "steppe" => &["env:pickup", "env:car_white", "env:pickup", "env:car_red"],
-        _ => &["env:car_white", "env:car_red", "env:car_blue", "env:pickup"],
+        "desert" => &["env:pickup", "env:car_old", "env:pickup_plain", "env:car_grey", "env:car_mini", "env:car_moto"],
+        "steppe" => &["env:car_old", "env:car_loaf", "env:pickup_farm", "env:car_old2", "env:car_old3", "env:car_moto"],
+        "winter" => &["env:car_old2", "env:car_grey", "env:car_loaf", "env:car_silver", "env:car_old3", "env:van"],
+        "tropical" => &["env:car_tuk", "env:car_moto", "env:pickup_farm", "env:car_mini", "env:car_white", "env:car_red"],
+        _ => &["env:car_white", "env:car_red", "env:car_blue", "env:car_silver", "env:car_grey", "env:van", "env:pickup_plain"],
     };
     let mut lot: Vec<(f32, f32)> = Vec::new();
     let pit = crate::land::works(w.info["id"].as_str().unwrap_or(""));
@@ -485,7 +488,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 let lived = w.civ.iter().any(|c| (c.x - x).hypot(c.z - z) < 17.0 && !c.model.contains("ruin") && !c.model.contains("fort"));
                 // In a works only pickups, few, and none along the haul tracks.
                 let works = pit.at(w, x, z);
-                if works && (r.kind < 0.0 || hash(cx, cz, 988) > 0.5) || !lived || hash(cx, cz, 983) > 0.4 || lot.iter().any(|q| (q.0 - x).hypot(q.1 - z) < 6.5) || roads.iter().any(|o| o.edge(x, z) > -0.9) || !free(x, z, 2.3) {
+                if works && (r.kind < 0.0 || hash(cx, cz, 988) > 0.5) || !lived || hash(cx, cz, 983) > 0.4 || lot.iter().any(|q| (q.0 - x).hypot(q.1 - z) < 6.5) || roads.iter().any(|o| o.edge(x, z) > -0.9) || w.decks.iter().any(|d| (0..5).any(|i| (d.a.0 + d.dir.0 * d.len * i as f32 / 4.0 - x).hypot(d.a.1 + d.dir.1 * d.len * i as f32 / 4.0 - z) < d.half + 13.0)) || !free(x, z, 2.3) {
                     continue;
                 }
                 lot.push((x, z));
