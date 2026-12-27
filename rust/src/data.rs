@@ -82,6 +82,18 @@ pub struct MapPoint {
     pub z: f64,
 }
 
+/// Where a meteorite came down: the crater, the way it came, the plot for a
+/// mine beside it, and how many times as much as the others it yields.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Crash {
+    pub x: f64,
+    pub z: f64,
+    pub radius: f64,
+    pub heading: f64,
+    pub plot: MapPoint,
+    pub rich: i32,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct MapLayout {
     pub id: String,
@@ -118,9 +130,15 @@ pub struct MapLayout {
     #[serde(default)]
     pub lockhouses: Vec<MapPoint>,
     #[serde(default)]
+    pub crashes: Vec<Crash>,
+    /// The plots beside them.
+    #[serde(default)]
     pub mines: Vec<MapPoint>,
     #[serde(default)]
     pub fabs: Vec<MapPoint>,
+    /// How many times as much as the others each of `fabs` makes.
+    #[serde(default)]
+    pub fab_rich: Vec<i32>,
     /// Credits every two seconds from a kind of site, where this map pays
     /// something else than the others.
     #[serde(default)]
@@ -161,8 +179,10 @@ impl MapLayout {
             bunkers: Vec::new(),
             banks: Vec::new(),
             lockhouses: Vec::new(),
+            crashes: Vec::new(),
             mines: Vec::new(),
             fabs: Vec::new(),
+            fab_rich: Vec::new(),
             pays: value["pays"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_i64()? as i32))).collect(),
         };
         layout.starts = expand_points(sector, center, "starts", symmetry, false);
@@ -183,8 +203,17 @@ impl MapLayout {
         layout.bunkers = expand_points(sector, center, "bunkers", symmetry, true);
         layout.banks = expand_points(sector, center, "banks", symmetry, true);
         layout.lockhouses = expand_points(sector, center, "lockhouses", symmetry, true);
-        layout.mines = expand_points(sector, center, "mines", symmetry, true);
-        layout.fabs = expand_points(sector, center, "fabs", symmetry, true);
+        // These stand where they are, not once for each player.
+        let own = |key: &str| center.and_then(|c| c[key].as_array()).into_iter().flatten().filter_map(Value::as_array);
+        layout.crashes = own("crashes")
+            .filter_map(|c| {
+                let n = |i: usize| c.get(i).and_then(Value::as_f64);
+                Some(Crash { x: n(0)?, z: n(1)?, radius: n(2)?, heading: n(3)?, plot: MapPoint { x: n(4)?, z: n(5)? }, rich: n(6).unwrap_or(1.0) as i32 })
+            })
+            .collect();
+        layout.mines = layout.crashes.iter().map(|c| c.plot).collect();
+        layout.fabs = own("fabs").filter_map(|f| Some(MapPoint { x: f.first()?.as_f64()?, z: f.get(1)?.as_f64()? })).collect();
+        layout.fab_rich = own("fabs").map(|f| f.get(2).and_then(Value::as_i64).unwrap_or(1) as i32).collect();
         (layout.starts.len() == layout.players).then_some(layout)
     }
 }

@@ -488,11 +488,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::ObjectiveCaptured { id, owner } => {
             if mine(owner) {
-                let site = m.src.game().objectives.get(id as usize).map_or("derrick", |o| o.kind.id());
-                let name = cat::cat().building(site).map_or("Site", |d| cat::s(d, "name")).to_owned();
-                let does = m.src.game().objectives.get(id as usize).map_or("", |o| sites::does(o.kind));
-                let does = if does.is_empty() { String::new() } else { format!(" {does}.") };
-                m.msg(&format!("{name} captured.{does}"), MsgKind::Good, None);
+                let site = m.src.game().objectives.get(id as usize);
+                let kind = site.map_or(faultline_core::ObjectiveKind::Derrick, |o| o.kind);
+                let does = site.map(sites::does_here).filter(|d| !d.is_empty()).map_or(String::new(), |d| format!(" {d}."));
+                let name = sites::name(kind);
+                let text = if kind.flagged() { format!("{name} captured.{does}") } else { format!("{name} at work. {} star metal a minute for your whole side.", site.map_or(0, |o| o.yields())) };
+                m.msg(&text, MsgKind::Good, None);
             }
             m.captures.push(owner);
         }
@@ -1005,13 +1006,15 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     });
     // Star metal or chips, on the maps that have them.
     if let Some(k) = m.game().material() {
-        use faultline_core::sim::materials::{PRICE, RATE, STORE};
-        let (n, c) = (m.game().sources(m.me), ore_color(k));
+        use faultline_core::sim::materials::{PRICE, STORE};
+        let (n, c, a) = (m.game().sources(m.me), ore_color(k), m.game().material_income(m.me));
         let mut text = vec![txt(&pl.stock.to_string(), font(W::Bold, 15.0), c)];
         if n > 0 {
-            text.push(txt(&format!("+{}/min", n * RATE), font(W::Semi, 11.0), theme::ok()));
+            text.push(txt(&format!("+{a}/min"), font(W::Semi, 11.0), theme::ok()));
         }
-        let site = sites::names(ore_site(k));
+        let metal = k == faultline_core::sim::Material::Metal;
+        let site = if metal { "mines" } else { "chip plants" };
+        let how = if n > 0 { format!("Your side has {n}, they bring everyone on it {a} a minute.") } else if metal { "Build a mine beside a crash site with a dozer to get some.".into() } else { "Capture a chip plant to get some.".into() };
         all.push(Gauge {
             id: "material",
             keep: 9,
@@ -1021,7 +1024,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             tip: Tip {
                 title: k.name().into(),
                 cls: format!("{} in store, {STORE} at most", pl.stock),
-                desc: format!("Your side holds {n} {site}. Each brings everyone on it {RATE} a minute. Your factory turns it into machines and upgrades that no other map has. Your headquarters and the {site} sell it for ${PRICE} each."),
+                desc: format!("{how} Your factory turns it into machines and upgrades that no other map has. Your headquarters and the {site} sell it for ${PRICE} each."),
                 ..Default::default()
             },
         });
@@ -2178,7 +2181,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 out.push(btn);
             }
             out.extend(unit_upgrade_offers(m, b, role));
-            if role == "hq" {
+            if role == "hq" || role == "starmine" {
                 out.extend(sales(m));
             }
             if role == "tech" && g.players[me].faction.has_trait("logi") {
@@ -2315,8 +2318,12 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         // First when there is none, else last: the others keep their places.
         let at = if g.headquarters(me).next().is_none() { 0 } else { roles.len() };
         roles.insert(at, "hq".into());
+        // Every nation's, where something fell from the sky.
+        if g.material() == Some(faultline_core::sim::Material::Metal) {
+            roles.push("starmine".into());
+        }
         for r in &roles {
-            let Some(d) = cat::bld_for(g, me, r) else { continue };
+            let Some(d) = (if r == "starmine" { cat::cat().building(faultline_core::sim::materials::MINE) } else { cat::bld_for(g, me, r) }) else { continue };
             let cost = g.cost_for(me, d);
             let req = d.get("req");
             let excl = d["excl"].as_str();

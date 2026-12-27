@@ -659,7 +659,8 @@ pub enum ObjectiveKind {
     Bunker,
     Bank,
     Lockhouse,
-    /// Star metal and chips (`materials.rs`).
+    /// Star metal and chips (`materials.rs`). A mine is the plot for one beside
+    /// a crash site: it belongs to whoever has built there.
     Mine,
     Fab,
 }
@@ -690,7 +691,8 @@ impl ObjectiveKind {
     /// Kept clear of buildings round the middle, in milli-units.
     pub(crate) fn clear(self) -> i64 {
         match self {
-            Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad | Self::Mine | Self::Fab => 7000,
+            Self::Refinery | Self::Port | Self::HeavyGun | Self::Pad | Self::Fab => 7000,
+            Self::Mine => 8500,
             Self::Airhead => 11_000,
             Self::Armsworks => 9000,
             Self::Battery | Self::Radar | Self::Hospital | Self::Bunker | Self::Bank | Self::Lockhouse => 6000,
@@ -757,9 +759,16 @@ pub struct Objective {
     pub timer: u32,
     #[serde(default)]
     pub flights: u32,
-    /// The gun on a battery while somebody holds it.
+    /// The gun on a battery while somebody holds it, or the mine on a plot.
     #[serde(default)]
     pub gun: Option<EntityId>,
+    /// How many times as much as the others of its kind it yields; 0 counts
+    /// as 1.
+    #[serde(default)]
+    pub rich: i32,
+    /// Which way a mine on this plot looks: its back to the crater.
+    #[serde(default)]
+    pub facing: u8,
 }
 
 impl Objective {
@@ -1391,6 +1400,9 @@ pub enum PlaceBlock {
     Unexplored,
     /// Another headquarters of the player's is too near.
     Headquarters,
+    /// A mine goes beside a crash site only, and there is one there already.
+    NoPlot,
+    PlotTaken,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2076,8 +2088,15 @@ impl Game {
             (ObjectiveKind::Mine, map.mines.iter()),
             (ObjectiveKind::Fab, map.fabs.iter()),
         ] {
-            for point in points {
+            for (i, point) in points.enumerate() {
                 let (radius, secs, income) = kind.terms();
+                let crash = map.crashes.get(i).filter(|_| kind == ObjectiveKind::Mine);
+                let rich = match kind {
+                    ObjectiveKind::Mine => crash.map_or(1, |c| c.rich),
+                    ObjectiveKind::Fab => map.fab_rich.get(i).copied().unwrap_or(1),
+                    _ => 1,
+                };
+                let facing = crash.map_or(0, |c| footprint::facing_toward(((c.plot.x - c.x) * 1000.0).round() as i64, ((c.plot.z - c.z) * 1000.0).round() as i64));
                 let income = map.pays.get(kind.id()).copied().unwrap_or(income);
                 let id = game.objectives.len() as u32;
                 game.objectives.push(Objective {
@@ -2096,6 +2115,8 @@ impl Game {
                     timer: 0,
                     flights: 0,
                     gun: None,
+                    rich,
+                    facing,
                 });
             }
         }
@@ -2540,8 +2561,9 @@ impl Game {
                         (ids, Order::Guard { x, z, radius })
                     }
                     Command::Capture { ids, objective } => {
-                        if self.objectives.get(objective as usize).is_none() {
-                            return Err(GameError::InvalidObjective);
+                        let o = self.objectives.get(objective as usize).ok_or(GameError::InvalidObjective)?;
+                        if o.kind == ObjectiveKind::Mine {
+                            self.may_mine(owner, o)?;
                         }
                         (ids, Order::Capture { objective })
                     }
@@ -2608,9 +2630,7 @@ impl Game {
                         None => return Err(GameError::EntityNotFound),
                         Some(e) if e.owner != owner => return Err(GameError::Unauthorized),
                         Some(entity)
-                            if matches!(&order, Order::Capture { .. })
-                                && (entity.spec.class != UnitClass::Infantry
-                                    || entity.tac.covert.agent.is_some()) =>
+                            if matches!(&order, Order::Capture { objective } if !self.can_take(entity, *objective)) =>
                         {
                             return Err(GameError::InvalidCommand)
                         }
@@ -2756,6 +2776,13 @@ impl Game {
         z: i32,
         rot: u8,
     ) -> Result<(), GameError> {
+        if building_id == materials::MINE {
+            return self.send_to_plot(owner, builders, x, z, false);
+        }
+        self.construct_here(owner, builders, building_id, x, z, rot)
+    }
+
+    pub(crate) fn construct_here(&mut self, owner: usize, builders: &[EntityId], building_id: &str, x: i32, z: i32, rot: u8) -> Result<(), GameError> {
         let (target, eligible) = self.place_site(owner, builders, building_id, x, z, rot)?;
         let (x, z) = (self.entities[&target].x, self.entities[&target].z);
         let builder = eligible
@@ -2792,6 +2819,9 @@ impl Game {
         z: i32,
         rot: u8,
     ) -> Result<(), GameError> {
+        if building_id == materials::MINE {
+            return self.send_to_plot(owner, builders, x, z, true);
+        }
         let open: Vec<EntityId> = builders
             .iter()
             .copied()
@@ -2846,7 +2876,9 @@ impl Game {
             .building(building_id)
             .ok_or(GameError::InvalidBuilding)?;
         let faction = self.players[owner].faction.key();
-        if def["f"].as_str() != Some(faction) {
+        // Every nation puts the same mine on a crash site's plot.
+        let plot = json_truthy(&def["plot"]);
+        if def["f"].as_str() != Some(faction) && !plot || !self.found_here(def) {
             return Err(GameError::InvalidBuilding);
         }
         let role = def["role"].as_str().ok_or(GameError::InvalidBuilding)?;
@@ -2869,7 +2901,7 @@ impl Game {
                 return Err(GameError::InvalidBuilding);
             }
         }
-        if !(buildable || field_work || role == "hq") {
+        if !(buildable || field_work || plot || role == "hq") {
             return Err(GameError::InvalidBuilding);
         }
         if let Some(up) = def.get("needUp") {
@@ -2919,8 +2951,8 @@ impl Game {
         if !self.in_bounds(x, z) {
             return Err(GameError::InvalidCommand);
         }
-        let x = snap_map_coord(x);
-        let z = snap_map_coord(z);
+        let place = if plot { self.plot_at(x, z).map(|o| o.id as usize) } else { None };
+        let (x, z) = place.map_or((snap_map_coord(x), snap_map_coord(z)), |i| (self.objectives[i].x, self.objectives[i].z));
         if rot >= footprint::FACINGS {
             return Err(GameError::InvalidCommand);
         }
@@ -2929,7 +2961,7 @@ impl Game {
             return Err(GameError::InvalidCommand);
         };
         // Like canPlace(def, x, z, team) in sim.js: only on explored ground.
-        if !self.explored(self.players[owner].team, x, z) {
+        if !plot && !self.explored(self.players[owner].team, x, z) {
             return Err(GameError::InvalidCommand);
         }
         if self.hq_too_near(owner, def, x, z) {
@@ -3053,6 +3085,9 @@ impl Game {
         );
         if flat.is_some() {
             self.grade_pad(target);
+        }
+        if let Some(i) = place {
+            self.objectives[i].gun = Some(target);
         }
         Ok((target, eligible))
     }
@@ -3726,6 +3761,9 @@ impl Game {
     }
 
     fn facing_on(&self, def: &serde_json::Value, x: i32, z: i32, rot: u8, rough: bool) -> Option<u8> {
+        if json_truthy(&def["plot"]) {
+            return self.plot_at(x, z).filter(|o| self.plot_free(o)).map(|o| o.facing);
+        }
         let rot = rot % footprint::FACINGS;
         let facing = if naval::is_yard(def) {
             naval::yard_facing(self.terrain.as_ref()?, def, x, z, rot)?
@@ -3783,6 +3821,13 @@ impl Game {
         if self.hq_too_near(owner, def, x, z) {
             return Some(PlaceBlock::Headquarters);
         }
+        if json_truthy(&def["plot"]) {
+            return match self.plot_at(x, z) {
+                None => Some(PlaceBlock::NoPlot),
+                Some(o) if !self.plot_free(o) => Some(PlaceBlock::PlotTaken),
+                Some(_) => None,
+            };
+        }
         if self.placement_facing(def, x, z, rot).is_some() || self.placement_rough(def, x, z, rot).is_some() {
             return (!self.explored(self.players[owner].team, x, z)).then_some(PlaceBlock::Unexplored);
         }
@@ -3818,6 +3863,7 @@ impl Game {
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
         let mut builders_working = Vec::new();
+        let mut diggers = Vec::new();
         // Blasts from this tick on knock trees down (see the end).
         let events_from = self.events.len();
         self.take_bridge_falls(&mut damage);
@@ -4090,6 +4136,15 @@ impl Game {
                 }
                 Order::Capture { objective } => {
                     if let Some(site) = self.objectives.get(objective as usize) {
+                        if site.kind == ObjectiveKind::Mine {
+                            // A dozer on its way to set up a mine.
+                            match site.gun.and_then(|id| snapshot.get(&id)) {
+                                Some(b) => entity.order = if b.owner == entity.owner { Order::Build { target: b.id } } else { Order::Idle },
+                                None if distance_sq(entity.x, entity.z, site.x, site.z) <= i64::from(site.radius + 4500).pow(2) => diggers.push((entity.id, objective)),
+                                None => move_unit(entity, site.x, site.z, terrain, &blocked),
+                            }
+                            continue;
+                        }
                         if site.owner == Some(entity.owner) {
                             entity.order = Order::Idle;
                             continue;
@@ -4851,8 +4906,14 @@ impl Game {
         self.separate(&snapshot, &blocked);
         self.keep_off_buildings();
         self.evict_footprints(&blocked);
+        for (dozer, plot) in diggers {
+            self.break_ground(dozer, plot);
+        }
         let mut finished = Vec::new();
         for (builder, target) in builders_working {
+            if self.held_up(target) {
+                continue;
+            }
             if self.entities.get(&target).is_some_and(|s| s.construction.as_ref().is_some_and(|c| c.rough)) {
                 self.clear_site(builder, target);
                 continue;
@@ -5493,7 +5554,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 21;
+        const EDITION: u64 = 22;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5852,6 +5913,7 @@ impl Game {
             mix(&mut h, u64::from(site.income_ticks));
             mix(&mut h, u64::from(site.timer) << 32 | u64::from(site.flights));
             mix(&mut h, site.gun.map_or(u64::MAX, u64::from));
+            mix(&mut h, (site.rich as u64) << 8 | u64::from(site.facing));
             if let Some(gun) = &site.guns {
                 digest::add(&mut h, gun);
             }

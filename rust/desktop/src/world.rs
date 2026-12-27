@@ -414,9 +414,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let pit = crate::land::works(&m.map_id);
             for (k, o) in g.objectives.iter().enumerate() {
                 let r = match o.kind {
-                    // Round, and set straight into the soil.
-                    ObjectiveKind::HeavyGun => continue,
-                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Mine | ObjectiveKind::Fab => 6.0,
+                    // Round, and set straight into the soil. A mine brings its own.
+                    ObjectiveKind::HeavyGun | ObjectiveKind::Mine => continue,
+                    ObjectiveKind::Refinery | ObjectiveKind::Port | ObjectiveKind::Pad | ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Fab => 6.0,
                     ObjectiveKind::Derrick => 2.4,
                     _ => 4.0,
                 };
@@ -1731,7 +1731,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         // Captured: it flies the flag of whoever holds it now.
         let now = g.players.get(e.owner).map_or("", |p| p.faction.key());
-        if let (true, Some(n)) = (from.is_some_and(|f| f != now), flag_of(now, ship)) {
+        let mine = building && cid == faultline_core::sim::materials::MINE;
+        if let (true, Some(n)) = (mine || from.is_some_and(|f| f != now), flag_of(now, ship)) {
             inst.team[3] += 2000.0 * (n + 1) as f32;
         }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
@@ -1954,6 +1955,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let bob = Vec3::new((time * 0.7 + e.id as f32).sin() * 0.5, 5.0 + (time * 1.1).sin() * 0.25, 2.0);
                 (k > 0.0).then(|| Mat4::from_translation(bob * k))
             }
+            // The headframe wheel faces +z, and stands still without power.
+            "wheel" if mine => (work.is_none() && !unlit).then(|| Mat4::from_rotation_z(time * 1.1)),
+            "flag" if mine => Some(Mat4::from_rotation_y(-building_yaw(e))),
             _ => crate::rotor::turn(name, spin.turned),
         });
         let warm = !building && fogged && g.players[e.owner].team != team && g.theater.warm(team, e.id) && g.sees(team, e);
@@ -2215,7 +2219,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     m.world.views.retain(|id, _| seen.contains(id));
     m.world.riders.forget(time);
-    for (k, o) in g.objectives.iter().enumerate() {
+    // A mine is a building like any other.
+    for (k, o) in g.objectives.iter().enumerate().filter(|(_, o)| o.kind != ObjectiveKind::Mine) {
         // The map shows every site; whose it is takes a look.
         let known = !fogged || g.explored(team, o.x, o.z);
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
@@ -2272,8 +2277,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 "flame" => Some(Mat4::from_scale(Vec3::ZERO)),
                 "beam" if earns => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
                 "spin" if held => Some(Mat4::from_rotation_y(time * 0.8 + o.x as f32)),
-                // The mine's headframe wheel faces +z.
-                "wheel" if held => Some(Mat4::from_rotation_z(time * 1.1)),
                 _ => None,
             });
             if earns && o.kind == ObjectiveKind::Refinery && in_sight(o.x, o.z) {
@@ -2339,8 +2342,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Placement ghost: pinned while being turned, else under the pointer.
     let mut ghost: Option<(u32, Vec<Pos2>)> = None;
     let mut hint: Option<String> = None;
+    // The free plots, only while a mine is to be placed.
+    let mut plots: Vec<Vec<Pos2>> = Vec::new();
     if let Some(Mode::Place { def, .. }) = &m.mode {
         let at = place_at(m);
+        if let Some((hw, hd)) = cat::cat().building(def).filter(|d| has_plot(d)).map(cat::halves) {
+            for o in g.objectives.iter().filter(|o| g.plot_free(o) && at != Some((o.x as f32 / 1000.0, o.z as f32 / 1000.0))) {
+                let (x, z, (sn, cs)) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0, facing_yaw(o.facing).sin_cos());
+                let foot = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| (a * hw, b * hd)).map(|(a, b)| (x + a * cs + b * sn, z - a * sn + b * cs));
+                plots.push(foot.iter().filter_map(|(x, z)| camera.project(Vec3::new(*x, ground(g, *x, *z) + 0.25, *z))).collect());
+            }
+        }
         if let (Some(d), Some((sx, sz))) = (cat::cat().building(def), at) {
             let (hw, hd) = cat::halves(d);
             let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
@@ -3254,6 +3266,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    for foot in plots.iter().filter(|f| f.len() == 4) {
+        let c = theme::sig(0x66ff99);
+        painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.08), Stroke::new(1.2, theme::alpha(c, 0.45))));
+    }
     if let Some((tone, foot)) = &ghost {
         if foot.len() == 4 {
             let c = theme::sig(*tone);
@@ -3360,11 +3376,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let theirs = o.owner.is_none_or(|p| g.players[p].team != my_team);
             let can = |id: &EntityId| g.entities.get(id).filter(|e| e.owner == me).and_then(cat::def_of).is_some_and(|d| d["capt"].as_bool() == Some(true));
             let line = |t: &str, w: theme::W, s: f32, c: Color32| theme::txt(t, theme::font(w, s), c);
-            let head = line(crate::sites::name(o.kind), theme::W::Bold, 13.0, Color32::WHITE);
+            let plot = o.kind == ObjectiveKind::Mine;
+            let head = line(if plot { "Crash site" } else { crate::sites::name(o.kind) }, theme::W::Bold, 13.0, Color32::WHITE);
             let owner = line(&who, theme::W::Semi, 11.5, col);
             let mut rows = vec![line(&crate::sites::worth_now(m, o), theme::W::Semi, 11.5, theme::GOLD)];
             if !crate::sites::does(o.kind).is_empty() && !o.kind.takes_squad() {
-                rows.push(line(crate::sites::does(o.kind), theme::W::Regular, 11.5, Color32::WHITE));
+                rows.push(line(&crate::sites::does_here(o), theme::W::Regular, 11.5, Color32::WHITE));
             }
             if let Some(s) = o.delivery_in().filter(|_| !theirs || m.spectate) {
                 let what = if o.kind == ObjectiveKind::Airhead { "Next flight" } else { "Next tank" };
@@ -3378,7 +3395,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if g.vp.contested.contains(&o.id) && !crate::sites::unseen(m, o) {
                 rows.push(line("Contested: no points for now", theme::W::Regular, 11.0, theme::hex(0xffb0a0)));
             } else if theirs && !m.spectate {
+                let dozer = |id: &EntityId| g.entities.get(id).is_some_and(|e| e.owner == me && cat::role_of(e) == "builder");
                 let how = match (m.sel.iter().any(can), o.held_by_squad()) {
+                    _ if plot && m.sel.iter().any(dozer) => "Right click to build a mine here",
+                    _ if plot => "A dozer can build a mine here",
                     (true, false) => "Right click to capture",
                     (true, true) => "Right click to capture, with 3 infantry or more",
                     (false, false) => "Rifle infantry can capture it",
@@ -3571,7 +3591,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // those still to take while someone who can is selected.
     let taking = !m.spectate && m.sel.iter().filter_map(|id| g.entities.get(id)).any(|e| e.owner == me && cat::def_of(e).is_some_and(|d| d["capt"].as_bool() == Some(true)));
     for o in &g.objectives {
-        let theirs = o.owner.is_none_or(|p| g.players[p].team != my_team);
+        let theirs = o.kind.flagged() && o.owner.is_none_or(|p| g.players[p].team != my_team);
         let k = if taking && theirs { 0.9 } else if crate::prefs::get().badges { high } else { 0.0 };
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         let Some(at) = camera.project(Vec3::new(x, ground(g, x, z) + 5.0, z)).filter(|p| k > 0.0 && rect.contains(*p)) else { continue };
@@ -3917,6 +3937,8 @@ pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
         PlaceBlock::Edge => "Too close to the map edge.".into(),
         PlaceBlock::Ground => "Nothing can be built on that ground.".into(),
         PlaceBlock::Unexplored => "Scout that ground first.".into(),
+        PlaceBlock::NoPlot => "Only on the levelled plot beside a crash site.".into(),
+        PlaceBlock::PlotTaken => "Somebody's mine stands there already.".into(),
         PlaceBlock::Headquarters => "Too close to your other headquarters.".into(),
         PlaceBlock::Building(id) => match g.entities.get(&id) {
             Some(e) if g.sees(team, e) => {
@@ -3932,6 +3954,18 @@ pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
     }
 }
 
+/// A star-metal mine goes on the plot beside a crash site and nowhere else.
+fn has_plot(d: &serde_json::Value) -> bool {
+    cat::n(d, "plot") > 0.0
+}
+/// The free plot under the pointer or close by, else the pointer itself.
+fn on_plot(g: &Game, (x, z): (f32, f32)) -> (f32, f32) {
+    let at = |o: &faultline_core::Objective| (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
+    let off = |p: (f32, f32)| (p.0 - x).hypot(p.1 - z);
+    let near = g.objectives.iter().filter(|o| g.plot_free(o)).map(at).filter(|p| off(*p) < 16.0).min_by(|a, b| off(*a).total_cmp(&off(*b)));
+    near.unwrap_or((x, z))
+}
+
 fn place_at(m: &Match) -> Option<(f32, f32)> {
     let Some(Mode::Place { def, .. }) = &m.mode else {
         return None;
@@ -3940,6 +3974,9 @@ fn place_at(m: &Match) -> Option<(f32, f32)> {
         return Some(pin.at);
     }
     let d = cat::cat().building(def)?;
+    if has_plot(d) {
+        return m.world.ground.map(|p| on_plot(m.game(), p));
+    }
     let s = cat::n(d, "size") as f32;
     let (x, z) = snap(s, m.world.ground?.0, m.world.ground?.1);
     // Naval yards slide onto the nearest stretch of shore they fit, within
@@ -3985,8 +4022,9 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
     let units: Vec<EntityId> = own_units(m);
     match mode {
         Mode::Place { def, builders } => {
-            let s = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
-            let (sx, sz) = snap(s, x, z);
+            let d = cat::cat().building(&def);
+            let s = d.map_or(2.0, |d| cat::n(d, "size")) as f32;
+            let (sx, sz) = if d.is_some_and(has_plot) { on_plot(m.game(), (x, z)) } else { snap(s, x, z) };
             // A new site never pulls a builder off the one it is on: an
             // idle builder starts it now, a busy one finishes its current
             // site first and then moves on (up to BUILD_QUEUE waiting).
@@ -4333,12 +4371,13 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         let d = ((o.x - mx) as f64).hypot((o.z - mz) as f64);
         d < f64::from(o.radius.max(4000)) && o.owner.is_none_or(|p| g.players[p].team != m.team())
     }) {
+        let plot = o.kind == ObjectiveKind::Mine;
         let cap: Vec<EntityId> = units
             .iter()
-            .filter(|e| cat::def_of(e).is_some_and(|d| d["capt"].as_bool() == Some(true)))
+            .filter(|e| if plot { cat::role_of(e) == "builder" } else { cat::def_of(e).is_some_and(|d| d["capt"].as_bool() == Some(true)) })
             .map(|e| e.id)
             .collect();
-        if !cap.is_empty() {
+        if !cap.is_empty() && (!plot || g.plot_free(o)) {
             let (oid, ox, oz) = (o.id, o.x, o.z);
             m.submit(Command::Capture { ids: cap, objective: oid });
             m.ping(ox, oz, Color32::WHITE);

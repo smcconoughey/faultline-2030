@@ -682,8 +682,10 @@ hold('hospital', 'Alpine Hospital', 'Heals its holder\'s infantry within 45 by 2
 hold('armsworks', 'Tank Works', 'Rolls out a battle tank for its holder every two and a half minutes, free of charge.', 6, 6, 6000, 0, 10, 24);
 hold('bunker', 'Command Bunker', 'The powers of its holder\'s general recharge half again as fast.', 5, 4.5, 6000, 0, 8, 24);
 hold('bank', 'Gold Reserve', 'Pays $150 every 2 seconds, more than any other site.', 5, 4.5, 5000, 150, 10, 24);
-hold('mine', 'Star-Metal Mine', 'Brings everyone on its side 10 star metal a minute. It buys Railguns, EMBT 140s and better rounds and armor for your tanks. Or sell it for $30 each, here or at your headquarters.', 6, 6.2, 5000, 0, 10, 26);
-hold('fab', 'Chip Plant', 'Brings everyone on its side 10 chips a minute. They buy Type-X robots, Ottokars and smarter guns. Or sell them for $30 each, here or at your headquarters.', 6, 6.2, 5000, 0, 10, 26);
+/* star metal: a building for the plot beside a crash site (rust/src/sim/materials.rs), the same for every nation */
+B.mine = { id: 'mine', role: 'starmine', mdl: 'metalmine', f: null, name: 'Star-Metal Mine', cls: 'Crash site', desc: 'Goes on the plot beside a crash site and nowhere else. Brings everyone on your side 10 star metal a minute, 20 at the great crater. It buys Railguns, EMBT 140s and better rounds and armor for your tanks, or sells for $30 each. Whoever has the mine has the site: guard it.', kind: 'bld', armor: 'bld', tags: ['bld'], plot: 1, mat: 'metal', size: 6.5, deep: 5.5, r: 6, hp: 3600, cost: 1200, time: 20, power: 0, sight: 26, pay: 0 };
+hold('fab', 'Chip Plant', 'Brings everyone on its side 10 chips a minute, 20 from the great one in the city. They buy Type-X robots, Ottokars and smarter guns. Or sell them for $30 each, here or at your headquarters.', 6, 6.2, 5000, 0, 10, 26);
+B.fab.mdl = 'chipfab';
 hold('lockhouse', 'Lock House', 'Collects the toll of one side of the locks. A team that holds the houses on both banks shuts the locks to enemy ships.', 5, 4.5, 5000, 75, 8, 46);
 
 /* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.

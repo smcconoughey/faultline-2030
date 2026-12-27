@@ -332,6 +332,9 @@ pub struct BotMemory {
     pub claims: BTreeMap<u32, super::holdings::Claim>,
     #[serde(default)]
     pub men_short: bool,
+    /// Dozers off to set up a mine, and at which crash site.
+    #[serde(default)]
+    pub digs: BTreeMap<EntityId, u32>,
     /// Places a night raid could go to, as they were when last in sight.
     #[serde(default)]
     pub looks: Vec<super::sorties::Look>,
@@ -1159,7 +1162,11 @@ impl Game {
                     .is_some_and(|u| json_truthy(&u["fly"]) && u["w"].is_object())
         });
         let uses_power = json_truthy(&f["usesPower"]);
-        if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
+        // A dozer for a crash site leaves the base building to the others.
+        let settled = has("depot") > 0 && has("barracks") + has("factory") > 0;
+        let gone = if settled { self.bot_mines(owner, level, a, &army, &idle, base, gather, t) } else { None };
+        let idle: Vec<&Seen> = idle.into_iter().filter(|b| Some(b.id) != gone).collect();
+        if !idle.is_empty() && sites.iter().filter(|s| s.role != "starmine").count() < if d.prod > 1.0 { 2 } else { 1 } {
             let p = &self.players[owner];
             let spare = p.power - p.power_use;
             a.no_room.retain(|_, until| *until > t);
@@ -1247,6 +1254,11 @@ impl Game {
             let guns = if sharp { (1 + (t / if level > 2 { 150.0 } else { 190.0 }) as usize + usize::from(t - a.danger_at < 90.0) + if credits > FLUSH { 3 } else { 0 }).min(11) } else { 0 };
             if want.is_none() && has("factory") > 0 && has("turret") < guns && fits("turret") && t > 150.0 && !sites.iter().any(|s| s.role == "turret") {
                 want = Some("turret".into());
+            }
+            // A gun at its mine: that is where somebody comes first.
+            if want.is_none() && smart && credits > 1_400 && has("turret") < 16 && fits("turret") && !sites.iter().any(|s| s.role == "turret") {
+                post = self.bare_mine(owner, credits);
+                want = post.map(|_| "turret".into());
             }
             // Whoever has nothing on wheels against aircraft digs it in.
             if want.is_none() && enemy_air && !robots && can_build_role(f, "aa") && has("factory") > 0 && has("aa") < 3.min(1 + (t / 240.0) as usize) && fits("aa") && !sites.iter().any(|s| s.role == "aa") && !self.bot_flak(owner) {
@@ -1565,7 +1577,8 @@ impl Game {
             } else {
                 170.0
             };
-            let builders_wanted = if d.prod > 0.7 && t > second_at { 2 } else { 1 };
+            let mines = self.material() == Some(materials::Material::Metal) && d.prod > 0.7;
+            let builders_wanted = if d.prod > 0.7 && t > second_at { 2 } else { 1 } + usize::from(mines && t > second_at + 60.0);
             if builders.len() + queued(builder_id) < builders_wanted && !self.left_alone(owner, builder_id) {
                 let _ = self.command(
                     owner,
