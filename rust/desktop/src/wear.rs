@@ -179,7 +179,8 @@ pub fn chimneys(id: &str, meta: &mut Value) {
 /// The chimneys of the towns' houses, found by their shape: something narrow
 /// that stands well clear of the roof round it.
 pub fn stacks(out: &mut crate::assets3d::Models) {
-    let ids: Vec<usize> = out.by_id.iter().filter(|m| m.0.starts_with("civ:")).map(|m| *m.1).collect();
+    const WARM: [&str; 15] = ["house", "house2", "cornerhouse", "chalet", "gable", "timber", "tenement", "terrace", "apt", "shop", "station", "warehouse", "rathaus", "cityhall", "freezone"];
+    let ids: Vec<usize> = out.by_id.iter().filter(|m| m.0.split(':').nth(2).is_some_and(|k| m.0.starts_with("civ:") && WARM.contains(&k))).map(|m| *m.1).collect();
     for mi in ids {
         let m = &out.list[mi];
         if !m.meta["smoke"].is_null() || m.top < 3.0 {

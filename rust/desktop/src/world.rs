@@ -51,6 +51,7 @@ pub struct WorldCache {
     /// A city that goes on living by night.
     city: crate::city::City,
     herds: crate::herds::Herds,
+    hands: crate::hands::Hands,
     /// Where loose ground cover piles up.
     drifts: crate::weather::Drifts,
     pub time: f32,
@@ -1302,6 +1303,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
         m.world.herds.begin(&m.map_id, w);
+        m.world.hands.begin(&m.map_id);
         if !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
             // Only what this viewer sees or knows of moves or stops anybody.
@@ -1327,13 +1329,23 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
             m.world.herds.graze(&view);
+            m.world.hands.work(&view, &m.world.plan);
             let mut alive = m.world.city.pieces(&view, &mut m.world.fx, &mut scene);
             alive.extend(m.world.herds.pieces(&view, &mut m.world.fx));
+            m.world.hands.pieces(&view, &mut m.world.fx, &mut alive);
             for p in alive {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };
                 inst.m[0][3] = p.moving;
                 push_model(&mut draws, &models.list[mi], p.base, inst, |_| None);
+            }
+            if m.cam.dist < 130.0 {
+                let mut inst = mats.neutral();
+                inst.tint = [1.0, 1.0, 1.0, 0.0];
+                for (mi, base, pose, go) in m.world.hands.figures(&view, models, (glam::Vec2::new(m.cam.x, m.cam.z), m.cam.dist * 1.1 + 20.0), crate::prefs::unit_scale()) {
+                    inst.m[0][3] = 0.35 + 0.65 * go;
+                    push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
+                }
             }
         }
     }
