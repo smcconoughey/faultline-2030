@@ -63,7 +63,7 @@ fn lumps(p: vec2<f32>) -> f32 {
   let n = lumps(i.at * 1.9 + 400.0);
   let m = lumps(i.at * 7.0 + 900.0);
   // The lines go first and what was churned last, or they would show again.
-  let line = clamp(i.q.z * (0.8 + 0.4 * n), 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.8, i.q.w));
+  let line = clamp(i.q.z * (0.8 + 0.4 * n), 0.0, 1.0) * (1.0 - smoothstep(0.05, 0.6, i.q.w));
   let much = i.q.z * (0.7 + 0.6 * n) * (1.0 - smoothstep(0.5, 1.0, i.q.w));
   if (i.gear.z > 1.5) {
     let patch_ = smoothstep(1.0, 0.25, length(i.q.xy) + (n - 0.5) * 0.4 + (m - 0.5) * 0.15);

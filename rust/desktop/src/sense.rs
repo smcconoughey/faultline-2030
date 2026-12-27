@@ -14,17 +14,56 @@ use std::collections::HashMap;
 
 pub const CONES: usize = 24;
 pub const BEAMS: usize = 6;
+use crate::cull::CELLS;
 
 /// For the shaders: how many of each, then two rows for every cone (where,
 /// reach, strength; which way) and every beam (the same with its angle).
 #[repr(C)]
-#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Sensed {
     pub n: [f32; 4],
     pub cones: [[f32; 4]; CONES],
     pub ways: [[f32; 4]; CONES],
     pub beams: [[f32; 4]; BEAMS],
     pub turns: [[f32; 4]; BEAMS],
+    /// Which of them reach where: the corner of a square over them all, cells to
+    /// the metre, and a bit for each in every cell, beams after the cones.
+    pub at: [f32; 4],
+    pub cells: [[u32; 4]; CELLS * CELLS / 4],
+}
+
+impl Default for Sensed {
+    fn default() -> Self {
+        bytemuck::Zeroable::zeroed()
+    }
+}
+
+impl Sensed {
+    /// So a pixel goes through the few near it and not all.
+    fn sort(&mut self) {
+        let cones = (0..self.n[0] as usize).map(|i| (i, self.cones[i], Some(Vec2::new(self.ways[i][0], self.ways[i][1]))));
+        let beams = (0..self.n[1] as usize).map(|i| (CONES + i, self.beams[i], None));
+        let all: Vec<_> = cones.chain(beams).map(|(bit, a, way)| (bit, Vec2::new(a[0], a[1]), a[2] + 1.6, way)).collect();
+        if all.is_empty() {
+            return;
+        }
+        let low = all.iter().fold(Vec2::MAX, |m, a| m.min(a.1 - a.2));
+        let far = all.iter().fold(Vec2::MIN, |m, a| m.max(a.1 + a.2));
+        let size = ((far - low).max_element() / CELLS as f32).max(0.1);
+        // From the middle of a cell to its corner, and a little over.
+        let half = size * 0.71 + 0.05;
+        for (bit, p, r, way) in all {
+            for k in 0..CELLS * CELLS {
+                let d = low + (Vec2::new((k % CELLS) as f32, (k / CELLS) as f32) + 0.5) * size - p;
+                // The shader's cones end 31.8 degrees to either side.
+                let beside = way.map_or(0.0, |w| d.perp_dot(w).abs() * 0.85 - d.dot(w) * 0.5268);
+                if d.length() < r + half && beside < half {
+                    self.cells[k / 4][k % 4] |= 1 << bit;
+                }
+            }
+        }
+        self.at = [low.x, low.y, 1.0 / size, 0.0];
+    }
 }
 
 /// Cones ease from one look to the next: (direction, strength).
@@ -93,6 +132,7 @@ impl Sense {
             b += 1;
         }
         out.n = [want.len() as f32, b as f32, self.need, 0.0];
+        out.sort();
         out
     }
 }

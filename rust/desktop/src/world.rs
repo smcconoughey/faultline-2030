@@ -1969,9 +1969,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // A warm body gets its line in the open too.
             // Red once it is dark: by day everybody sees him anyway.
             let hot = v.heat.min(0.95) * m.world.sense.need;
-            // From high up a faint one keeps everybody clear of the ground.
-            let far = 0.45 * ((m.cam.dist - 125.0) / 45.0).clamp(0.0, 1.0);
-            inst.team[3] += if hot > v.shade.k.max(0.05) { 1000.0 + hot * 1000.0 } else { v.shade.k.max(far) * 1000.0 };
+            inst.team[3] += if hot > v.shade.k.max(0.05) { 1000.0 + hot * 1000.0 } else { v.shade.k * 1000.0 };
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
@@ -2058,7 +2056,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         if !ship && (!building || work.is_none()) && (building || !on_bridge(g, x, z)) {
             let foot = if mk == "inf" { [0.3, -0.3, 0.3] } else { model.foot };
-            let k = if building { 0.2 } else if mk == "inf" { 0.3 } else { 0.5 };
+            // Darker from high up: it keeps everybody clear of the ground.
+            let high = ((m.cam.dist - 125.0) / 45.0).clamp(0.0, 1.0);
+            let k = if building { 0.2 } else if mk == "inf" { 0.3 + 0.3 * high } else { 0.5 + 0.2 * high };
             m.world.fx.contact(Vec3::new(x + jx, if flies { under } else { gy }, z + jz), if building { building_yaw(e) } else { rot }, foot.map(|f| f * scale), if building { 0.0 } else if flies { alt + gy - under } else { alt }, k);
         }
         if !model.meta["boom"].is_null() {
