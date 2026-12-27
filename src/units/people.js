@@ -52,7 +52,7 @@ const LOOKS = [
 ];
 export const NPEOPLE = LOOKS.length;
 /* those with both hands free bend their elbows: they work the fields, ride and drive (HANDY in the client's folk.rs) */
-const HANDY = [0, 3, 4, 8, 9];
+const HANDY = [0, 2, 3, 4, 8, 9];
 const hoodUp = (b, J, hex) => { const c = J.F.chest, f = blend([cone(at(c, -.09, .375, -.03), at(c, -.04, .32, -.125), .036, .042), cone(at(c, .09, .375, -.03), at(c, .04, .32, -.125), .036, .042), cone(at(c, -.04, .3, -.125), at(c, .04, .3, -.125), .045, .045), cone(at(c, -.07, .385, .03), at(c, 0, .35, .08), .026, .02), cone(at(c, .07, .385, .03), at(c, 0, .35, .08), .026, .02)], .035), k = lin(hex); put(b, mesh(f, .03), p => k.map(v => v * (.75 + .25 * noise(p[0] * 20, p[1] * 40, p[2] * 20))), { tile: () => C('knit') }); };
 /* turned-back edges of an open jacket */
 const lapels = (b, J, hex, w, y0) => { for (const q of [-1, 1]) { const P = [], N = [], I = [], c = lin(hex); for (let i = 0; i <= 6; i++) { const t = i / 6, m = spot(J, J.skin, J.F.chest, y0 + (.385 - y0) * t, 0, .0), k = w * (.2 + .8 * t), o = .008 + .036 * Math.sin(Math.min(1, t * 1.1) * 2.6); for (const [x, z] of [[k - .006, .015], [k + o * .5, .017], [k + o, .003]]) { P.push(at(m, q * x, 0, z - x * x * 2.2)); N.push(dirOf(m, q * x * 4, 0, 1)); } } for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) { const A = i * 3 + j; I.push(A, A + 1, A + 4, A, A + 4, A + 3); } put(b, { P, N, I }, () => c.map(v => v * .8), { tile: () => C('weave') }); } };

@@ -93,7 +93,8 @@ struct Herd {
     /// Seconds since the last fright, and out of sight.
     calm: f32,
     idle: f32,
-    trees: Vec<Vec2>,
+    /// What stands about here: where and how wide.
+    solid: Vec<(Vec2, f32)>,
     all: Vec<Beast>,
 }
 
@@ -114,7 +115,27 @@ fn firm(w: &World, p: Vec2) -> bool {
     p.abs().max_element() < w.half - 6.0 && w.above(p.x, p.y) > 0.5 && (w.height(p.x + 1.2, p.y) - y).abs().max((w.height(p.x, p.y + 1.2) - y).abs()) < 0.5 && !w.civ.iter().any(|c| p.distance(Vec2::new(c.x, c.z)) < (c.w + c.d) * 0.36 + 1.5)
 }
 
+/// Ground, and nothing on it, for one `half` as long as it is.
+fn open(w: &World, solid: &[(Vec2, f32)], p: Vec2, half: f32) -> bool {
+    firm(w, p) && !solid.iter().any(|s| s.0.distance_squared(p) < (s.1 + half).powi(2))
+}
+
+/// The small ones a little over life size, or the grass swallows them.
+fn large(id: &str) -> f32 {
+    match id {
+        "sheep" | "blackface" | "goat" | "dog" | "fox" | "snowfox" => 1.14,
+        "lamb" | "kid" => 1.25,
+        "hen" => 1.35,
+        _ => 1.0,
+    }
+}
+
 impl Beast {
+    /// Half its length, metres.
+    fn half(&self) -> f32 {
+        self.way.rig.tall * self.way.rig.scale * self.m.size * 0.55
+    }
+
     fn new(id: &'static str, breed: usize, role: Role, p: Vec2, n: u32) -> Self {
         let list = coats(id)[breed % coats(id).len()];
         let mut coat = list[(hash(n, 120) * list.len() as f32) as usize % list.len()];
@@ -126,7 +147,7 @@ impl Beast {
         if matches!(role, Role::Hen | Role::Egret) {
             coat.worn = u32::from(PERCHED);
         }
-        let m = Mover::new(p, hash(n, 60) * TAU, 0.92 + 0.16 * hash(n, 100), hash(n, 61));
+        let m = Mover::new(p, hash(n, 60) * TAU, (0.92 + 0.16 * hash(n, 100)) * large(id), hash(n, 61));
         Beast { id, way: way(id), coat, role, m, to: p, pace: 0.0, act: Act::Stand, look: 0.0, rest: hash(n, 80) * 6.0, wait: 0.0, fear: 0.0, wing: None, round: 1.0, n }
     }
 
@@ -145,10 +166,19 @@ impl Herds {
         if self.map == id {
             return;
         }
+        // Not before everything else has its place.
+        let taken = crate::dressing::TAKEN.lock().unwrap_or_else(|e| e.into_inner());
+        if taken.0 != id {
+            return;
+        }
         *self = Herds { map: id.to_owned(), ..Herds::default() };
         if id == "sanfrancisco" {
             return;
         }
+        let trees = w.trees.iter().map(|t| (Vec2::new(t.1.x, t.1.z), 0.35));
+        let rocks = w.rocks.iter().map(|r| (Vec2::new(r.x, r.z), r.s * 1.1));
+        let solid: Vec<(Vec2, f32)> = taken.1.iter().map(|t| (Vec2::new(t.0, t.1), t.2)).chain(trees).chain(rocks).collect();
+        drop(taken);
         let biome = w.info["biome"].as_str().unwrap_or("temperate");
         let kinds: &[&Kind] = match biome {
             "desert" => &[&CAMELS, &DARK_GOATS, &DONKEYS, &CARAVAN, &GOATS],
@@ -168,8 +198,9 @@ impl Herds {
                 break;
             }
             let home = Vec2::new(hash(i, salt) * 2.0 - 1.0, hash(i, salt + 1) * 2.0 - 1.0) * (w.half - 14.0);
-            let open = (0..8).map(|k| home + ahead(k as f32 * TAU / 8.0) * 7.0).chain([home]).all(free);
-            if !open
+            let level = (0..8).map(|k| home + ahead(k as f32 * TAU / 8.0) * 7.0).chain([home]).all(free);
+            if !level
+                || solid.iter().any(|s| s.1 > 1.5 && s.0.distance(home) < s.1 + 6.0)
                 || crate::scars::clear(&scars, home.x, home.y) < 26.0
                 || w.starts.iter().any(|s| home.distance((*s).into()) < 46.0)
                 || w.keepouts.iter().any(|k| home.distance(Vec2::new(k.0, k.1)) < k.2 + 9.0)
@@ -178,7 +209,7 @@ impl Herds {
             {
                 continue;
             }
-            self.settle(w, kinds[self.list.len() % kinds.len()], home, i, salt);
+            self.settle(w, &solid, kinds[self.list.len() % kinds.len()], home, i, salt);
         }
         // A fox or two, each on its own ground.
         if matches!(biome, "winter" | "arctic") {
@@ -187,7 +218,7 @@ impl Herds {
             for i in 1000..1400u32 {
                 let home = Vec2::new(hash(i, salt) * 2.0 - 1.0, hash(i, salt + 1) * 2.0 - 1.0) * (w.half - 20.0);
                 if left > 0 && free(home) && w.starts.iter().all(|s| home.distance((*s).into()) > 50.0) && self.list.iter().all(|h| h.home.distance(home) > 30.0) {
-                    self.settle(w, fox, home, i, salt);
+                    self.settle(w, &solid, fox, home, i, salt);
                     left -= 1;
                 }
             }
@@ -201,16 +232,19 @@ impl Herds {
                 if !house || yards.len() >= 6 || yards.iter().any(|y| y.distance(mid) < 34.0) || w.starts.iter().any(|s| mid.distance((*s).into()) < 40.0) {
                     continue;
                 }
-                let spot = (0..10).map(|k| mid + ahead(hash(i as u32, 7) * TAU + k as f32 * 0.63) * ((c.w + c.d) * 0.36 + 4.0)).find(|p| free(*p) && (0..4).all(|k| free(*p + ahead(k as f32 * 1.57) * 1.6)));
+                let spot = (0..10).map(|k| mid + ahead(hash(i as u32, 7) * TAU + k as f32 * 0.63) * ((c.w + c.d) * 0.36 + 4.0)).find(|p| free(*p) && (0..4).all(|k| free(*p + ahead(k as f32 * 1.57) * 1.6)) && open(w, &solid, *p, 0.8));
                 if let Some(p) = spot {
                     yards.push(p);
-                    self.settle(w, &HENS, p, 2000 + i as u32, salt);
+                    self.settle(w, &solid, &HENS, p, 2000 + i as u32, salt);
                 }
             }
         }
     }
 
-    fn settle(&mut self, w: &World, kind: &'static Kind, home: Vec2, i: u32, salt: u32) {
+    fn settle(&mut self, w: &World, solid: &[(Vec2, f32)], kind: &'static Kind, home: Vec2, i: u32, salt: u32) {
+        let solid: Vec<(Vec2, f32)> = solid.iter().copied().filter(|t| t.0.distance(home) < 75.0).collect();
+        // The spot, or one near it that is free.
+        let near = |p: Vec2, half: f32| (0..12).map(|k| p + ahead(k as f32 * 2.4) * k as f32 * 0.5).find(|q| open(w, &solid, *q, half));
         let n = kind.n.0 + (hash(i, salt + 2) * (kind.n.1 - kind.n.0 + 1) as f32) as u32;
         let mut all: Vec<Beast> = Vec::new();
         for k in 0..n {
@@ -227,8 +261,10 @@ impl Herds {
                 _ => Role::Grazer,
             };
             let p = mother.map_or(p, |m| all[m].m.p + ahead(hash(i, k + 70) * TAU) * kind.gap * 0.5);
-            if firm(w, p) {
-                all.push(Beast::new(if mother.is_some() { kind.young } else { kind.id }, kind.breed, role, p, own));
+            let mut b = Beast::new(if mother.is_some() { kind.young } else { kind.id }, kind.breed, role, p, own);
+            if let Some(q) = near(p, b.half()) {
+                (b.m.p, b.to) = (q, q);
+                all.push(b);
             }
         }
         let extra: (Role, &'static str, u32) = match kind.with {
@@ -239,7 +275,7 @@ impl Herds {
         };
         for k in 0..extra.2 {
             let p = home + ahead(hash(i, k + 90) * TAU) * (kind.gap * (n as f32).sqrt() + 1.5);
-            all.push(Beast::new(extra.1, 0, extra.0, if firm(w, p) { p } else { home }, (i % 4000) * 64 + 50 + k));
+            all.push(Beast::new(extra.1, 0, extra.0, near(p, 0.5).unwrap_or(home), (i % 4000) * 64 + 50 + k));
         }
         if all.is_empty() {
             return;
@@ -247,8 +283,7 @@ impl Herds {
         if std::env::var_os("FL_COUNT").is_some() {
             eprintln!("FL_COUNT herd life:{} {:.0},{:.0}", kind.id, home.x, home.y);
         }
-        let trees = w.trees.iter().map(|t| Vec2::new(t.1.x, t.1.z)).filter(|t| t.distance(home) < 60.0).collect();
-        self.list.push(Herd { kind, origin: home, home, threat: home, calm: 99.0, idle: 99.0, trees, all });
+        self.list.push(Herd { kind, origin: home, home, threat: home, calm: 99.0, idle: 99.0, solid, all });
     }
 
     /// `shown`: whether any of a ball may be on the screen. A herd nobody looks
@@ -302,6 +337,11 @@ impl Herds {
         out
     }
 
+    /// Who stands or lies in the grass, and how far round it is pressed down.
+    pub fn trod(&self) -> Vec<[f32; 3]> {
+        self.list.iter().filter(|h| h.idle == 0.0).flat_map(|h| &h.all).filter(|b| b.wing.is_none()).map(|b| [b.m.p.x, b.m.p.y, b.half() + 0.25]).collect()
+    }
+
     /// Who is running, for the dust: where, which way, how big, how hard.
     pub fn runners(&self) -> impl Iterator<Item = (Vec2, Vec2, f32, f32)> + '_ {
         let all = self.list.iter().filter(|h| h.idle == 0.0).flat_map(|h| &h.all);
@@ -324,9 +364,12 @@ impl Herd {
         }
         self.calm = 0.0;
         self.threat = s;
+        if std::env::var_os("FL_COUNT").is_some() {
+            eprintln!("FL_COUNT fright {} {:.0},{:.0} {:.1} s", self.kind.id, home.x, home.y, c.time);
+        }
         let off = (home - s).normalize_or(Vec2::X);
         let far = if hen { 7.0 } else { 28.0 };
-        let to = [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9].into_iter().map(|a| home + Vec2::from_angle(a).rotate(off) * far).find(|p| firm(c.w, *p) && !c.built.iter().any(|b| b.distance(*p) < 14.0));
+        let to = [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9].into_iter().map(|a| home + Vec2::from_angle(a).rotate(off) * far).find(|p| open(c.w, &self.solid, *p, 2.5) && !c.built.iter().any(|b| b.distance(*p) < 14.0));
         self.home = to.unwrap_or(home);
         for b in &mut self.all {
             // Those next to it first.
@@ -344,7 +387,7 @@ impl Herd {
             let b = &mut self.all[i];
             let spread = self.kind.gap * (0.6 + i as f32).sqrt() * if b.role == Role::Dog { 1.4 } else { 1.0 };
             let p = mother.map_or(self.home + ahead(i as f32 * 2.4 + hash(b.n, t)) * spread, |m| m + ahead(hash(b.n, t) * TAU) * self.kind.gap * 0.55);
-            let p = if firm(c.w, p) { p } else { b.m.p };
+            let p = if open(c.w, &self.solid, p, b.half()) { p } else { b.m.p };
             let mut m = Mover::new(p, hash(b.n, t + 1) * TAU, b.m.size, hash(b.n, 61));
             let lying = match b.role {
                 Role::Egret | Role::Fox => 0.0,
@@ -371,7 +414,7 @@ impl Herd {
         // Quiet for a while: back towards where they belong, a bit at a time.
         if self.calm > 24.0 && self.home.distance(self.origin) > 1.0 && (self.calm * 0.1).fract() < dt * 0.1 {
             let to = self.home + (self.origin - self.home).clamp_length_max(9.0);
-            self.home = if firm(c.w, to) { to } else { self.origin };
+            self.home = if open(c.w, &self.solid, to, 1.5) { to } else { self.origin };
         }
         let spots: Vec<Vec2> = self.all.iter().map(|b| b.m.p).collect();
         let flock: Vec<Vec2> = self.all.iter().filter(|b| !matches!(b.role, Role::Dog | Role::Egret)).map(|b| b.m.p).collect();
@@ -618,10 +661,13 @@ impl Herd {
                 }
                 let aim = aim.normalize_or(gone / far);
                 let yaw = aim.x.atan2(aim.y);
-                let reach = 0.8 + b.m.v * 0.35;
+                let half = b.half();
+                let reach = half * 0.5 + 0.35 + b.m.v * 0.35;
                 let clear = |a: f32| {
                     let q = p + ahead(a) * reach;
-                    firm(c.w, q) && !c.built.iter().any(|k| k.distance(q) < 5.0) && !self.trees.iter().any(|k| k.distance(q) < 0.9)
+                    // Out of a thing it may always go, never further in.
+                    let hit = |at: Vec2, r: f32| at.distance_squared(q) < r * r && at.distance_squared(q) < at.distance_squared(p);
+                    firm(c.w, q) && !c.built.iter().any(|k| hit(*k, 6.5 + half)) && !self.solid.iter().any(|s| hit(s.0, s.1 + half))
                 };
                 match [0.0f32, 0.5, -0.5, 1.1, -1.1, 1.8, -1.8].into_iter().map(|a| yaw + a).find(|a| clear(*a)) {
                     Some(a) => want.to = a,

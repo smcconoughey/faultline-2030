@@ -332,16 +332,24 @@ impl Folk {
     }
 
     pub fn figures(&mut self, c: &Scene, models: &Models, eye: (Vec2, f32), scale: f32, held: &mut Vec<Piece>) -> Vec<Figure> {
-        // Those with both hands free, as in `HANDY` (src/units/people.js).
-        const LOOKS: [u8; 5] = [9, 0, 3, 4, 8];
+        // Those with both hands free, as in `HANDY` (src/units/people.js):
+        // hard hats at works only, a headcloth in the desert.
+        let biome = c.w.info["biome"].as_str().unwrap_or("temperate");
         let mut out = Vec::new();
         for n in &self.near {
             let h = &mut self.homes[*n];
             let (_, kids, _) = life(h.place.id);
             let (plays, fear) = (h.plays(), h.fear > 0.0);
             let all: Vec<Vec2> = h.men.iter().map(|m| m.0.p).collect();
+            let looks: [u8; 5] = match (h.place.id, biome) {
+                ("sc:solar" | "sc:pipeline" | "sc:substation" | "sc:sawmill" | "sg:weather" | "sg:rocket", _) => [8, 8, 4, 0, 3],
+                (_, "desert") => [2, 9, 2, 3, 2],
+                (_, "winter" | "arctic") => [4, 0, 3, 4, 0],
+                _ => [9, 0, 3, 4, 9],
+            };
             for (m, post, _) in h.men.iter_mut().filter(|m| !m.0.inside && m.0.p.distance(eye.0) < eye.1) {
-                let Some(mi) = models.get(&crate::people::model_id(LOOKS[(hash(m.n, 5) * 4.99) as usize])) else { continue };
+                let look = |k: u8| models.get(&crate::people::model_id(k)).filter(|&i| models.list[i].part("foreL").is_some());
+                let Some(mi) = look(looks[(hash(m.n, 5) * 4.99) as usize]).or_else(|| look(9)) else { continue };
                 let job = h.spots[*post].2;
                 let (act, hold) = match job {
                     Load if !m.there() && !fear => (Act::Carry, Hold::Box),

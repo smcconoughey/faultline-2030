@@ -2826,6 +2826,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 digs: m.world.digs.clone(),
                 basins: g.terrain.as_ref().filter(|_| moves).map(faultline_core::basins::Basins::of),
                 night: scene,
+                trod: m.world.herds.trod(),
                 look: light.unwrap_or_else(|| crate::looks::Look::biome("temperate")),
                 moves,
             },
