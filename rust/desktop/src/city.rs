@@ -70,6 +70,8 @@ pub struct Scene<'a> {
     pub built: &'a [Vec2],
     pub dug: &'a [Vec2],
     pub ground: &'a dyn Fn(f32, f32) -> f32,
+    /// Whether water closes a place to wheels.
+    pub wet: &'a dyn Fn(f32, f32) -> bool,
     /// Where the camera looks, and how far from there anything can be on the screen.
     pub view: (Vec2, f32),
     /// Whether the viewer has eyes on a place.
@@ -618,7 +620,7 @@ impl City {
         if self.cars.iter().filter(|a| !a.left).count() >= self.most || self.cars.len() >= self.most + 10 {
             return;
         }
-        let quiet = |p: Vec2| c.shots.iter().all(|s| Vec2::new(s.0, s.1).distance(p) > FRIGHT) && c.army.iter().all(|a| a.0.distance(p) > 12.0 + a.1) && self.cars.iter().all(|a| a.middle().distance(p) > 20.0);
+        let quiet = |p: Vec2| !(c.wet)(p.x, p.y) && c.shots.iter().all(|s| Vec2::new(s.0, s.1).distance(p) > FRIGHT) && c.army.iter().all(|a| a.0.distance(p) > 12.0 + a.1) && self.cars.iter().all(|a| a.middle().distance(p) > 20.0);
         let salt = 1000 + (c.time * 7.0) as u32 * 8;
         let new = (0..8).filter_map(|k| self.another(c.w, salt + k)).find(|n| hid(n.middle()) && quiet(n.middle()));
         self.cars.extend(new);
@@ -774,8 +776,14 @@ impl City {
             .filter(|(p, r)| p.distance(mid) < look + r + 2.0)
             .collect();
         let mut s = nose;
-        while s < look && !near.is_empty() {
+        // Nobody drives into a flood; whom it has caught drives on out of it.
+        let (dry, mut flood) = (!(c.wet)(mid.x, mid.y), false);
+        while s < look {
             let p = car.point(mine + s);
+            if dry && (c.wet)(p.x, p.y) {
+                (room, flood) = (room.min(s - nose - 2.5), true);
+                break;
+            }
             if near.iter().any(|(q, r)| q.distance(p) < r + 0.95) {
                 room = room.min(s - nose - 1.6);
                 break;
@@ -796,7 +804,7 @@ impl City {
         if room <= 0.05 {
             car.speed = 0.0;
         }
-        car.held = if car.speed < 0.2 { car.held + dt } else { 0.0 };
+        car.held = if car.speed < 0.2 && !flood { car.held + dt } else { 0.0 };
         car.left |= car.held > PATIENCE;
     }
 
