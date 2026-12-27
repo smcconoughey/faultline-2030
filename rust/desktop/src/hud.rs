@@ -1357,6 +1357,10 @@ fn messages(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, a
 /// nation's answer to it, held for the first seconds of the match.
 fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     const HOLD: f32 = 14.0;
+    // After the sign over the base, not under it.
+    if m.landed.is_some() {
+        return;
+    }
     let own = acc(m);
     let Some((f, start)) = &mut m.brief else { return };
     let now = Instant::now();
