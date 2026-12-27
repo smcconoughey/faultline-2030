@@ -3163,15 +3163,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 painter.line_segment([foot[1], foot[3]], Stroke::new(2.0, c));
             }
             if let Some(h) = &hint {
-                let top = foot.iter().copied().fold(Pos2::new(0.0, f32::MAX), |a, p| if p.y < a.y { p } else { a });
+                // Under the front edge, on a dark strip: the ghost behind it is bright.
+                let low = foot.iter().map(|p| p.y).fold(0.0, f32::max);
                 let cx = foot.iter().map(|p| p.x).sum::<f32>() / 4.0;
-                painter.text(
-                    Pos2::new(cx, top.y - 8.0),
-                    egui::Align2::CENTER_BOTTOM,
-                    h,
-                    egui::FontId::proportional(13.0),
-                    theme::hex(if *tone == CLEAR_FIRST { 0xffe08a } else { 0xffd2c8 }),
-                );
+                let ink = theme::hex(if *tone == CLEAR_FIRST { 0xffe08a } else { 0xffd2c8 });
+                let text = painter.layout_no_wrap(h.clone(), egui::FontId::proportional(13.0), ink);
+                let r = Rect::from_min_size(Pos2::new(cx - text.size().x / 2.0, low + 10.0), text.size());
+                painter.rect_filled(r.expand2(egui::vec2(7.0, 3.0)), 2.0, theme::alpha(theme::hex(0x0b0e10), 0.8));
+                painter.galley(r.min, text, ink);
             }
         }
     }

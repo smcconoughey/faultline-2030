@@ -302,6 +302,20 @@ pub fn dev_hook(g: &mut faultline_core::Game, me: usize, what: &str) -> Option<(
                 .ok();
                 cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
             }
+            // A barracks ordered right in the wood, or only the look of the place.
+            "wild" | "ghost" => {
+                let id = format!("{fk}_barracks");
+                let def = cat.building(&id)?;
+                let (x, z) = woods.iter().map(|w| (w.1 / 2000 * 2000, w.2 / 2000 * 2000)).find(|&(x, z)| g.placement_facing(def, x, z, 0).is_none() && g.placement_rough(def, x, z, 0).is_some())?;
+                if w == "wild" {
+                    let dozer = cat.faction(&fk).and_then(|f| f["builder"].as_str()).unwrap_or("c_dozer").to_owned();
+                    g.command(me, Command::SpawnCatalogUnit { unit_id: dozer, x: x - 12000, z }).ok();
+                    let builder = *g.entities.keys().max()?;
+                    let r = g.command(me, Command::Construct { builders: vec![builder], building_id: id, x, z, rot: 0 });
+                    eprintln!("FL_GROUND wild: barracks in the wood at {x},{z}: {r:?}");
+                }
+                cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
+            }
             "bomb" => {
                 let (_, x, z) = *woods.iter().find(|w| {
                     woods.first().is_none_or(|f| {

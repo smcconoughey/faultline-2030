@@ -587,20 +587,17 @@ impl TerrainMap {
         let samples = (length / 900.0).ceil() as usize;
         let ox = -dz / length * 800.0;
         let oz = dx / length * 800.0;
-        for i in 1..=samples {
+        // Same as f64::round, without the call.
+        let round = |v: f64| (v + 0.499_999_999_999_999_94_f64.copysign(v)) as i32;
+        // Every eighth first: what is in the way is soon found.
+        for i in [1, 5, 3, 7, 2, 6, 4, 8].into_iter().flat_map(|from| (from..=samples).step_by(8)) {
             let t = i as f64 / samples as f64;
-            let x = (f64::from(x0) + dx * t).round() as i32;
-            let z = (f64::from(z0) + dz * t).round() as i32;
+            let x = round(f64::from(x0) + dx * t);
+            let z = round(f64::from(z0) + dz * t);
             for (px, pz) in [
                 (x, z),
-                (
-                    (f64::from(x) + ox).round() as i32,
-                    (f64::from(z) + oz).round() as i32,
-                ),
-                (
-                    (f64::from(x) - ox).round() as i32,
-                    (f64::from(z) - oz).round() as i32,
-                ),
+                (round(f64::from(x) + ox), round(f64::from(z) + oz)),
+                (round(f64::from(x) - ox), round(f64::from(z) - oz)),
             ] {
                 let (cx, cz) = self.world_cell(px, pz);
                 if !self.walkable_cell(cx, cz, foot) {

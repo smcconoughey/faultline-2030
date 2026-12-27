@@ -34,7 +34,12 @@ pub const FLASH_SECS: u64 = 5;
 struct Relief {
     revision: Option<u32>,
     cells: Vec<f32>,
+    /// Highest cell of each row, and of all.
+    tops: Vec<f32>,
     top: f32,
+    /// The ground it was worked out from.
+    heights: Vec<f32>,
+    blockers: Vec<u8>,
 }
 
 // Follows from the terrain, so it never tells two games apart.
@@ -51,10 +56,21 @@ impl Relief {
             return;
         }
         self.revision = Some(t.revision);
-        self.cells = vec![0.0; size * size];
-        self.top = 0.0;
+        let (heights, blockers) = (t.heights(), t.blockers());
+        let known = self.cells.len() == size * size && self.heights.len() == heights.len() && self.blockers.len() == blockers.len();
+        if !known {
+            self.cells = vec![0.0; size * size];
+            self.tops = vec![0.0; size];
+        }
         for z in 0..size {
+            // Mostly it is a few trees that fell: only their rows.
+            let (h, b) = (row(heights, t.n + 1, z, 3), row(blockers, t.n, z, 2));
+            if known && self.heights[h.clone()] == heights[h] && self.blockers[b.clone()] == blockers[b] {
+                continue;
+            }
+            self.tops[z] = 0.0;
             for x in 0..size {
+                self.cells[z * size + x] = 0.0;
                 let mut low = f32::MAX;
                 for (cx, cz) in [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| (x * 2 + a, z * 2 + b)) {
                     if matches!(t.blocker(cx, cz), Some(0 | 3 | 4 | 6)) {
@@ -64,11 +80,22 @@ impl Relief {
                 }
                 if low > PEAK && low < f32::MAX {
                     self.cells[z * size + x] = low;
-                    self.top = self.top.max(low);
+                    self.tops[z] = self.tops[z].max(low);
                 }
             }
         }
+        self.top = self.tops.iter().fold(0.0, |a, b| a.max(*b));
+        self.heights.clear();
+        self.heights.extend_from_slice(heights);
+        self.blockers.clear();
+        self.blockers.extend_from_slice(blockers);
     }
+}
+
+/// Where the ground under row `z` of the vision cells lies in a grid of `wide`.
+fn row<T>(of: &[T], wide: usize, z: usize, rows: usize) -> std::ops::Range<usize> {
+    let end = ((z * 2 + rows) * wide).min(of.len());
+    (z * 2 * wide).min(end)..end
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -186,17 +213,33 @@ impl Vision {
         if blind && v.veiled.is_empty() {
             v.veiled = vec![0; v.now.len()];
         }
-        for dz in -rc..=rc {
-            for dx in -rc..=rc {
-                if dx * dx + dz * dz > rc * rc + rc {
-                    continue;
+        let mut wide = rc;
+        for dz in (0..=rc).flat_map(|d| [d, -d]).skip(1) {
+            while wide * wide + dz * dz > rc * rc + rc {
+                wide -= 1;
+            }
+            let az = cz + dz;
+            let (from, to) = ((cx - wide).max(0), (cx + wide).min(size - 1));
+            if az < 0 || az >= size || from > to {
+                continue;
+            }
+            let (from, to) = ((az * size + from) as usize, (az * size + to) as usize);
+            if !blind || self.relief.tops[az as usize] <= cap {
+                for w in from / 64..=to / 64 {
+                    let mut bits = u64::MAX;
+                    if w == from / 64 {
+                        bits &= u64::MAX << (from % 64);
+                    }
+                    if w == to / 64 {
+                        bits &= u64::MAX >> (63 - to % 64);
+                    }
+                    v.now[w] |= bits;
+                    v.seen[w] |= bits;
                 }
-                let (ax, az) = (cx + dx, cz + dz);
-                if ax < 0 || az < 0 || ax >= size || az >= size {
-                    continue;
-                }
-                let k = (az * size + ax) as usize;
-                if blind && self.relief.cells[k] > cap {
+                continue;
+            }
+            for k in from..=to {
+                if self.relief.cells[k] > cap {
                     v.veiled[k / 64] |= 1 << (k % 64);
                     continue;
                 }
@@ -223,6 +266,7 @@ impl Game {
         let catalog = crate::data::GameCatalog::embedded();
         let table = self.table_level();
         let mut stamps = Vec::new();
+        let mut mults: BTreeMap<(usize, &str), f64> = BTreeMap::new();
         for e in self.entities.values() {
             let active = e.kind == EntityKind::Unit
                 || e.construction.as_ref().is_none_or(|c| c.ticks_done > 0);
@@ -247,8 +291,8 @@ impl Game {
             };
             let team = self.players[e.owner].team;
             let mut sight = height.map_or(sight, |h| sight * super::elevation::sight_over(h, table));
-            if let Some(d) = def {
-                sight *= self.sight_mult(e.owner, d);
+            if let (Some(d), Some(id)) = (def, e.catalog_id.as_deref()) {
+                sight *= *mults.entry((e.owner, id)).or_insert_with(|| self.sight_mult(e.owner, d));
             }
             if Game::scout_kit(e) {
                 sight *= 1.35;

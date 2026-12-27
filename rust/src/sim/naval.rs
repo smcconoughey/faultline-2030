@@ -754,7 +754,7 @@ impl Game {
                 let t = &self.entities[&target];
                 (t.x, t.z, i64::from(radius_of(t)))
             };
-            let terrain = self.terrain.clone();
+            let terrain = self.terrain.as_ref();
             let s = self.entities.get_mut(&id).expect("skiff listed above");
             if s.sea.board != target {
                 s.sea.board = target;
@@ -768,7 +768,7 @@ impl Game {
             if d > reach + tr {
                 s.sea.board_ticks = 0;
                 // Close in past gun range: the main attack loop stops at 15.
-                if let Some(t) = terrain.as_ref() {
+                if let Some(t) = terrain {
                     for _ in 0..3 {
                         move_ship(s, tx, tz, t);
                     }

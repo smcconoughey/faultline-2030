@@ -3273,6 +3273,8 @@ impl Game {
         let spoken = self.spoken_for(snapshot);
         let spared = self.last_builders();
         let mut found = Vec::new();
+        // What each team could shoot at, looked up once for all its units.
+        let mut marks: BTreeMap<u8, Vec<&Entity>> = BTreeMap::new();
         for e in snapshot.values() {
             if e.kind != EntityKind::Unit
                 || e.spec.damage <= 0
@@ -3355,25 +3357,33 @@ impl Game {
             let bot = self.bots.contains_key(&e.owner);
             let cabin = e.inside.filter(|_| e.tac.door > 0).and_then(|c| snapshot.get(&c));
             let mut best: Option<(f64, EntityId)> = None;
-            for t in snapshot.values() {
-                if t.hp <= 0
-                    || (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t))
-                    || (bot && spared.contains(&t.id))
-                    || t.inside.is_some()
-                    || self.climbing(team, t.id)
-                    || self.players[t.owner].team == team
-                    || !self.sees(team, t)
-                    // Wire and sandbags are cleared by engineers, not shot at.
-                    || (t.kind == EntityKind::Building
-                        && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
+            let marks = marks.entry(team).or_insert_with(|| {
+                let open = |t: &&Entity| {
+                    t.hp > 0
+                        && t.inside.is_none()
+                        && self.players[t.owner].team != team
+                        && !self.climbing(team, t.id)
+                        && self.sees(team, t)
+                        // Wire and sandbags are cleared by engineers, not shot at.
+                        && !(t.kind == EntityKind::Building && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
+                };
+                snapshot.values().filter(open).collect()
+            });
+            for &t in marks.iter() {
+                let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
+                // Farther than any link or mountain could make it reach.
+                if from_centre > reach * tactics::MOST_LINK
+                    && distance_sq(e.x, e.z, t.x, t.z) as f64 > (range * tactics::MOST_LINK * elevation::MOST_REACH).powi(2)
                 {
+                    continue;
+                }
+                if (bot && self.tick < self.players[t.owner].trucks_safe && threat::truck(t)) || (bot && spared.contains(&t.id)) {
                     continue;
                 }
                 let hittable = e.spec.can_hit(t);
                 if !hittable || !naval::may_hit(e, t) || cabin.is_some_and(|c| !garrison::door_bears(e, c, t)) {
                     continue;
                 }
-                let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
                 let terrain = self.terrain.as_ref();
                 let link = spot.link_range(e, t) as f64 / 1000.0;
                 // From a mountain a unit reaches further than it looks for targets.
@@ -3828,6 +3838,14 @@ impl Game {
             hqs[b.owner].push((b.x, b.z));
         }
         let haul: Vec<(i64, i64)> = (0..self.players.len()).map(|p| self.haul_mults(p)).collect();
+        // Where each player's haulers can unload.
+        let mut drops: Vec<Vec<&Entity>> = vec![Vec::new(); self.players.len()];
+        for b in snapshot.values().filter(|b| b.kind == EntityKind::Building && b.construction.is_none()) {
+            let role = abilities::unit_def(b).and_then(|d| d["role"].as_str());
+            if role.is_some_and(|r| r == "hq" || r == "depot") {
+                drops[b.owner].push(b);
+            }
+        }
         // Where everybody stands, in a short list for the guns to go through.
         let spots: Vec<(EntityId, i32, i32)> = snapshot.values().filter(|e| e.inside.is_none()).map(|e| (e.id, e.x, e.z)).collect();
         for entity in self.entities.values_mut() {
@@ -4127,20 +4145,9 @@ impl Game {
                         }
                         HaulPhase::ToDropoff => {
                             let catalog = crate::data::GameCatalog::embedded();
-                            let base = snapshot
-                                .values()
-                                .filter(|e| {
-                                    e.owner == entity.owner
-                                        && e.kind == EntityKind::Building
-                                        && e.construction.is_none()
-                                })
-                                .filter(|e| {
-                                    e.catalog_id
-                                        .as_deref()
-                                        .and_then(|id| catalog.building(id))
-                                        .and_then(|b| b["role"].as_str())
-                                        .is_some_and(|r| r == "hq" || r == "depot")
-                                })
+                            let base = drops[entity.owner]
+                                .iter()
+                                .copied()
                                 .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z));
                             if let Some(base) = base {
                                 let radius = base
@@ -5891,6 +5898,21 @@ pub(crate) fn catalog_unit_capacity(id: Option<&str>) -> i32 {
 }
 
 fn damage_multiplier_milli(kind: DamageKind, target: UnitClass) -> i32 {
+    static TABLE: std::sync::OnceLock<[[i32; 5]; 14]> = std::sync::OnceLock::new();
+    use {DamageKind as K, UnitClass as C};
+    let table = TABLE.get_or_init(|| {
+        let mut t = [[0; 5]; 14];
+        for k in [K::None, K::Bullet, K::Autocannon, K::Cannon, K::Missile, K::Sam, K::Arty, K::Rocket, K::Bomb, K::Kamikaze, K::Laser, K::Thermo, K::Emp, K::Charge] {
+            for c in [C::Infantry, C::LightVehicle, C::HeavyVehicle, C::Aircraft, C::Building] {
+                t[k as usize][c as usize] = catalog_multiplier(k, c);
+            }
+        }
+        t
+    });
+    table[kind as usize][target as usize]
+}
+
+fn catalog_multiplier(kind: DamageKind, target: UnitClass) -> i32 {
     let Some(weapon) = kind.catalog_key() else {
         return 0;
     };
@@ -6107,14 +6129,12 @@ fn ground_line_clear(
     z1: i32,
     foot: Foot,
 ) -> bool {
-    if !terrain.line_clear(x0, z0, x1, z1, foot) {
-        return false;
-    }
     let dx = i64::from(x1) - i64::from(x0);
     let dz = i64::from(z1) - i64::from(z0);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
     let samples = (length / 900).max(1);
-    for i in 1..=samples {
+    // Every eighth first: what is in the way is soon found.
+    for i in [1, 5, 3, 7, 2, 6, 4, 8].into_iter().flat_map(|from| (from..=samples).step_by(8)) {
         let x = (i64::from(x0) + dx * i / samples) as i32;
         let z = (i64::from(z0) + dz * i / samples) as i32;
         let (cx, cz) = terrain.world_cell(x, z);
@@ -6122,7 +6142,7 @@ fn ground_line_clear(
             return false;
         }
     }
-    true
+    terrain.line_clear(x0, z0, x1, z1, foot)
 }
 
 fn walkable_with_buildings(

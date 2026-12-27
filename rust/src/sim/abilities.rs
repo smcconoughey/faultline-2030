@@ -37,8 +37,31 @@ pub(crate) fn unit_def(e: &Entity) -> Option<&'static serde_json::Value> {
     }
 }
 
-fn has(def: Option<&serde_json::Value>, key: &str) -> bool {
-    def.is_some_and(|d| json_truthy(&d[key]))
+type Seen = [std::cell::Cell<(usize, usize, bool)>; 4096];
+thread_local! {
+    static SEEN: Box<Seen> = Box::new(std::array::from_fn(|_| std::cell::Cell::new((0, 0, false))));
+}
+
+/// Whether a catalog entry has `key` set.
+fn has(def: Option<&'static serde_json::Value>, key: &'static str) -> bool {
+    def.is_some_and(|d| fact(d, key, |d| json_truthy(&d[key])))
+}
+
+/// Something about a catalog entry that never changes, worked out once. Asked
+/// tens of thousands of times a tick; entry and name live for ever, so their
+/// addresses do for a look-up.
+pub(super) fn fact(d: &'static serde_json::Value, key: &'static str, holds: impl FnOnce(&'static serde_json::Value) -> bool) -> bool {
+    let at = (std::ptr::from_ref(d) as usize, (key.as_ptr() as usize) << 8 | key.len() & 255);
+    let slot = ((at.0 >> 4) ^ (at.1 >> 8).wrapping_mul(31)) & 4095;
+    SEEN.with(|s| {
+        let (a, b, yes) = s[slot].get();
+        if (a, b) == at {
+            return yes;
+        }
+        let yes = holds(d);
+        s[slot].set((at.0, at.1, yes));
+        yes
+    })
 }
 
 fn number(def: Option<&serde_json::Value>, key: &str) -> f64 {

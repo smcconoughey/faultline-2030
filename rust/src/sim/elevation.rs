@@ -120,6 +120,9 @@ fn lobbed(spec: &UnitSpec) -> bool {
         || (direct_fire(spec.damage_kind) && spec.min_range_milli > 0)
 }
 
+/// No height stretches a range more than this.
+pub const MOST_REACH: f64 = 2.0;
+
 /// Range multiplier of a ground weapon of `base_milli` range firing at a
 /// ground target `dh` units below it (1 when level or uphill).
 pub fn reach_mult(spec: &UnitSpec, base_milli: f64, dh: f64) -> f64 {

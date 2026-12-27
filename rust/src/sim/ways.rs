@@ -20,9 +20,20 @@ const ROOMY: i64 = 2200;
 const NEVER: u32 = u32::MAX;
 
 /// Cost by land from every cell to one place, hundredths of the path costs.
+/// Spreads out from there only as far as somebody has asked.
 pub(super) struct Way {
     n: i32,
+    steps: Rc<Vec<u16>>,
+    spread: RefCell<Spread>,
+}
+
+struct Spread {
     cost: Vec<u32>,
+    /// Steps cost at most 21, so a ring of 32 buckets does for a queue.
+    ring: [Vec<u32>; 32],
+    /// Whatever costs less than this is final.
+    now: u32,
+    waiting: usize,
 }
 
 impl Way {
@@ -30,15 +41,37 @@ impl Way {
         ((c.1 + 1) * (self.n + 2) + c.0 + 1) as usize
     }
 
+    fn inside(&self, c: (i32, i32)) -> bool {
+        c.0 >= 0 && c.1 >= 0 && c.0 < self.n && c.1 < self.n
+    }
+
     fn at(&self, c: (i32, i32)) -> Option<u64> {
-        if c.0 < 0 || c.1 < 0 || c.0 >= self.n || c.1 >= self.n {
+        if !self.inside(c) {
             return None;
         }
-        Some(self.cost[self.index(c)]).filter(|c| *c != NEVER).map(|c| u64::from(c) * 100)
+        let i = self.index(c);
+        let mut s = self.spread.borrow_mut();
+        // Nothing leads to a closed cell, however far it spreads.
+        while s.waiting > 0 && s.cost[i] >= s.now && self.steps[i] != 0 {
+            s.on(self.n, &self.steps);
+        }
+        Some(s.cost[i]).filter(|c| *c != NEVER).map(|c| u64::from(c) * 100)
     }
 
     fn reaches(&self, c: (i32, i32)) -> bool {
-        (-8..=8).any(|z| (-8..=8).any(|x| self.at((c.0 + x, c.1 + z)).is_some()))
+        let round: Vec<usize> = (-8..=8).flat_map(|z| (-8..=8).map(move |x| (c.0 + x, c.1 + z))).filter(|&q| self.inside(q)).map(|q| self.index(q)).collect();
+        let mut s = self.spread.borrow_mut();
+        loop {
+            if round.iter().any(|&i| s.cost[i] != NEVER) {
+                return true;
+            }
+            if s.waiting == 0 {
+                return false;
+            }
+            for _ in 0..40 {
+                s.on(self.n, &self.steps);
+            }
+        }
     }
 }
 
@@ -80,27 +113,108 @@ impl Land {
     }
 }
 
+/// Where one kind of mover can stand, and what follows from it.
+struct Ground {
+    need: i64,
+    foot: Foot,
+    open: Vec<bool>,
+    steps: Option<Rc<Vec<u16>>>,
+    land: Option<Rc<Land>>,
+    ways: Vec<((i32, i32), Rc<Way>)>,
+}
+
 #[derive(Default)]
 struct Known {
     blockers: Vec<u8>,
+    gap: Vec<u16>,
     /// The buildings it was measured with.
     serial: u64,
-    ways: Vec<((i32, i32), i64, Rc<Way>)>,
-    /// For vehicles, for infantry, for swimmers.
-    land: [Option<Rc<Land>>; 3],
-    /// Per clearance.
-    steps: Vec<(i64, Vec<u16>)>,
+    grounds: Vec<Ground>,
 }
 
 impl Known {
+    /// Up to date with the ground: a new building or a fallen tree changes a
+    /// few cells, and only those are looked at again.
     fn refresh(&mut self, terrain: &TerrainMap, buildings: &BuildingGrid) {
-        if self.serial != buildings.serial || self.blockers != terrain.blockers() {
-            self.blockers = terrain.blockers().to_vec();
-            self.serial = buildings.serial;
-            self.ways.clear();
-            self.land = [None, None, None];
-            self.steps.clear();
+        let blockers = terrain.blockers();
+        if self.serial == buildings.serial && self.blockers == blockers {
+            return;
         }
+        if self.blockers.len() != blockers.len() || self.gap.len() != buildings.gap.len() || self.gap.len() != blockers.len() {
+            self.grounds.clear();
+        } else {
+            let n = terrain.n;
+            let mut changed: Vec<usize> = Vec::new();
+            for from in (0..blockers.len()).step_by(n) {
+                let row = from..from + n;
+                if self.blockers[row.clone()] != blockers[row.clone()] || self.gap[row.clone()] != buildings.gap[row.clone()] {
+                    changed.extend(row.filter(|&i| self.blockers[i] != blockers[i] || self.gap[i] != buildings.gap[i]));
+                }
+            }
+            for g in &mut self.grounds {
+                g.patch(terrain, buildings, &changed);
+            }
+        }
+        self.serial = buildings.serial;
+        self.blockers.clear();
+        self.blockers.extend_from_slice(blockers);
+        self.gap.clear();
+        self.gap.extend_from_slice(&buildings.gap);
+    }
+
+    fn ground(&mut self, terrain: &TerrainMap, buildings: &BuildingGrid, need: i64, foot: Foot) -> &mut Ground {
+        self.refresh(terrain, buildings);
+        let i = self.grounds.iter().position(|g| g.need == need && g.foot == foot).unwrap_or_else(|| {
+            let n = terrain.n as i32;
+            let open = (0..n * n).map(|i| walkable_with_buildings(terrain, buildings, need, i % n, i / n, foot)).collect();
+            self.grounds.push(Ground { need, foot, open, steps: None, land: None, ways: Vec::new() });
+            self.grounds.len() - 1
+        });
+        &mut self.grounds[i]
+    }
+}
+
+impl Ground {
+    fn patch(&mut self, terrain: &TerrainMap, buildings: &BuildingGrid, changed: &[usize]) {
+        let n = terrain.n;
+        let mut turned = Vec::new();
+        for &i in changed {
+            let now = walkable_with_buildings(terrain, buildings, self.need, (i % n) as i32, (i / n) as i32, self.foot);
+            if now != self.open[i] {
+                self.open[i] = now;
+                turned.push(i);
+            }
+        }
+        if turned.is_empty() {
+            return;
+        }
+        self.land = None;
+        self.ways.clear();
+        if let Some(steps) = &mut self.steps {
+            let steps = Rc::make_mut(steps);
+            for i in turned {
+                let (x, z) = ((i % n) as i32, (i / n) as i32);
+                for (a, b) in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (x + a, z + b))) {
+                    if a >= 0 && b >= 0 && a < n as i32 && b < n as i32 {
+                        steps[(b as usize + 1) * (n + 2) + a as usize + 1] = step(n as i32, &self.open, a, b);
+                    }
+                }
+            }
+        }
+    }
+
+    fn way(&mut self, n: i32, at: (i32, i32)) -> Rc<Way> {
+        if let Some(i) = self.ways.iter().position(|w| w.0 == at) {
+            let w = self.ways.remove(i);
+            self.ways.push(w);
+        } else {
+            if self.ways.len() >= KEEP {
+                self.ways.remove(0);
+            }
+            let steps = self.steps.get_or_insert_with(|| Rc::new(steps(n, &self.open)));
+            self.ways.push((at, Rc::new(measure(n, steps, at))));
+        }
+        self.ways.last().expect("just put there").1.clone()
     }
 }
 
@@ -127,11 +241,10 @@ impl Lead {
 /// The way from about `from` to about `goal`: along streets with room for the
 /// biggest if there is one.
 pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), foot: Foot) -> Option<Lead> {
-    // A number of their own keeps the swimmers' ways apart from the others'.
     let needs: &[i64] = match foot {
         Foot::Wheels => &[ROOMY, VEHICLE_CLEARANCE],
         Foot::Boots => &[500],
-        Foot::Fins => &[501],
+        Foot::Fins => &[500],
     };
     needs.iter().find_map(|&need| {
         let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, foot);
@@ -147,28 +260,11 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32
         let goal = near(goal, 14)?;
         let way = KNOWN.with(|k| {
             let k = &mut *k.borrow_mut();
-            let k = k.entry(buildings.slot).or_default();
-            k.refresh(terrain, buildings);
-            let mut find = |at: (i32, i32)| {
-                if let Some(i) = k.ways.iter().position(|w| w.0 == at && w.1 == need) {
-                    let w = k.ways.remove(i);
-                    k.ways.push(w);
-                } else {
-                    if k.ways.len() >= KEEP {
-                        k.ways.remove(0);
-                    }
-                    let n = terrain.n as i32;
-                    if k.steps.iter().all(|s| s.0 != need) {
-                        k.steps.push((need, steps(n, &open)));
-                    }
-                    let known = k.steps.iter().find(|s| s.0 == need).expect("just put there");
-                    k.ways.push((at, need, Rc::new(measure(n, &known.1, at))));
-                }
-                k.ways.last().expect("just put there").2.clone()
-            };
+            let ground = k.entry(buildings.slot).or_default().ground(terrain, buildings, need, foot);
+            let n = terrain.n as i32;
             let middle = (goal.0 - goal.0 % BLOCK + BLOCK / 2, goal.1 - goal.1 % BLOCK + BLOCK / 2);
-            let shared = near(middle, BLOCK).map(&mut find).filter(|w| w.at(goal).is_some());
-            shared.unwrap_or_else(|| find(goal))
+            let shared = near(middle, BLOCK).map(|q| ground.way(n, q)).filter(|w| w.at(goal).is_some());
+            shared.unwrap_or_else(|| ground.way(n, goal))
         });
         let past = way.at(goal)?;
         way.reaches(from).then_some(Lead { way, past })
@@ -186,10 +282,8 @@ fn land(terrain: &TerrainMap, buildings: &BuildingGrid, foot: Foot) -> Rc<Land> 
     let need = if foot == Foot::Wheels { VEHICLE_CLEARANCE } else { 500 };
     KNOWN.with(|k| {
         let k = &mut *k.borrow_mut();
-        let k = k.entry(buildings.slot).or_default();
-        k.refresh(terrain, buildings);
-        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, foot);
-        k.land[foot as usize].get_or_insert_with(|| Rc::new(parts(terrain.n as i32, &open))).clone()
+        let ground = k.entry(buildings.slot).or_default().ground(terrain, buildings, need, foot);
+        ground.land.get_or_insert_with(|| Rc::new(parts(terrain.n as i32, &ground.open))).clone()
     })
 }
 
@@ -205,8 +299,8 @@ pub(super) fn ashore(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32,
 }
 
 /// Numbers the pieces of ground. Corners are not cut, so four ways do.
-fn parts(n: i32, open: &dyn Fn((i32, i32)) -> bool) -> Land {
-    let mut part: Vec<u16> = (0..n * n).map(|i| if open((i % n, i / n)) { u16::MAX } else { 0 }).collect();
+fn parts(n: i32, open: &[bool]) -> Land {
+    let mut part: Vec<u16> = open.iter().map(|o| if *o { u16::MAX } else { 0 }).collect();
     let (mut next, mut edge) = (0u16, Vec::new());
     for i in 0..part.len() {
         if part[i] != u16::MAX {
@@ -227,46 +321,56 @@ fn parts(n: i32, open: &dyn Fn((i32, i32)) -> bool) -> Land {
     Land { n, part }
 }
 
-/// Which of the eight steps each cell allows, one bit each, and 256 where a
-/// wall is close. With a closed rim, so neighbours need no bounds checks.
-fn steps(n: i32, open: &dyn Fn((i32, i32)) -> bool) -> Vec<u16> {
+/// Which of the eight steps a cell allows, one bit each, and 256 where a
+/// wall is close.
+fn step(n: i32, open: &[bool], x: i32, z: i32) -> u16 {
+    let free = |a: i32, b: i32| {
+        let (x, z) = (x + a, z + b);
+        x >= 0 && z >= 0 && x < n && z < n && open[(z * n + x) as usize]
+    };
+    if !free(0, 0) {
+        return 0;
+    }
+    let (e, o, s, t) = (free(1, 0), free(-1, 0), free(0, 1), free(0, -1));
+    let corners = [free(1, 1), free(-1, 1), free(1, -1), free(-1, -1)];
+    let ways = [e, o, s, t, corners[0] && s && e, corners[1] && s && o, corners[2] && t && e, corners[3] && t && o];
+    let tight = !(e && o && s && t && corners == [true; 4]);
+    ways.iter().enumerate().fold(u16::from(tight) << 8, |m, (k, w)| m | u16::from(*w) << k)
+}
+
+/// [`step`] for every cell, with a closed rim, so neighbours need no bounds
+/// checks.
+fn steps(n: i32, open: &[bool]) -> Vec<u16> {
     let w = n as usize + 2;
-    let mut free = vec![false; w * w];
+    let mut out = vec![0; w * w];
     for z in 0..n {
         for x in 0..n {
-            free[(z as usize + 1) * w + x as usize + 1] = open((x, z));
+            out[(z as usize + 1) * w + x as usize + 1] = step(n, open, x, z);
         }
-    }
-    let mut out = vec![0; w * w];
-    for i in (w + 1)..(w * w - w - 1) {
-        if !free[i] {
-            continue;
-        }
-        let (e, o, s, t) = (free[i + 1], free[i - 1], free[i + w], free[i - w]);
-        let corners = [free[i + w + 1], free[i + w - 1], free[i - w + 1], free[i - w - 1]];
-        let ways = [e, o, s, t, corners[0] && s && e, corners[1] && s && o, corners[2] && t && e, corners[3] && t && o];
-        let tight = !(e && o && s && t && corners == [true; 4]);
-        out[i] = ways.iter().enumerate().fold(u16::from(tight) << 8, |m, (k, w)| m | u16::from(*w) << k);
     }
     out
 }
 
 /// Same step costs as the path search, spreading out from `goal`.
-fn measure(n: i32, steps: &[u16], goal: (i32, i32)) -> Way {
+fn measure(n: i32, steps: &Rc<Vec<u16>>, goal: (i32, i32)) -> Way {
     let w = n as usize + 2;
-    let to = [1, -1, w as isize, -(w as isize), w as isize + 1, w as isize - 1, 1 - w as isize, -1 - w as isize];
-    let mut cost = vec![NEVER; w * w];
-    // Steps cost at most 21, so a ring of 32 buckets does for a queue.
-    let mut ring: [Vec<u32>; 32] = Default::default();
+    let mut s = Spread { cost: vec![NEVER; w * w], ring: Default::default(), now: 0, waiting: 1 };
     let first = (goal.1 as usize + 1) * w + goal.0 as usize + 1;
-    cost[first] = 0;
-    ring[0].push(first as u32);
-    let (mut now, mut waiting) = (0u32, 1usize);
-    while waiting > 0 {
-        while let Some(i) = ring[(now % 32) as usize].pop() {
-            waiting -= 1;
+    s.cost[first] = 0;
+    s.ring[0].push(first as u32);
+    Way { n, steps: steps.clone(), spread: RefCell::new(s) }
+}
+
+impl Spread {
+    /// Everything that costs just `now`.
+    fn on(&mut self, n: i32, steps: &[u16]) {
+        let w = n as isize + 2;
+        let to = [1, -1, w, -w, w + 1, w - 1, 1 - w, -1 - w];
+        let now = self.now;
+        while let Some(i) = self.ring[(now % 32) as usize].pop() {
+            self.waiting -= 1;
             let i = i as usize;
-            if cost[i] != now {
+            if self.cost[i] != now {
                 continue;
             }
             let hug = if steps[i] & 256 == 0 { 0 } else { 7 };
@@ -276,14 +380,13 @@ fn measure(n: i32, steps: &[u16], goal: (i32, i32)) -> Way {
                 }
                 let j = i.wrapping_add_signed(*by);
                 let c = now + if k < 4 { 10 } else { 14 } + hug;
-                if c < cost[j] {
-                    cost[j] = c;
-                    ring[(c % 32) as usize].push(j as u32);
-                    waiting += 1;
+                if c < self.cost[j] {
+                    self.cost[j] = c;
+                    self.ring[(c % 32) as usize].push(j as u32);
+                    self.waiting += 1;
                 }
             }
         }
-        now += 1;
+        self.now += 1;
     }
-    Way { n, cost }
 }

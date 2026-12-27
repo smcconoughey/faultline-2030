@@ -1735,6 +1735,13 @@ impl App {
                             m.cam.z = z;
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(34.0);
                         }
+                        if v.contains("ghost") {
+                            let def = format!("{}_barracks", m.game().players[me].faction.key());
+                            let size = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
+                            m.world.place_pin = Some(world::PlacePin { at: world::snap(size, m.cam.x, m.cam.z), released: Some(egui::Pos2::new(f32::NAN, f32::NAN)) });
+                            let builders = m.game().entities.values().filter(|e| e.owner == me && cat::role_of(e) == "builder").map(|e| e.id).collect();
+                            m.mode = Some(Mode::Place { def, builders });
+                        }
                         // The dozer sent in is selected.
                         if v.contains("clear") {
                             let (cx, cz) = ((m.cam.x * 1000.0) as i64, (m.cam.z * 1000.0) as i64);
