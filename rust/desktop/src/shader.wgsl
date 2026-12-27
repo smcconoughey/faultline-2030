@@ -933,7 +933,9 @@ fn open(r: VRaw) -> VIn {
   let a = r.bits.x;
   let b = r.bits.y;
   v.pos = r.pos.xyz * (r.pos.w * 512.0);
-  let e = vec2(f32(extractBits(i32(a), 0u, 10u)), f32(extractBits(i32(a), 10u, 10u))) / 511.0;
+  let bones = living(r.tint.w);
+  var e = vec2(f32(extractBits(i32(a), 0u, 10u)), f32(extractBits(i32(a), 10u, 10u))) / 511.0;
+  e = select(e, vec2(f32(extractBits(i32(b), 0u, 8u)), f32(extractBits(i32(b), 8u, 8u))) / 127.0, bones);
   var n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
   let t = max(-n.z, 0.0);
   n = vec3(n.xy - select(vec2(-t), vec2(t), n.xy >= vec2(0.0)), n.z);
@@ -943,6 +945,11 @@ fn open(r: VRaw) -> VIn {
   v.mat = vec4(f32(extractBits(a, 28u, 1u)), camo[a >> 29u], f32(b >> 27u) / 31.0, f32(extractBits(a, 20u, 8u)) / 255.0);
   v.uv = r.uv;
   v.kind = vec4(extractBits(b, 0u, 5u), extractBits(b, 5u, 1u), extractBits(b, 6u, 7u), extractBits(b, 13u, 8u));
+  if (bones) {
+    let k = extractBits(b, 16u, 9u);
+    v.mat = unpack4x8unorm(a);
+    v.kind = vec4(k % 5u, k / 40u, b >> 25u, (1u << (k / 5u % 8u)) >> 1u);
+  }
   v.m0 = r.m0;
   v.m1 = r.m1;
   v.m2 = r.m2;
@@ -1071,6 +1078,9 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
 
 @vertex fn vs_model(raw: VRaw) -> MV {
   let v = open(raw);
+  if (living(v.tint.w)) {
+    return vs_living(v);
+  }
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   let part = torn(v, swayed(v, m));
   var wp = m * vec4(buckled(v, part.xyz), 1.0);
@@ -1366,6 +1376,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var i = v0;
   i.kind = v0.kind & 31u;
   let mode = i.tint.w;
+  if (living(mode)) {
+    return hide(i);
+  }
   let fol = mode > 0.5 && mode < 1.5;
   if (fol) {
     let leaf = foliage(i);
@@ -2253,6 +2266,10 @@ struct SV {
   let v = open(raw);
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
+  if (living(v.tint.w)) {
+    let at = m * vec4(posed(v).p, 1.0);
+    return SV(g.svp * at, vec2(0.0), 0u, at.xz);
+  }
   var wp = m * vec4(buckled(v, torn(v, swayed(v, m)).xyz), 1.0);
   wp.y -= unbuilt(v, wp.y);
   // The slab under a building fades into the ground: it casts nothing there.

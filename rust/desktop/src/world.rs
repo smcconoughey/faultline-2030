@@ -1309,12 +1309,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
     if let Some((l, w)) = &map_look {
-        let mut inst = view3d::Inst { tint: [1.0, 1.0, 1.0, 0.0], ..mats.neutral() };
-        inst.m[0][3] = 0.8;
+        // Only what this viewer sees or knows of moves or stops anybody.
+        let at = |e: &faultline_core::Entity| glam::Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+        let army: Vec<(glam::Vec2, f32)> = g
+            .entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && !faultline_core::airborne(e) && !is_ship(e) && sees(e))
+            .map(|e| (at(e), cat::def_of(e).map_or(1.0, |d| cat::n(d, "r") as f32) * crate::prefs::unit_scale()))
+            .chain(g.people.iter().filter(|p| in_sight(p.x, p.z)).map(|p| (glam::Vec2::new(p.x as f32 / 1000.0, p.z as f32 / 1000.0), 0.4)))
+            .collect();
         let bangs = std::mem::take(&mut m.world.fx.bangs);
-        for b in m.world.life.birds(&m.map_id, w, l.weather == crate::looks::Weather::Ash, dt, &bangs, crate::prefs::get().low()) {
-            if let Some(mi) = models.get(b.model) {
-                push_model(&mut draws, &models.list[mi], b.base, inst, |n| b.part(n));
+        let shown = |p: Vec3, r: f32| camera.sees(p, r);
+        let sky = crate::life::Sky { w, dt: if m.paused { 0.0 } else { dt }, bangs: &bangs, army: &army, dark, shown: &shown, few: crate::prefs::get().low() };
+        for (model, inst) in m.world.life.birds(&m.map_id, l.weather == crate::looks::Weather::Ash, &sky) {
+            if let Some(mi) = models.get(model) {
+                draws.push(view3d::Draw { part: models.list[mi].first, inst });
             }
         }
         if let Some(mi) = models.get("mark:rotor") {
@@ -1350,15 +1359,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let (houses, craft) = std::mem::take(&mut m.world.houses);
         if !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
-            // Only what this viewer sees or knows of moves or stops anybody.
-            let at = |e: &faultline_core::Entity| glam::Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-            let army: Vec<(glam::Vec2, f32)> = g
-                .entities
-                .values()
-                .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && !faultline_core::airborne(e) && !is_ship(e) && sees(e))
-                .map(|e| (at(e), cat::def_of(e).map_or(1.0, |d| cat::n(d, "r") as f32) * crate::prefs::unit_scale()))
-                .chain(g.people.iter().filter(|p| in_sight(p.x, p.z)).map(|p| (glam::Vec2::new(p.x as f32 / 1000.0, p.z as f32 / 1000.0), 0.4)))
-                .collect();
             let ships: Vec<(glam::Vec2, f32)> = g.entities.values().filter(|e| e.kind == EntityKind::Unit && is_ship(e) && sees(e)).map(|e| (at(e), cat::def_of(e).map_or(2.0, |d| cat::n(d, "r") as f32))).collect();
             let built: Vec<glam::Vec2> = g
                 .entities
@@ -1372,7 +1372,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
             let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
-            m.world.herds.graze(&view);
+            m.world.herds.graze(&view, &shown);
             let nation = |owner: usize| g.players.get(owner).and_then(|p| flag_no(p.faction.key())).unwrap_or(0);
             m.world.hands.work(&view, &m.world.plan, &houses, &nation);
             let near = m.cam.dist < 130.0;
@@ -1381,7 +1381,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             let mut roll = Vec::new();
             let mut alive = m.world.city.pieces(&view, &mut m.world.fx, &mut scene, &mut roll);
-            alive.extend(m.world.herds.pieces(&view, &mut m.world.fx));
+            draws.extend(m.world.herds.pieces(&view, &mut m.world.fx, models).into_iter().map(|(part, inst)| view3d::Draw { part, inst }));
+            for (p, fwd, r, hard) in m.world.herds.runners() {
+                m.world.fx.kick(Vec3::new(p.x, (view.ground)(p.x, p.y), p.y), Vec3::new(fwd.x, 0.0, fwd.y), r, hard, cover, &cover_cols, view.dt);
+            }
             let coat = |owner: usize| {
                 let i = mats.inst(owner, g.players.get(owner).map(|p| p.faction.key()), false);
                 [i.pa, i.pb, i.pc]

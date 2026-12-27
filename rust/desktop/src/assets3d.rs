@@ -125,6 +125,13 @@ impl ModelVertex {
         let ten = |v: f32| ((v * 511.0).round() as i32 & 1023) as u32;
         let camo = (0..8).min_by_key(|&i| CAMO[i].abs_diff(self.mat[1])).unwrap_or(0) as u32;
         let [k0, k1, k2, k3] = self.kind.map(u32::from);
+        // An animal's (beasts.rs): two joints; normal 8 + 8, then kind, chain
+        // and what it needs to be there in 9, how far along the chain 7.
+        if self.nrm[3] < 0 {
+            let eight = |v: f32| ((v * 127.0).round() as i32 & 255) as u32;
+            let only = 8 - self.kind[3].leading_zeros();
+            return Packed { pos: [q(self.pos[0]), q(self.pos[1]), q(self.pos[2]), share], col: self.col, uv: self.uv, bits: [u32::from_le_bytes(self.mat), eight(x) | eight(y) << 8 | (k0 + 5 * (only + 8 * k1)) << 16 | k2.min(127) << 25] };
+        }
         Packed {
             pos: [q(self.pos[0]), q(self.pos[1]), q(self.pos[2]), share],
             col: self.col,
@@ -734,7 +741,7 @@ pub fn models() -> &'static Models {
         crate::city::add_models(&mut out);
         crate::scenes::add_models(&mut out);
         crate::sights::add_models(&mut out);
-        crate::herds::add_models(&mut out);
+        crate::beasts::add_models(&mut out);
         crate::motors::add_models(&mut out);
         crate::crew::add_models(&mut out);
         crate::folk::add_models(&mut out);
@@ -743,6 +750,7 @@ pub fn models() -> &'static Models {
         crate::rubble::add_models(&mut out);
         // Levels for the ones made here, and their spheres.
         out.balls();
+        crate::beasts::plain(&mut out);
         out.figure_at.resize(out.flat.len(), None);
         out.home.resize(out.flat.len(), out.units.len() as u16);
         let made = Geo::new(&Models { flat: out.flat[out.home.iter().position(|&h| h as usize == out.units.len()).unwrap_or(0)..].to_vec(), vertices: std::mem::take(&mut out.vertices), indices: std::mem::take(&mut out.indices), ..Models::sized(0, 0) });

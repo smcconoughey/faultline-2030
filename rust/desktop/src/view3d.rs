@@ -842,7 +842,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("battlefield"),
         source: wgpu::ShaderSource::Wgsl({
-            let text = [("shader.wgsl", include_str!("shader.wgsl")), ("land.wgsl", include_str!("land.wgsl")), ("digs.wgsl", include_str!("digs.wgsl"))].map(|(name, own)| crate::tour::text(name, own)).concat();
+            let text = [("shader.wgsl", include_str!("shader.wgsl")), ("land.wgsl", include_str!("land.wgsl")), ("digs.wgsl", include_str!("digs.wgsl")), ("beasts.wgsl", include_str!("beasts.wgsl"))].map(|(name, own)| crate::tour::text(name, own)).concat();
             if kit() == 0 { text.replace("const LITE: bool = false;", "const LITE: bool = true;") } else { text }.into()
         }),
     });
