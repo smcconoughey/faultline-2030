@@ -47,6 +47,7 @@ mod strongholds;
 pub mod materials;
 pub mod theater;
 mod walls;
+pub mod waters;
 mod scrap;
 mod tow;
 mod weapons;
