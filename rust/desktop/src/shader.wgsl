@@ -31,7 +31,7 @@ struct G {
   haze: vec4<f32>,     // low mist colour (sRGB), strength
   patches: vec4<f32>,  // ground colour patches (linear), strength
   cover: vec4<f32>,    // loose ground cover: kind, amount
-  leaf_a: vec4<f32>,   // fallen-leaf colours (linear)
+  leaf_a: vec4<f32>,   // fallen-leaf colours (linear); w of both: how much of t_frame is in use
   leaf_b: vec4<f32>,
   heat_n: vec4<f32>,   // y: frame, z: refl_enabled, w: clip_y
   lights: array<vec4<f32>, 32>,    // xyz = world pos, w = radius
@@ -53,6 +53,9 @@ struct G {
   storm: vec4<f32>,    // what is in the air: colour, how thick; sensed.w how fast it drives
   sun0: vec4<f32>,     // the sun the ground was painted under, how much of it is in the paint (0: it stands there)
   glow: vec4<f32>,     // light from the horizon where the sun is just out of sight, w: from the right or the left
+  air: vec4<f32>,      // how wet the ground is, how hard it rains, how deep snow lies, how far sand has crept
+  front: vec4<f32>,    // 1 sand, 2 snow, 3 fog, 4 rain; its head and its tail, metres along the wind; how soft its edge is
+  mist: vec4<f32>,     // mist in the hollows: height of its top, how far that rolls, how thick
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -76,6 +79,10 @@ struct G {
 // Last frame's ambient occlusion and the depth it was seen at; for water, the
 // mirrored scene.
 @group(1) @binding(0) var t_frame: texture_2d<f32>;
+
+// True on the Low setting (view3d.rs): fewer looks at textures, one sample to
+// a pixel. Shapes, shadows and all that tells friend from foe stay.
+const LITE: bool = false;
 
 var<private> SURF_S: array<f32, 12> = array<f32, 12>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5, 0.38);
 const PI: f32 = 3.14159265;
@@ -155,6 +162,9 @@ const GOLD_11: vec2<f32> = vec2<f32>(0.2992842, 0.9541640);
 // 2-Cascade CSM soft shadows: tight 4096x4096 near cascade (12-tap IGN Vogel PCF)
 // seamlessly cross-fading into wide 2048x2048 far mountain/ridge cascade (4-tap PCF).
 fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  if (LITE) {
+    return 1.0;
+  }
   let slope = 1.0 - clamp(dot(n, g.sun.xyz), 0.0, 1.0);
   let biased = wp + n * (0.14 + 0.28 * slope) + g.sun.xyz * 0.08;
   let c = g.svp_far * vec4(biased, 1.0);
@@ -179,12 +189,17 @@ fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
 // How open the point is to the sky, for shade(): set by shadow().
 var<private> p_open: f32 = 1.0;
 fn openness(wp: vec3<f32>) -> f32 {
+  if (LITE) {
+    return 1.0;
+  }
   let c = g.prev_vp * vec4(wp, 1.0);
   let uv = vec2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
   if (c.w < 1.0 || any(uv < vec2(0.0)) || any(uv > vec2(1.0))) {
     return 1.0;
   }
-  let s = textureSampleLevel(t_frame, s_clamp, uv, 0.0).rg;
+  // Only a part of it was drawn on.
+  let part = vec2(g.leaf_a.w, g.leaf_b.w);
+  let s = textureSampleLevel(t_frame, s_clamp, min(uv * part, part - 0.5 / vec2<f32>(textureDimensions(t_frame))), 0.0).rg;
   return mix(s.r, 1.0, smoothstep(0.012, 0.035, abs(s.g - c.w) / c.w));
 }
 
@@ -207,6 +222,15 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   let radius = 1.95 * (1.0 + 0.7 * g.fine.y) * texel;
   let z = p.z - (0.00036 + 0.00050 * slope);
   var d = vec2(cos(rot), sin(rot));
+  if (LITE) {
+    var few = 0.0;
+    d *= 1.1 * texel;
+    for (var k = 0; k < 4; k++) {
+      few += textureSampleCompareLevel(t_shadow, s_cmp, uv + d, z);
+      d = vec2(-d.y, d.x);
+    }
+    return mix(1.0, few * 0.25, smoothstep(0.0, 0.05, m_near) * (1.0 - 0.12 * g.fine.y));
+  }
   var s = textureSampleCompareLevel(t_shadow, s_cmp, uv + d * (radius * 0.2041241), z);
   // Then from the rim inwards, a golden angle at a time. Where the middle and
   // the rim all agree, so does what lies between.
@@ -667,7 +691,10 @@ fn clouds(wp: vec3<f32>) -> f32 {
   let wind = vec2(0.8, 0.45) * g.eye.w * g.cloud.w * g.cloud.z;
   let a = textureSampleLevel(t_noise, s_rep, q * 0.11 + wind * 0.11, 0.0).r;
   let b = textureSampleLevel(t_noise, s_rep, q * 0.27 + wind * 0.2 + vec2(0.37, 0.71), 0.0).g;
-  let c = textureSampleLevel(t_noise, s_rep, q * 0.7 + wind * 0.3 + vec2(0.13, 0.29), 0.0).b;
+  var c = 0.5;
+  if (!LITE) {
+    c = textureSampleLevel(t_noise, s_rep, q * 0.7 + wind * 0.3 + vec2(0.13, 0.29), 0.0).b;
+  }
   let n = a * 0.6 + b * 0.3 + c * 0.1;
   let t = 1.0 - g.cloud.x;
   let k = smoothstep(t * 0.9 + 0.05 - 0.07, t * 0.9 + 0.05 + 0.09, n);
@@ -842,18 +869,112 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
   return o;
 }
 
-// Sand, snow or fog drives across everything in sheets; a thermal sight looks through.
+// 1 for units, less for buildings: they stay clear of what is in the air.
+var<private> p_stand: f32 = 0.0;
+var<private> p_lift: f32 = 0.0;
+// How far behind the head of the front, and before its tail, a place lies.
+fn in_front(along: f32, torn: f32) -> f32 {
+  let e = g.front.w;
+  return smoothstep(0.0, e, g.front.y - along + torn) * smoothstep(0.0, e * 1.6, along - g.front.z + torn);
+}
+
+// Mist and fog lie on the low ground with a rolling top the sun picks out;
+// hills and roofs stand up out of them.
+fn mist(c: vec3<f32>, wp: vec3<f32>, way: vec2<f32>, clear: f32) -> vec3<f32> {
+  let t = g.eye.w;
+  let big = textureSampleLevel(t_noise, s_rep, wp.xz * 0.0047 + vec2(t * 0.0021, t * 0.0008), 0.0).g;
+  let under = g.mist.x + (big - 0.47) * g.mist.y - wp.y + p_lift;
+  if (under <= 0.0) { return c; }
+  // Where the view goes in at the top of it.
+  let p = wp.xz + way * under;
+  let q = p * 0.0125 + vec2(t * 0.006, t * 0.0016);
+  let puff = textureSampleLevel(t_noise, s_rep, q, 0.0).g;
+  let fold = clamp((puff - textureSampleLevel(t_noise, s_rep, q + normalize(g.sun.xz + 1e-4) * 0.055, 0.0).g) * 3.4, -1.0, 1.0);
+  let bank = smoothstep(0.26, 0.66, big * 0.5 + puff * 0.55);
+  let run = min(under * sqrt(1.0 + dot(way, way)), 40.0);
+  var k = (1.0 - exp(-run * g.mist.z * mix(0.22, 1.0, bank))) * smoothstep(0.0, 1.2, under) * (1.0 - 0.72 * clear);
+  if (g.front.x > 2.5 && g.front.x < 3.5) {
+    k *= max(in_front(dot(p, vec2(-0.872, -0.49)), (puff - 0.5) * 90.0), 0.0);
+  }
+  var col = srgb_to_hdr(g.haze.rgb) * (1.0 + 0.24 * fold) + g.sun_col.rgb * (0.022 + 0.05 * max(fold, 0.0));
+  if (g.fine.z > 0.0) {
+    // Lamps glow in it.
+    let lamp = max(textureSampleLevel(t_drift, s_clamp, lamp_page(p), 0.0).rgb, vec3(0.0));
+    col += lamp * (0.05 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p));
+  }
+  return mix(c, col, min(k, mix(0.8, 0.24, p_stand)));
+}
+
+// What drives on the wind: sand, snow, thin fog, curtains of rain. Three sheets
+// one over the other, each at its own pace: streaks close over the ground, clouds
+// that roll some nine metres up with the light on one side, thin veils above
+// them. There are gaps the ground shows through. The head of a sandstorm stands
+// as a wall and throws its shade ahead. A thermal sight looks through.
 fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
-  if (g.storm.w <= 0.0) { return c; }
-  let w = vec2(-0.872, -0.49);
+  if (g.storm.w <= 0.0 && g.mist.z <= 0.0) { return c; }
+  let to = g.eye.xyz - wp;
+  let way = to.xz / max(to.y, 1.0);
+  var o = c;
+  if (g.mist.z > 0.0) {
+    o = mist(o, wp, way, clear);
+  }
+  if (g.storm.w <= 0.0) { return o; }
+  let kind = i32(g.front.x);
+  let e = g.front.w;
+  let head = g.front.y;
+  let tail = g.front.z;
   let t = g.eye.w * g.sensed.w;
-  let at = vec2(dot(wp.xz, w), dot(wp.xz, vec2(-w.y, w.x)));
-  let big = textureSampleLevel(t_noise, s_rep, (at - vec2(t * 13.0, 0.0)) * vec2(0.0042, 0.0062), 0.0).g;
-  let small = textureSampleLevel(t_noise, s_rep, (at - vec2(t * 21.0, t * 1.5)) * vec2(0.011, 0.026), 0.0).g;
-  let sheet = smoothstep(0.22, 0.85, big * 0.62 + small * 0.42);
-  let k = g.storm.w * mix(0.42, 1.0, sheet) * (1.0 - 0.72 * clear);
+  // Along the wind and across it.
+  let turn = mat2x2<f32>(-0.872, 0.49, -0.49, -0.872);
+  let here = turn * wp.xz;
+  let lean = turn * way;
+  let bed = max(relief_h(wp.xz), 0.0) - wp.y;
+  let show = (1.0 - 0.72 * clear) * mix(1.0, 0.28, p_stand);
   let lit = g.sun_col.rgb * max(g.sun.y, 0.0) * 0.34 + g.hemi_sky.rgb * 0.42;
-  return mix(c, g.storm.rgb * lit * mix(0.85, 1.12, sheet), k);
+  let col = g.storm.rgb * lit;
+
+  // The clouds in the middle.
+  let up = bed + 9.0;
+  let m = here + lean * max(up, 0.0);
+  var size = vec2(0.0084, 0.0142);
+  if (kind == 2) { size = vec2(0.0056, 0.0165); }
+  if (kind == 3) { size = vec2(0.0080, 0.0095); }
+  if (kind == 4) { size = vec2(0.0048, 0.0040); }
+  let uv = (m - vec2(t * 15.0, 0.0)) * size;
+  let sun = normalize(turn * g.sun.xz + vec2(1e-4, 0.0));
+  let n1 = textureSampleLevel(t_noise, s_rep, uv, 0.0).g;
+  let n2 = textureSampleLevel(t_noise, s_rep, uv * 3.1 - vec2(t * 0.02, 0.0), 0.0).r;
+  let n = n1 * 0.64 + n2 * 0.36;
+  let fold = clamp((n1 - textureSampleLevel(t_noise, s_rep, uv + sun * 0.05, 0.0).g) * 5.2 + (n2 - 0.5) * 1.7, -1.0, 1.0);
+  let gap = smoothstep(0.33, 0.56, textureSampleLevel(t_noise, s_rep, (m - vec2(t * 11.0, 0.0)) * 0.0024 + 0.37, 0.0).a);
+  let torn = (n - 0.5) * 46.0;
+  let lead = head - m.x + torn;
+  let inside = smoothstep(0.0, e, lead) * smoothstep(0.0, e * 2.6, m.x - tail + torn * 1.4);
+  let wall = select(select(0.0, 0.4, kind == 2), 1.0, kind == 1) * smoothstep(0.0, 7.0, lead) * exp(-max(lead - 14.0, 0.0) / 26.0) * step(tail, m.x);
+  let am = clamp(0.95 * g.storm.w * smoothstep(0.40, 0.60, n) * gap * inside + 0.88 * wall * smoothstep(0.10, 0.36, n), 0.0, 0.92) * show * smoothstep(0.0, 3.0, up);
+  let lm = (0.80 + 0.40 * fold) * (1.0 - 0.34 * wall * smoothstep(16.0, 0.0, lead) + 0.10 * wall);
+
+  // Streaks close over the ground.
+  var al = 0.0;
+  if (kind < 3 && p_stand < 0.9) {
+    let l = here + lean * max(bed + 1.0, 0.0);
+    let un = textureSampleLevel(t_noise, s_rep, (l - vec2(t * 22.0, 0.0)) * vec2(0.0042, 0.031) + 0.13, 0.0).g;
+    al = smoothstep(0.0, e, head - 6.0 - l.x + torn) * smoothstep(0.0, e * 2.0, l.x - tail + torn) * g.storm.w * 0.62 * smoothstep(0.47, 0.70, un) * show * (1.0 - p_stand) * step(-1.0, bed);
+  }
+  // Thin veils high up.
+  var ah = 0.0;
+  if (kind < 4 && bed > -24.0) {
+    let h = here + lean * (bed + 24.0);
+    let hn = textureSampleLevel(t_noise, s_rep, (h - vec2(t * 27.0, 0.0)) * vec2(0.0046, 0.0088) + 0.71, 0.0).g;
+    ah = smoothstep(0.0, e * 1.5, head - 14.0 - h.x + torn) * smoothstep(0.0, e * 3.0, h.x - tail) * g.storm.w * 0.4 * smoothstep(0.44, 0.72, hn) * show;
+  }
+  // Their shade, and that of the wall on what lies before it.
+  let ahead = select(0.0, 1.0, kind == 1) * exp(-max(here.x - head, 0.0) / 13.0) * smoothstep(-40.0, 0.0, head - here.x) * (1.0 - inside);
+  o *= 1.0 - (0.30 * am + 0.18 * ah + 0.32 * ahead) * (1.0 - p_stand) * select(1.0, 0.4, kind > 2);
+  let low = select(vec3(0.9, 0.93, 1.0), vec3(0.80, 0.70, 0.60), kind == 1);
+  o = mix(o, col * low, al);
+  o = mix(o, col * lm * select(vec3(1.0), vec3(0.98, 0.95, 0.90), kind == 1), am);
+  return mix(o, col * 1.1, ah);
 }
 
 // Metres to a pixel here.
@@ -868,13 +989,11 @@ fn fow_at(xz: vec2<f32>) -> f32 {
 
 /* ---------- models ---------- */
 
-struct VIn {
-  @location(0) pos: vec3<f32>,
-  @location(1) nrm: vec4<f32>,
-  @location(2) col: vec4<f32>,
-  @location(3) mat: vec4<f32>,
-  @location(4) uv: vec2<f32>,
-  @location(5) kind: vec4<u32>,
+struct VRaw {
+  @location(0) pos: vec4<f32>,
+  @location(1) col: vec4<f32>,
+  @location(2) uv: vec2<f32>,
+  @location(3) bits: vec2<u32>,
   @location(6) m0: vec4<f32>,
   @location(7) m1: vec4<f32>,
   @location(8) m2: vec4<f32>,
@@ -886,6 +1005,60 @@ struct VIn {
   @location(14) tint: vec4<f32>,
   @location(15) dust: vec4<f32>,
 };
+struct VIn {
+  pos: vec3<f32>,
+  nrm: vec4<f32>,
+  col: vec4<f32>,
+  mat: vec4<f32>,
+  uv: vec2<f32>,
+  kind: vec4<u32>,
+  m0: vec4<f32>,
+  m1: vec4<f32>,
+  m2: vec4<f32>,
+  m3: vec4<f32>,
+  team: vec4<f32>,
+  pa: vec4<f32>,
+  pb: vec4<f32>,
+  pc: vec4<f32>,
+  tint: vec4<f32>,
+  dust: vec4<f32>,
+};
+// Undo `Packed` in assets3d.rs.
+const CAMO: array<f32, 8> = array<f32, 8>(0.0, 0.2509804, 0.3764706, 0.5019608, 0.6980392, 0.8509804, 0.9254902, 1.0);
+fn open(r: VRaw) -> VIn {
+  var v: VIn;
+  let a = r.bits.x;
+  let b = r.bits.y;
+  v.pos = r.pos.xyz * (r.pos.w * 512.0);
+  let bones = living(r.tint.w);
+  var e = vec2(f32(extractBits(i32(a), 0u, 10u)), f32(extractBits(i32(a), 10u, 10u))) / 511.0;
+  e = select(e, vec2(f32(extractBits(i32(b), 0u, 8u)), f32(extractBits(i32(b), 8u, 8u))) / 127.0, bones);
+  var n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  let t = max(-n.z, 0.0);
+  n = vec3(n.xy - select(vec2(-t), vec2(t), n.xy >= vec2(0.0)), n.z);
+  v.nrm = vec4(normalize(n), f32(extractBits(b, 21u, 6u)) / 127.0);
+  v.col = r.col;
+  var camo = CAMO;
+  v.mat = vec4(f32(extractBits(a, 28u, 1u)), camo[a >> 29u], f32(b >> 27u) / 31.0, f32(extractBits(a, 20u, 8u)) / 255.0);
+  v.uv = r.uv;
+  v.kind = vec4(extractBits(b, 0u, 5u), extractBits(b, 5u, 1u), extractBits(b, 6u, 7u), extractBits(b, 13u, 8u));
+  if (bones) {
+    let k = extractBits(b, 16u, 9u);
+    v.mat = unpack4x8unorm(a);
+    v.kind = vec4(k % 5u, k / 40u, b >> 25u, (1u << (k / 5u % 8u)) >> 1u);
+  }
+  v.m0 = r.m0;
+  v.m1 = r.m1;
+  v.m2 = r.m2;
+  v.m3 = r.m3;
+  v.team = r.team;
+  v.pa = r.pa;
+  v.pb = r.pb;
+  v.pc = r.pc;
+  v.tint = r.tint;
+  v.dust = r.dust;
+  return v;
+}
 struct MV {
   @builtin(position) p: vec4<f32>,
   @location(0) w: vec4<f32>,
@@ -1000,7 +1173,11 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
   return vec3(q.x, q.y * (1.0 - 1.2 * k * k), q.z) + k * vec3(sin(q.y * 1.7 + q.z * 0.9), sin(q.x * 0.8 + q.z * 1.1 + 1.0), sin(q.y * 1.5 + q.x * 1.0 + 2.0));
 }
 
-@vertex fn vs_model(v: VIn) -> MV {
+@vertex fn vs_model(raw: VRaw) -> MV {
+  let v = open(raw);
+  if (living(v.tint.w)) {
+    return vs_living(v);
+  }
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   let part = torn(v, swayed(v, m));
   var wp = m * vec4(buckled(v, part.xyz), 1.0);
@@ -1143,10 +1320,16 @@ fn foliage(i: MV) -> vec4<f32> {
   } else if (!leafy) {
     albedo = albedo * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
-  albedo = dusk(albedo * i.tint.rgb);
-  let v = normalize(g.eye.xyz - i.w.xyz);
   let l = g.sun.xyz;
   let n = select(normalize(i.n), vec3(0.0, 1.0, 0.0), tuft);
+  albedo = albedo * i.tint.rgb * (1.0 - 0.34 * g.air.x);
+  if (g.air.z > 0.0) {
+    // Snow lies on the crown, where it looks up.
+    let k = smoothstep(0.62, 0.2, g.air.z + 0.55 * n.y - 0.35 * h31(floor(i.w.xyz * 1.4)) - 0.35);
+    albedo = mix(vec3(0.6, 0.655, 0.73), albedo, max(k, 0.25));
+  }
+  albedo = dusk(albedo);
+  let v = normalize(g.eye.xyz - i.w.xyz);
   // Its own blades don't shade it black.
   let open = sunlit(i.w.xyz + select(vec3(0.0), l * 1.3, tuft), n, i.p.xy);
   p_shade = 1.0 - open;
@@ -1296,6 +1479,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var i = v0;
   i.kind = v0.kind & 31u;
   let mode = i.tint.w;
+  if (living(mode)) {
+    return hide(i);
+  }
   let fol = mode > 0.5 && mode < 1.5;
   if (fol) {
     let leaf = foliage(i);
@@ -1497,15 +1683,21 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     var sn3 = vec3(0.5);
     if (bw.x > LOST) {
       sc += textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x;
-      sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
+      if (!LITE) {
+        sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
+      }
     }
     if (bw.y > LOST) {
       sc += textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y;
-      sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
+      if (!LITE) {
+        sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
+      }
     }
     if (bw.z > LOST) {
       sc += textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
-      sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+      if (!LITE) {
+        sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+      }
     }
     // Calibrate bright architectural surfaces so white panels never clip highlights.
     let mult = mix(2.05, 1.65, smoothstep(0.28, 0.78, lumi(base)));
@@ -1577,7 +1769,11 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var du = cling * swept * fract(i.pb.w) * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
   du *= f32(!clean);
   if (du > 0.0) {
-    du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+    if (LITE) {
+      du *= 0.5;
+    } else {
+      du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+    }
   }
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
@@ -1815,6 +2011,22 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     wn = normalize(wn - bump * 0.75 * near);
     out_alpha = smoothstep(0.02, 0.2, lie);
   }
+  if (g.air.x + g.air.z + g.air.w > 0.0 && emis < 0.01 && !pit && i.mat.w < 0.01) {
+    // Wet, snowed on or dusted by the front; whose it is stays in sight.
+    let own = clamp(i.mat.x, 0.0, 1.0);
+    let on_top = smoothstep(0.4, 0.88, wn.y);
+    let wet = g.air.x * mix(0.6, 1.0, on_top);
+    albedo *= 1.0 - wet * mix(select(0.36, 0.14, unit), 0.06, own);
+    rough = mix(rough, min(rough, select(0.3, 0.24, unit)), wet * 0.85);
+    let rag = select(fb3(i.w.xyz * 0.62 + 5.0), fb3(i.obj * 1.7 + own * 9.0), unit);
+    let snow = on_top * smoothstep(0.0, 0.24, g.air.z * 1.3 - 0.2 - rag * 0.85) * select(0.9, 0.52, unit) * (1.0 - 0.85 * own);
+    albedo = mix(albedo, vec3(0.66, 0.71, 0.785), snow);
+    rough = mix(rough, 0.78, snow);
+    metal *= 1.0 - snow;
+    let dusted = on_top * g.air.w * (0.25 + 0.5 * rag) * select(0.8, 0.35, unit) * (1.0 - 0.9 * own);
+    albedo = mix(albedo, g.env_gnd.rgb * 1.08, dusted);
+    rough = mix(rough, 0.92, dusted);
+  }
   let v = normalize(g.eye.xyz - i.w.xyz);
   // Zoom-invariant world-space geometric curvature for metallic chipped-steel edge wear
   // on painted military armor bevels, turret ridges, ERA blocks & hatches.
@@ -1891,6 +2103,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     c += albedo * (1.0 - 0.5 * metal) * g.sun_col.rgb * (SUN / PI * 0.26 * back);
   }
   fog_most = select(0.62, 0.28, mode < 0.5);
+  p_stand = select(select(0.0, 0.5, building), 1.0, mode < 0.5);
   c += lamps;
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
@@ -2025,6 +2238,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     em_k *= min(1.0 - struck(i.w.xz), lamps_left(i.w.xz));
   }
   em_k *= 1.0 - smoothstep(0.5, 0.85, hurt);
+  if (i.kind == STONE) {
+    // Heat deep in a crack: hardly seen by day.
+    em_k *= mix(0.05, 1.0, g.fine.y);
+  }
   if (skylight) {
     let at = (i.w.xz - v.xz / max(v.y, 0.3) * 1.6) / 2.1;
     let off = fract(at) - 0.5;
@@ -2097,7 +2314,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
 // colour. How far the line round it has come up, 0 to 1, rides on the build
 // cut height.
 struct Hid { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c: vec4<f32> };
-@vertex fn vs_hid(v: VIn) -> Hid {
+@vertex fn vs_hid(raw: VRaw) -> Hid {
+  let v = open(raw);
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: Hid;
   o.p = g.vp * m * vec4(swayed(v, m), 1.0);
@@ -2164,9 +2382,14 @@ struct SV {
 @vertex fn vs_terrain_shadow(@location(0) pos: vec4<f32>, @location(1) nrm: vec4<f32>) -> @builtin(position) vec4<f32> {
   return g.svp * vec4(pos.xyz, 1.0);
 }
-@vertex fn vs_shadow(v: VIn) -> SV {
+@vertex fn vs_shadow(raw: VRaw) -> SV {
+  let v = open(raw);
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
+  if (living(v.tint.w)) {
+    let at = m * vec4(posed(v).p, 1.0);
+    return SV(g.svp * at, vec2(0.0), 0u, at.xz);
+  }
   var wp = m * vec4(buckled(v, torn(v, swayed(v, m)).xyz), 1.0);
   wp.y -= unbuilt(v, wp.y);
   // The slab under a building fades into the ground: it casts nothing there.

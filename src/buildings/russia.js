@@ -1,6 +1,7 @@
 import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, hall, onRoof, shell, spanel, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, flag, light, chimney, xfmr, lamp, GL, LIT, WARM, ASPH, RED, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
+import { hung, shopfloor } from './parts.js';
 import { s400 } from './s400.js';
 import { russiaBase } from './airfields.js';
 import { plesetsk, soyuz } from './soyuz.js';
@@ -46,7 +47,7 @@ export const RUSSIA = {
     b.box(5.3, .04, 4.6, 1.15, G + .02, 1.45, YARD, { rough: .9 }); for (const z of [-.2, 3.4]) b.box(4.7, .02, .09, 1.1, G + .05, z, WHT, { bevel: 0 }); for (let i = 0; i < 5; i++) b.box(.09, .02, 3.6, -.9 + i * 1.0, G + .05, 1.6, WHT, { bevel: 0 });
     P(b, -2.5, 2.5, .35, () => { b.ext([[-1.15, 0], [1.1, 0], [1.1, 1.35], [-1.15, .5]], 1.5, 0, 0, 0, RC, { bevel: .05 }); b.box(2.1, .14, 2.8, 0, .07, 0, RC2); b.box(1.52, .3, .04, 0, .75, 1.12, 't'); b.at(0, .86, -.05, [-.36, 0, 0], () => t72(b, OLV, { el: .1 })); });
     heating(b, [[3.55, G + .4, -1.0], [3.55, G + .4, .9], [3.55, G + 2.1, .9], [3.55, G + 2.1, 2.7], [3.55, G + .4, 2.7], [3.55, G + .4, 3.8]]); for (const z of [-.2, 3.3]) b.box(.7, .3, .16, 3.55, G + .14, z, RC2);
-    P(b, 1.5, 3.7, 0, () => flag(b, 4.6)); P(b, -.6, 3.7, PI, () => light(b, 3.4)); b.meta.h = 5;
+    P(b, 1.5, 3.7, 0, () => flag(b, 4.6, 1.4, 1)); P(b, -.6, 3.7, PI, () => light(b, 3.4)); b.meta.hoist = [1.5, 3.7, 4.6]; b.meta.h = 5;
   },
   factory(b) {
     /* armour works: saw-tooth hall end-on to the yard, two banded stacks, hulls coming down the line */
@@ -58,7 +59,7 @@ export const RUSSIA = {
       for (const s of [-1, 1]) { b.box(W, .34, .22, 0, E - .05, s * (D / 2 + .05), RC2); for (let i = 0; i <= n; i += s > 0 ? 2 : 1) b.at(-W / 2 + .2 + i * (W - .4) / n, 0, s * D / 2, s > 0 ? 0 : PI, () => fin(b, .42, E + .1, .55, .2, 0, RC2)); }
       b.box(W - 1.2, .4, .06, 0, E - .06, D / 2 + .19, 't');
       /* two assembly doors with a tank on each track */
-      [[-T, 1], [T, 0]].forEach(([x, o]) => b.at(x, 0, D / 2 + .02, 0, () => { b.box(3.0, 3.0, .08, 0, 1.5, 0, 'k'); for (const s of [-1, 1]) { b.box(1.5, 2.9, .12, s * (o ? 1.62 : .76), 1.45, .3, RUS); for (const y of [.4, 1.45, 2.5]) b.box(1.5, .1, .06, s * (o ? 1.62 : .76), y, .38, RUS2, { bevel: 0 }); } b.box(5.0, .12, .16, 0, 2.95, .36, STL2); b.box(1.0, .12, .5, 0, 3.12, .3, lamp(0xffd9a0)); for (const s of [-1, 1]) b.box(.12, .06, 3.9, s * .62, .05, 2.1, 'm', { bevel: 0 }); for (let k = 0; k < 8; k++) b.box(1.7, .05, .18, 0, .03, .5 + k * .5, WOOD, { bevel: 0 }); }));
+      [[-T, 1], [T, 0]].forEach(([x, o]) => b.at(x, 0, D / 2 + .02, 0, () => { b.box(3.0, 3.0, .08, 0, 1.5, 0, 'k'); shopfloor(b, 2.9, 2.9, .05, o ? -1 : 1); for (const s of [-1, 1]) { const leaf = () => { b.box(1.5, 2.9, .12, s * (o ? 1.62 : .76), 1.45, .3, RUS); for (const y of [.4, 1.45, 2.5]) b.box(1.5, .1, .06, s * (o ? 1.62 : .76), y, .38, RUS2, { bevel: 0 }); }; o ? leaf() : hung(b, s < 0 ? 'slideL' : 'slideR', s * .76, 0, .3, leaf); } b.box(5.0, .12, .16, 0, 2.95, .36, STL2); b.box(1.0, .12, .5, 0, 3.12, .3, lamp(0xffd9a0)); for (const s of [-1, 1]) b.box(.12, .06, 3.9, s * .62, .05, 2.1, 'm', { bevel: 0 }); for (let k = 0; k < 8; k++) b.box(1.7, .05, .18, 0, .03, .5 + k * .5, WOOD, { bevel: 0 }); }));
       for (let i = 0; i < 3; i++) b.at(W / 2, 0, -2.1 + i * 2.1, HP, () => { b.box(1.4, 1.3, .06, 0, 2.2, .01, 'd'); for (let k = 0; k < 4; k++) b.box(.3, 1.2, .05, -.5 + k * .34, 2.2, .035, (k + i) % 3 ? GL : LIT, { bevel: 0 }); });
     });
     b.box(9.6, .04, 4.6, x0, G + .02, 3.35, YARD, { rough: .95 }); P(b, x0 - T, 3.6, 0, () => t72(b, RUS, { turret: 0 })); P(b, x0 + T, 3.6, 0, () => t72(b, 'p', { el: .06 }));
@@ -68,7 +69,7 @@ export const RUSSIA = {
     P(b, -4.75, -1.4, 0, () => { batter(b, 1.8, 3.0, 2.9, .1, .1, 0, 0, 0, RC2); b.box(1.9, .24, 3.0, 0, 2.95, 0, STL2); b.at(0, 0, 1.48, 0, () => wins(b, 1.4, 2, 1.7, { w: .4, h: .9 })); }); P(b, -4.85, -4.75, 0, () => chimney(b, .62, 8.8, RC)); P(b, -4.85, -3.35, 0, () => chimney(b, .5, 7.2, RC));
     pipe(b, [[-4.4, G + 3.0, -1.0], [-4.4, G + 4.3, -1.0], [-3.4, G + 4.3, -1.0]], .2, RUS, { ring: .7, ringCol: RUS2 }); pipe(b, [[-4.9, G + 2.9, -2.4], [-4.9, G + 3.6, -2.9]], .2, STL);
     heating(b, [[-5.55, G + .5, .6], [-5.55, G + .5, 5.4]], .12); P(b, -4.6, 4.6, 0, () => { for (let i = 0; i < 4; i++) b.box(1.5, .09, 1.6, (i % 2) * .08, .1 + i * .12, (i % 3) * .06, i % 2 ? RUS : STL); });
-    P(b, 5.6, 5.5, -2.3, () => light(b, 4.4)); b.meta.h = 7; b.meta.smoke = [[-4.85, G + 9, -4.75], [-4.85, G + 7.4, -3.35]];
+    P(b, 5.6, 5.5, -2.3, () => light(b, 4.4)); b.meta.works = { door: [3.45, .1, 1.2, 2.9, 2.9], vents: [] }; b.meta.h = 7; b.meta.smoke = [[-4.85, G + 9, -4.75], [-4.85, G + 7.4, -3.35]];
   },
   airfield: russiaBase,
   power(b) {

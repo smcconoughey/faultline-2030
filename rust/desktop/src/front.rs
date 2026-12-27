@@ -1,5 +1,5 @@
-//! Where the sides of a match will meet: the line every side reaches after an
-//! equally long way, and how a map's intro draws it over the ground.
+//! The line that parts a map: as far from one start as from the next, by the way
+//! one has to go, and how a map's intro draws it over the ground.
 use crate::theme;
 use crate::view3d::Camera;
 use eframe::egui::{self, epaint, pos2, Color32, Pos2, Rect, Shape, Vec2};
@@ -15,6 +15,8 @@ const GRID: usize = 128;
 const TINT: usize = 100;
 /// Seconds the tint takes from the line to the far end of the land.
 const FLOOD: f32 = 0.9;
+
+pub type P2 = (f32, f32);
 
 /// A side as the line sees it: where its bases are and its colour.
 pub struct Side {
@@ -98,6 +100,86 @@ fn ways(cost: &[f32], n: usize, from: &[usize]) -> Vec<f32> {
     far
 }
 
+/// The map as a coarse grid of how hard it is to cross.
+pub struct Land {
+    half: f32,
+    /// Metres to a cell, and cells along the map.
+    cs: f32,
+    n: usize,
+    pub cost: Vec<f32>,
+}
+
+impl Land {
+    pub fn new(g: &Game, foot: Foot) -> Option<Self> {
+        let half = g.half_extent_milli as f32 / 1000.0;
+        let t = g.terrain.as_ref()?;
+        let fine = half as usize;
+        let step = fine.div_ceil(GRID);
+        let n = fine.div_ceil(step);
+        let cost = (0..n * n)
+            .map(|i| {
+                let (cx, cz) = (i % n * step, i / n * step);
+                let open = (0..step * step).filter(|k| t.walkable_cell((cx + k % step) as i32, (cz + k / step) as i32, foot)).count();
+                1.0 + 3.0 * (1.0 - open as f32 / (step * step) as f32)
+            })
+            .collect();
+        Some(Self { half, cs: 2.0 * step as f32, n, cost })
+    }
+    pub fn cells(&self) -> usize {
+        self.cost.len()
+    }
+    /// How hard it is within `r` of a place, 1 for open ground to 4.
+    pub fn round(&self, p: P2, r: f32) -> f32 {
+        let k = (r / self.cs).ceil() as i32;
+        let (mut sum, mut n) = (0.0, 0.0);
+        for i in 0..(2 * k + 1).pow(2) {
+            let q = (p.0 + (i % (2 * k + 1) - k) as f32 * self.cs, p.1 + (i / (2 * k + 1) - k) as f32 * self.cs);
+            if gap(p, q) <= r {
+                sum += if q.0.abs().max(q.1.abs()) < self.half { self.cost[self.cell(q)] } else { 4.0 };
+                n += 1.0;
+            }
+        }
+        sum / f32::max(n, 1.0)
+    }
+    pub fn cell(&self, p: P2) -> usize {
+        let c = |v: f32| (((v + self.half) / self.cs) as usize).min(self.n - 1);
+        c(p.1) * self.n + c(p.0)
+    }
+    /// The middle of a cell.
+    pub fn at(&self, i: usize) -> P2 {
+        let c = |k: usize| (k as f32 + 0.5) * self.cs - self.half;
+        (c(i % self.n), c(i / self.n))
+    }
+    /// The way to every cell from the nearest of `from`, about in metres.
+    /// `more` makes some cells harder.
+    pub fn ways(&self, from: &[P2], more: Option<&[f32]>) -> Vec<f32> {
+        let from: Vec<usize> = from.iter().map(|&p| self.cell(p)).collect();
+        let hard: Option<Vec<f32>> = more.map(|m| self.cost.iter().zip(m).map(|(a, b)| a + b).collect());
+        let mut far = ways(hard.as_ref().unwrap_or(&self.cost), self.n, &from);
+        far.iter_mut().for_each(|v| *v *= self.cs);
+        far
+    }
+    /// The way from a place to where `far` was measured from.
+    pub fn way(&self, far: &[f32], from: P2) -> Vec<P2> {
+        let mut i = self.cell(from);
+        let mut out = vec![from];
+        while far[i] > 0.0 && out.len() < self.n * 6 {
+            let (x, z) = ((i % self.n) as i32, (i / self.n) as i32);
+            let next = (0..9)
+                .map(|k| (x + k % 3 - 1, z + k / 3 - 1))
+                .filter(|(a, b)| (0..self.n as i32).contains(a) && (0..self.n as i32).contains(b))
+                .map(|(a, b)| b as usize * self.n + a as usize)
+                .min_by(|a, b| far[*a].total_cmp(&far[*b]));
+            match next.filter(|j| far[*j] < far[i]) {
+                Some(j) => i = j,
+                None => break,
+            }
+            out.push(self.at(i));
+        }
+        out
+    }
+}
+
 fn blur(v: &mut [f32], n: usize, r: usize, times: usize) {
     let mut row = vec![0.0; n];
     for _ in 0..times {
@@ -113,9 +195,7 @@ fn blur(v: &mut [f32], n: usize, r: usize, times: usize) {
     }
 }
 
-type P2 = (f32, f32);
-
-fn gap(a: P2, b: P2) -> f32 {
+pub fn gap(a: P2, b: P2) -> f32 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
@@ -154,7 +234,7 @@ fn long(l: &[P2]) -> f32 {
 }
 
 /// Points `step` apart along a line, its ends kept, corners worn off.
-fn smooth(l: &[P2], step: f32) -> Vec<P2> {
+pub fn smooth(l: &[P2], step: f32) -> Vec<P2> {
     let total = long(l);
     let n = (total / step).round().max(3.0) as usize;
     let mut out = vec![l[0]];
@@ -180,30 +260,18 @@ fn smooth(l: &[P2], step: f32) -> Vec<P2> {
 
 impl Front {
     /// `yaw`: how the camera will be turned; the crack starts at the left.
-    pub fn new(g: &Game, sides: Vec<Side>, yaw: f32) -> Option<Self> {
+    pub fn new(g: &Game, land: &Land, sides: Vec<Side>, yaw: f32) -> Option<Self> {
         if sides.len() < 2 {
             return None;
         }
-        let half = g.half_extent_milli as f32 / 1000.0;
-        let t = g.terrain.as_ref()?;
-        let fine = half as usize;
-        let step = fine.div_ceil(GRID);
-        let n = fine.div_ceil(step);
-        let cs = 2.0 * step as f32;
+        let (half, cs, n) = (land.half, land.cs, land.n);
         let at = |k: f32| (k + 0.5) * cs - half;
         let cell = |v: f32| (((v + half) / cs) as usize).min(n - 1);
-        let cost: Vec<f32> = (0..n * n)
-            .map(|i| {
-                let (cx, cz) = (i % n * step, i / n * step);
-                let open = (0..step * step).filter(|k| t.walkable_cell((cx + k % step) as i32, (cz + k / step) as i32, Foot::Boots)).count();
-                1.0 + 3.0 * (1.0 - open as f32 / (step * step) as f32)
-            })
-            .collect();
         let d: Vec<Vec<f32>> = sides
             .iter()
             .map(|s| {
                 let from: Vec<usize> = s.starts.iter().map(|&(x, z)| cell(z) * n + cell(x)).collect();
-                let mut v = ways(&cost, n, &from);
+                let mut v = ways(&land.cost, n, &from);
                 blur(&mut v, n, 2, 3);
                 v
             })
@@ -361,7 +429,7 @@ impl Front {
         self.runs.iter().flat_map(|r| &r.pts).map(|p| p.at)
     }
 
-    /// The point of the line closest to a place, and how far off it is.
+    /// How far a place is from the line.
     pub fn near(&self, x: f32, z: f32) -> f32 {
         self.points().map(|p| (p.x - x).hypot(p.z - z)).fold(f32::MAX, f32::min)
     }

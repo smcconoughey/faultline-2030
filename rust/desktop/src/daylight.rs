@@ -84,6 +84,11 @@ pub static SHOWN: std::sync::Mutex<Option<f32>> = std::sync::Mutex::new(None);
 /// The hour of a match, if the light moves: what everything that goes by the
 /// time of day asks.
 pub fn hour(m: &Match) -> Option<f32> {
+    let h = plain_hour(m)?;
+    Some(m.intro.as_ref().map_or(h, |i| i.hour(h)))
+}
+
+fn plain_hour(m: &Match) -> Option<f32> {
     static OFF: OnceLock<bool> = OnceLock::new();
     if fixed(&m.map_id) || *OFF.get_or_init(|| std::env::var("FL_HOUR").is_ok_and(|v| v == "off")) {
         return None;
@@ -122,7 +127,7 @@ fn night_map(map: &str) -> bool {
 /// The light of a match now: `base` itself when it does not move.
 pub fn of(m: &Match, base: &Look, biome: &str) -> Look {
     let light = hour(m).map_or(*base, |h| at(base, biome, h));
-    crate::storms::now(m).map_or(light, |(sky, k)| crate::storms::over(&light, sky, k))
+    crate::storms::over(m, &light)
 }
 
 /// How dark it is, from 0 by day to 1 by night: how far people have their
@@ -194,8 +199,8 @@ const NIGHT: Key = Key { h: 20.0, own: 0.0, sun: 0x92b2ff, sky: 0x6f92ea, gnd: 0
 const KEYS: [Key; 14] = [
     Key { h: 4.3, mist: 0.06, ..NIGHT },
     // Blue hour, a rose rim over the hills, mist in the valleys.
-    Key { h: 5.2, own: 0.0, sun: 0x92b2ff, sky: 0x6c8cf0, gnd: 0x4a4c60, top: 0x2c4a8a, hor: 0xb08c9c, fog: 0x55668e, haze: 0x7484ae, shade: 0x28365e, light: 0xf0eaf0, amb: 3.6, exp: 1.36, mist: 0.22, sat: 1.0, con: 1.05, night: 0.62, lamps: 0.95, level: 0.3 },
-    Key { h: 5.85, own: 0.0, sun: 0xffb08c, sky: 0x98a8ec, gnd: 0x5a5258, top: 0x587ac6, hor: 0xf4baa4, fog: 0x9892b6, haze: 0xb4a6c0, shade: 0x36426e, light: 0xffeae0, amb: 3.0, exp: 1.24, mist: 0.32, sat: 1.0, con: 1.0, night: 0.18, lamps: 0.45, level: 0.5 },
+    Key { h: 5.2, own: 0.0, sun: 0x92b2ff, sky: 0x6c8cf0, gnd: 0x4a4c60, top: 0x2c4a8a, hor: 0xc0948e, fog: 0x55688e, haze: 0x7488ae, shade: 0x28365e, light: 0xf0eaf0, amb: 3.6, exp: 1.36, mist: 0.22, sat: 1.0, con: 1.05, night: 0.62, lamps: 0.95, level: 0.3 },
+    Key { h: 5.85, own: 0.0, sun: 0xffb08c, sky: 0x92aee8, gnd: 0x5a5254, top: 0x587ac6, hor: 0xf4baa4, fog: 0x9892b6, haze: 0xb4a6c0, shade: 0x36426e, light: 0xffeae0, amb: 3.0, exp: 1.24, mist: 0.32, sat: 1.0, con: 1.0, night: 0.18, lamps: 0.45, level: 0.5 },
     // Sunrise.
     Key { h: 6.6, own: 0.08, sun: 0xffc294, sky: 0xa9b8f6, gnd: 0x6a5c4a, top: 0x7098da, hor: 0xf8caa2, fog: 0xd4bebc, haze: 0xe0c8c2, shade: 0x40507e, light: 0xfff0de, amb: 2.4, exp: 1.16, mist: 0.28, sat: 1.02, con: 1.02, night: 0.0, lamps: 0.0, level: 0.8 },
     Key { h: 8.2, own: 0.5, sun: 0xffdaaa, sky: 0xc0d2ff, gnd: 0x6a5e46, top: 0x82aee6, hor: 0xeedec6, fog: 0xccd0d4, haze: 0xd6d6d4, shade: 0x42506c, light: 0xfff4e2, amb: 1.45, exp: 1.05, mist: 0.08, sat: 1.0, con: 1.02, night: 0.0, lamps: 0.0, level: 1.0 },
@@ -206,11 +211,11 @@ const KEYS: [Key; 14] = [
     // Golden hour.
     Key { h: 16.9, own: 0.1, sun: 0xffca8e, sky: 0xa6b6f4, gnd: 0x72593c, top: 0x7699da, hor: 0xf8cf98, fog: 0xd8c2a6, haze: 0xdec4a8, shade: 0x3e487a, light: 0xfff0dc, amb: 2.1, exp: 1.14, mist: 0.08, sat: 1.03, con: 1.03, night: 0.0, lamps: 0.0, level: 0.86 },
     // Sunset.
-    Key { h: 17.7, own: 0.0, sun: 0xffb084, sky: 0x9caaf4, gnd: 0x625450, top: 0x5a72be, hor: 0xf4b492, fog: 0xb6989e, haze: 0xc4a6b0, shade: 0x343e6e, light: 0xffeadc, amb: 2.8, exp: 1.28, mist: 0.1, sat: 1.0, con: 1.02, night: 0.06, lamps: 0.2, level: 0.62 },
+    Key { h: 17.7, own: 0.0, sun: 0xffb084, sky: 0x98b0ee, gnd: 0x62564e, top: 0x5a72be, hor: 0xf4b492, fog: 0xb6989e, haze: 0xc4a6b0, shade: 0x343e6e, light: 0xffeadc, amb: 2.8, exp: 1.28, mist: 0.1, sat: 1.0, con: 1.02, night: 0.06, lamps: 0.2, level: 0.62 },
     // Afterglow.
-    Key { h: 18.35, own: 0.0, sun: 0xffa68c, sky: 0x8c9cf0, gnd: 0x4e4c5c, top: 0x3c58a4, hor: 0xdc9c9c, fog: 0x74749e, haze: 0x867ea6, shade: 0x26346a, light: 0xf8eae8, amb: 3.5, exp: 1.32, mist: 0.12, sat: 1.04, con: 1.05, night: 0.32, lamps: 0.66, level: 0.42 },
+    Key { h: 18.35, own: 0.0, sun: 0xffa680, sky: 0x82a2ec, gnd: 0x4e4e58, top: 0x3a5eac, hor: 0xeaa282, fog: 0x6c7ca0, haze: 0x7c8cb0, shade: 0x22386c, light: 0xfaece2, amb: 3.0, exp: 1.32, mist: 0.14, sat: 1.04, con: 1.07, night: 0.32, lamps: 0.8, level: 0.42 },
     // Blue hour.
-    Key { h: 19.0, own: 0.0, sun: 0x92b2ff, sky: 0x6c8cf0, gnd: 0x444a5e, top: 0x26427e, hor: 0x8a749c, fog: 0x3a4c76, haze: 0x4c5e8a, shade: 0x24325a, light: 0xf2ecee, amb: 2.7, exp: 1.42, mist: 0.08, sat: 1.0, con: 1.06, night: 0.72, lamps: 0.96, level: 0.28 },
+    Key { h: 19.0, own: 0.0, sun: 0x92b2ff, sky: 0x6c90f0, gnd: 0x444a5e, top: 0x26467e, hor: 0x8c80a0, fog: 0x3a4e76, haze: 0x4c648e, shade: 0x24325a, light: 0xf2ecee, amb: 2.7, exp: 1.42, mist: 0.08, sat: 1.0, con: 1.06, night: 0.72, lamps: 0.96, level: 0.28 },
     NIGHT,
     Key { h: 28.3, mist: 0.06, ..NIGHT },
 ];
@@ -332,7 +337,9 @@ fn ground(l: &Look) -> [f32; 3] {
 
 /// Least light on the ground at any hour, of what the map has at noon: under a
 /// low sun, where long shadows take their share of the picture, and by night.
-const FLOOR: (f32, f32) = (0.84, 0.64);
+const FLOOR: (f32, f32) = (0.84, 0.61);
+/// How much of it is the moon's, while that is up.
+const MOONLIT: f32 = 0.46;
 
 /// The look of a map at hour `h`.
 pub fn at(base: &Look, biome: &str, h: f32) -> Look {
@@ -371,7 +378,7 @@ pub fn at(base: &Look, biome: &str, h: f32) -> Look {
     let below = (1.0 - sun) * sstep(4.4, 5.6, h) * sstep(19.8, 18.4, h) + 0.35 * sun * sstep(30.0, 14.0, el);
     let rose = lin(c(k.hor, |l| l.env_hor, 0.4));
     let pale = lum(rose);
-    let rose = rose.map(|v| mix(v, pale, 0.15) * 4.0 * below * (1.0 - own_night));
+    let rose = rose.map(|v| mix(v, pale, 0.15) * 4.8 * below * (1.0 - own_night));
     let mut look = Look {
         sun_az: f(az, |l| l.sun_az),
         sun_el: f(el, |l| l.sun_el),
@@ -384,7 +391,9 @@ pub fn at(base: &Look, biome: &str, h: f32) -> Look {
         env_hor: c(k.hor, |l| l.env_hor, 0.4),
         fog: c(k.fog, |l| l.fog, 0.4),
         haze: c(k.haze, |l| l.haze, 0.4),
-        haze_k: f((day.haze_k + k.mist * if day.haze_k > 0.0 { 1.0 } else { 0.8 }).min(0.45), |l| l.haze_k),
+        haze_k: f((day.haze_k + 0.45 * k.mist).min(0.45), |l| l.haze_k),
+        // The mist of the hour lies in the hollows (storms.rs says how high).
+        mist: [0.0, 1.0, if k.mist > 0.015 { 0.55 * k.mist * (1.0 - 0.6 * k.night) * (1.0 - own_night) } else { 0.0 }],
         exposure: f(mix(k.exp * day.exposure.powf(0.5), day.exposure, k.own), |l| l.exposure),
         shade_tint: c(k.shade, |l| l.shade_tint, 0.3),
         light_tint: c(k.light, |l| l.light_tint, 0.3),
@@ -401,16 +410,22 @@ pub fn at(base: &Look, biome: &str, h: f32) -> Look {
         glow: [rose[0], rose[1], rose[2], if h < 12.0 { 1.0 } else { -1.0 }],
         ..*base
     };
+    // Noon is the brightest of them.
+    look.exposure *= 1.0 + 0.09 * sstep(8.0, 10.5, h) * sstep(16.4, 14.0, h);
     // Whatever the hour, the picture stays bright enough to play in: what is
     // missing comes from the light, from the eye and most of all from the sky.
     let noon = ground(&day).iter().sum::<f32>() * day.exposure;
-    let floor = noon * mix(FLOOR.0, FLOOR.1, k.night) * (1.0 - own_night);
+    let floor = noon * mix(FLOOR.0, if snow { 0.47 } else { FLOOR.1 }, k.night) * (1.0 - own_night);
     let need = floor / (ground(&look).iter().sum::<f32>() * look.exposure);
     if need > 1.0 {
         look.exposure *= need.powf(0.35).min(1.5);
         look.sun_i *= need.powf(0.3);
-        let [sun, sky, rest] = ground(&look);
-        look.amb_i *= ((floor / look.exposure - sun - rest) / sky.max(1e-3)).max(1.0);
+        let [sun, _, rest] = ground(&look);
+        // A good part of the night's light comes from the moon, so that things keep their shape.
+        let all = floor / look.exposure;
+        look.sun_i *= ((MOONLIT * all - sun) / sun.max(1e-3)).max(0.0).mul_add(moon * (1.0 - own_night), 1.0);
+        let [sun, sky, _] = ground(&look);
+        look.amb_i *= ((all - sun - rest) / sky.max(1e-3)).max(1.0 - 0.45 * moon * (1.0 - own_night));
     } else {
         // And no night brighter than another.
         look.exposure *= need.max(0.4).powf(k.night * (1.0 - own_night));
