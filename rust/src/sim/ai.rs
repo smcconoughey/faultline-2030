@@ -61,8 +61,10 @@ pub(crate) const DIRS: [(f64, f64); 32] = [
     (0.9807852804032303, -0.19509032201612872),
 ];
 
-/// How long a bot plans for its share of the map's supply to last, minutes.
-const HAUL_MINUTES: i64 = 16;
+/// How long a bot plans for its share of the map's supply to last, minutes, and
+/// how many trucks it works at most. From Hard on it gets the money in sooner.
+const HAUL_MINUTES: [i64; 2] = [16, 10];
+const MOST_TRUCKS: [usize; 2] = [14, 20];
 
 /// Roles that get a wide berth from each other, and defensive roles that may
 /// sit closer. Mirrors `KEY` and `GUN` in `src/ai.js`.
@@ -342,7 +344,6 @@ fn never() -> f64 {
 }
 
 struct Difficulty {
-    prod: f64,
     wave: u32,
     army_cap: usize,
     haul: usize,
@@ -358,7 +359,6 @@ fn difficulty(level: u8) -> Difficulty {
     let d = &crate::data::GameCatalog::embedded().raw()["difficulties"][key];
     let n = |k: &str, default: f64| d[k].as_f64().unwrap_or(default);
     Difficulty {
-        prod: n("prod", 1.0),
         wave: n("wave", 9.0) as u32,
         army_cap: n("armyCap", 24.0) as usize,
         haul: n("haul", 4.0) as usize,
@@ -369,12 +369,16 @@ fn difficulty(level: u8) -> Difficulty {
     }
 }
 
-/// (production, hauled income) multipliers of a difficulty, thousandths
-/// (`prod` and `inc` in `DIFF`, data.js).
-pub(crate) fn handicap(level: u8) -> (i64, i64) {
+/// (production, income) multipliers of a difficulty, thousandths (`prod` and
+/// `inc` in `DIFF`, data.js). Easy and Medium get less than a person, Hard and
+/// Brutal the same, or more when the match gives them their `bonus`.
+pub fn handicap(level: u8, bonus: bool) -> (i64, i64) {
     let key = ["easy", "medium", "hard", "brutal"][usize::from(level.min(3))];
     let d = &crate::data::GameCatalog::embedded().raw()["difficulties"][key];
-    let n = |k: &str| (d[k].as_f64().unwrap_or(1.0) * 1000.0).round() as i64;
+    let n = |k: &str| {
+        let more = d["bonus"][k].as_f64().filter(|_| bonus);
+        (more.or(d[k].as_f64()).unwrap_or(1.0) * 1000.0).round() as i64
+    };
     (n("prod"), n("inc"))
 }
 
@@ -1159,7 +1163,7 @@ impl Game {
                     .is_some_and(|u| json_truthy(&u["fly"]) && u["w"].is_object())
         });
         let uses_power = json_truthy(&f["usesPower"]);
-        if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
+        if !idle.is_empty() && sites.len() < if sharp { 2 } else { 1 } {
             let p = &self.players[owner];
             let spare = p.power - p.power_use;
             a.no_room.retain(|_, until| *until > t);
@@ -1546,26 +1550,26 @@ impl Game {
         let hauler_id = f["hauler"].as_str().unwrap_or_default();
         let piles_left = self.piles.iter().any(|p| p.amount > 0);
         // Enough haulers to make this seat's share of the supply last
-        // about a quarter of an hour, not as many as the depots take:
-        // each makes some six trips a minute. Depots put up for the army's
-        // sake call for no more of them.
+        // about a quarter of an hour (ten minutes from Hard on), not as
+        // many as the depots take: each makes some six trips a minute.
+        // Depots put up for the army's sake call for no more of them.
         let depots = has("depot");
         let planned = a.build_order.iter().filter(|r| *r == "depot").count().max(1);
         let per_minute = i64::from(super::catalog_unit_capacity(Some(hauler_id))).max(40) * 6;
-        let paced = (self.supply_share() / (per_minute * HAUL_MINUTES)).max(3) as usize;
-        let want_haulers = (d.haul * depots.clamp(1, planned)).min(14).min(paced);
+        let paced = (self.supply_share() / (per_minute * HAUL_MINUTES[usize::from(sharp)])).max(3) as usize;
+        let want_haulers = (d.haul * depots.clamp(1, planned)).min(MOST_TRUCKS[usize::from(sharp)]).min(paced);
         // Those who go on to other supplies have work for every truck.
         let moves_on = sharp && playbook::of(&self.players[owner].general).is_some_and(|b| b.moves_on());
         let extra = !moves_on && buildings.iter().filter(|b| b.done && b.role == "depot").count() > planned;
         self.bot_spare_trucks(owner, a, &haulers, extra, want_haulers, base);
         if let Some(hq) = hq.filter(|h| h.done && h.queue.len() < 2) {
             let queued = |id: &str| hq.queue.iter().filter(|q| *q == id).count();
-            let second_at = if d.prod >= 1.0 {
+            let second_at = if sharp {
                 55.0 + owner as f64 * 6.0
             } else {
                 170.0
             };
-            let builders_wanted = if d.prod > 0.7 && t > second_at { 2 } else { 1 };
+            let builders_wanted = if smart && t > second_at { 2 } else { 1 };
             if builders.len() + queued(builder_id) < builders_wanted && !self.left_alone(owner, builder_id) {
                 let _ = self.command(
                     owner,
@@ -1690,7 +1694,7 @@ impl Game {
             self.bot_scan(owner, a, &enemies, worth, t);
         }
         if bulk + jets.len() < cap && worth < d.worth.0 + d.worth.1 * t / 60.0 {
-            let per_building = if flush { 3 } else if d.prod > 1.0 { 2 } else { 1 };
+            let per_building = if flush { 3 } else if sharp { 2 } else { 1 };
             let general = self.players[owner].general.clone();
             let own = |def: &Value| !general.is_empty() && def["gen"] == general.as_str();
             // Not without a stand to put it on.
@@ -2596,6 +2600,11 @@ impl Game {
             );
         }
 
+        // Brutal looks twice a second whom to shoot at, Hard once.
+        if sharp && (level > 2 || self.tick % 30 < 15) {
+            self.bot_drill(owner, &army);
+        }
+
         self.bot_tanks(owner);
 
         // Ships: naval yard, fleet and sorties (naval.rs).
@@ -3497,17 +3506,20 @@ impl Game {
                 })
                 .map(|b| b.id)
         };
+        // Brutal puts money into upgrades and marks as soon as it can pay for
+        // them; the others wait until there is plenty left over.
+        let keen = self.players[owner].bot.is_some_and(|l| l > 2);
         if t > a.research_at {
             a.research_at = t + 6.0;
             // Buy power marks once rich enough.
             let mark = self.players[owner].powers.iter().find_map(|s| {
                 let (_, cost) = self.mark_offer(owner, &s.id)?;
-                (self.players[owner].credits > cost + 3000).then(|| s.id.clone())
+                (self.players[owner].credits > cost + if keen { 900 } else { 3000 }).then(|| s.id.clone())
             });
             if let Some(power_id) = mark {
                 let _ = self.command(owner, Command::MarkPower { power_id });
             }
-            if army.len() + robots >= 10 {
+            if army.len() + robots >= if keen { 7 } else { 10 } {
                 let faction = self.players[owner].faction.key();
                 let options: Vec<(String, EntityId)> = catalog.raw()["upgrades"][faction]
                     .as_array()
@@ -3518,7 +3530,7 @@ impl Game {
                         let cost = u["cost"].as_f64()? as i32;
                         if self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
-                            || self.players[owner].credits <= cost + 1800
+                            || self.players[owner].credits <= cost + if keen { 200 } else { 1800 }
                             || !self.upgrade_open(owner, u)
                             || self.upgrade_blocker(owner, u).is_some()
                         {
@@ -3553,7 +3565,7 @@ impl Game {
                             || worth < 2.0 * f64::from(cost)
                             || self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
-                            || self.players[owner].credits <= cost + if self.smart(owner) { 2000 } else { 500 }
+                            || self.players[owner].credits <= cost + if keen { 0 } else if self.smart(owner) { 2000 } else { 500 }
                             || !self.upgrade_open(owner, u)
                             || self.upgrade_blocker(owner, u).is_some()
                         {
@@ -3576,7 +3588,7 @@ impl Game {
                         .is_ok()
                     {
                         // One unit upgrade every 75 s at most, more with a full purse.
-                        a.unit_upgrade_at = t + if self.players[owner].credits > FLUSH { 25.0 } else { 75.0 };
+                        a.unit_upgrade_at = t + if self.players[owner].credits > FLUSH { 25.0 } else if keen { 30.0 } else { 75.0 };
                     }
                 } else if !options.is_empty() {
                     let i = (self.bot_random() * options.len() as f64) as usize;

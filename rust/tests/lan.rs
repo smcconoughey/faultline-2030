@@ -259,11 +259,12 @@ fn joining_players_get_the_hosts_match_rules() {
         fog: false,
         drops: true,
         vp: true,
+        ai_bonus: true,
     };
     host.set_rules(rules).unwrap();
     let client = connect(&mut host, addr);
     assert!(!client.game.fog);
-    assert!(client.game.drops.on && client.game.vp.on);
+    assert!(client.game.drops.on && client.game.vp.on && client.game.ai_bonus);
     assert_eq!(client.game.fingerprint(), host.game.fingerprint());
 }
 
@@ -275,6 +276,7 @@ fn lobby_rule_changes_reach_guests_before_the_start() {
         fog: true,
         drops: false,
         vp: true,
+        ai_bonus: false,
     };
     host.set_rules(on).unwrap();
     let mut client = connect(&mut host, addr);

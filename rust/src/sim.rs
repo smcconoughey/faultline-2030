@@ -7,6 +7,7 @@ pub use aircraft::airborne;
 mod ai;
 mod levels;
 mod threat;
+mod drill;
 mod holdings;
 mod waves;
 mod ways;
@@ -76,7 +77,7 @@ pub use losses::{Downed, Rubble};
 pub use autonomy::{is_hive_truck, Mission};
 pub use economy::{Strain, StrategicPoints, STRAIN_DEPOT};
 pub use field::{Crate, CrateKind, Drops, RANKS};
-pub use ai::{BotMemory, Stance};
+pub use ai::{handicap, BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
 
 fn fog_default() -> bool {
@@ -1464,6 +1465,10 @@ pub struct Game {
     /// Strategic points (off unless [`Game::set_strategic_points`]).
     #[serde(default)]
     pub vp: StrategicPoints,
+    /// Hard and Brutal computers earn and build faster than people do (off
+    /// unless [`Game::set_ai_bonus`]).
+    #[serde(default)]
+    pub ai_bonus: bool,
     /// Player start positions, by seat.
     #[serde(default)]
     pub starts: Vec<(i32, i32)>,
@@ -1976,6 +1981,7 @@ impl Game {
             drops: Drops::default(),
             starts: Vec::new(),
             vp: StrategicPoints::default(),
+            ai_bonus: false,
             downed: Vec::new(),
             rubble: Vec::new(),
             civ: Vec::new(),
@@ -3853,7 +3859,7 @@ impl Game {
         // Logistics strain II and III slow every production line.
         let strain_bands: Vec<u8> = self.players.iter().map(|p| p.strain.band).collect();
         let tick = self.tick;
-        let handicap: Vec<(i64, i64)> = self.players.iter().map(|p| p.bot.map_or((1000, 1000), ai::handicap)).collect();
+        let handicap: Vec<(i64, i64)> = self.players.iter().map(|p| p.bot.map_or((1000, 1000), |l| ai::handicap(l, self.ai_bonus))).collect();
         let mut burn_events = Vec::new();
         let mut arrivals: Vec<(EntityId, EntityId)> = Vec::new();
         let held: BTreeSet<EntityId> = snapshot.values().filter_map(|e| e.inside).collect();
@@ -5446,7 +5452,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 20;
+        const EDITION: u64 = 21;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
@@ -5530,6 +5536,7 @@ impl Game {
         digest::add(&mut h, &(&self.pending, &self.zones, &self.reveals));
         // Everything else that steers later ticks, so a divergence there is
         // caught on the tick it happens instead of when it reaches positions.
+        digest::add(&mut h, &self.ai_bonus);
         digest::add(&mut h, &(&self.drops, &self.vp, &self.downed, &self.rubble, &self.civ, &self.wrecks, &self.trenches, &self.rounds, &self.round_seq));
         for bot in self.bots.values() {
             digest::add(&mut h, bot);

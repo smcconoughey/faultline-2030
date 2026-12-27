@@ -128,7 +128,7 @@ pub(crate) fn family(unit_id: &str) -> &str {
 }
 
 /// Rough damage per second of `s` against `t`.
-fn dps(s: &Entity, t: &Entity) -> f64 {
+pub(super) fn dps(s: &Entity, t: &Entity) -> f64 {
     if !hits(s, t) {
         return 0.0;
     }
