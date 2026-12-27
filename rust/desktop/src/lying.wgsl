@@ -35,7 +35,7 @@ fn brink(p: vec3<f32>, out: f32) -> vec2<f32> {
 
 // The hollows (basins.rs in the rules): level of the water there when they are
 // empty and when they are full, how deep snow lies after a whole blizzard, and
-// 1 where that is a hollow, 0 at the shore of open water.
+// how far inside the water's reach this is, below zero for open water.
 fn hollow_at(p: vec2<f32>) -> vec4<f32> {
   if (g.flood.w < 0.5) {
     return vec4(-100.0, -100.0, 0.22, 0.0);
@@ -72,11 +72,31 @@ fn still_wet(first: f32) -> f32 {
 
 /* ---------- on the ground ---------- */
 
+// Small water away from the hollows: where the ground dips, drawn out down the
+// slope, of any size, and drying up from the smallest.
+fn puddle(p: vec2<f32>, wn: vec3<f32>) -> f32 {
+  let full = smoothstep(0.2, 0.95, g.air.x);
+  if (full <= 0.0) {
+    return 0.0;
+  }
+  let down = normalize(wn.xz + vec2(0.0087, 0.0049)) * 0.7;
+  var v = textureSampleLevel(t_noise, s_rep, p * 0.09, 0.0).r;
+  var dip = 0.0;
+  if (!LITE) {
+    v = (v + textureSampleLevel(t_noise, s_rep, (p + down) * 0.09, 0.0).r + textureSampleLevel(t_noise, s_rep, (p - down) * 0.09, 0.0).r) / 3.0;
+    dip = 0.25 * (relief_h(p + vec2(3.0, 0.0)) + relief_h(p - vec2(3.0, 0.0)) + relief_h(p + vec2(0.0, 3.0)) + relief_h(p - vec2(0.0, 3.0))) - relief_h(p);
+  }
+  v += (textureSampleLevel(t_noise, s_rep, p * 0.0083 + 0.21, 0.0).g - 0.5) * 0.35 + clamp(dip, -0.2, 0.2) * 0.8 - max(length(wn.xz) - 0.05, 0.0) * 0.6;
+  return smoothstep(0.0, 0.08, v - 0.92 + 0.24 * full);
+}
+
 struct Laid { col: vec3<f32>, pert: vec3<f32>, rough: f32, pool: f32 };
 // How far water runs along the kerb or the ditch here (0 to 1), and the wheel
 // lines of a road. Set by fs_terrain.
 var<private> p_gutter: f32 = 0.0;
 var<private> p_drive: f32 = 0.0;
+// Rain standing on a road, in strips along it.
+var<private> p_film: f32 = 0.0;
 // Where a plough leaves its bank beside the road.
 var<private> p_bank: f32 = 0.0;
 // `hard`: how far it is paved, `road` how far a road; `heap`: what the wind has piled at walls.
@@ -134,21 +154,31 @@ fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: v
     let sunny = max(dot(wn, g.sun.xyz), 0.0) * smoothstep(0.0, 0.5, lumi(g.sun_col.rgb));
     let level = mix(low.x, low.y, g.flood.x);
     // Ground drinks a hand's breadth higher than the water stands.
-    let brim = smoothstep(0.32, 0.03, wp.y - level) * step(-50.0, level);
+    let within = smoothstep(0.05, 0.5, abs(low.w));
+    let brim = smoothstep(0.32, 0.03, wp.y - level) * step(-50.0, level) * within;
     var w = max(still_wet(0.12 + 0.28 * hard + 0.22 * sunny) * mix(0.2, 1.0, sky), brim);
     // Turned to mud where the water has been.
-    let left = g.flood.z * smoothstep(0.03, -0.08, wp.y - mix(low.x, low.y, g.flood.y)) * step(-50.0, low.x);
+    let left = g.flood.z * smoothstep(0.03, -0.08, wp.y - mix(low.x, low.y, g.flood.y)) * step(-50.0, low.x) * within;
     // Paving goes dark and glossy, earth and sand dark and dull.
     o.col *= mix(vec3(1.0), mix(vec3(0.7, 0.675, 0.64), vec3(0.58, 0.59, 0.61), hard), w);
-    o.rough = mix(o.rough, mix(0.66, 0.26, hard), w);
+    o.rough = mix(o.rough, mix(0.5, 0.26, hard), w);
     let mud = earthy(tone(1)) * lumi(tone(1)) * 0.5 * (0.85 + 0.3 * nb.g);
+    // Silt and twigs lie in a line where it stood highest.
+    let high = wp.y - mix(low.x, low.y, g.flood.y) + (nb.g - 0.5) * 0.1;
+    let rim = g.flood.z * within * step(-50.0, low.x) * smoothstep(0.06, 0.015, abs(high)) * smoothstep(0.35, 0.6, na.r * 0.5 + nb.b * 0.5);
+    let twig = step(0.8, h31(vec3(floor(vec2(p.x * 0.8 - p.y * 0.6, (p.x * 0.6 + p.y * 0.8) * 3.0) * 2.2), 4.0)));
     o.col = mix(o.col, mud, max(left, 0.45 * brim * (1.0 - hard)) * 0.8);
     o.rough = mix(o.rough, 0.42, left);
+    o.col = mix(o.col, mud * select(2.6, 0.45, twig > 0.5), rim * 0.75);
     o.pert *= 1.0 - 0.3 * w;
     // Water stands in tracks and along the kerb, and as a film on paving.
-    let rut = smoothstep(0.3, 0.62, p_rut + (nb.r - 0.5) * 0.15) * smoothstep(0.4, 0.8, g.air.x) * (1.0 - 0.7 * hard);
-    let film = hard * smoothstep(0.35, 0.9, g.air.x) * (0.26 + 0.5 * smoothstep(0.48, 0.66, na.g * 0.6 + nb.r * 0.4)) + p_gutter * smoothstep(0.25, 0.7, g.air.x) * 0.8;
-    o.pool = max(rut, film * clamp(g.air.y * 1.5 + 0.35, 0.0, 1.0)) * smoothstep(0.93, 0.985, wn.y) * sky * w;
+    let rut = smoothstep(0.22, 0.5, p_rut + (nb.r - 0.5) * 0.15) * smoothstep(0.35, 0.8, g.air.x) * (1.0 - 0.7 * hard);
+    let film = smoothstep(0.35, 0.9, g.air.x) * (0.22 * hard + 0.42 * p_film + 0.16 * max(hard - road, 0.0) * smoothstep(0.3, 0.75, na.g * 0.7 + nb.r * 0.3)) + p_gutter * smoothstep(0.25, 0.7, g.air.x) * 0.8
+      + (1.0 - hard) * 0.5 * brim;
+    let lies = max(puddle(p, wn) * (1.0 - 0.45 * road), 0.0) * (1.0 - max(hard - road, 0.0));
+    o.pool = max(max(rut, lies), film * clamp(g.air.y * 1.5 + 0.35, 0.0, 1.0)) * smoothstep(0.93, 0.985, wn.y) * sky * w;
+    // Its rim is mud.
+    o.col *= 1.0 - 0.2 * smoothstep(0.0, 0.3, lies) * (1.0 - hard);
     // On a slope it runs: thin threads down the fall line.
     let fall = length(wn.xz);
     if (hard > 0.3 && g.air.y > 0.1 && fall > 0.02 && near > 0.0) {
@@ -159,7 +189,7 @@ fn laid_down(col: vec3<f32>, pert: vec3<f32>, rough: f32, sand: vec3<f32>, wp: v
       o.pert += vec3(-d.y, 0.0, d.x) * (run * 0.05);
     }
     if (o.pool > 0.004) {
-      o.col *= 1.0 - 0.3 * o.pool;
+      o.col *= 1.0 - 0.3 * o.pool * smoothstep(0.45, 0.9, o.pool);
       o.rough = mix(o.rough, 0.08, o.pool);
       var lean = vec2(0.0);
       if (near > 0.0 && g.air.y > 0.0) {
@@ -231,7 +261,7 @@ fn lain(i: MV, was: Lain, geo: vec3<f32>, curve: f32, dirt: vec4<f32>, onp: vec2
     o.col = max(mix(vec3(lumi(o.col)), o.col, 1.0 + 0.18 * w), vec3(0.0));
     o.rough = mix(o.rough, min(o.rough, mix(0.17, 0.6, thirst)), w * 0.92);
     // On what is level it stands where the stains say it always does.
-    let film = w * smoothstep(0.93, 0.99, geo.y) * step(thirst, 0.93) * smoothstep(0.35, 0.8, g.air.x) * mix(0.2, 0.95, smoothstep(0.2, 0.5, dirt.g));
+    let film = w * smoothstep(0.93, 0.99, geo.y) * step(thirst, 0.93) * smoothstep(0.35, 0.8, g.air.x) * mix(0.22, 0.7, smoothstep(0.15, 0.85, dirt.g));
     if (film > 0.0) {
       o.rough = mix(o.rough, 0.07, film);
       var lean = vec2(0.0);
@@ -314,63 +344,98 @@ fn lain(i: MV, was: Lain, geo: vec3<f32>, curve: f32, dirt: vec4<f32>, onp: vec2
 
 /* ---------- water in the hollows ---------- */
 
-struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32> };
-// Corners of the sheet: x, level when empty, z, level when full.
-@vertex fn vs_flood(@location(0) at: vec4<f32>) -> FV {
+struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @location(1) inner: f32 };
+// Corners of the sheet: x, level when empty, z, level when full; and how far
+// inside the water's reach it is, 0 at the end of that.
+@vertex fn vs_flood(@location(0) at: vec4<f32>, @location(1) inner: f32) -> FV {
   var o: FV;
   let wp = vec3(at.x, mix(at.y, at.w, g.flood.x), at.z);
-  o.p = g.vp * vec4(wp, 1.0);
+  // A hand higher than it is, so that the shore is drawn by the ground's own
+  // heights below and not cut along its triangles.
+  o.p = g.vp * vec4(wp + vec3(0.0, 0.1, 0.0), 1.0);
   o.w = vec4(wp, o.p.w);
+  o.inner = inner;
   return o;
 }
 @fragment fn fs_flood(i: FV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let p = wp.xz;
-  let depth = wp.y - relief_h(p);
-  if (depth < -0.03) {
+  // Stones and tufts stand out of the last of it, wheel ruts fill first and
+  // lead away from it.
+  let s1 = textureSampleLevel(t_noise, s_rep, p * 0.19, 0.0);
+  let s2 = textureSampleLevel(t_noise, s_rep, p * 0.071 + 0.4, 0.0);
+  let px = max(length(dpdx(p)), length(dpdy(p)));
+  let depth = wp.y - relief_h(p) - (s2.g - 0.5) * 0.13 - (s1.r - 0.5) * 0.1 + 0.12 * rut_at(p, px).deep;
+  if (depth < 0.0 || i.inner <= 0.0) {
     discard;
   }
   let v = normalize(g.eye.xyz - wp);
   let t = g.eye.w;
-  // Small waves that run down the wind, harder in a gust.
-  let blow = 0.35 + 0.65 * g.air.y;
-  let q1 = p * 0.13 - WIND * t * 0.035;
-  let q2 = p * 0.41 - WIND * t * 0.06 + vec2(0.3, 0.7);
+  // Ruffled where it is shallow, calm where one can no longer drive through.
+  let blow = 0.5 + 0.7 * g.air.y;
+  let deep = smoothstep(0.3, 1.0, depth);
+  let q1 = p * 0.11 - WIND * t * 0.03;
+  let q2 = p * 0.37 - WIND * t * 0.055 + vec2(0.3, 0.7);
   let c1 = ns(q1);
   let c2 = ns(q2);
   let e = 0.012;
   let d1 = vec2(c1.g - ns(q1 + vec2(e, 0.0)).g, c1.g - ns(q1 + vec2(0.0, e)).g);
   let d2 = vec2(c2.b - ns(q2 + vec2(e, 0.0)).b, c2.b - ns(q2 + vec2(0.0, e)).b);
-  let free = smoothstep(0.02, 0.35, depth);
-  var slope = (d1 * 1.5 + d2 * 1.0) * blow * mix(0.35, 1.0, free);
-  if (g.air.y > 0.0 && i.w.w < 130.0) {
-    slope += rings(p) * 0.45 * smoothstep(130.0, 70.0, i.w.w);
+  // Small waves in rows across the wind.
+  let row = dot(p, WIND) + (c1.r - 0.5) * 5.0;
+  let near = smoothstep(150.0, 60.0, i.w.w);
+  let chop = (cos(row * 3.6 - t * 2.1) + 0.6 * cos(row * 6.1 - t * 2.9 + c1.b * 6.0)) * 0.055 * smoothstep(0.35, 0.65, c2.g) * near;
+  var slope = ((d1 * 2.2 + d2 * 1.7) * blow + WIND * (chop * blow)) * mix(0.3, 1.0, smoothstep(0.02, 0.3, depth)) * mix(1.0, 0.4, deep);
+  if (g.air.y > 0.0) {
+    slope += rings(p) * 0.7 * near;
   }
   let n = normalize(vec3(slope.x, 1.0, slope.y));
   let cl = sunlit(wp, vec3(0.0, 1.0, 0.0), i.p.xy);
-  // Mud in it, paler where it was stirred up last.
-  let silt = earthy(tone(1)) * lumi(tone(1)) * mix(0.62, 0.36, smoothstep(0.1, 0.9, depth)) * (0.88 + 0.24 * c1.a);
-  var c = dusk(silt) * (g.sun_col.rgb * (max(dot(n, g.sun.xyz), 0.0) * cl * 0.75) + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.75)) / PI;
+  // Muddy: pale and thin over the edge, dark where it is too deep to cross.
+  let soil = earthy(tone(1)) * lumi(tone(1));
+  var silt = mix(soil * vec3(1.05, 1.0, 0.92), soil * vec3(0.27, 0.31, 0.32), smoothstep(0.14, 0.95, depth)) * (0.86 + 0.28 * c1.a);
+  // Froth and chaff washed together along the edge, and round what stands in it.
+  var line = smoothstep(0.0, 0.015, depth) * smoothstep(0.07, 0.025, depth + (c2.r - 0.5) * 0.03) * smoothstep(0.42, 0.62, s2.a * 0.6 + s1.b * 0.4);
+  if (g.sky.x > 0.0) {
+    let round = 1.0 - under_sky(wp + vec3(0.0, 0.3, 0.0), 0.38);
+    line = max(line, smoothstep(0.1, 0.5, round) * smoothstep(0.3, 0.55, c2.g) * 0.7);
+  }
+  let bit = h31(vec3(floor(p * 5.0), 6.0));
+  let chaff = step(0.86, bit) * smoothstep(0.42, 0.2, length(fract(p * 5.0) - 0.5)) * smoothstep(0.22, 0.05, depth) * near;
+  silt = mix(silt, soil * 1.9 + 0.05, line * 0.6);
+  silt = mix(silt, soil * select(0.35, 1.6, fract(bit * 57.0) > 0.5), chaff * 0.8);
+  let froth = max(line * 0.75, chaff);
+  let sun = max(dot(n, g.sun.xyz), 0.0) * cl;
+  var c = dusk(silt) * (g.sun_col.rgb * (sun * 0.9) + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.8)) / PI;
   c += point_lights(wp, n, v, silt, 0.3, 0.0);
-  let ndv = max(dot(n, v), 0.0);
-  let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-  var r = sky_at(reflect(-v, n), 0.1);
-  // Grey as the day: clear blue would pass for somebody's colours.
-  r = mix(vec3(lumi(r)), r, 0.45) * (0.6 + 0.4 * cl);
+  // The sky in it: more than still water would show from so steep above, for
+  // this is how one knows it for water. Grey, or it would pass for a side's blue.
+  let fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  let back = reflect(-v, n);
+  var r = sky_at(vec3(back.x + slope.x * 1.5, back.y, back.z + slope.y * 1.5), 0.08);
+  r = mix(vec3(lumi(r)), r, 0.5) * (0.7 + 0.3 * cl);
+  // Waves lean to and from the light.
+  let lean = clamp(dot(slope, normalize(g.sun.xz + 1e-4)) * 3.2, -0.45, 0.6);
+  r *= 1.0 + lean;
+  let rs = max(dot(reflect(-g.sun.xyz, n), v), 0.0);
+  // Moonlight lies on it in broken lanes.
+  r += (g.hemi_sky.rgb * 0.10 + g.sun_col.rgb * (0.022 + 0.16 * pow(rs, 7.0))) * g.fine.y * (1.0 + 1.6 * lean);
   if (g.fine.z > 0.0) {
+    // Lamps and lit windows stand in it in long streaks.
     let away = normalize(p - g.eye.xz);
     var lit = vec3(0.0);
-    for (var k = 1; k < 5; k++) {
-      lit += max(textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * (f32(k) * 3.0) + n.xz * 6.0), 0.0).rgb, vec3(0.0));
+    for (var k = 1; k < 6; k++) {
+      let s = f32(k) * f32(k) * 0.8;
+      lit += max(textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * s + n.xz * (2.0 + s)), 0.0).rgb, vec3(0.0)) * (1.0 - f32(k) * 0.12);
     }
-    r += lit / (1.0 + 0.4 * max(lit.r, max(lit.g, lit.b))) * 0.2 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p);
+    r += lit / (1.0 + 0.4 * max(lit.r, max(lit.g, lit.b))) * 0.3 * (1.0 + lean) * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p);
   }
-  c = mix(c, r, clamp(0.1 + 1.5 * fr, 0.0, 0.8) * smoothstep(0.0, 0.06, depth));
-  let rs = max(dot(reflect(-g.sun.xyz, n), v), 0.0);
-  c += g.sun_col.rgb * mix(0.5, 0.08, g.fine.y) * (pow(rs, 80.0) + pow(rs, 500.0) * 5.0) * cl;
+  let mirror = clamp(mix(0.3, 0.42, deep) + 1.5 * fr, 0.0, 0.85) * smoothstep(0.0, 0.07, depth) * (1.0 - froth);
+  c = mix(c, r, mirror / max(1.0 - (1.0 - mirror) * (1.0 - max(1.0 - exp(-depth * 5.5), froth * 0.8)), 0.05));
+  c += g.sun_col.rgb * mix(0.5, 0.16, g.fine.y) * (pow(rs, 80.0) + pow(rs, 500.0) * 5.0) * cl;
   // Clear and thin at the edge, no bottom to be seen where it is deep.
-  let thick = 1.0 - exp(-max(depth, 0.0) * 5.5);
-  let al = smoothstep(-0.02, 0.015, depth + (c2.r - 0.5) * 0.02) * (0.3 + 0.68 * thick);
+  let thick = max(0.08 + 0.92 * (1.0 - exp(-depth * 5.5)), froth * 0.8);
+  let al = smoothstep(0.0, 0.012 + px * 0.05, depth) * (1.0 - (1.0 - thick) * (1.0 - mirror)) * smoothstep(0.0, 0.45, i.inner + (s1.g - 0.5) * 0.3);
   p_lift = 1.0;
   return vec4(finish(min(c, vec3(24.0)), i.w.w, fow_at(p), wp), al);
 }
