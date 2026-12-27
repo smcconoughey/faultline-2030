@@ -456,6 +456,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
 
     /* ---------- camera ---------- */
+    let low = crate::strikes::dev::portrait();
     if demo {
         crate::director::film(g, &mut m.world, &mut m.cam, dt);
     } else if m.overlay == Overlay::None && m.ended.as_ref().is_none_or(|e| e.can_watch) {
@@ -576,18 +577,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let r = c.dist * 0.13;
         let round = (0..8).map(|k| (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos()).map(|(s, co)| ground(g, c.x + s * r, c.z + co * r)).sum::<f32>();
         let level = (ground(g, c.x, c.z) * 4.0 + round) / 12.0;
-        let tilt = if demo { m.world.shot.pitch } else { 0.98f32 };
+        let tilt = low.map_or(if demo { m.world.shot.pitch } else { 0.98f32 }, |l| l.0);
         let back = tilt.cos() * c.dist;
         let behind = ground(g, c.x + c.yaw.sin() * back, c.z + c.yaw.cos() * back);
         let gy = level.max(behind + 9.0 - tilt.sin() * c.dist);
         c.y += (gy - c.y) * (1.0 - (-dt * 3.5).exp());
+        if let Some((_, lift, dist)) = low {
+            c.dist = dist;
+            c.y = ground(g, c.x, c.z) + lift;
+        }
     }
     if !demo {
         crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
         crate::soundscape::tick(m);
     }
-    let pitch = if demo { m.world.shot.pitch } else { 0.98 };
-    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, pitch, 34.0);
+    let pitch = low.map_or(if demo { m.world.shot.pitch } else { 0.98 }, |l| l.0);
+    // A portrait is taken with a longer lens.
+    let fov = if low.is_some() { 24.0 } else { 34.0 };
+    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, pitch, fov);
     let look_at = Vec3::new(m.cam.x, m.cam.y, m.cam.z);
     let steady = orbit(look_at);
     // Only the picture shakes; clicks go where they would without it.
@@ -1748,7 +1755,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.tint[3] = (e.id as u32 % 62) as f32 / 62.0 * 0.4;
             // One of ours that the enemy cannot see turns half see-through,
             // over half a second: below zero its number, then how far.
-            let to = if own_team && unseen(g, e) && !crate::edges::dug(e) { 1.0 } else { 0.0 };
+            let to = if low.is_none() && own_team && unseen(g, e) && !crate::edges::dug(e) { 1.0 } else { 0.0 };
             v.unseen += (to - v.unseen).clamp(-dt * 2.0, dt * 2.0);
             // Not a soldier, there is too little of him: he has the eye over him.
             if v.unseen > 0.01 && mk != "inf" {
@@ -1796,7 +1803,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hull = model.foot.map(|f| f * scale);
             let size = (hull[0].max(0.35), ((hull[2] - hull[1]) * 0.5).max(0.35), model.top * scale);
             let at = Vec3::new(x + jx, y, z + jz);
-            let hid = if camera.sees(at, 8.0) { m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), at, rot, size) } else { 0.0 };
+            let hid = if low.is_none() && camera.sees(at, 8.0) { m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), at, rot, size) } else { 0.0 };
             v.shade.ease(hid, dt);
             inst.team[3] += v.shade.k * 1000.0;
         }
@@ -2562,6 +2569,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     if demo {
         painter.rect_filled(rect, 0.0, Color32::from_black_alpha((m.world.shot.dark() * 255.0) as u8));
+        return;
+    }
+    // A portrait is of the scene alone.
+    if low.is_some() {
         return;
     }
 
@@ -4441,6 +4452,16 @@ pub struct View {
     shade: crate::veil::Shade,
     /// How far it is see-through, because the enemy cannot see it (0 to 1).
     unseen: f32,
+}
+
+impl WorldCache {
+    /// Where `e` was last drawn: x, z, height over the ground and heading.
+    pub fn drawn_at(&self, e: &faultline_core::Entity) -> (f32, f32, f32, f32) {
+        let v = self.views.get(&e.id);
+        let (x, z) = v.map_or((e.x as f32 / 1000.0, e.z as f32 / 1000.0), View::at);
+        let turn = if e.kind == EntityKind::Building { building_yaw(e) } else { v.map_or(0.0, View::heading) };
+        (x, z, v.map_or(0.0, |v| v.alt), turn)
+    }
 }
 
 impl View {

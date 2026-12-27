@@ -156,7 +156,7 @@ esc = lambda s: s.replace('|', '/')
 with open(os.path.join(root, 'CREDITS.md'), 'w') as f:
     f.write('# Photo credits\n\nUnit, building and power portraits are cropped from photographs on Wikimedia Commons. '
             'Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. '
-            'Re-check before any public release.\n\n| Portrait | File on Commons | License | Credit |\n|---|---|---|---|\n')
+            'Re-check before any public release; `rust/desktop/assets/portraits/PLACEHOLDERS.md` lists the ones we could not confirm.\n\n| Portrait | File on Commons | License | Credit |\n|---|---|---|---|\n')
     for slot, title, page, lic, credit in rows:
         f.write(f'| {slot} | [{esc(title)}]({page}) | {esc(lic)} | {esc(credit)} |\n')
     f.write('\n## Ground and surface textures\n\nTerrain, rock, road and concrete materials in `tex/` are packed from photo-scanned sets published by Poly Haven (polyhaven.com) under CC0. `tools/fetch_textures.py` lists the set ids and rebuilds the files.\n'

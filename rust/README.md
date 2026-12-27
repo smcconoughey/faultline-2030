@@ -191,7 +191,8 @@ macOS builds to the `desktop-latest` release.
 
 Development hooks are read from environment variables in `desktop/src/main.rs`,
 for example `FL_OBSERVE=<map>` (watch bots play), `FL_PLAY=<map>` (you
-against a bot), `FL_SKIP=<seconds>`, `FL_CAM=x,z,dist[,yaw]`,
+against a bot), `FL_SKIP=<seconds>`, `FL_CAM=x,z,dist[,yaw]`
+(`FL_CAM=<id>,dist,yaw,tilt,height` for a portrait, see `tools/portraits.py`),
 `FL_SHOW=<ids>` (unit parade), `FL_NOFOG=1` and `FL_LAN_HOST=<map>` (opens
 a LAN lobby with you and one LAN seat).
 
