@@ -239,6 +239,12 @@ Fault recovery:
   player who asked waits for it; the others see a short "syncing player"
   pause. A seat that asks more than 6 times a minute is dropped and handed to
   a computer opponent, so one client cannot hold the match.
+- The host's ticks run on a thread of their own at 30 Hz, whatever its window
+  is doing. A guest stays as many ticks behind (8 at most) as its line has
+  lately been late, and catches up a quarter faster rather than in a jump.
+  The checksum goes along every tenth tick. `cargo run --release --example
+  laglab` plays three-player matches over poor lines and counts the freezes;
+  `lagprobe` shows what a tick costs as a match grows.
 - The state checksum covers the whole simulation (bots, drops, trenches,
   wrecks, rounds in flight, entity timers and flags), so a desync is caught
   on the tick it happens.

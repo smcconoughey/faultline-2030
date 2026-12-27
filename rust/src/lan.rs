@@ -86,9 +86,19 @@ const COMMAND_BURST: f64 = 60.0;
 const COMMAND_RATE: f64 = 30.0;
 /// Messages handled per connection per poll, so a flood cannot stall a frame.
 const MAX_MESSAGES_PER_POLL: usize = 2048;
-/// A client this many ticks behind the host simulates several ticks per step.
+/// A client this many ticks behind the host, not counting what it holds back
+/// for a shaky line (see [`Pace`]), begins to catch up.
 const CATCH_UP_AFTER: u64 = 2;
+/// Up to this far behind it runs a quarter faster, which nobody notices.
+const CATCH_UP_EASY: u64 = 6;
+/// Up to this far behind it runs at double speed, and beyond at up to
+/// [`CATCH_UP_MAX`] ticks a step.
+const CATCH_UP_DOUBLE: u64 = 30;
 const CATCH_UP_MAX: u64 = 15;
+/// The running match is checked against the host's this often. The checksum
+/// goes over everything there is, so late in a match it costs more than the
+/// tick it checks.
+const CHECK_EVERY: u64 = 10;
 /// Ticks a joining client replays per step call.
 const REPLAY_BATCH: u64 = 900;
 
@@ -305,7 +315,8 @@ pub struct LanAdvertisement {
 // Transport
 
 enum Wire {
-    Line(Vec<u8>),
+    /// A message, and when it came in (the game may read it a frame later).
+    Line(Vec<u8>, Instant),
     Closed(String),
 }
 
@@ -396,7 +407,7 @@ impl Link {
                             while let Some(pos) = input[start..].iter().position(|b| *b == b'\n') {
                                 let line = &input[start..start + pos];
                                 if !line.is_empty()
-                                    && in_tx.send(Wire::Line(line.to_vec())).is_err()
+                                    && in_tx.send(Wire::Line(line.to_vec(), last)).is_err()
                                 {
                                     return;
                                 }
@@ -493,6 +504,8 @@ struct Peer {
     refilled: Instant,
     /// An observer: joined, but with no seat and no orders.
     watching: bool,
+    /// Takes the state compressed (guests of an older build do not).
+    packed: bool,
     /// An observer's last state recovery (they get at most one per
     /// [`RESYNC_COOLDOWN`]; the match does not pause for them).
     last_resync: Option<Instant>,
@@ -538,6 +551,7 @@ struct SnapshotBuffer {
     total_bytes: usize,
     chunks: usize,
     next_chunk: usize,
+    packed: bool,
     bytes: Vec<u8>,
     ai: Vec<(usize, u64, u8)>,
 }
@@ -651,7 +665,8 @@ pub struct LanHost {
     directory_token: String,
     /// Put the join code in LAN adverts so guests can join with one click.
     pub advertise_code: bool,
-    snapshot_cache: Option<(u64, Arc<Vec<u8>>)>,
+    /// The state at a tick, by whether it is packed.
+    snapshot_cache: [Option<(u64, Arc<Vec<u8>>)>; 2],
     seat_hold: Duration,
     setups: Vec<SeatSetup>,
     /// Each seat's colour, all different (cosmetic: changing one does not
@@ -795,7 +810,7 @@ impl LanHost {
             directory_socket: None,
             directory_token: String::new(),
             advertise_code: true,
-            snapshot_cache: None,
+            snapshot_cache: [None, None],
             seat_hold: SEAT_RESERVATION,
             colors: assign_colors(&seats.iter().map(|s| s.color).collect::<Vec<_>>()),
             setups: seats,
@@ -1002,7 +1017,7 @@ impl LanHost {
         self.lockstep = Lockstep::default();
         self.history.clear();
         self.history_bytes = 0;
-        self.snapshot_cache = None;
+        self.snapshot_cache = [None, None];
         self.setup_generation += 1;
         for seat in self.seats.iter_mut() {
             if seat.connected {
@@ -1458,7 +1473,7 @@ impl LanHost {
                 }
                 match self.peers[i].link.recv() {
                     None => break,
-                    Some(Wire::Line(line)) => self.handle_message(i, &line),
+                    Some(Wire::Line(line, _)) => self.handle_message(i, &line),
                     Some(Wire::Closed(reason)) => {
                         if self.peers[i].player.is_some() {
                             self.record_event(LanEvent::Disconnected(format!("peer: {reason}")));
@@ -1481,7 +1496,9 @@ impl LanHost {
                 && self.peers[i].last_heartbeat.elapsed() >= HEARTBEAT
             {
                 let inputs: Vec<u32> = self.game.players.iter().map(|p| p.inputs).collect();
-                self.queue(i, json!({"type":"heartbeat","tick":self.game.tick,"hash":self.game.fingerprint(),"inputs":inputs}));
+                // While the match runs its ticks carry the checksums.
+                let hash = (!self.running).then(|| self.game.fingerprint());
+                self.queue(i, json!({"type":"heartbeat","tick":self.game.tick,"hash":hash,"inputs":inputs}));
                 self.peers[i].last_heartbeat = Instant::now();
             }
             if self.peers[i].closing {
@@ -1638,8 +1655,8 @@ impl LanHost {
         self.broadcast(frame_value(&frame));
     }
 
-    /// Advance one fixed simulation tick, then announce the authoritative
-    /// checksum. The host and clients must call this on the same 30 Hz clock.
+    /// Advance one fixed simulation tick, then announce it (and now and then
+    /// the authoritative checksum). The host and clients must call this on the same 30 Hz clock.
     pub fn step(&mut self) {
         self.poll();
         if !self.started && self.manual_start && !self.launch {
@@ -1678,9 +1695,12 @@ impl LanHost {
         }
         let ai = self.ai_list();
         advance(&mut self.game, &mut self.lockstep, &ai, &mut self.recorder);
-        self.broadcast(
-            json!({"type":"state","tick":self.game.tick,"hash":self.game.fingerprint()}),
-        );
+        let tick = self.game.tick;
+        self.broadcast(if tick.is_multiple_of(CHECK_EVERY) || self.game.over {
+            json!({"type":"state","tick":tick,"hash":self.game.fingerprint()})
+        } else {
+            json!({"type":"state","tick":tick})
+        });
     }
 
     fn answer_discovery(&mut self) {
@@ -1764,6 +1784,7 @@ impl LanHost {
                 tokens: COMMAND_BURST,
                 refilled: now,
                 watching: false,
+                packed: false,
                 last_resync: None,
             });
         }
@@ -1977,6 +1998,7 @@ impl LanHost {
         if value["type"] != "hello" || value["protocol"].as_u64() != Some(u64::from(LAN_PROTOCOL)) {
             return refuse(self, "protocol-mismatch");
         }
+        self.peers[index].packed = value["packed"] == true;
         if value["code"].as_str() != Some(&self.code) {
             return refuse(self, "join-rejected");
         }
@@ -2121,21 +2143,26 @@ impl LanHost {
     }
 
     /// The serialized current state, shared by every peer that needs it now.
-    fn snapshot_bytes(&mut self) -> Option<Arc<Vec<u8>>> {
-        if let Some((tick, bytes)) = &self.snapshot_cache {
+    fn snapshot_bytes(&mut self, packed: bool) -> Option<Arc<Vec<u8>>> {
+        if let Some((tick, bytes)) = &self.snapshot_cache[usize::from(packed)] {
             if *tick == self.game.tick {
                 return Some(bytes.clone());
             }
         }
         let mut copy = self.game.clone();
         copy.events.clear();
-        let bytes = Arc::new(serde_json::to_vec(&copy).ok()?);
-        self.snapshot_cache = Some((self.game.tick, bytes.clone()));
+        let mut bytes = serde_json::to_vec(&copy).ok()?;
+        if packed {
+            bytes = pack(&bytes)?;
+        }
+        let bytes = Arc::new(bytes);
+        self.snapshot_cache[usize::from(packed)] = Some((self.game.tick, bytes.clone()));
         Some(bytes)
     }
 
     fn send_snapshot(&mut self, index: usize) -> bool {
-        let Some(snapshot) = self.snapshot_bytes() else {
+        let packed = self.peers[index].packed;
+        let Some(snapshot) = self.snapshot_bytes(packed) else {
             self.queue(index, json!({"type":"error","reason":"snapshot-failed"}));
             return false;
         };
@@ -2146,7 +2173,7 @@ impl LanHost {
         let tick = self.game.tick;
         let hash = self.game.fingerprint();
         let chunks = snapshot.len().div_ceil(SNAPSHOT_CHUNK_BYTES);
-        self.queue(index, json!({"type":"snapshot-begin","map":self.map_id,"seed":self.seed,"tick":tick,"hash":hash,"bytes":snapshot.len(),"chunks":chunks,"ai":ai_json(&self.ai_list())}));
+        self.queue(index, json!({"type":"snapshot-begin","map":self.map_id,"seed":self.seed,"tick":tick,"hash":hash,"bytes":snapshot.len(),"chunks":chunks,"packed":packed,"ai":ai_json(&self.ai_list())}));
         for (chunk_index, chunk) in snapshot.chunks(SNAPSHOT_CHUNK_BYTES).enumerate() {
             self.queue(
                 index,
@@ -2471,7 +2498,7 @@ fn handshake(
     let wait = timeout.max(Duration::from_secs(4));
     stream.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
     stream.set_write_timeout(Some(wait)).map_err(|e| e.to_string())?;
-    let mut hello = json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":name,"resume":resume.unwrap_or("")});
+    let mut hello = json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":name,"resume":resume.unwrap_or(""),"packed":true});
     if watch {
         hello["watch"] = json!(true);
     }
@@ -2554,6 +2581,109 @@ pub struct LanClient {
     events: VecDeque<LanEvent>,
     /// The match as played so far, for a replay.
     recorder: Option<Recorder>,
+    pace: Pace,
+}
+
+/// How a client keeps the match flowing over an uneven line.
+///
+/// The host's ticks leave every 33 ms but do not arrive that way: wifi and
+/// lost packets hold some up, and the ones behind them come in all at once.
+/// Running each tick as it arrives shows every one of those delays as a
+/// freeze and a jump. So a client stays as many ticks behind the host as the
+/// line has lately been late, and plays through the next delay from those.
+/// On an even line that is none, and nothing is held back.
+#[derive(Default)]
+struct Pace {
+    /// When recent ticks came in, less when they were due, milliseconds from
+    /// a fixed but arbitrary point.
+    due: VecDeque<f64>,
+    /// The latest tick of each second against the quickest around it,
+    /// milliseconds; the last entry is the second under way.
+    late: VecDeque<f64>,
+    epoch: Option<Instant>,
+    /// Ticks to keep in hand.
+    reserve: u64,
+    /// Steps since the last poll, and the most of late: a slow window takes
+    /// several at once and needs as many at hand.
+    steps: u64,
+    most_steps: u64,
+    /// Polls until `most_steps` may shrink.
+    hold: u32,
+    /// Counts the steps of gentle catching up.
+    beat: u8,
+}
+
+impl Pace {
+    /// Seconds the line is judged by, and the ticks the quickest is looked
+    /// for in (2 s, so a host running slow is not taken for lateness).
+    const WINDOW: usize = 30;
+    const NEAR: usize = 60;
+    /// Never hold back more than this: orders should still feel prompt.
+    const MOST: u64 = 8;
+
+    fn arrived(&mut self, tick: u64, at: Instant) {
+        const TICK_MS: f64 = 1000.0 / crate::sim::TICKS_PER_SECOND as f64;
+        let epoch = *self.epoch.get_or_insert(at);
+        let due = at.saturating_duration_since(epoch).as_secs_f64() * 1000.0 - tick as f64 * TICK_MS;
+        if self.due.len() == Self::NEAR {
+            self.due.pop_front();
+        }
+        self.due.push_back(due);
+        let quickest = self.due.iter().copied().fold(f64::INFINITY, f64::min);
+        if self.late.is_empty() || tick.is_multiple_of(u64::from(crate::sim::TICKS_PER_SECOND)) {
+            if self.late.len() == Self::WINDOW {
+                self.late.pop_front();
+            }
+            self.late.push_back(0.0);
+        }
+        if let Some(worst) = self.late.back_mut() {
+            *worst = worst.max(due - quickest);
+        }
+        // The second worst: a hiccup that does not come back is let pass.
+        let (mut first, mut second) = (0.0f64, 0.0f64);
+        for &ms in &self.late {
+            if ms > first {
+                (first, second) = (ms, first);
+            } else {
+                second = second.max(ms);
+            }
+        }
+        // A few milliseconds are only the threads taking turns.
+        self.reserve = (((second - 8.0) / TICK_MS).ceil().max(0.0) as u64).min(Self::MOST);
+    }
+
+    /// The host's clock stood still: older arrivals say nothing about new ones.
+    fn restart(&mut self) {
+        self.due.clear();
+    }
+
+    fn polled(&mut self) {
+        if self.steps >= self.most_steps {
+            self.most_steps = self.steps;
+            self.hold = 120;
+        } else if self.hold > 0 {
+            self.hold -= 1;
+        } else {
+            self.most_steps -= 1;
+            self.hold = 120;
+        }
+        self.steps = 0;
+    }
+
+    /// How many ticks to run in this step, `behind` the host as we are.
+    fn ticks(&mut self, behind: u64) -> u64 {
+        self.steps += 1;
+        let keep = CATCH_UP_AFTER + self.reserve + self.most_steps.saturating_sub(1).min(4);
+        match behind.saturating_sub(keep) {
+            0 => behind.min(1),
+            over if over <= CATCH_UP_EASY => {
+                self.beat = (self.beat + 1) % 4;
+                1 + u64::from(self.beat == 0)
+            }
+            over if over <= CATCH_UP_DOUBLE => 2,
+            over => over.min(CATCH_UP_MAX),
+        }
+    }
 }
 
 impl LanClient {
@@ -2903,6 +3033,7 @@ impl LanClient {
             reconnect: None,
             events: VecDeque::new(),
             recorder: None,
+            pace: Pace::default(),
         })
     }
 
@@ -3048,15 +3179,16 @@ impl LanClient {
             for _ in 0..MAX_MESSAGES_PER_POLL * 4 {
                 match link.recv() {
                     None => break,
-                    Some(Wire::Line(line)) => lines.push(line),
+                    Some(Wire::Line(line, at)) => lines.push((line, at)),
                     Some(Wire::Closed(reason)) => {
                         lost = Some(reason);
                         break;
                     }
                 }
             }
-            for line in lines {
-                self.handle(&line);
+            self.pace.polled();
+            for (line, at) in lines {
+                self.handle(&line, at);
                 if self.disconnected {
                     return;
                 }
@@ -3098,6 +3230,7 @@ impl LanClient {
         }
         self.started = false;
         self.snapshot = None;
+        self.pace.restart();
         let now = Instant::now();
         self.reconnect = Some(Reconnect {
             since: now,
@@ -3208,7 +3341,7 @@ impl LanClient {
         self.request_resync();
     }
 
-    fn handle(&mut self, bytes: &[u8]) {
+    fn handle(&mut self, bytes: &[u8], at: Instant) {
         let Ok(v) = serde_json::from_slice::<Value>(bytes) else {
             return;
         };
@@ -3248,6 +3381,7 @@ impl LanClient {
             }
             Some("pause") => {
                 self.started = false;
+                self.pace.restart();
                 let (tick, _) = tick_hash(&v);
                 self.host_tick = self.host_tick.max(tick);
                 let reason = v["reason"].as_str().unwrap_or("paused").to_owned();
@@ -3278,6 +3412,7 @@ impl LanClient {
                     total_bytes: bytes,
                     chunks,
                     next_chunk: 0,
+                    packed: v["packed"].as_bool().unwrap_or(false),
                     bytes: Vec::with_capacity(bytes),
                     ai: parse_ai(&v["ai"], self.game.players.len()),
                 });
@@ -3309,6 +3444,9 @@ impl LanClient {
             Some("state") | Some("heartbeat") => {
                 let (tick, hash) = tick_hash(&v);
                 self.note_host_tick(tick, hash);
+                if v["type"] == "state" {
+                    self.pace.arrived(tick, at);
+                }
                 for (i, n) in v["inputs"].as_array().into_iter().flatten().enumerate() {
                     note_inputs(&mut self.game, i, n);
                 }
@@ -3445,7 +3583,13 @@ impl LanClient {
         let complete =
             snapshot.next_chunk == snapshot.chunks && snapshot.bytes.len() == snapshot.total_bytes;
         let game = complete
-            .then(|| serde_json::from_slice::<Game>(&snapshot.bytes).ok())
+            .then(|| {
+                if snapshot.packed {
+                    serde_json::from_slice::<Game>(&unpack(&snapshot.bytes)?).ok()
+                } else {
+                    serde_json::from_slice::<Game>(&snapshot.bytes).ok()
+                }
+            })
             .flatten();
         let Some(game) =
             game.filter(|g| g.tick == snapshot.tick && g.fingerprint() == snapshot.hash)
@@ -3498,7 +3642,7 @@ impl LanClient {
     }
 
     /// Advance the simulation toward the host. Call on the 30 Hz clock; a
-    /// client that fell behind catches up several ticks per call.
+    /// client that fell behind catches up, gently if it can (see [`Pace`]).
     pub fn step(&mut self) {
         if self.snapshot.is_some() || self.reconnect.is_some() || self.disconnected {
             return;
@@ -3527,12 +3671,7 @@ impl LanClient {
         if !self.started || self.resync_requested.is_some() {
             return;
         }
-        let behind = self.host_tick.saturating_sub(self.game.tick);
-        let n = if behind > CATCH_UP_AFTER {
-            behind.min(CATCH_UP_MAX)
-        } else {
-            behind.min(1)
-        };
+        let n = self.pace.ticks(self.host_tick.saturating_sub(self.game.tick));
         for _ in 0..n {
             self.advance_one();
             if self.resync_requested.is_some() {
@@ -3673,6 +3812,22 @@ fn frame_value(f: &CommandFrame) -> Value {
 }
 fn frame_size(f: &CommandFrame) -> usize {
     frame_value(f).to_string().len() + 1
+}
+
+/// Compress a state: the match waits while a player is sent one, and it
+/// shrinks to a small part of its size.
+fn pack(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    z.write_all(bytes).ok()?;
+    z.finish().ok()
+}
+
+/// Undo [`pack`], up to the size a state may have.
+fn unpack(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let most = MAX_SNAPSHOT_BYTES as u64;
+    flate2::read::ZlibDecoder::new(bytes).take(most + 1).read_to_end(&mut out).ok()?;
+    (out.len() <= MAX_SNAPSHOT_BYTES).then_some(out)
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
@@ -4183,6 +4338,62 @@ fn parse_any_command(v: &Value) -> Option<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Play 60 s of ticks arriving `late(tick)` ms late and return, for the
+    /// last 30 s, how often the client had nothing to run and the most ticks
+    /// it ran at once.
+    fn play(late: impl Fn(u64) -> u64) -> (u32, u64, Pace) {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let (mut pace, mut game, mut host, mut arrived) = (Pace::default(), 0u64, 0u64, 0u64);
+        let (mut dry, mut most) = (0, 0);
+        for step in 1..=1800u64 {
+            let now = step * 1000 / 30;
+            pace.polled();
+            while host < step {
+                // In order: a late tick holds up the ones behind it.
+                let due = arrived.max((host + 1) * 1000 / 30 + late(host + 1));
+                if due > now {
+                    break;
+                }
+                arrived = due;
+                host += 1;
+                pace.arrived(host, at(due));
+            }
+            let n = pace.ticks(host - game);
+            game += n;
+            if step > 900 {
+                dry += u32::from(n == 0);
+                most = most.max(n);
+            }
+        }
+        (dry, most, pace)
+    }
+
+    #[test]
+    fn an_even_line_holds_nothing_back() {
+        let (dry, most, pace) = play(|_| 0);
+        assert_eq!((dry, most, pace.reserve), (0, 1, 0));
+    }
+
+    #[test]
+    fn a_line_that_stalls_now_and_then_plays_evenly() {
+        // Every four seconds something is lost and comes 200 ms later.
+        let (dry, most, pace) = play(|t| if t % 120 == 0 { 200 } else { t * 7 % 20 });
+        assert_eq!(dry, 0);
+        assert!(most <= 2, "{most} ticks at once");
+        assert!((5..=8).contains(&pace.reserve), "holds back {}", pace.reserve);
+    }
+
+    #[test]
+    fn a_packed_state_comes_back_whole_and_small() {
+        let g = Game::new_on_map(Config { seed: 1, half_extent_milli: 1, players: vec![PlayerConfig { faction: Faction::PLAYABLE[0], team: 0, starting_credits: 5000 }; 2] }, "dustdevil").unwrap();
+        let raw = serde_json::to_vec(&g).unwrap();
+        let packed = pack(&raw).unwrap();
+        assert!(packed.len() * 3 < raw.len(), "{} of {}", packed.len(), raw.len());
+        assert!(unpack(&packed).unwrap() == raw);
+        assert!(unpack(&packed[..packed.len() / 2]).is_none());
+    }
 
     #[test]
     fn network_commands_round_trip_and_debug_spawns_do_not() {
