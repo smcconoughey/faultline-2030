@@ -199,8 +199,8 @@ impl Folk {
         }
     }
 
-    /// `eye`: where the camera looks, and how far off people are drawn; `down`: buildings in ruins.
-    pub fn work(&mut self, c: &Scene, eye: (Vec2, f32), down: &[usize]) {
+    /// `eye`: where the camera looks, and how far off people are drawn; `down`: buildings in ruins; `paved`: where a base has laid its ways.
+    pub fn work(&mut self, c: &Scene, eye: (Vec2, f32), down: &[usize], paved: &dyn Fn(f32, f32) -> bool) {
         let bangs: Vec<Vec2> = c.shots.iter().filter(|s| s.2 > self.heard).map(|s| Vec2::new(s.0, s.1)).collect();
         self.heard = c.time;
         self.near.clear();
@@ -209,7 +209,7 @@ impl Folk {
             if at.distance(eye.0) > if h.walls.is_some() { eye.1 * 0.8 } else { eye.1 + 10.0 } {
                 continue;
             }
-            h.gone |= c.built.iter().chain(c.dug).any(|b| b.distance(at) < 9.0) || h.walls.is_some_and(|k| down.contains(&k.1));
+            h.gone |= c.built.iter().chain(c.dug).any(|b| b.distance(at) < 9.0) || h.walls.map_or_else(|| paved(at.x, at.y), |k| down.contains(&k.1));
             if h.gone || h.spots.is_empty() || !(c.sees)(at.x, at.y) {
                 continue;
             }

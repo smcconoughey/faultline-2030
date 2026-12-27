@@ -20,7 +20,8 @@ fn patch(s: &mut Set, x: f32, z: f32, r: [f32; 2], y: f32, col: u32, rough: u8, 
         verts.push((v(x + a.cos() * r[0] * k, y, z + a.sin() * r[1] * k), Vec3::Y, col));
     }
     let tris: Vec<[usize; 3]> = (0..n).map(|i| [0, 1 + (i + 1) % n, 1 + i]).collect();
-    s.0.shell(&verts, &tris, rough, PLAIN);
+    // No snow lies on water: a trace of light keeps it off.
+    s.0.shell_of(&verts, &tris, rough, 0, if rough < 200 { 3 } else { 0 }, PLAIN);
 }
 /// Boulders and rubble strewn in a ring.
 fn strew(s: &mut Set, n: usize, r: [f32; 2], size: f32, col: u32, seed: usize) {
@@ -966,6 +967,11 @@ const ALL: [(&str, fn() -> Mesh, f32, f32, &str); 27] = [
     ("sg:lotus", lotus, 5.4, 0.35, "tp"),
     ("sg:bonfire", bonfire, 5.4, 0.5, "tw"),
 ];
+
+/// How much room a thing needs.
+pub fn room(id: &str) -> Option<f32> {
+    ALL.iter().find(|s| s.0 == id).map(|s| s.2)
+}
 
 /// How far apart they are at least, metres.
 const APART: f32 = 48.0;

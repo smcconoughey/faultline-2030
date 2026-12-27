@@ -1398,7 +1398,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let eye = (glam::Vec2::new(m.cam.x, m.cam.z), if near { m.cam.dist * 1.1 + 20.0 } else { 0.0 });
             if near {
                 let down: Vec<usize> = g.civ.iter().filter(|c| c.ruined).map(|c| c.site as usize).collect();
-                m.world.folk.work(&view, eye, &down);
+                m.world.folk.work(&view, eye, &down, &|x, z| m.world.plan.covers(x, z));
             }
             m.world.folk.pieces(&view, &mut m.world.fx, &mut scene, eye, &mut alive);
             if near {

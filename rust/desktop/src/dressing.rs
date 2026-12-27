@@ -645,6 +645,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             put_xform(&mut out, &p.id, p.at, p.scale, p.turn, p.tint, [0.0; 4]);
         }
         let scenes = crate::scenes::places(w, &roads, &|x, z| pit.at(w, x, z), &mut |x, z, r| !fields.iter().any(|f| f.at(x, z).2 > -r) && free(x, z, r));
+        // No undergrowth where they stand.
+        let cleared: Vec<(f32, f32, f32)> = scenes.iter().filter_map(|p| Some((p.x, p.z, crate::sights::room(p.id)?))).collect();
+        out.retain(|d| cleared.iter().all(|c| (d.inst.m[3][0] - c.0).hypot(d.inst.m[3][2] - c.1) > c.2));
         for p in crate::scenes::props(w, &scenes) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
