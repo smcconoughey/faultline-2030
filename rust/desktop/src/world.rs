@@ -2514,8 +2514,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     if dark {
         // The bulbs of the bases' masts and gates; what they light is in night.rs.
-        for (i, (id, at)) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0).enumerate() {
-            if !on(i as u32) {
+        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0) {
+            if !on(at.w_axis.x.to_bits() ^ at.w_axis.z.to_bits().rotate_left(16)) {
                 continue;
             }
             let (p, k) = if id == "env:mast" { (Vec3::new(0.0, 7.6, 0.4), 1.0) } else if id.starts_with("env:gate") { (Vec3::new(2.5, 2.0, 0.0), 0.7) } else { continue };

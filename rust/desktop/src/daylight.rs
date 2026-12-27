@@ -85,7 +85,7 @@ pub static SHOWN: std::sync::Mutex<Option<f32>> = std::sync::Mutex::new(None);
 /// time of day asks.
 pub fn hour(m: &Match) -> Option<f32> {
     static OFF: OnceLock<bool> = OnceLock::new();
-    if fixed(&m.map_id) || !crate::prefs::get().day_night || *OFF.get_or_init(|| std::env::var("FL_HOUR").is_ok_and(|v| v == "off")) {
+    if fixed(&m.map_id) || *OFF.get_or_init(|| std::env::var("FL_HOUR").is_ok_and(|v| v == "off")) {
         return None;
     }
     if let Some(h) = *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) {
@@ -189,12 +189,12 @@ pub struct Key {
     pub level: f32,
 }
 
-const NIGHT: Key = Key { h: 20.0, own: 0.0, sun: 0x92b2ff, sky: 0x6f92ea, gnd: 0x343e58, top: 0x1a2c52, hor: 0x33446a, fog: 0x1c2a46, haze: 0x33456a, shade: 0x1c2c58, light: 0xe6ecfa, amb: 0.95, exp: 1.5, mist: 0.0, sat: 0.92, con: 1.03, night: 1.0, lamps: 1.0, level: 0.2 };
+const NIGHT: Key = Key { h: 20.0, own: 0.0, sun: 0x92b2ff, sky: 0x6f92ea, gnd: 0x343e58, top: 0x1a2c52, hor: 0x33446a, fog: 0x1c2a46, haze: 0x33456a, shade: 0x1c2c58, light: 0xe6ecfa, amb: 0.95, exp: 1.5, mist: 0.0, sat: 0.92, con: 1.05, night: 1.0, lamps: 1.0, level: 0.2 };
 
 const KEYS: [Key; 14] = [
     Key { h: 4.3, mist: 0.06, ..NIGHT },
     // Blue hour, a rose rim over the hills, mist in the valleys.
-    Key { h: 5.2, own: 0.0, sun: 0x92b2ff, sky: 0x7494ee, gnd: 0x4a4c60, top: 0x2c4a8a, hor: 0x9c8498, fog: 0x55668e, haze: 0x7484ae, shade: 0x28365e, light: 0xf0eaf0, amb: 3.6, exp: 1.36, mist: 0.22, sat: 0.96, con: 1.0, night: 0.62, lamps: 0.95, level: 0.3 },
+    Key { h: 5.2, own: 0.0, sun: 0x92b2ff, sky: 0x6c8cf0, gnd: 0x4a4c60, top: 0x2c4a8a, hor: 0xb08c9c, fog: 0x55668e, haze: 0x7484ae, shade: 0x28365e, light: 0xf0eaf0, amb: 3.6, exp: 1.36, mist: 0.22, sat: 1.0, con: 1.05, night: 0.62, lamps: 0.95, level: 0.3 },
     Key { h: 5.85, own: 0.0, sun: 0xffb08c, sky: 0x98a8ec, gnd: 0x5a5258, top: 0x587ac6, hor: 0xf4baa4, fog: 0x9892b6, haze: 0xb4a6c0, shade: 0x36426e, light: 0xffeae0, amb: 3.0, exp: 1.24, mist: 0.32, sat: 1.0, con: 1.0, night: 0.18, lamps: 0.45, level: 0.5 },
     // Sunrise.
     Key { h: 6.6, own: 0.08, sun: 0xffc294, sky: 0xa9b8f6, gnd: 0x6a5c4a, top: 0x7098da, hor: 0xf8caa2, fog: 0xd4bebc, haze: 0xe0c8c2, shade: 0x40507e, light: 0xfff0de, amb: 2.4, exp: 1.16, mist: 0.28, sat: 1.02, con: 1.02, night: 0.0, lamps: 0.0, level: 0.8 },
@@ -208,9 +208,9 @@ const KEYS: [Key; 14] = [
     // Sunset.
     Key { h: 17.7, own: 0.0, sun: 0xffb084, sky: 0x9caaf4, gnd: 0x625450, top: 0x5a72be, hor: 0xf4b492, fog: 0xb6989e, haze: 0xc4a6b0, shade: 0x343e6e, light: 0xffeadc, amb: 2.8, exp: 1.28, mist: 0.1, sat: 1.0, con: 1.02, night: 0.06, lamps: 0.2, level: 0.62 },
     // Afterglow.
-    Key { h: 18.35, own: 0.0, sun: 0xffa68c, sky: 0x8c9cf0, gnd: 0x4e4c5c, top: 0x3c58a4, hor: 0xdc9c9c, fog: 0x74749e, haze: 0x867ea6, shade: 0x2a3866, light: 0xf8eae8, amb: 3.5, exp: 1.32, mist: 0.12, sat: 1.0, con: 1.0, night: 0.32, lamps: 0.72, level: 0.42 },
+    Key { h: 18.35, own: 0.0, sun: 0xffa68c, sky: 0x8c9cf0, gnd: 0x4e4c5c, top: 0x3c58a4, hor: 0xdc9c9c, fog: 0x74749e, haze: 0x867ea6, shade: 0x26346a, light: 0xf8eae8, amb: 3.5, exp: 1.32, mist: 0.12, sat: 1.04, con: 1.05, night: 0.32, lamps: 0.66, level: 0.42 },
     // Blue hour.
-    Key { h: 19.0, own: 0.0, sun: 0x92b2ff, sky: 0x7494ee, gnd: 0x444a5e, top: 0x26427e, hor: 0x746c92, fog: 0x3a4c76, haze: 0x4c5e8a, shade: 0x24325a, light: 0xf2ecee, amb: 2.7, exp: 1.42, mist: 0.08, sat: 0.96, con: 1.0, night: 0.72, lamps: 1.0, level: 0.28 },
+    Key { h: 19.0, own: 0.0, sun: 0x92b2ff, sky: 0x6c8cf0, gnd: 0x444a5e, top: 0x26427e, hor: 0x8a749c, fog: 0x3a4c76, haze: 0x4c5e8a, shade: 0x24325a, light: 0xf2ecee, amb: 2.7, exp: 1.42, mist: 0.08, sat: 1.0, con: 1.06, night: 0.72, lamps: 0.96, level: 0.28 },
     NIGHT,
     Key { h: 28.3, mist: 0.06, ..NIGHT },
 ];
@@ -256,7 +256,7 @@ fn heaven(h: f32) -> (f32, f32, f32, f32) {
     let from = if i == 0 { 0.0 } else { a.0 };
     let t = ((h - from) / (b.0 - from).max(1e-3)).clamp(0.0, 1.0);
     let sun = sstep(5.68, 6.4, h) * sstep(18.34, 17.6, h);
-    let moon = if h > 12.0 { sstep(18.52, 19.4, h) } else { sstep(5.45, 4.6, h) };
+    let moon = if h > 12.0 { sstep(18.5, 19.15, h) } else { sstep(5.47, 4.85, h) };
     (a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t, sun, moon)
 }
 
@@ -332,7 +332,7 @@ fn ground(l: &Look) -> [f32; 3] {
 
 /// Least light on the ground at any hour, of what the map has at noon: under a
 /// low sun, where long shadows take their share of the picture, and by night.
-const FLOOR: (f32, f32) = (0.84, 0.66);
+const FLOOR: (f32, f32) = (0.84, 0.64);
 
 /// The look of a map at hour `h`.
 pub fn at(base: &Look, biome: &str, h: f32) -> Look {
@@ -371,7 +371,7 @@ pub fn at(base: &Look, biome: &str, h: f32) -> Look {
     let below = (1.0 - sun) * sstep(4.4, 5.6, h) * sstep(19.8, 18.4, h) + 0.35 * sun * sstep(30.0, 14.0, el);
     let rose = lin(c(k.hor, |l| l.env_hor, 0.4));
     let pale = lum(rose);
-    let rose = rose.map(|v| mix(v, pale, 0.3) * 2.6 * below * (1.0 - own_night));
+    let rose = rose.map(|v| mix(v, pale, 0.15) * 4.0 * below * (1.0 - own_night));
     let mut look = Look {
         sun_az: f(az, |l| l.sun_az),
         sun_el: f(el, |l| l.sun_el),
@@ -397,7 +397,7 @@ pub fn at(base: &Look, biome: &str, h: f32) -> Look {
         lamps: lit(h, dark),
         level,
         // The brighter the night, the brighter its lamps have to be.
-        flare: 0.8 * k.lamps * (1.0 - own_night),
+        flare: 0.35 * k.lamps * (1.0 - own_night),
         glow: [rose[0], rose[1], rose[2], if h < 12.0 { 1.0 } else { -1.0 }],
         ..*base
     };

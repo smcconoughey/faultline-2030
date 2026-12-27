@@ -40,8 +40,6 @@ pub struct Prefs {
     pub edge_scroll: bool,
     /// Graphics: 0 Low, 1 Medium, 2 High, 3 Ultra (see `post::Quality`).
     pub graphics: u8,
-    /// The light goes with the time of day of the match (daylight.rs).
-    pub day_night: bool,
     /// The old two-way setting, still read from older files.
     #[serde(skip_serializing)]
     low_graphics: bool,
@@ -83,7 +81,6 @@ impl Default for Prefs {
             scroll: 1.0,
             edge_scroll: true,
             graphics: 2,
-            day_night: true,
             low_graphics: false,
             badges: true,
             shake: true,
@@ -481,9 +478,6 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
                 p.graphics = k as u8;
             }
         }
-    });
-    row(ui, "Day and night", |ui| {
-        ui.checkbox(&mut p.day_night, "Each match at its own hour, in slowly moving light");
     });
 
     heading(ui, "Accessibility");
