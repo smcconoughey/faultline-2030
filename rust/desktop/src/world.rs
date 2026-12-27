@@ -52,6 +52,11 @@ pub struct WorldCache {
     city: crate::city::City,
     herds: crate::herds::Herds,
     hands: crate::hands::Hands,
+    crew: crate::crew::Crew,
+    folk: crate::folk::Folk,
+    shops: crate::works::Works,
+    /// Buildings and parked aircraft drawn last frame.
+    houses: (Vec<crate::crew::House>, Vec<crate::crew::Craft>),
     /// Where loose ground cover piles up.
     drifts: crate::weather::Drifts,
     pub time: f32,
@@ -1334,6 +1339,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         m.world.herds.begin(&m.map_id, w);
         m.world.hands.begin(&m.map_id);
+        m.world.crew.begin(&m.map_id);
+        m.world.folk.begin(&m.map_id);
+        let (houses, craft) = std::mem::take(&mut m.world.houses);
         if !crate::prefs::get().low() {
             scene.dark = m.world.city.dark.clone();
             // Only what this viewer sees or knows of moves or stops anybody.
@@ -1359,23 +1367,55 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let view = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, lit: if dark { 1.0 } else { 0.0 }, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&view);
             m.world.herds.graze(&view);
-            m.world.hands.work(&view, &m.world.plan);
-            let mut alive = m.world.city.pieces(&view, &mut m.world.fx, &mut scene);
+            let nation = |owner: usize| g.players.get(owner).and_then(|p| flag_no(p.faction.key())).unwrap_or(0);
+            m.world.hands.work(&view, &m.world.plan, &houses, &nation);
+            let near = m.cam.dist < 130.0;
+            if near {
+                m.world.crew.work(&view, &m.world.plan, &houses, &craft);
+            }
+            let mut roll = Vec::new();
+            let mut alive = m.world.city.pieces(&view, &mut m.world.fx, &mut scene, &mut roll);
             alive.extend(m.world.herds.pieces(&view, &mut m.world.fx));
-            m.world.hands.pieces(&view, &mut m.world.fx, &mut alive);
+            let coat = |owner: usize| {
+                let i = mats.inst(owner, g.players.get(owner).map(|p| p.faction.key()), false);
+                [i.pa, i.pb, i.pc]
+            };
+            m.world.hands.pieces(&view, &mut m.world.fx, &mut scene, &coat, &mut roll);
+            let mut people = Vec::new();
+            let eye = (glam::Vec2::new(m.cam.x, m.cam.z), if near { m.cam.dist * 1.1 + 20.0 } else { 0.0 });
+            if near {
+                m.world.folk.work(&view, eye);
+            }
+            m.world.folk.pieces(&view, &mut m.world.fx, &mut scene, eye, &mut alive);
+            if near {
+                people.extend(m.world.folk.figures(&view, models, eye, crate::prefs::unit_scale(), &mut alive));
+                m.world.crew.pieces(&view, &mut m.world.fx, &mut scene, &coat, &mut alive, &mut roll);
+                people.extend(m.world.hands.figures(&view, models, eye, crate::prefs::unit_scale(), &mut m.world.fx, &mut scene, &mut alive));
+                people.extend(m.world.crew.figures(&view, models, eye, crate::prefs::unit_scale(), &mut m.world.fx, &mut scene, &mut alive));
+            }
+            let mut cloth = mats.neutral();
+            cloth.tint = [1.0, 1.0, 1.0, 0.0];
+            for r in &roll {
+                let Some(mi) = models.get(r.make.id) else { continue };
+                let mut inst = view3d::Inst { tint: [1.0, 1.0, 1.0, 2.69], pa: r.coat[0], pb: r.coat[1], pc: r.coat[2], ..view3d::Inst::new(Mat4::IDENTITY) };
+                inst.m[0][3] = r.moving;
+                push_model(&mut draws, &models.list[mi], r.base, inst, |n| r.make.part(n, &r.drive));
+                // Whoever drives it, from close enough to make him out.
+                let (Some(rider), true) = (r.rider, near) else { continue };
+                if let Some((mi, base, pose)) = r.seated(models, rider, r.make.id.starts_with("kit:").then(|| nation(r.owner)), time) {
+                    cloth.m[0][3] = 0.35;
+                    push_model(&mut draws, &models.list[mi], base, cloth, |n| pose.part(n));
+                }
+            }
             for p in alive {
                 let Some(mi) = models.get(p.model) else { continue };
                 let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.69], ..view3d::Inst::new(Mat4::IDENTITY) };
                 inst.m[0][3] = p.moving;
                 push_model(&mut draws, &models.list[mi], p.base, inst, |_| None);
             }
-            if m.cam.dist < 130.0 {
-                let mut inst = mats.neutral();
-                inst.tint = [1.0, 1.0, 1.0, 0.0];
-                for (mi, base, pose, go) in m.world.hands.figures(&view, models, (glam::Vec2::new(m.cam.x, m.cam.z), m.cam.dist * 1.1 + 20.0), crate::prefs::unit_scale()) {
-                    inst.m[0][3] = 0.35 + 0.65 * go;
-                    push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
-                }
+            for f in people {
+                cloth.m[0][3] = 0.35 + 0.65 * f.go;
+                push_model(&mut draws, &models.list[f.model], f.base, cloth, |n| f.pose.as_ref().and_then(|p| p.part(n)));
             }
         }
     }
@@ -1769,6 +1809,47 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             scene.camps.push(crate::near::Camp { id: u64::from(e.id), at: base, fit: fit.clone() });
         }
+        // What it is at, for its own people and to look at.
+        let mut open = 0.0;
+        if let (true, true, Some(d)) = (building, e.construction.is_none(), def) {
+            use crate::crew::{Craft, House, Role};
+            let role = match cat::s(d, "role") {
+                "barracks" => Role::Barracks,
+                "factory" => Role::Factory,
+                "airfield" => Role::Airfield,
+                "hillgun" => Role::Gun,
+                _ => Role::Other,
+            };
+            let near = (x - m.cam.x).hypot(z - m.cam.z) < m.cam.dist * 1.5 + 30.0;
+            if let (Some(built), true) = (from.and_then(flag_no), near && (!fogged || g.sees(team, e))) {
+                let f = |v: &serde_json::Value, k: usize| v[k].as_f64().unwrap_or(0.0) as f32;
+                let (door, staff) = (&model.meta["works"]["door"], &model.meta["hoist"]);
+                let (w, l) = cat::halves(d);
+                let house = House {
+                    id: e.id as u32, owner: e.owner, built, nation: flag_no(now).unwrap_or(built), role, at: glam::Vec2::new(x, z), yaw: building_yaw(e), half: glam::Vec2::new(w, l),
+                    busy: !e.production.is_empty() && !unlit && e.emp_ticks == 0, hurt: e.hp as f32 / e.spec.hp.max(1) as f32,
+                    aim: building_yaw(e) + turret, fired: time - v.recoil_at,
+                    door: door.is_array().then(|| std::array::from_fn(|k| f(door, k))), hoist: staff.is_array().then(|| std::array::from_fn(|k| f(staff, k))),
+                };
+                if role != Role::Other && role != Role::Gun {
+                    open = m.world.shops.tend(house.id, house.busy, if m.paused { 0.0 } else { dt });
+                    crate::works::Works::glow(&house, &model.meta["works"]["vents"], &base, open, dark, time, &mut m.world.fx, &mut scene);
+                }
+                m.world.houses.0.push(house);
+            }
+        } else if let (false, true, Some(d)) = (building, e.parked, def) {
+            if !fogged || g.sees(team, e) {
+                m.world.houses.1.push(crate::crew::Craft { id: e.id as u32, at: glam::Vec2::new(x, z), yaw: rot, half: cat::n(d, "r") as f32 * scale, top: model.top * scale });
+            }
+        }
+        let flag = if building { m.world.crew.flag(e.id as u32) } else { 0.0 };
+        if building && model.part("radar").is_some() {
+            // Dead without power, slow when there is too little.
+            let want = if unlit || e.emp_ticks > 0 { 0.0 } else if own_team && g.players.get(e.owner).is_some_and(|p| p.low_power) { 0.3 } else { 1.0 };
+            v.sweep.1 += (want - v.sweep.1) * (dt * 0.8).min(1.0);
+            v.sweep.0 = (v.sweep.0 + if m.paused { 0.0 } else { dt * 1.4 * v.sweep.1 }) % std::f32::consts::TAU;
+        }
+        let sweep = v.sweep.0;
         if building && e.construction.is_none() {
             let roof = m.world.veil.roof(models, mi) * scale;
             m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), roof);
@@ -1967,7 +2048,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             _ if idle == Some(name) => None,
             "tube" | "tube2" => Some(Mat4::from_translation(Vec3::Z * -slide)),
             "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
-            "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
+            "radar" => Some(Mat4::from_rotation_y(if building { sweep } else { time * 2.2 })),
+            "lit" | "gate" | "foldL" | "foldR" | "slideL" | "slideR" if building => crate::works::Works::part(name, open),
+            "hoist" => (flag > 0.0).then(|| Mat4::from_translation(Vec3::Y * -flag)),
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
             "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
             "missile" if building => lifts.part(e.id),
@@ -2132,7 +2215,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let seed = (e.id as f32 * 0.37 + k as f32 * 0.29).fract();
                 let p = base.transform_point3(point(q));
                 if !cid.starts_with("civ_") {
-                    m.world.fx.chimney(p, 1.0 + 0.3 * seed, 4.0 + 1.6 * seed, 0.48, 0.3, seed);
+                    // A works at rest only keeps its boiler warm.
+                    let k = if model.meta["works"].is_null() { 1.0 } else { 0.3 + 0.8 * open };
+                    m.world.fx.chimney(p, (1.0 + 0.3 * seed) * (0.6 + 0.4 * k), (4.0 + 1.6 * seed) * (0.5 + 0.5 * k), 0.48, 0.3 * k, seed);
                 } else if seed < 0.45 {
                     // Somebody at home.
                     m.world.fx.chimney(p, 0.55 + 0.5 * seed, 3.0 + 2.0 * seed, 0.72, 0.24, seed);
@@ -4603,6 +4688,8 @@ pub struct View {
     shade: crate::veil::Shade,
     /// How far it is see-through, because the enemy cannot see it (0 to 1).
     unseen: f32,
+    /// Where a building's radar has got to, and how fast it goes.
+    sweep: (f32, f32),
 }
 
 impl View {
@@ -4625,7 +4712,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], charge: 0, spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, heat: 0.0, stood: None, shade: Default::default(), unseen: 0.0 }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hover: Default::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, roof_gun: None, doors: None, guns: None, pods: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], charge: 0, spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, heat: 0.0, stood: None, shade: Default::default(), unseen: 0.0, sweep: (x * 0.31, 1.0) }
     }
 }
 
@@ -4761,6 +4848,9 @@ fn lin(h: u32) -> [f32; 3] {
 
 /// Which cell of the flag sheet a side flies (`FLAGS` in flagart.js); the
 /// British and Russian navies have ensigns of their own.
+fn flag_no(faction: &str) -> Option<usize> {
+    crate::crew::NATIONS.iter().position(|f| *f == faction)
+}
 fn flag_of(faction: &str, afloat: bool) -> Option<usize> {
     Some(match faction {
         "uk" if afloat => 6,

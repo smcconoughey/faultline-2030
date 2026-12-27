@@ -576,7 +576,8 @@ impl Fittings {
         };
         // What glows: middle and colour, each times how much it glows, that, and how fiercely.
         let mut glows: Vec<(Vec3, Vec3, f32, f32)> = Vec::new();
-        for (k, p) in m.parts.iter().enumerate() {
+        // What shows only through an open door is lit by `works.rs`.
+        for (k, p) in m.parts.iter().enumerate().filter(|(_, p)| &*p.name != "lit") {
             for v in models.tris(m, k) {
                 let q = v.map(|v| v.pos + p.pivot);
                 let e = v.iter().map(|v| f32::from(v.glow)).sum::<f32>() / 765.0;
