@@ -413,7 +413,7 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @locatio
   let cl = sunlit(wp, vec3(0.0, 1.0, 0.0), i.p.xy);
   // Muddy, and dark where it is too deep to cross.
   let soil = earthy(tone(1)) * lumi(tone(1));
-  var silt = mix(soil * vec3(0.46, 0.43, 0.37), soil * vec3(0.14, 0.145, 0.14), smoothstep(0.1, 0.85, depth)) * (0.86 + 0.28 * s2.a);
+  var silt = mix(soil * vec3(0.36, 0.34, 0.3), soil * vec3(0.14, 0.145, 0.14), smoothstep(0.1, 0.85, depth)) * (0.86 + 0.28 * s2.a);
   // A broken thread of froth and chaff along the shore and round what stands in it.
   var line = smoothstep(0.0, 0.03, off) * smoothstep(0.2 + px, 0.08 + px * 0.5, off) * smoothstep(0.42, 0.55, s2.a * 0.6 + s1.b * 0.4);
   if (g.sky.x > 0.0) {
@@ -440,7 +440,7 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32>, @locatio
   // In lanes where a breath of wind has gone over it.
   let lane = smoothstep(0.2, 0.8, s2.b);
   let mirror = clamp(mix(0.12, 0.2, lane) + 1.4 * fr, 0.0, 0.85) * smoothstep(0.0, 0.14, depth) * (1.0 - froth);
-  let thick = max(0.05 + 0.95 * (1.0 - exp(-depth * 4.5)), froth * 0.7);
+  let thick = max(0.22 + 0.78 * (1.0 - exp(-depth * 4.5)), froth * 0.7);
   c = mix(c, r, mirror / max(1.0 - (1.0 - mirror) * (1.0 - thick), 0.05));
   // Rings where drops fall, a bright side and a dark one.
   c += r * clamp(dot(ring, vec2(0.6, 0.8)), -0.25, 0.5) * 0.16 * thick;
