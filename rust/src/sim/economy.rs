@@ -102,6 +102,12 @@ pub(super) fn site_points(kind: ObjectiveKind) -> i64 {
 }
 
 impl Game {
+    /// Give Hard and Brutal computers their bonus income and production speed
+    /// (before the first tick).
+    pub fn set_ai_bonus(&mut self, on: bool) {
+        self.ai_bonus = on;
+    }
+
     /// Turn strategic points on or off (before the first tick).
     pub fn set_strategic_points(&mut self, on: bool) {
         self.vp = StrategicPoints {

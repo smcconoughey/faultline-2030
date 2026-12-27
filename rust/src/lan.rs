@@ -579,6 +579,8 @@ pub struct MatchRules {
     pub vp: bool,
     /// Day, night and weather.
     pub sky: bool,
+    /// Hard and Brutal computers get bonus income and production speed.
+    pub ai_bonus: bool,
 }
 
 impl Default for MatchRules {
@@ -588,13 +590,14 @@ impl Default for MatchRules {
             drops: false,
             vp: false,
             sky: false,
+            ai_bonus: false,
         }
     }
 }
 
 impl MatchRules {
     fn json(&self) -> Value {
-        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp,"sky":self.sky})
+        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp,"sky":self.sky,"ai_bonus":self.ai_bonus})
     }
     fn parse(v: &Value) -> Self {
         let d = Self::default();
@@ -603,6 +606,7 @@ impl MatchRules {
             drops: v["drops"].as_bool().unwrap_or(d.drops),
             vp: v["vp"].as_bool().unwrap_or(d.vp),
             sky: v["sky"].as_bool().unwrap_or(d.sky),
+            ai_bonus: v["ai_bonus"].as_bool().unwrap_or(d.ai_bonus),
         }
     }
     /// Apply to a freshly made game.
@@ -611,6 +615,7 @@ impl MatchRules {
         game.set_drops(self.drops, seed);
         game.set_strategic_points(self.vp);
         game.set_theater(self.sky, seed);
+        game.set_ai_bonus(self.ai_bonus);
     }
 }
 

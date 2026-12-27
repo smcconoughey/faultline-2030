@@ -101,7 +101,11 @@ fn seat_name(m: &Match, i: usize) -> String {
 /// "Medium computer, Russia, Armor General"
 fn seat_detail(m: &Match, i: usize) -> String {
     let g = m.game();
-    let who = m.seats.get(i).and_then(|s| s.ai).map_or("Human".to_owned(), |l| format!("{} computer", cat::difficulty_names()[usize::from(l.min(3))].1));
+    let who = m.seats.get(i).and_then(|s| s.ai).map_or("Human".to_owned(), |l| {
+        // Hard and Brutal, when the match gave them more than people get.
+        let more = if l >= 2 && g.ai_bonus { " with bonus" } else { "" };
+        format!("{} computer{more}", cat::difficulty_names()[usize::from(l.min(3))].1)
+    });
     let Some(pl) = g.players.get(i) else { return who };
     let gen = cat::general(&pl.general).map_or("", |g| cat::s(g, "title"));
     let sep = if gen.is_empty() { "" } else { ", " };

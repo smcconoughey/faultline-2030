@@ -2170,6 +2170,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
         };
         game.theater.fronts = sky.map(|sky| Front { sky, from: 1, until: mins.parse::<u64>().unwrap_or(60) * 60 * u64::from(faultline_core::TICKS_PER_SECOND) }).into_iter().collect();
     }
+    game.set_ai_bonus(setup.ai_bonus);
     let me = active.iter().position(|s| s.kind == menu::SlotKind::You);
     let seats: Vec<Seat> = active
         .iter()

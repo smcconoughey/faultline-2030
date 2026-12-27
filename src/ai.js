@@ -62,7 +62,7 @@ export function aiStep(G, pl) {
   const mending = e => { const b = e.o.t === 'repair' && G.byId.get(e.o.tgt); return b && b.hitT > 0 && G.t - b.hitT < 5; };
   for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move' || mending(e)); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
   const idle = builders.filter(e => e.o.t === 'idle' || mending(e)); A.save = 0;
-  if (idle.length && sites.length < (D.prod > 1 ? 2 : 1)) {
+  if (idle.length && sites.length < (D.bonus ? 2 : 1)) {
     let want = null; const need = {};
     if (!have.hq) want = 'hq';
     else if (f.usesPower && pl.use + 1 >= pl.power && !sites.some(s => s.def.role === 'power')) want = 'power';
@@ -96,7 +96,7 @@ export function aiStep(G, pl) {
   if (hq && hq.q.length < 2) {
     const qb = hq.q.filter(i => i.id === f.builder).length, qh = hq.q.filter(i => i.id === f.hauler).length;
     const depots = (have.depot || 0), wantH = Math.min(D.haul * Math.max(1, depots), 14), pilesLeft = G.piles.some(p => p.amt > 0);
-    if (builders.length + qb < (D.prod > .7 && G.t > (D.prod >= 1 ? 55 + pl.i * 6 : 170) ? 2 : 1)) cmd({ k: 'train', b: hq.id, u: f.builder });
+    if (builders.length + qb < (D.prod > .7 && G.t > (D.bonus ? 55 + pl.i * 6 : 170) ? 2 : 1)) cmd({ k: 'train', b: hq.id, u: f.builder });
     else if (pilesLeft && haulers.length + qh < wantH && (depots || haulers.length < 2)) cmd({ k: 'train', b: hq.id, u: f.hauler });
   }
   if (!builders.length && hq && hq.done && !hq.q.length && pl.credits < costOf(pl, U[f.builder])) { const spare = pl.blds.find(b => b.done && ['aa', 'turret', 'relay', 'tech', 'airfield', 'power'].includes(b.def.role)); if (spare) cmd({ k: 'sell', b: spare.id }); }
@@ -108,7 +108,7 @@ export function aiStep(G, pl) {
   /* army production */
   const cap = D.armyCap + Math.floor(G.t / 150) * 2 + Math.min(16, Math.floor(Math.max(0, pl.credits - 4000) / 2500) * 2), enemyDrones = enemies.some(q => q.f === 'ashfall' || q.has.wolfbay), enemyAir = enemies.some(q => q.units.some(e => e.def.fly && e.def.w)), hot = pl.alert && G.t - pl.alert.t < 12, want$ = Math.max(A.save || 0, A.rsave || 0), reserve = want$ && (!hot || army.length >= 14) && army.length >= (pl.f === 'ashfall' ? Math.min(30, 12 + Math.floor(G.t / 40)) : Math.min(14, 4 + Math.floor(G.t / 100))) ? want$ : sites.length ? 0 : 200;
   if (army.length + jets.length < cap) for (const b of pl.blds) {
-    if (!b.done || b.q.length >= (D.prod > 1 ? 2 : 1) || b.def.role === 'hq') continue;
+    if (!b.done || b.q.length >= (D.bonus ? 2 : 1) || b.def.role === 'hq') continue;
     const list = f.trains[b.def.role]; if (!list) continue;
     let best = null, bs = 0, top = null, ts = 0;
     for (const id of list) {

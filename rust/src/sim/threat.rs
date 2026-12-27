@@ -64,7 +64,8 @@ fn force(e: &Entity) -> f64 {
 }
 
 pub(super) fn strength(e: &Seen) -> f64 {
-    e.cost() * f64::from(e.hp) / f64::from(e.max_hp.max(1))
+    // Whoever was just shot is still listed, with less than nothing left.
+    e.cost() * f64::from(e.hp.max(0)) / f64::from(e.max_hp.max(1))
 }
 
 /// Until then allies share out the enemies between them.

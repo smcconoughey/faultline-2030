@@ -36,6 +36,9 @@ pub struct Setup {
     pub vp: bool,
     /// Day, night and weather.
     pub sky: bool,
+    /// Hard and Brutal AI get bonus income and production speed.
+    #[serde(default)]
+    pub ai_bonus: bool,
     pub seed: u32,
     pub error: Option<String>,
 }
@@ -49,6 +52,7 @@ impl Setup {
             drops: true,
             vp: true,
             sky: true,
+            ai_bonus: false,
             seed: seed_now(),
             error: None,
         };
@@ -141,6 +145,7 @@ impl Setup {
         s.drops = host.rules.drops;
         s.vp = host.rules.vp;
         s.sky = host.rules.sky;
+        s.ai_bonus = host.rules.ai_bonus;
         s
     }
     fn remember(&self) {
@@ -624,6 +629,28 @@ fn combo<T: Clone + PartialEq>(ui: &mut egui::Ui, r: Rect, id: impl std::hash::H
     changed
 }
 
+/// What the AI players of a match earn and build at, next to a person: one
+/// line for under the options. Empty without any.
+fn ai_terms(levels: impl Iterator<Item = u8>, bonus: bool) -> String {
+    let levels: std::collections::BTreeSet<u8> = levels.map(|l| l.min(3)).collect();
+    let mut even: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for l in levels {
+        let name = cat::difficulty_names()[usize::from(l)].1;
+        let (build, earn) = faultline_core::handicap(l, bonus);
+        if (build, earn) == (1000, 1000) {
+            even.push(name);
+            continue;
+        }
+        let part = |v: i64, up: &str, down: &str| format!("{}% {}", (v - 1000).abs() / 10, if v > 1000 { up } else { down });
+        out.push(format!("{name} AI earns {} and builds {} than you.", part(earn, "more", "less"), part(build, "faster", "slower")));
+    }
+    if !even.is_empty() {
+        out.insert(0, format!("{} AI: same income and build speed as you.", even.join(" and ")));
+    }
+    out.join(" ")
+}
+
 /// Who else holds a colour, for the palette: a short label, and whether
 /// picking it is refused (another person's colour in a network game).
 pub struct Holder {
@@ -1037,28 +1064,35 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     // Options.
     let oy = gd.bottom() + 10.0;
     let mut ox = tl;
+    let step = (tw / 6.0).min(156.0);
+    let field = |x: f32| Rect::from_min_size(pos2(x, oy + 17.0), Vec2::new((step - 14.0).min(140.0), 30.0));
     let opt_label = |p: &egui::Painter, x: f32, t: &str| {
-        txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper().paint(p, pos2(x, oy), Align2::LEFT_TOP);
+        theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper(), step - 8.0, &ctx).paint(p, pos2(x, oy), Align2::LEFT_TOP);
     };
     opt_label(p, ox, "Starting cash");
     let cash: Vec<(i32, String)> = CASH.iter().map(|c| (*c, format!("${}", theme::thousands(*c as i64)))).collect();
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ocash", &mut s.credits, &cash);
-    ox += 156.0;
+    combo(ui, field(ox), "ocash", &mut s.credits, &cash);
+    ox += step;
     let onoff = vec![(true, "On".to_string()), (false, "Off".to_string())];
     opt_label(p, ox, "Fog of war");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ofog", &mut s.fog, &onoff);
-    ox += 156.0;
+    combo(ui, field(ox), "ofog", &mut s.fog, &onoff);
+    ox += step;
     opt_label(p, ox, "Supply drops");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "odrop", &mut s.drops, &onoff);
-    ox += 156.0;
+    combo(ui, field(ox), "odrop", &mut s.drops, &onoff);
+    ox += step;
     opt_label(p, ox, "Strategic victory");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ovp", &mut s.vp, &onoff);
-    ox += 156.0;
+    combo(ui, field(ox), "ovp", &mut s.vp, &onoff);
+    ox += step;
     opt_label(p, ox, "Night and weather");
-    combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "osky", &mut s.sky, &onoff);
-    ui.interact(Rect::from_min_size(pos2(ox, oy), Vec2::new(140.0, 16.0)), ui.scope_id().with("osky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
+    combo(ui, field(ox), "osky", &mut s.sky, &onoff);
+    ui.interact(Rect::from_min_size(pos2(ox, oy), Vec2::new(step - 16.0, 16.0)), ui.scope_id().with("osky-tip"), Sense::hover()).on_hover_text(SKY_TIP);
+    ox += step;
+    opt_label(p, ox, "AI bonus");
+    combo(ui, field(ox), "oaib", &mut s.ai_bonus, &onoff);
+    let levels = s.slots.iter().filter_map(|o| if let SlotKind::Ai(l) = o.kind { Some(l) } else { None });
+    theme::fit_line(txt(&ai_terms(levels, s.ai_bonus), font(W::Regular, 13.0), theme::TX), tw, &ctx).paint(p, pos2(tl, oy + 55.0), Align2::LEFT_TOP);
     // Buttons.
-    let by = oy + 17.0 + 30.0 + 16.0;
+    let by = oy + 17.0 + 30.0 + 36.0;
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
     let back = Rect::from_min_size(pos2(tl + 232.0, by), Vec2::new(220.0, 48.0));
     let below = Rect::from_min_max(pos2(tl, by + 48.0 + 18.0), pos2(inner.right(), inner.bottom()));
@@ -1939,7 +1973,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     let f = &mut app.lan;
     let mut host = LanHost::open(&setup.map, setup.seed, seats, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT)
         .map_err(|e| format!("Could not open the game: {e}"))?;
-    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp, sky: setup.sky })?;
+    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp, sky: setup.sky, ai_bonus: setup.ai_bonus })?;
     host.set_manual_start(true);
     if crate::flyover::on() {
         host.set_opening(crate::flyover::WAIT);
@@ -2310,9 +2344,9 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
 
     /* ---------- rules ---------- */
     y += 12.0;
-    let step = tw / 5.0;
+    let step = tw / 6.0;
     let opt = |k: usize| Rect::from_min_size(pos2(tl + step * k as f32, y + 17.0), Vec2::new((step - 14.0).min(150.0), 30.0));
-    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory", "Night and weather"];
+    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory", "Night and weather", "AI bonus"];
     for (k, t) in names.iter().enumerate() {
         theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.06).upper(), step - 8.0, &ctx).paint(p, pos2(opt(k).left(), y), Align2::LEFT_TOP);
     }
@@ -2330,14 +2364,20 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
         combo(ui, opt(2), "ldrop", &mut new.drops, &onoff);
         combo(ui, opt(3), "lvp", &mut new.vp, &onoff);
         combo(ui, opt(4), "lsky", &mut new.sky, &onoff);
+        combo(ui, opt(5), "laib", &mut new.ai_bonus, &onoff);
         if new != rules {
             edits.push(LobbyEdit::Rules(new));
         }
     } else {
         let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
-        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp), on(rules.sky)].iter().enumerate() {
+        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp), on(rules.sky), on(rules.ai_bonus)].iter().enumerate() {
             txt(t, font(W::Semi, 13.0), theme::TX).paint(p, opt(k).left_center(), Align2::LEFT_CENTER);
         }
+    }
+    let terms = ai_terms(seats.iter().filter_map(|s| s.ai), rules.ai_bonus);
+    if !terms.is_empty() {
+        theme::fit_line(txt(&terms, font(W::Regular, 13.0), theme::TX), tw, &ctx).paint(p, pos2(tl, y + 55.0), Align2::LEFT_TOP);
+        y += 20.0;
     }
     y += 17.0 + 30.0 + 16.0;
 

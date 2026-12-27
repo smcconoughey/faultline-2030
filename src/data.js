@@ -929,12 +929,14 @@ export const mayField = (pl, d) => (!d.gen || pl.gen === d.gen) && (!d.one || (p
 export const hasReq = (pl, req) => !req || (Array.isArray(req) ? req.some(r => pl.has[r]) : !!pl.has[req]);
 export const reqText = (f, req) => 'Requires ' + [].concat(req).map(r => F[f].names[r]).join(' or ');
 
-/* worth: the most an army may be worth, [at the start, more per minute]; Hard and Brutal have no ceiling. */
+/* worth: the most an army may be worth, [at the start, more per minute]; Hard and Brutal have no ceiling.
+   prod and inc: production speed and income. Hard and Brutal get what a person gets; bonus is what they have
+   instead when the match setup's "AI bonus" is on. */
 export const DIFF = {
   easy: { name: 'Easy', prod: .6, inc: .7, wave: 6, armyCap: 14, worth: [2500, 300], haul: 3, pw: false, gap: 120, first: 540 },
   medium: { name: 'Medium', prod: .75, inc: .8, wave: 8, armyCap: 22, worth: [4500, 450], haul: 4, pw: true, gap: 110, first: 480 },
-  hard: { name: 'Hard', prod: 1.1, inc: 1.15, wave: 12, armyCap: 36, haul: 5, pw: true, gap: 75, first: 300 },
-  brutal: { name: 'Brutal', prod: 1.4, inc: 1.5, wave: 16, armyCap: 48, haul: 6, pw: true, gap: 55, first: 220 },
+  hard: { name: 'Hard', prod: 1, inc: 1, bonus: { prod: 1.1, inc: 1.15 }, wave: 12, armyCap: 36, haul: 7, pw: true, gap: 75, first: 300 },
+  brutal: { name: 'Brutal', prod: 1, inc: 1, bonus: { prod: 1.4, inc: 1.5 }, wave: 16, armyCap: 48, haul: 8, pw: true, gap: 55, first: 220 },
 };
 
 export const RANKS = [{ name: '', xp: 0, dmg: 1, hp: 1 }, { name: 'Veteran', xp: 1, dmg: 1.15, hp: 1.1 }, { name: 'Elite', xp: 3, dmg: 1.3, hp: 1.2 }, { name: 'Heroic', xp: 6, dmg: 1.5, hp: 1.35 }];
