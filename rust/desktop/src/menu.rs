@@ -1799,6 +1799,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 let observer = c.observer;
                 let mut s = app.setup.clone();
                 s.map = c.map_id.clone();
+                s.seed = crate::daylight::seed(&c.game);
                 let n = c.game.players.len();
                 let ai = c.ai_seats();
                 let colors = c.colors().to_vec();

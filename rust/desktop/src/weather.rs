@@ -162,6 +162,7 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         Weather::Seeds => {
             fluff(&v, &mut out, k, 3000.0 * budget);
         }
+        Weather::Rain => rainfall(&v, &mut out, k, budget),
         Weather::Clear => {}
     }
     out
@@ -189,6 +190,32 @@ fn snowfall(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
         let size = v.at_least(0.16 + r3 * 0.12, 2.2);
         let streak = Vec3::new(vel.x, -fall, vel.y) * (0.03 + 0.03 * g);
         out.push(sprite(p, size, [1.5, 1.52, 1.6, a], streak, Vec3::ZERO, 0.0, MOTE));
+    });
+}
+
+/// Rain: long thin streaks coming down on the wind, and where they land a
+/// splash too short to follow.
+fn rainfall(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
+    const TOP: f32 = 14.0;
+    v.field(64.0, 1.1 * k, 7000.0 * budget, |i, ox, oz, fade| {
+        let (r3, r4) = (h(i, 3), h(i, 4));
+        let fall = 17.0 + r4 * 5.0;
+        let vel = WIND * (4.5 + 1.5 * r3);
+        let (lx, lz) = drift(i, 64.0, vel, v.time);
+        let (x, z) = (ox + lx, oz + lz);
+        let up = (1.0 - (h(i, 5) + v.time * fall / TOP).rem_euclid(1.0)) * TOP;
+        let gy = v.soft_ground(x, z);
+        let p = Vec3::new(x, gy + up, z);
+        if !v.sees(p) {
+            return;
+        }
+        if up < 1.1 {
+            let a = fade * (1.0 - up / 1.1) * 0.5;
+            out.push(sprite(Vec3::new(x, gy + 0.12, z), v.at_least(0.12 + 0.2 * up, 1.6), [0.9, 0.98, 1.1, a], Vec3::ZERO, Vec3::ZERO, 0.0, MOTE));
+            return;
+        }
+        let a = fade * sstep(TOP, TOP - 2.0, up) * 0.34;
+        out.push(sprite(p, v.at_least(0.035, 0.9), [0.85, 0.94, 1.08, a], Vec3::new(vel.x, -fall, vel.y) * 0.05, Vec3::ZERO, 0.0, MOTE));
     });
 }
 
@@ -542,7 +569,7 @@ impl Cover {
             Weather::Dust => Cover::Sand,
             Weather::Ash => Cover::Ash,
             Weather::Seeds => Cover::Grass,
-            Weather::Clear => Cover::Bare,
+            Weather::Clear | Weather::Rain => Cover::Bare,
         }
     }
     /// The shader's number for it.

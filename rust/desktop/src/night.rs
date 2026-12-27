@@ -3,8 +3,8 @@
 //!
 //! On top the whole map, a texel a metre, as two pictures side by side: left the
 //! light (rgb) and how far up it is thrown (w: 1 for a floodlit landmark), right
-//! the way it comes from (xyz, shorter where it comes from all round) and the
-//! height of the ground (w). Street lamps, shop fronts and the bases' own lights
+//! the way it comes from (x and z, shorter where it comes from all round), how
+//! much of it is the bases' own (y) and the height of the ground (w). Street lamps, shop fronts and the bases' own lights
 //! are in it, repainted only where something was built or lost.
 //!
 //! Below it a smaller, finer picture round the camera (`near.rs`), painted anew
@@ -24,6 +24,8 @@ pub struct Lights {
     rgb: Vec<[f32; 3]>,
     /// All the ways light comes in, added up, and how much light that is.
     dir: Vec<[f32; 4]>,
+    /// How much of it is the bases' own, which burns by day too.
+    own: Vec<f32>,
     up: Vec<f32>,
     ground: Vec<f32>,
     /// How bright it ends up on the ground.
@@ -110,6 +112,7 @@ impl Lights {
             lamps: Vec::new(),
             rgb: vec![[0.0; 3]; n * n],
             dir: vec![[0.0; 4]; n * n],
+            own: vec![0.0; n * n],
             up: vec![0.0; n * n],
             ground,
             tone: vec![0.0; n * n],
@@ -242,16 +245,23 @@ impl Lights {
         for l in &self.lamps {
             self.shine(l, 1.0, e, &mut rgb, &mut dir);
         }
+        let mut own: Vec<[f32; 3]> = dir.iter().map(|d| [d[3], 0.0, 0.0]).collect();
         for y in self.yards.values().filter(|y| y.shown > 0.0) {
             for l in &y.lamps {
                 self.shine(l, y.shown, e, &mut rgb, &mut dir);
             }
         }
         self.spread(&mut rgb, e);
+        own.iter_mut().zip(&dir).for_each(|(o, d)| *o = [d[3] - o[0], d[3], 0.0]);
+        self.spread(&mut own, e);
         for iz in b[1]..b[3] {
             let (to, from) = (iz * self.n, (iz - e[1]) * w);
             self.rgb[to + b[0]..to + b[2]].copy_from_slice(&rgb[from + b[0] - e[0]..from + b[2] - e[0]]);
             self.dir[to + b[0]..to + b[2]].copy_from_slice(&dir[from + b[0] - e[0]..from + b[2] - e[0]]);
+            for ix in b[0]..b[2] {
+                let o = own[from + ix - e[0]];
+                self.own[to + ix] = (o[0] / o[1].max(1e-6)).clamp(0.0, 1.0);
+            }
         }
         self.upload(queue, wider(b, 2, self.n));
     }
@@ -378,7 +388,8 @@ impl Lights {
                         [c[0], c[1], c[2], self.up[i]]
                     } else {
                         let d = self.dir[i];
-                        if d[3] > 0.0 { [d[0] / d[3], d[1] / d[3], d[2] / d[3], self.ground[i]] } else { [0.0, 1.0, 0.0, self.ground[i]] }
+                        let k = 1.0 / d[3].max(1e-6);
+                        [d[0] * k, self.own[i], d[2] * k, self.ground[i]]
                     };
                     px.push(t.map(half_float));
                 }
@@ -620,6 +631,7 @@ impl Fittings {
         };
         // (where, colour, how bright right below it)
         let mut lamps: Vec<(Vec3, [f32; 3], f32)> = Vec::new();
+        let mut row: Vec<Lamp> = Vec::new();
         for &(at, c, k, e) in &glows {
             let (at, c) = (at / k, c / k);
             let red = c.x > c.z * 1.6 && c.y < c.x * 0.45;
@@ -628,6 +640,14 @@ impl Fittings {
                 continue;
             }
             let col = if red { AMBER } else if c.z > c.x * 0.97 { PLANT } else if c.z < c.x * 0.6 { ROOM } else { WHITE };
+            // The lights along a runway or round a pad: a small pool each.
+            if at.y < 0.55 && e > 0.6 && k < 0.06 {
+                if row.len() < 80 {
+                    let top = c.max_element().max(1e-3);
+                    row.push(Lamp { p: [at.x, 1.0, at.z], col: [0.5 + 0.5 * c.x / top, 0.5 + 0.5 * c.y / top, 0.45 + 0.5 * c.z / top], power: 3.0, r: 6.0, over: false });
+                }
+                continue;
+            }
             let bright = if e > 0.6 { 2.0 + 1.4 * (k / 0.25).min(1.0) } else { 0.9 + 0.8 * (k / 0.25).min(1.0) };
             let at = out(at);
             match lamps.iter_mut().find(|l| l.0.distance_squared(at) < 14.0) {
@@ -659,6 +679,7 @@ impl Fittings {
                 Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.9 { 8.0 + y * 1.5 } else { 8.0 }, over: false }
             })
             .chain(glows.map(|[x, z]| Lamp { p: [x, 6.0, z], col: FLOOD, power: GLOW * 39.0, r: 22.0, over: true }))
+            .chain(row)
             .collect();
         let at = |k: usize| (k as i32 - side) as f32 * C + C * 0.5;
         let cover = roof.iter().enumerate().filter(|r| *r.1).map(|(i, _)| [at(i % wide), at(i / wide)]).collect();

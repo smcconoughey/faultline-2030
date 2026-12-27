@@ -19,6 +19,9 @@ pub struct Land {
     /// kind (-1 dirt, 0-1 asphalt by how much is painted on it, 2 runway).
     /// Over water the second layer holds the depth to colour by, and weed.
     pub texels: Vec<u16>,
+    /// One more such layer: the slope along x and z of what is shaded into the
+    /// colour (dunes, ripples, lumps), to turn that light with the sun.
+    pub slopes: Vec<u16>,
     /// The map's splat with ragged borders, cut banks and scree.
     pub splat: Vec<u8>,
     /// Bare colour of the ground, half its size each way, for what grows on it.
@@ -1534,7 +1537,16 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     if crate::meter::on() || crate::tour::on() {
         eprintln!("land {id}: {size}x{size}, {} roads, {} field lines, {:.0} ms", list.len(), country.lines.len(), t0.elapsed().as_secs_f32() * 1000.0);
     }
-    Land { size: size as u32, texels, splat, ground, edge, snow, rim: rim(w, &no, &list), country }
+    let slopes = rows(size, &|iz| {
+        (0..size)
+            .map(|ix| {
+                let f = |a: usize, b: usize| forms[b.min(size - 1) * size + a.min(size - 1)];
+                [(f(ix + 1, iz) - f(ix.saturating_sub(1), iz)) / (2.0 * ts), (f(ix, iz + 1) - f(ix, iz.saturating_sub(1))) / (2.0 * ts), 0.0, 0.0]
+            })
+            .collect()
+    });
+    let slopes = slopes.iter().flat_map(|t| t.map(half_float)).collect();
+    Land { size: size as u32, texels, slopes, splat, ground, edge, snow, rim: rim(w, &no, &list), country }
 }
 
 /// Paths worn from doors, pumps and supply piles to the nearest road.

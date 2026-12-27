@@ -40,6 +40,7 @@ pub fn open(path: &Path) -> Result<Match, String> {
         replays::date_text(r.info.saved)
     );
     let kind = r.info.kind.clone();
+    setup.seed = crate::daylight::seed(&r.start);
     let pb = Playback::new(r);
     let mut m = Match::new(Source::Replay(Box::new(pb)), seats, None, setup);
     m.replay = Some(ReplayCtl { path: path.to_path_buf(), title, seek: None, scrub: None, kind });

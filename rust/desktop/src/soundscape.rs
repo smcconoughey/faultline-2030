@@ -355,7 +355,7 @@ fn beeps(charges: &mut Vec<(u64, f32, f32, Option<Instant>)>, tick: u64, speed: 
 fn ambience(m: &Match, reach: f32, low: f32, want: &mut [Steer; Loop::N]) {
     let Some((_, w)) = &m.world.map3d else { return };
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
-    let look = looks::of(&m.map_id, biome);
+    let look = m.world.light.unwrap_or_else(|| looks::of(&m.map_id, biome));
     let blow = match look.weather {
         looks::Weather::Clear => 0.0,
         looks::Weather::Leaves | looks::Weather::Seeds => 0.15,
@@ -403,7 +403,7 @@ fn ambience(m: &Match, reach: f32, low: f32, want: &mut [Steer; Loop::N]) {
     let houses = w.civ.iter().filter(|c| (c.x - cx).hypot(c.z - cz) < reach * 0.4).count();
     if houses > 2 {
         // A city never quite goes quiet, even from high up.
-        let hum = if look.night > 0.0 { low.max(0.45) } else { low };
+        let hum = low.max(0.45 * look.night);
         bed(Loop::Town, (houses as f32 / 14.0).min(1.0).sqrt() * hum * 1.2, 0.0);
     }
 }

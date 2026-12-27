@@ -158,7 +158,7 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   let amt = g.cover.y;
   var bank = 0.0;
   if (kind > 0.5 && kind < 3.5) {
-    bank = textureSampleLevel(t_drift, s_clamp, clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0)), 0.0).r;
+    bank = textureSampleLevel(t_trail, s_clamp, clamp(p * g.misc.y + 0.5, vec2(0.0009765625), vec2(0.9990234375)) * 0.25 + vec2(0.5, 0.0), 1, 0.0).r;
   }
   let loose = (1.0 - paved) * dry;
   o.rut_bump = rut.lean * 0.4 * loose;
@@ -466,6 +466,23 @@ fn mirrored(i: TV) -> vec4<f32> {
   return out;
 }
 
+// The light of dunes and ripples is painted into the ground, for the sun the
+// map was made under (land.rs). Now that it stands elsewhere, the paint turns.
+fn painted(s: vec2<f32>, sun: vec3<f32>) -> f32 {
+  let y = max(sun.y, 0.36);
+  let k = clamp((y - dot(s, sun.xz)) / (sqrt(1.0 + dot(s, s)) * y), 0.4, 1.75);
+  return 1.0 + (k - 1.0) * g.sun0.w;
+}
+fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
+  if (g.sun0.w <= 0.0) {
+    return land;
+  }
+  let s = textureSampleLevel(t_land, s_clamp, luv, 5, 0.0).xy;
+  // Neither a sun gone down nor a weak moon paints much.
+  let now = mix(1.0, painted(s, g.sun.xyz), smoothstep(0.0, 0.8, lumi(g.sun_col.rgb)));
+  return vec4(land.rgb * now / painted(s, g.sun0.xyz), land.a);
+}
+
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
   if (g.heat_n.w > -1000.0) {
     return mirrored(i);
@@ -484,7 +501,7 @@ fn mirrored(i: TV) -> vec4<f32> {
   let suv = select(1.0 - abs(1.0 - abs(p * g.misc.y + 0.5)), past(p) * g.misc.y + 0.5, g.deep.w > 0.5);
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
-  let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
+  let land = turned(textureSampleLevel(t_land, s_clamp, luv, 0, 0.0), luv);
   let rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
   // Bases lie in a layer of their own (bases.rs), so the two blend evenly
   // wherever they meet.
@@ -1168,7 +1185,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * mix(0.6, 1.0, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * mix(0.42, 0.07, g.fine.y) * spec * cl;
   col += sea_lights(wp, n, vd, c1.g * 0.3 + c2.g * 0.7);
-  if (g.fine.y > 0.0) {
+  if (max(g.fine.y, g.fine.z) > 0.0) {
     // City lights stand on the water in long soft streaks.
     let away = normalize(p - g.eye.xz);
     var city = vec3(0.0);
@@ -1180,7 +1197,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     let facing = smoothstep(-0.16, 0.2, -dot(slope, away));
     // A floodlit quay levels off instead of lying on the water like daylight.
     city = city / (1.0 + 0.4 * max(city.r, max(city.g, city.b)));
-    col += city * (0.022 + 0.026 * facing) * g.fine.y * lamps_left(p + away * 6.0);
+    col += city * (0.022 + 0.026 * facing) * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p + away * 6.0);
     // The moon is behind the viewer, so no path lies on the water: it only
     // picks the backs of the swell out of the dark.
     let back = dot(slope, normalize(g.sun.xz)) * 2.7 + crest * 0.24 * deep_k + (big.b - 0.5) * 0.8;

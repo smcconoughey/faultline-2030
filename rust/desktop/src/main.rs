@@ -24,6 +24,7 @@ mod cat;
 mod city;
 mod crewguns;
 mod cull;
+mod daylight;
 mod debrief;
 mod bases;
 mod digs;
@@ -95,6 +96,7 @@ mod veil;
 mod view3d;
 mod ground;
 mod sense;
+mod storms;
 mod voice;
 mod wear;
 mod weather;
@@ -1047,6 +1049,7 @@ impl Match {
         }
         if !self.quiet {
             self.under_attack();
+            storms::tell(self, self.src.game().tick.saturating_sub(1));
             self.watch_builds();
             voice::watch(self);
         }

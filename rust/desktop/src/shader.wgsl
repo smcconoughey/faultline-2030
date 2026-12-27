@@ -14,7 +14,7 @@ struct G {
   eye: vec4<f32>,      // xyz, time
   sun: vec4<f32>,      // direction to the sun, exposure
   sun_col: vec4<f32>,  // colour * intensity, shadows on
-  hemi_sky: vec4<f32>, // colour * intensity
+  hemi_sky: vec4<f32>,     // w: how much brighter the lamps burn
   hemi_gnd: vec4<f32>,
   env_top: vec4<f32>,
   env_hor: vec4<f32>,
@@ -50,6 +50,9 @@ struct G {
   ways: array<vec4<f32>, 24>,  // which way it looks
   beams: array<vec4<f32>, 6>,  // x, z, reach, strength
   turns: array<vec4<f32>, 6>,  // angle of the sweep
+  storm: vec4<f32>,    // what is in the air: colour, how thick; sensed.w how fast it drives
+  sun0: vec4<f32>,     // the sun the ground was painted under, how much of it is in the paint (0: it stands there)
+  glow: vec4<f32>,     // light from the horizon where the sun is just out of sight, w: from the right or the left
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -301,35 +304,54 @@ fn lamps_left(xz: vec2<f32>) -> f32 {
   let own = smoothstep(0.25, 0.75, textureSampleLevel(t_noise, s_rep, xz * 0.023 + 0.37, 0.0).r) * 0.75;
   return 1.0 - smoothstep(own, own + 0.2, k);
 }
+// How much of the street lamps' light there is: at dusk they come on a few at
+// a time, all over the map.
+fn lamps_on(xz: vec2<f32>) -> f32 {
+  if (g.fine.z > 0.999) {
+    return lamps_left(xz);
+  }
+  let own = smoothstep(0.25, 0.75, textureSampleLevel(t_noise, s_rep, xz * 0.031 + 0.71, 0.0).g) * 0.8;
+  return smoothstep(own, own + 0.18, g.fine.z) * lamps_left(xz);
+}
+// How much of the sun is kept off the place at hand: there a base's lamps show
+// at any hour. Set before `point_lights`.
+var<private> p_shade: f32 = 0.0;
 fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
-  if (g.fine.y < 0.01) {
+  // They show before it is quite dark.
+  let late = max(g.fine.y, 0.75 * g.fine.z) * (1.0 + g.hemi_sky.w);
+  // To an eye used to the sun they are only a part of what it sees out there.
+  let early = p_shade * 0.24 * lumi(g.sun_col.rgb) * SUN * max(g.sun.y, 0.3) * (1.0 - g.fine.y);
+  if (max(late, early) < 0.01) {
     return vec3(0.0);
   }
   // A wall is lit by what falls on the pavement before it.
   let at = wp.xz + n.xz * 1.1;
   let q = lamp_page(at);
-  let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * vec4(vec3(lamps_left(at)), 1.0);
+  let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
+  let night = late * lamps_on(at);
+  let k = mix(night, max(night, early * lamps_left(at)), d.y);
+  let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * vec4(vec3(k), 1.0);
   let m = textureSampleLevel(t_drift, s_clamp, near_page(at), 0.0);
   if (max(max(lamp.r, max(lamp.g, lamp.b)), m.x) < 1e-4) {
     return vec3(0.0);
   }
-  let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
   let tall = wp.y - d.w;
   let high = max(tall - 4.5, 0.0);
   let a = max(rough * rough, 0.08);
   // Below nothing it is the shadow of a vehicle, which lies on the ground.
-  let open = clamp(1.0 + min(m.x, 0.0) / max(lumi(lamp.rgb), 1e-3) * smoothstep(1.7, 0.5, tall), 0.0, 1.0);
+  let open = clamp(1.0 + min(m.x, 0.0) * late / max(lumi(lamp.rgb), 1e-3) * smoothstep(1.7, 0.5, tall), 0.0, 1.0);
   // Floodlit landmarks are lit from below to the top.
-  let way = vec3(d.x, mix(d.y + 1e-3, -0.35, lamp.w * smoothstep(0.0, 5.0, high)), d.z);
+  let side = dot(d.xz, d.xz);
+  let way = vec3(d.x, mix(sqrt(max(0.94 - side, 0.03)), -0.35, lamp.w * smoothstep(0.0, 5.0, high)), d.z);
   let one = length(way);
   var c = lamp.rgb * (open * exp(-high * mix(0.32, 0.055, lamp.w))) * lamp_on(way / one, mix(0.5, 0.1, min(one, 1.0)), n, v, diff, f0, a * a);
   if (m.x > 0.0) {
     let f = m.zw / m.x;
     let l = normalize(vec3(f.x, sqrt(max(1.0 - dot(f, f), 0.02)), f.y));
     // The glow of a fire climbs the houses round it.
-    c += near_hue(m) * (m.x * exp(-high * mix(0.1, 0.32, min(2.0 * m.y / m.x, 1.0)))) * lamp_on(l, 0.12, n, v, diff, f0, a * a);
+    c += near_hue(m) * (late * m.x * exp(-high * mix(0.1, 0.32, min(2.0 * m.y / m.x, 1.0)))) * lamp_on(l, 0.12, n, v, diff, f0, a * a);
   }
-  return c * g.fine.y;
+  return c;
 }
 
 // The lights that reach a place, a bit for each (cull.rs).
@@ -452,6 +474,10 @@ const SUN: f32 = 1.3;
 fn shade_of(fill: vec3<f32>) -> vec3<f32> {
   return mix(fill, vec3(lumi(fill)), 0.4) * 0.6;
 }
+// The sky over the sun that is just out of sight. It throws no shadow.
+fn afterglow(n: vec3<f32>) -> vec3<f32> {
+  return g.glow.rgb * max(dot(n, vec3(0.894 * g.glow.w, 0.447, 0.0)), 0.0) * 0.6;
+}
 fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, env_int: f32, sh: f32) -> vec3<f32> {
   let l = g.sun.xyz;
   let ndl = max(dot(n, l), 0.0);
@@ -475,7 +501,7 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   var fill = mix(g.hemi_gnd.rgb * p_ground, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
   fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * env_int;
-  col += diff * shade_of(fill) * shut / PI;
+  col += diff * (shade_of(fill) + afterglow(n)) * shut / PI;
   // Reflections (the split-sum fit of Karis).
   let c0 = vec4(-1.0, -0.0275, -0.572, 0.022) * rough + vec4(1.0, 0.0425, 1.04, -0.04);
   let a004 = min(c0.x * c0.x, exp2(-9.28 * ndv)) * c0.x + c0.y;
@@ -516,7 +542,7 @@ fn shade_fine(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: 
   var fill = mix(g.hemi_gnd.rgb * p_ground, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
   fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.66;
-  col += diff * shade_of(fill) * mix(0.45, 1.0, p_open) / PI;
+  col += diff * (shade_of(fill) + afterglow(n)) * mix(0.45, 1.0, p_open) / PI;
   let r = reflect(-v, n);
   let fr = pow(1.0 - ndv, 5.0);
   col += (f0 + (max(vec3(1.0 - rough), f0) - f0) * fr) * mirror_sky(r, rough, sh) * (1.0 - rough * 0.35);
@@ -734,7 +760,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   }
   // A power cut at night takes the shine off everything but fire and lamps.
   // By day the ground stays as it is: it would only look like a cloud.
-  let dusk = blackout(wp.xz) * p_dusk * step(0.01, g.fine.y);
+  let dusk = blackout(wp.xz) * p_dusk * g.fine.y;
   if (dusk > 0.0) {
     let hot = smoothstep(1.6, 5.0, max(o.r, max(o.g, o.b)));
     o *= mix(vec3(1.0), vec3(0.55, 0.6, 0.71), dusk * (1.0 - hot));
@@ -749,7 +775,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let mem = smoothstep(0.02, 0.4, k);
     let vis = smoothstep(0.43, 0.97, k);
     // At night there is far less to dim, and a city's lights carry anyway.
-    let night = step(0.01, g.fine.y);
+    let night = g.fine.y;
     let grey = mix(vec3(lumi(o)), o, mix(mix(0.25, 0.6, night), mix(0.5, 0.7, night), mem)) * vec3(0.86, 0.93, 1.07);
     let dim = grey * mix(mix(0.21, 0.46, night), mix(0.47, 0.66, night), mem);
     o = mix(dim, o, vis);
@@ -775,6 +801,7 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let off = abs(acos(clamp(side, -1.0, 1.0)) - 0.476) * l / max(fwidth_at(wp), 0.02);
     rim = max(rim, (1.0 - smoothstep(0.6, 1.8, off)) * smoothstep(1.0, 0.35, out) * smoothstep(1.0, 6.0, l) * a.w);
   }
+  o = storm(o, wp, k);
   if (k > 0.0 || rim > 0.0) {
     // The sight gathers what light there is: brighter by night, hardly there by day.
     let y = lumi(o);
@@ -793,6 +820,20 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     o += vec3(0.10, 0.62, 0.66) * (beam * smoothstep(1.0, 0.7, l / b.z) * 0.10 + edge * 0.08) * b.w * mix(1.0, 0.45, g.sensed.z);
   }
   return o;
+}
+
+// Sand, snow or fog drives across everything in sheets; a thermal sight looks through.
+fn storm(c: vec3<f32>, wp: vec3<f32>, clear: f32) -> vec3<f32> {
+  if (g.storm.w <= 0.0) { return c; }
+  let w = vec2(-0.872, -0.49);
+  let t = g.eye.w * g.sensed.w;
+  let at = vec2(dot(wp.xz, w), dot(wp.xz, vec2(-w.y, w.x)));
+  let big = textureSampleLevel(t_noise, s_rep, (at - vec2(t * 13.0, 0.0)) * vec2(0.0042, 0.0062), 0.0).g;
+  let small = textureSampleLevel(t_noise, s_rep, (at - vec2(t * 21.0, t * 1.5)) * vec2(0.011, 0.026), 0.0).g;
+  let sheet = smoothstep(0.22, 0.85, big * 0.62 + small * 0.42);
+  let k = g.storm.w * mix(0.42, 1.0, sheet) * (1.0 - 0.72 * clear);
+  let lit = g.sun_col.rgb * max(g.sun.y, 0.0) * 0.34 + g.hemi_sky.rgb * 0.42;
+  return mix(c, g.storm.rgb * lit * mix(0.85, 1.12, sheet), k);
 }
 
 // Metres to a pixel here.
@@ -1086,9 +1127,11 @@ fn foliage(i: MV) -> vec4<f32> {
   let v = normalize(g.eye.xyz - i.w.xyz);
   let l = g.sun.xyz;
   let n = select(normalize(i.n), vec3(0.0, 1.0, 0.0), tuft);
-  let lamps = point_lights(i.w.xyz, n, v, albedo, 0.82, 0.0);
   // Its own blades don't shade it black.
-  let sh = by_lamp(sunlit(i.w.xyz + select(vec3(0.0), l * 1.3, tuft), n, i.p.xy), lamps, albedo);
+  let open = sunlit(i.w.xyz + select(vec3(0.0), l * 1.3, tuft), n, i.p.xy);
+  p_shade = 1.0 - open;
+  let lamps = point_lights(i.w.xyz, n, v, albedo, 0.82, 0.0);
+  let sh = by_lamp(open, lamps, albedo);
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, 0.55);
   var c = shade(albedo, n, v, 0.82, 0.0, 0.66, sh);
@@ -1790,7 +1833,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // Lamps and flames keep their colour.
   albedo = mix(dusk(albedo), albedo, max(0.75 * i.mat.x, step(0.01, emis)));
   // Through a skylight one looks down on the lamps of the hall below.
-  let skylight = g.fine.y > 0.0 && mode > 2.5 && mode < 3.5 && i.kind == 0u && emis > 0.06 && emis < 0.1 && i.on.y > 0.5;
+  let skylight = g.fine.z > 0.9 * h31(vec3(floor((i.w.xz - i.obj.xz) * 0.5), 5.0)) && mode > 2.5 && mode < 3.5 && i.kind == 0u && emis > 0.06 && emis < 0.1 && i.on.y > 0.5;
   if (skylight) {
     albedo = vec3(0.03, 0.036, 0.048);
     rough = 0.3;
@@ -1802,6 +1845,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (sh > 0.0) {
     sh *= clouds(i.w.xyz);
   }
+  p_shade = 1.0 - sh * smoothstep(0.0, 0.25, dot(n, g.sun.xyz));
   let lamps = point_lights(i.w.xyz, n, v, albedo, rough, metal);
   sh = by_lamp(sh, lamps, albedo);
   // Leaves let light through, so a crown never closes up completely.
@@ -1836,7 +1880,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var lamp_hue = vec3(1.0);
   var is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
   var is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
-  if (g.fine.y > 0.0 && !site && (is_civ_win_dark || is_civ_win_lit)) {
+  if (g.fine.z > 0.0 && !site && (is_civ_win_dark || is_civ_win_lit)) {
     // After dark each room has its light on or not, and its own lamp.
     let on_u = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on)));
     let home = floor((i.w.xz - i.obj.xz) * 0.5);
@@ -1845,7 +1889,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     // rooms at a time.
     let side = normalize(cross(vec3(0.0, 1.0, 0.0), n));
     // Lobbies and shop windows burn longer than the floors above.
-    is_civ_win_lit = room < select(0.46, 0.72, i.obj.y < 3.0) * (1.0 - struck(i.w.xz + n.xz * 0.6 + side.xz * ((floor(on_u / 1.55) + 0.5) * 1.55 - on_u))) && !(down && fract(room * 53.0) < i.team.w + 1.0);
+    // At dusk every room has its own moment; until then it is as by day.
+    let after = g.fine.z > 0.97 * fract(room * 71.0);
+    is_civ_win_lit = select(is_civ_win_lit, room < select(0.46, 0.72, i.obj.y < 3.0) * (1.0 - struck(i.w.xz + n.xz * 0.6 + side.xz * ((floor(on_u / 1.55) + 0.5) * 1.55 - on_u))) && !(down && fract(room * 53.0) < i.team.w + 1.0), after);
     let hue = fract(room * 37.0);
     lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.22 + 0.6 * fract(room * 91.0));
     is_civ_win_dark = !is_civ_win_lit;
@@ -2408,17 +2454,17 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
       way += to_l / sqrt(d2 + 1.0) * (e.r + e.g);
     }
   }
-  if (g.fine.y > 0.0) {
+  if (max(g.fine.y, g.fine.z) > 0.0) {
     // Lamps and fires light smoke too, up to about their own height.
     let q = lamp_page(ctr.xz);
     let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
-    let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * lamps_left(ctr.xz);
+    let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0)) * lamps_on(ctr.xz);
     let m = textureSampleLevel(t_drift, s_clamp, near_page(ctr.xz), 0.0);
     let high = max(ctr.y - d.w - 4.5, 0.0);
     let e = lamp.rgb * (exp(-high * mix(0.32, 0.055, lamp.w)) * g.fine.y * 0.55);
     let f = near_hue(m) * (max(m.x, 0.0) * exp(-high * 0.16) * g.fine.y * 0.55);
     acc += e + f;
-    way += normalize(d.xyz + vec3(0.0, 1e-3, 0.0)) * (e.r + e.g) + vec3(m.z, 0.5 * m.x, m.w) / max(m.x, 1e-3) * (f.r + f.g);
+    way += normalize(vec3(d.x, sqrt(max(0.94 - dot(d.xz, d.xz), 0.03)), d.z)) * (e.r + e.g) + vec3(m.z, 0.5 * m.x, m.w) / max(m.x, 1e-3) * (f.r + f.g);
   }
   // Capped as a whole: cut channel by channel, orange light turns brown
   // smoke green. Pale dust takes less of it, or it seems to burn.
