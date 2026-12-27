@@ -14,6 +14,9 @@ fn under_sky(p: vec3<f32>, soft: f32) -> f32 {
   }
   let uv = p.xz * g.sky.x + 0.5;
   let at = (SKY_TOP - p.y) / SKY_DEEP;
+  if (LITE) {
+    return textureSampleCompareLevel(t_sky, s_cmp, uv, at);
+  }
   let e = soft * g.sky.x;
   return 0.25 * (textureSampleCompareLevel(t_sky, s_cmp, uv + vec2(e, 0.4 * e), at)
     + textureSampleCompareLevel(t_sky, s_cmp, uv + vec2(-0.4 * e, e), at)
@@ -51,6 +54,9 @@ fn risen(k: f32) -> f32 {
 // Rings where drops fall: how the water leans.
 fn rings(p: vec2<f32>) -> vec2<f32> {
   var s = vec2(0.0);
+  if (LITE) {
+    return s;
+  }
   for (var k = 0; k < 2; k++) {
     let q = p * (1.15 + 0.6 * f32(k)) + f32(k) * vec2(3.7, 1.3);
     let cell = floor(q);
@@ -214,7 +220,10 @@ fn lain(i: MV, was: Lain, geo: vec3<f32>, curve: f32, dirt: vec4<f32>, onp: vec2
     }
     let sunny = max(dot(geo, g.sun.xyz), 0.0) * smoothstep(0.0, 0.5, lumi(g.sun_col.rgb));
     var w = still_wet(clamp(0.05 + 0.25 * sunny + 0.2 * smoothstep(1.0, 9.0, min(over, 9.0)) + 0.2 * (1.0 - thirst), 0.0, 0.7));
-    let threads = vn3(vec3(q.x * 2.6, q.y * 0.2, own * 40.0)) * 0.6 + vn3(vec3(q.x * 9.0, q.y * 0.45, 7.0)) * 0.4;
+    var threads = 0.5;
+    if (!LITE && wall > 0.0) {
+      threads = vn3(vec3(q.x * 2.6, q.y * 0.2, own * 40.0)) * 0.6 + vn3(vec3(q.x * 9.0, q.y * 0.45, 7.0)) * 0.4;
+    }
     if (wall > 0.0) {
       // It runs down from the top edge in streaks, first on the side the rain
       // comes from, and splashes up from the ground.
@@ -258,7 +267,7 @@ fn lain(i: MV, was: Lain, geo: vec3<f32>, curve: f32, dirt: vec4<f32>, onp: vec2
       o.rough = mix(o.rough, 0.05, k);
       o.n = normalize(o.n + (normalize(i.tx) * to.x + vec3(0.0, to.y, 0.0)) * (1.6 * k));
     }
-    if (unit && i.obj.y < 1.5 && over < 2.0) {
+    if (unit && i.obj.y < 1.5 && over < 2.0 && !LITE) {
       // Mud thrown up over wheels, tracks and flanks.
       let rag = fb3(vec3(i.obj.x * 2.2, i.obj.y * 1.3, i.obj.z * 2.2) + own * 31.0);
       let splash = smoothstep(1.25, 0.2, i.obj.y + (rag - 0.5) * 1.5) * (1.0 - smoothstep(0.55, 0.9, geo.y)) * smoothstep(0.2, 0.7, g.air.x) * (1.0 - 0.7 * team);
@@ -357,7 +366,7 @@ struct FV { @builtin(position) p: vec4<f32>, @location(0) w: vec4<f32> };
   if (g.fine.z > 0.0) {
     let away = normalize(p - g.eye.xz);
     var lit = vec3(0.0);
-    for (var k = 1; k < 5; k++) {
+    for (var k = 1; k < select(5, 2, LITE); k++) {
       lit += max(textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * (f32(k) * 3.0) + n.xz * 6.0), 0.0).rgb, vec3(0.0));
     }
     r += lit / (1.0 + 0.4 * max(lit.r, max(lit.g, lit.b))) * 0.2 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p);

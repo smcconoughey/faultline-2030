@@ -118,6 +118,8 @@ impl Floor {
 
 /// Higher than this above a player's camera the ground has half its points.
 pub const ABOVE: f32 = 80.0;
+/// Widest extent of what no rain falls past, metres.
+pub const SHELTER: f32 = 1.6;
 /// Shadows are kept from casters this far outside the view.
 const SPILL: f32 = 3.0;
 
@@ -394,10 +396,11 @@ pub struct Patch {
 }
 
 impl Patch {
-    /// All of it, at one level of detail.
-    pub fn whole(&self, models: &Models, level: u8) -> Run {
-        let (first, count, base) = models.mesh(self.part, level);
-        Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] }
+    /// All of it as plain as can be, for the map from above: nothing there
+    /// that keeps off no rain, and of trees their crowns.
+    pub fn plainly(&self, models: &Models) -> Option<Run> {
+        let (first, count, base) = models.crowns.get(&self.part).map_or_else(|| models.mesh(self.part, 2), |c| c[1]);
+        (self.size > SHELTER).then(|| Run { first, count, base, start: self.start, n: self.n, unit: models.home[self.part as usize] })
     }
     pub fn part(&self) -> u32 {
         self.part

@@ -1003,7 +1003,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
     if (g.fine.z > 0.0) {
       let away = normalize(p - g.eye.xz);
       var lit = vec3(0.0);
-      for (var k = 1; k < 4; k++) {
+      for (var k = 1; k < select(4, 2, LITE); k++) {
         lit += max(textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * (f32(k) * 3.2) + n.xz * 5.0), 0.0).rgb, vec3(0.0));
       }
       r += lit / (1.0 + 0.4 * max(lit.r, max(lit.g, lit.b))) * 0.22 * max(g.fine.y, 0.75 * g.fine.z) * lamps_on(p);

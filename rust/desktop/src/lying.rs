@@ -96,9 +96,12 @@ pub struct Above {
     pub view: wgpu::TextureView,
     pub uniform: wgpu::Buffer,
     pub group: wgpu::BindGroup,
-    /// What stood when it was drawn.
-    pub was: Option<[u64; 3]>,
+    /// What stood when it was drawn, and when that was.
+    pub was: Option<([u64; 3], std::time::Instant)>,
 }
+
+/// Shells and builders change the ground all the time; it need not follow at once.
+pub const ANEW: f32 = 4.0;
 
 const TOP: f32 = 150.0;
 const DEEP: f32 = 200.0;
