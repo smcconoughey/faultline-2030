@@ -46,6 +46,16 @@ pub struct Note {
     pub badge: Badge,
 }
 
+impl Note {
+    pub fn over(&self) -> &'static str {
+        match self.what.as_str() {
+            "ally" => "Your ally",
+            "source" => "Near your base",
+            _ => "Your general",
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Told {
     pub stops: Vec<Stop>,

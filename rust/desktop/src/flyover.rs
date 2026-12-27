@@ -730,7 +730,7 @@ fn sign(p: &egui::Painter, cam: &crate::view3d::Camera, base: Vec3, note: Option
             return;
         };
         let most = 440.0 * u;
-        let over = txt("Your base", font(W::Heavy, 15.0 * u), hex(0x1f8f4e));
+        let over = txt(n.over(), font(W::Heavy, 15.0 * u), hex(0x1f8f4e));
         let head = theme::fit_line(txt(&n.head, font(W::Black, 28.0 * u), INK), most, ctx);
         let line = txt(&n.line, font(W::Bold, 20.0 * u), hex(0x334150)).width(most).rows(2);
         let (pad, pic) = (16.0 * u, 88.0 * u);
