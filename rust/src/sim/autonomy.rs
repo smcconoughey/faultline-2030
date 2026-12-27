@@ -54,6 +54,12 @@ fn is_ad(d: &serde_json::Value) -> bool {
     d["role"] == "aa" || (d["w"]["aa"] == true && d["w"]["ag"] == false)
 }
 
+/// A drone carrier on wheels (the Hive Truck). It has to drive to its zone,
+/// where the Jiu Tian circles over it.
+pub fn is_hive_truck(e: &Entity) -> bool {
+    e.kind == EntityKind::Unit && unit_def(e).is_some_and(|d| d["hive"].is_object() && d["fly"] != true)
+}
+
 /// Standing order `doc` around a point.
 pub(crate) fn mission(doc: &str, at: (i32, i32)) -> Option<Mission> {
     let r = catalog().raw()["autonomousOrders"][doc]["r"]
@@ -65,6 +71,38 @@ pub(crate) fn mission(doc: &str, at: (i32, i32)) -> Option<Mission> {
         doc: doc.into(),
         r: (r * 1000.0) as i32,
     })
+}
+
+impl Entity {
+    /// Set off for the zone; `Game::hive` stops the truck once it has
+    /// something to launch at.
+    fn drive_hive(&mut self, x: i32, z: i32) {
+        self.order = Order::AttackMove { x, z };
+        self.resume = None;
+        self.leash = None;
+        self.stuck = 0;
+        self.stuck_tries = 0;
+        self.path.clear();
+        self.path_index = 0;
+        self.path_target = None;
+        self.path_retry = 0;
+    }
+
+    /// A direct order to a Hive Truck: its zone comes along to where it was
+    /// sent (or stopped), so it neither turns back nor stops launching.
+    /// `foe` is where the target of an attack order stands: with no gun of its
+    /// own, the truck drives that way until its drones reach.
+    pub(super) fn rezone_hive(&mut self, foe: Option<(i32, i32)>) {
+        if let Some((x, z)) = foe {
+            self.order = Order::AttackMove { x, z };
+        }
+        let at = match self.order {
+            Order::Move { x, z } | Order::AttackMove { x, z } | Order::Guard { x, z, .. } => (x, z),
+            _ => (self.x, self.z),
+        };
+        let doc = self.mission.take().map_or_else(|| "swarm".into(), |m| m.doc);
+        self.mission = mission(&doc, at);
+    }
 }
 
 impl Game {
@@ -134,6 +172,9 @@ impl Game {
                     r,
                 });
                 e.fixing = false;
+                if is_hive_truck(e) {
+                    e.drive_hive(x, z);
+                }
                 any = true;
             }
         }
@@ -701,9 +742,27 @@ impl Game {
             .filter(|u| u.owner == owner && u.catalog_id.as_deref() == Some(kid.as_str()) && !self.edges.air.swarm.contains_key(&u.id))
             .count();
         let e = self.entities.get_mut(&id).expect("live");
-        e.orbit = Some((ms.x, ms.z));
-        e.order = Order::Idle;
         e.hive_t += 1;
+        if is_hive_truck(e) {
+            // A plain move is driven to the end, launching on the way. Headed
+            // for a zone, the truck parks as soon as something is in reach and
+            // goes on after 12 s (24 half seconds) with nothing to launch at.
+            match e.order {
+                Order::AttackMove { .. } if !targets.is_empty() => {
+                    e.order = Order::Idle;
+                    e.path.clear();
+                    e.path_target = None;
+                }
+                Order::Idle if targets.is_empty() && e.hive_t >= 24 && dist(ex, ez, ms.x, ms.z) > f64::from(ms.r) / 2000.0 => {
+                    e.hive_t = 0;
+                    e.drive_hive(ms.x, ms.z);
+                }
+                _ => {}
+            }
+        } else {
+            e.orbit = Some((ms.x, ms.z));
+            e.order = Order::Idle;
+        }
         if e.hive_t < every || alive >= max || targets.is_empty() {
             return;
         }

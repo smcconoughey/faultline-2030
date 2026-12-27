@@ -72,7 +72,7 @@ pub use scrap::Wreck;
 pub use tactics::{Tactics, MARKED_TAKEN, MARK_AFTER_SECS, MARK_COST};
 pub use civ::CivSlot;
 pub use losses::{Downed, Rubble};
-pub use autonomy::Mission;
+pub use autonomy::{is_hive_truck, Mission};
 pub use economy::{Strain, StrategicPoints, STRAIN_DEPOT};
 pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
@@ -2620,6 +2620,10 @@ impl Game {
                     _ => BTreeMap::new(),
                 };
                 let smart = self.smart(owner);
+                let foe = match order {
+                    Order::Attack { target } => self.entities.get(&target).map(|t| (t.x, t.z)),
+                    _ => None,
+                };
                 for id in ids {
                     // Units inside a carrier take orders only through it.
                     if let Some(entity) = self
@@ -2653,6 +2657,9 @@ impl Game {
                         // for a direct one; others go back to it.
                         if order == Order::Idle || smart {
                             entity.mission = None;
+                        }
+                        if autonomy::is_hive_truck(entity) {
+                            entity.rezone_hive(foe);
                         }
                         if let Some(f) = self.fleets.get_mut(&owner) {
                             f.posts.remove(&id);
@@ -5395,7 +5402,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 18;
+        const EDITION: u64 = 19;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
