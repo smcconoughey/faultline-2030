@@ -71,9 +71,13 @@ pub struct Views<'a> {
     eye: Vec3,
     /// Pixels per metre, one metre from the eye.
     px: f32,
+    lines: f32,
     /// How far a simplified surface may be off on screen, pixels.
     tol: f32,
     texel: [f32; 2],
+    /// How much of the small scenery is left out, 0 to 1: a view of the whole
+    /// map from far above.
+    pub thin: f32,
 }
 
 /// Lowest ground: shadows end there.
@@ -127,8 +131,10 @@ impl<'a> Views<'a> {
             floor,
             eye,
             px: vp.row(1).truncate().length() * height_px * 0.5,
+            lines: height_px,
             tol,
             texel: [near.map_or(0.0, |n| n.1), far.map_or(0.0, |f| f.1)],
+            thin: 0.0,
         }
     }
     pub fn seen(&self, b: &Bounds) -> bool {
@@ -169,6 +175,20 @@ impl<'a> Views<'a> {
             m |= u8::from(n) << NEAR | u8::from(f) << FAR;
         }
         m
+    }
+    /// How many of the `n` things in a patch of scenery to draw. From far
+    /// above, what is hardly a dot goes, and a wood needs fewer of its trees.
+    fn share(&self, p: &Patch) -> u32 {
+        if self.thin <= 0.0 {
+            return p.n;
+        }
+        // Points of a 1080 line picture.
+        let px = p.size * self.px / self.lines * 1080.0 / (self.eye - p.b.c).length().max(1.0);
+        if px < if p.leaf { 5.0 } else { 2.5 } * self.thin {
+            return 0;
+        }
+        let part = if p.leaf { (px / 22.0).powi(2).clamp(0.22, 1.0) } else { 1.0 };
+        ((p.n as f32 * (1.0 - self.thin * (1.0 - part))).ceil() as u32).min(p.n)
     }
     /// Level of detail in the main view and in the near shadow map, from how
     /// far off (metres) each level is; `was` keeps it from flickering at a
@@ -364,6 +384,8 @@ pub struct Patch {
     /// Largest instance scale, and extent.
     scale: f32,
     size: f32,
+    /// Trees and bushes.
+    leaf: bool,
 }
 
 /// Side of a patch, metres.
@@ -396,7 +418,7 @@ pub fn patches(models: &Models, parts: &[u32], insts: &[Inst]) -> Vec<Patch> {
         if key != at {
             at = key;
             (lo, hi) = (Vec3::MAX, Vec3::MIN);
-            out.push(Patch { part, start: i as u32, n: 0, b: Bounds { c, h: Vec3::ZERO, r: 0.0 }, scale: 0.0, size: 0.0 });
+            out.push(Patch { part, start: i as u32, n: 0, b: Bounds { c, h: Vec3::ZERO, r: 0.0 }, scale: 0.0, size: 0.0, leaf: inst.tint[3] == 1.0 });
         }
         (lo, hi) = (lo.min(c - r), hi.max(c + r));
         let p = out.last_mut().expect("pushed above");
@@ -413,13 +435,14 @@ pub fn list_patches(models: &Models, patches: &[Patch], levels: &mut Vec<u8>, v:
     levels.resize(patches.len(), 0);
     for (p, was) in patches.iter().zip(levels) {
         let mask = v.passes(&p.b, p.size);
-        if mask == 0 {
+        let n = v.share(p);
+        if mask == 0 || n == 0 {
             continue;
         }
         let e = models.errs[p.part as usize];
         let lv = v.levels(&p.b, [e[0] * p.scale, e[1] * p.scale], Some(*was));
         *was = lv.0;
-        add(runs, models, p.part, mask, lv, p.start, p.n);
+        add(runs, models, p.part, mask, lv, p.start, n);
     }
 }
 

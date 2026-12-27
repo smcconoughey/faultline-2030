@@ -462,8 +462,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
 
     /* ---------- camera ---------- */
+    let flying = m.intro.is_some();
     if demo {
         crate::director::film(g, &mut m.world, &mut m.cam, dt);
+    } else if let Some(i) = &mut m.intro {
+        i.fly(g, m.world.map3d.as_ref().map(|w| &*w.1), &mut m.cam, rect, dt, m.overlay != Overlay::None);
     } else if m.overlay == Overlay::None && m.ended.as_ref().is_none_or(|e| e.can_watch) {
         let c = &mut m.cam;
         let sp = c.dist * 1.25 * dt * crate::prefs::scroll();
@@ -536,7 +539,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         c.dist = c.dist.clamp(if std::env::var("FL_ZOOM").is_ok() { 8.0 } else { 30.0 }, 190.0);
     }
-    if m.world.combat && !demo {
+    if m.world.combat && !demo && !flying {
         // Hands on the camera take it back.
         if m.world.edge_t > 0.0 || m.world.rdrag.is_some_and(|r| r.2) {
             m.world.combat = false;
@@ -572,28 +575,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         (m.cam.x, m.cam.z, m.cam.dist) = (x, z, dist);
     }
     // Keep at most about half the playfield off the map (clampView).
-    {
+    let pitch = m.intro.as_ref().map_or(if demo { m.world.shot.pitch } else { 0.98f32 }, |i| i.pitch);
+    if !flying {
         let c = &mut m.cam;
         let lim = half * 1.0;
         c.x = c.x.clamp(-lim, lim);
         c.z = c.z.clamp(-lim, lim + c.dist * 0.25);
-        // Over the level of the land round about, so that it rides up a cliff
-        // gently, and never with the eye close to a mountainside.
-        let r = c.dist * 0.13;
-        let round = (0..8).map(|k| (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos()).map(|(s, co)| ground(g, c.x + s * r, c.z + co * r)).sum::<f32>();
-        let level = (ground(g, c.x, c.z) * 4.0 + round) / 12.0;
-        let tilt = if demo { m.world.shot.pitch } else { 0.98f32 };
-        let back = tilt.cos() * c.dist;
-        let behind = ground(g, c.x + c.yaw.sin() * back, c.z + c.yaw.cos() * back);
-        let gy = level.max(behind + 9.0 - tilt.sin() * c.dist);
+        let gy = level(g, c.x, c.z, c.dist, c.yaw, pitch);
         c.y += (gy - c.y) * (1.0 - (-dt * 3.5).exp());
     }
     if !demo {
-        crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
+        crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist.min(190.0), m.cam.yaw);
         crate::soundscape::tick(m);
     }
-    let pitch = if demo { m.world.shot.pitch } else { 0.98 };
-    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, pitch, 34.0);
+    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, pitch, m.intro.as_ref().map_or(34.0, |i| i.lens));
     let look_at = Vec3::new(m.cam.x, m.cam.y, m.cam.z);
     let steady = orbit(look_at);
     // Only the picture shakes; clicks go where they would without it.
@@ -2562,7 +2557,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     crate::fx::dev::cost(&sprites, &camera);
     crate::meter::since(crate::meter::Stage::Fx, t_fx);
-    let fow = fow_grid(g, &mut m.world, team, fogged, dt);
+    // The flight shows the whole ground, but nobody on it.
+    let clear = m.intro.as_ref().filter(|_| fogged).map_or(0.0, |i| i.clear());
+    if clear >= 1.0 {
+        m.world.fow.clear();
+    }
+    let mut fow = fow_grid(g, &mut m.world, team, fogged && clear < 1.0, dt);
+    if clear > 0.0 && clear < 1.0 {
+        fow.0 = FOW_VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        fow.1 = Arc::new(fow.1.iter().map(|v| v + (f32::from(255 - v) * clear) as u8).collect());
+    }
     // Only what this side saw burn, and not on a roof or on the water.
     for (p, size) in m.world.fx.cooled(|p| in_sight((p.x * 1000.0) as i32, (p.z * 1000.0) as i32) && (p.y - ground(g, p.x, p.z)).abs() < 1.5 && p.y > 0.2) {
         m.world.trail.burn(half, p.x, p.z, size * 0.5);
@@ -2633,6 +2637,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     if demo {
         painter.rect_filled(rect, 0.0, Color32::from_black_alpha((m.world.shot.dark() * 255.0) as u8));
+        return;
+    }
+    if flying {
         return;
     }
 
@@ -4969,6 +4976,18 @@ impl WorldCache {
             _ => self.terrain3d.clone().unwrap_or_else(|| Arc::new(crate::ground::Ground { rev: 0, tick: 0, heights: Vec::new(), blockers: Vec::new(), fallen: Default::default() })),
         }
     }
+}
+
+/// How high the camera's target stands at a place: over the level of the land
+/// round about, so that it rides up a cliff gently, and never with the eye
+/// close to a mountainside.
+pub fn level(g: &Game, x: f32, z: f32, dist: f32, yaw: f32, tilt: f32) -> f32 {
+    let r = dist * 0.13;
+    let round = (0..8).map(|k| (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos()).map(|(s, co)| ground(g, x + s * r, z + co * r)).sum::<f32>();
+    let level = (ground(g, x, z) * 4.0 + round) / 12.0;
+    let back = tilt.cos() * dist;
+    let behind = ground(g, x + yaw.sin() * back, z + yaw.cos() * back);
+    level.max(behind + 9.0 - tilt.sin() * dist)
 }
 
 fn fow_grid(g: &Game, w: &mut WorldCache, team: u8, fogged: bool, dt: f32) -> (u64, Arc<Vec<u8>>, u32) {

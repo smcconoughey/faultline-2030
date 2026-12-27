@@ -2128,6 +2128,8 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
             edits.push(LobbyEdit::Start(me, k as u8));
         }
     }
+    // The match cannot wait for the flight over the map, but the lobby can.
+    let fly = m.lobby_settled() && !launching && theme::tb_button(ui, Rect::from_min_size(pos2(pv.right() - 104.0, pv.top() + 8.0), Vec2::new(96.0, 26.0)), "Fly over");
 
     /* ---------- a row for each start ---------- */
     let tl = pv.right() + 22.0;
@@ -2382,6 +2384,9 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art)
             m.lobby_note = Some((why, Instant::now()));
         }
     }
+    if fly {
+        crate::flyover::again(m);
+    }
     leave
 }
 
@@ -2618,7 +2623,8 @@ pub fn match_overlays(
             p.rect_filled(screen, 0.0, hexa(0x05080bd9));
             let online = m.src.online();
             let savable = saves::can_save(m);
-            let n_btn = if online || m.replay.is_some() { 5 } else { 6 } + if savable { 2 } else { 0 };
+            let tour = !online && m.replay.is_none() && m.camp.is_none();
+            let n_btn = if online || m.replay.is_some() { 5 } else { 6 } + if savable { 2 } else { 0 } + usize::from(tour);
             let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + if online { 10.0 } else { 46.0 } + if m.camp.is_some() { 24.0 } else { 0.0 };
             let r = Rect::from_center_size(screen.center(), Vec2::new(380.0, h));
             box_frame(&p, r);
@@ -2643,6 +2649,10 @@ pub fn match_overlays(
             }
             if !online && m.replay.is_none() && item(ui, "Restart", false) {
                 act = MatchAct::Restart;
+            }
+            if tour && item(ui, "Play map intro", false) {
+                m.overlay = Overlay::None;
+                crate::flyover::again(m);
             }
             if item(ui, "Options", false) {
                 m.overlay = Overlay::Options;

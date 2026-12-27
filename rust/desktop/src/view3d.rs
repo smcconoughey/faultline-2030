@@ -88,7 +88,7 @@ pub struct Camera {
     pub target: Vec3,
     pub distance: f32,
     /// Tangent of half the view, across and up.
-    lens: [f32; 2],
+    pub lens: [f32; 2],
 }
 
 impl Camera {
@@ -2229,7 +2229,9 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     }
     // Sort by part and place, keeping each instance's meta beside it.
     let mut order: Vec<usize> = (0..sc.len()).collect();
-    order.sort_by_key(|&i| cull::patch_key(sc[i].part, &sc[i].inst.m));
+    // In no order within a patch, so that a few of them are a fair sample.
+    let mixed = |m: &[[f32; 4]; 4]| (m[3][0].to_bits() ^ m[3][2].to_bits().rotate_left(13)).wrapping_mul(0x9e37_79b1);
+    order.sort_by_key(|&i| (cull::patch_key(sc[i].part, &sc[i].inst.m), mixed(&sc[i].inst.m)));
     let tuft = assets3d::models().get("env:grass_patch").map(|m| assets3d::models().list[m].first);
     let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k]) || Some(sc[order[k]].part) == tuft).collect();
     let parts: Vec<u32> = order.iter().map(|&i| sc[i].part).collect();
@@ -2912,13 +2914,19 @@ impl Frame {
         });
         let ruts = res.press.draw(device, queue, encoder, &self.tracks, &self.camera);
         let map = res.map.as_ref().expect("built above");
-        let mut grass_on = !low && map.has_grass;
+        // Seen from higher than a player gets: no grass or mirrored scenery,
+        // plainer models, and the air stays clear.
+        let high = (self.camera.distance - 190.0).max(0.0);
+        let mut grass_on = !low && map.has_grass && high < 60.0;
         let mut gl = map.base;
         if self.moves {
             gl.light(&self.look, map.world.bio_rgb("base"));
             let s = Vec3::from_slice(&map.base.sun[..3]);
             gl.sun0 = [s.x, s.y, s.z, if map.world.info["biome"] == "desert" { 0.55 } else { 1.0 }];
         }
+        gl.fog[3] += high * 1.6;
+        gl.misc[0] += high * 2.0;
+        gl.haze[3] *= 1.0 - 0.8 * (high / 250.0).min(1.0);
         gl.near = near.unwrap_or_default();
         gl.ruts = ruts;
         gl.dark = self.dark;
@@ -2966,7 +2974,7 @@ impl Frame {
             &vp_unjit,
             eye,
             size[1] as f32,
-            LOD_PX * (size[1] as f32 / 1080.0).max(1.0).sqrt() * if low { 1.6 } else { 1.0 },
+            LOD_PX * (size[1] as f32 / 1080.0).max(1.0).sqrt() * if low { 1.6 } else { 1.0 } * (1.0 + (high / 100.0).min(3.0)),
             sun,
             &map.floor,
             self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
@@ -2974,9 +2982,10 @@ impl Frame {
             (!low && map.has_water).then_some(vp_unjit * m_refl),
             &map.shore,
         );
+        views.thin = ((high - 60.0) / 240.0).clamp(0.0, 1.0);
         // No water in view, nothing to reflect.
         let water_on = map.shore.seen(|b| views.seen(b));
-        let refl_on = !low && map.has_water && water_on;
+        let refl_on = !low && map.has_water && water_on && high < 60.0;
         if !refl_on {
             views.no_reflection();
         }

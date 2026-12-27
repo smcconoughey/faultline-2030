@@ -32,6 +32,9 @@ pub struct Prefs {
     pub replies: bool,
     /// The announcer says 0 everything, 1 only warnings, 2 nothing.
     pub announcer: u8,
+    /// The flight over a map before a match: 0 always in full, 1 in full on
+    /// new maps, 2 never.
+    pub intros: u8,
     /// Fade the sound out while the window is in the background.
     pub mute_unfocused: bool,
     /// Camera scroll speed multiplier (arrow keys and screen edge), 0.5..2.
@@ -77,6 +80,7 @@ impl Default for Prefs {
             voice: l.voice,
             replies: true,
             announcer: 0,
+            intros: 1,
             mute_unfocused: l.mute_unfocused,
             scroll: 1.0,
             edge_scroll: true,
@@ -112,6 +116,7 @@ impl Prefs {
     fn sanitize(&mut self) {
         self.graphics = self.graphics.min(3);
         self.announcer = self.announcer.min(2);
+        self.intros = self.intros.min(2);
         if self.color >= faultline_core::MAX_COLORS {
             self.color = 0;
         }
@@ -443,6 +448,13 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         for (on, name) in [(true, "Your nation's console"), (false, "Plain")] {
             if ui.selectable_label(p.console == on, name).clicked() {
                 p.console = on;
+            }
+        }
+    });
+    row(ui, "Map intros", |ui| {
+        for (k, name) in ["Always in full", "New maps in full", "Off"].into_iter().enumerate() {
+            if ui.selectable_label(usize::from(p.intros) == k, name).clicked() {
+                p.intros = k as u8;
             }
         }
     });

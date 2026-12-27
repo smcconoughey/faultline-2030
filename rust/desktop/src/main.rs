@@ -32,6 +32,8 @@ mod director;
 mod dressing;
 mod edges;
 mod flora;
+mod flyover;
+mod front;
 mod launch;
 mod liftoff;
 mod land;
@@ -55,6 +57,7 @@ mod hover;
 mod hud;
 mod hudshots;
 mod icons;
+mod intros;
 mod keys;
 mod looks;
 mod marks;
@@ -390,6 +393,9 @@ pub struct Match {
     pub save_new: bool,
     /// Save on the way out: `true` closes the game too.
     pub leaving: Option<bool>,
+    /// The flight over the map; an offline match waits for it.
+    pub intro: Option<flyover::Intro>,
+    pub landed: Option<flyover::Landed>,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -811,7 +817,7 @@ impl Match {
         if moved {
             self.after_tick();
         }
-        let frozen = (self.paused || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
+        let frozen = (self.paused || self.intro.is_some() || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
             && !self.src.online();
         if frozen {
             self.acc = 0.0;
@@ -878,7 +884,7 @@ impl Match {
         self.src.online() && self.src.game().tick == 0
     }
     /// The lobby's map stopped changing, so its scene is worth loading.
-    fn lobby_settled(&self) -> bool {
+    pub fn lobby_settled(&self) -> bool {
         self.lobby_map_at.is_none_or(|t| t.elapsed() > Duration::from_millis(1200))
     }
     /// The map, the seats and which seat is ours can all change in the
@@ -1969,6 +1975,9 @@ impl App {
                 st.kills, st.lost, st.earned, st.spent, st.hist.last(), app.career.progress()
             );
         }
+        if let Some(m) = &mut app.m {
+            flyover::force(m);
+        }
         app
     }
 
@@ -2199,6 +2208,8 @@ impl Match {
             save_name: String::new(),
             save_new: false,
             leaving: None,
+            intro: None,
+            landed: None,
         };
         m.auto_at = m.game().tick;
         if !m.spectate {
@@ -2333,12 +2344,16 @@ impl App {
             } else if let Err(e) = self.launch(setup) {
                 self.setup.error = Some(e);
                 self.screen = Screen::Setup;
+            } else if let Some(m) = &mut self.m {
+                flyover::begin(m);
             }
             ctx.request_repaint();
             return;
         }
+        flyover::shots(&ctx, self);
         if self.screen == Screen::Match {
             if let Some(m) = &mut self.m {
+                flyover::input(&ctx, m);
                 strikes::dev::frame(&ctx, m);
                 tour::frame(&ctx, m);
                 m.step();
@@ -2353,9 +2368,16 @@ impl App {
                 }
                 meter::since(meter::Stage::Scene, t);
                 let t = Instant::now();
-                mission_box(ui, m);
-                if !tour::on() && !lobby {
-                    hud::draw(ui, m, &mut self.art);
+                let flying = m.intro.is_some();
+                if flying {
+                    flyover::draw(ui, m, ctx.input(|i| i.stable_dt).min(0.05));
+                } else {
+                    let from = ctx.graphics_mut(|g| g.entry(ui.layer_id()).next_idx());
+                    mission_box(ui, m);
+                    if !tour::on() && !lobby {
+                        hud::draw(ui, m, &mut self.art);
+                    }
+                    flyover::rise(ui, m, from);
                 }
                 meter::since(meter::Stage::Hud, t);
                 // A mission won is saved at once.
@@ -2368,7 +2390,7 @@ impl App {
                 if self.career.trk.as_ref().is_some_and(|t| lobby && t.me != m.me) {
                     self.career.trk = Some(career::Tracker::new(m.me));
                 }
-                if menu::lobby(ui, m, &mut self.lan, &mut self.art) {
+                if !flying && menu::lobby(ui, m, &mut self.lan, &mut self.art) {
                     self.quit_match();
                     ctx.request_repaint();
                     return;
@@ -2382,7 +2404,7 @@ impl App {
                     ui.painter().text(at + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, &m.perf.line, font.clone(), egui::Color32::BLACK);
                     ui.painter().text(at, egui::Align2::LEFT_BOTTOM, &m.perf.line, font, egui::Color32::from_rgb(230, 230, 200));
                 }
-                if !lobby {
+                if !lobby && !flying {
                     observe::draw(ui, m);
                 }
                 if m.ended.is_some() && m.replay_file.is_none() {
