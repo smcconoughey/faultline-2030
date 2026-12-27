@@ -255,7 +255,7 @@ pub struct Models {
     pub errs: Vec<[f32; 2]>,
     /// Trees as they are drawn from far above, near and far: (first index,
     /// index count, base vertex).
-    pub crowns: HashMap<u32, [(u32, u32, i32); 2]>,
+    pub crowns: HashMap<u32, [(u32, u32, i32); 3]>,
     /// A sphere round each part.
     pub balls: Vec<(Vec3, f32)>,
     /// Figures split at the joints, and which one starts at each part.
@@ -339,8 +339,9 @@ impl Models {
             rotors: HashMap::new(),
         }
     }
-    /// Every tree with fewer and bigger leaf cards on plainer wood, twice: a
-    /// wood seen from far above has thousands of them, each a few points high.
+    /// Every tree with fewer and bigger leaf cards on plainer wood, three
+    /// times: a wood seen from far above has thousands of them, each a few
+    /// points high. The last is for dots and for shadows on a coarse map.
     fn crowns(&mut self) {
         let mut trees: Vec<u32> = self.by_id.iter().filter(|(id, _)| id.starts_with("tree:")).flat_map(|(_, &k)| (0..self.list[k].parts.len() as u32).map(move |p| (k, p))).map(|(k, p)| self.list[k].first + p).collect();
         trees.sort_unstable();
@@ -360,7 +361,7 @@ impl Models {
             if cards.len() < 20 {
                 continue;
             }
-            let made = [(90.0, 0.5, 1.7), (15.0, 1.3, 3.0)].map(|(keep, cell, most)| {
+            let made = [(90.0, 0.5, 1.7), (15.0, 1.3, 3.0), (6.0, 4.0, 4.6)].map(|(keep, cell, most)| {
                 let (from, base) = (self.indices.len() as u32, self.vertices.len() as i32);
                 let every = (cards.len() as f32 / keep).max(1.0);
                 let grow = (every.sqrt() * 0.86).clamp(1.0, most);

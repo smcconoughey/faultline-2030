@@ -189,7 +189,7 @@ impl<'a> Views<'a> {
         // Points of a 1080 line picture.
         let px = p.size * self.px / self.lines * 1080.0 / (self.eye - p.b.c).length().max(1.0);
         let least = if p.leaf { 5.0 } else { 3.0 } * (self.high / 250.0).min(1.0);
-        (px >= least).then(|| (p.leaf && px < 95.0).then(|| usize::from(px < 40.0)))
+        (px >= least).then(|| (p.leaf && px < 95.0).then(|| usize::from(px < 40.0) + usize::from(px < 10.0)))
     }
     /// Level of detail in the main view and in the near shadow map, from how
     /// far off (metres) each level is; `was` keeps it from flickering at a
@@ -443,8 +443,9 @@ pub fn list_patches(models: &Models, patches: &[Patch], levels: &mut Vec<u8>, v:
     for (p, was) in patches.iter().zip(levels) {
         let mask = v.passes(&p.b, p.size);
         let Some(crown) = v.crown(p).filter(|_| mask != 0) else { continue };
-        if let Some(c) = crown.and_then(|k| models.crowns.get(&p.part).map(|c| c[k])) {
+        if let Some((k, all)) = crown.and_then(|k| Some((k, models.crowns.get(&p.part)?))) {
             for pass in [NEAR, FAR, MAIN].into_iter().filter(|k| mask & 1 << k != 0) {
+                let c = all[if pass == FAR && v.high > ABOVE { 2 } else { k }];
                 runs.add(pass, Run { first: c.0, count: c.1, base: c.2, start: p.start, n: p.n, unit: models.home[p.part as usize] });
             }
             continue;
