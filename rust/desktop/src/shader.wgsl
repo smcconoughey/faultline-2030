@@ -786,6 +786,8 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
 
 // What stands out in a sight picture: edges, and stones and stubble still warm.
 var<private> p_edge: f32 = 0.0;
+// How much of the false colour it takes: units keep their own paint.
+var<private> p_false: f32 = 1.0;
 fn stands_out(c: vec3<f32>) -> f32 {
   let y = lumi(c);
   return smoothstep(0.16, 0.75, fwidth(y) / max(y, 1e-3));
@@ -830,7 +832,7 @@ fn sensors(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     // in amber. Strong by night, a breath of it by day.
     let y = lumi(o);
     let seen = mix(vec3(0.10, 1.10, 1.24), vec3(1.72, 1.02, 0.16), p_edge) * (y * mix(1.05, 1.75, g.sensed.z) + 0.008 * g.sensed.z);
-    o = mix(o, seen, k * mix(0.34, 0.76, g.sensed.z));
+    o = mix(o, seen, k * mix(0.30, 0.64, g.sensed.z) * p_false);
     o += vec3(0.30, 0.92, 1.0) * rim * mix(0.10, 0.05, g.sensed.z);
   }
   if (marks + pip > 0.0) {
@@ -2077,6 +2079,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     c = mix(c, lumi(c) * vec3(1.4, 1.62, 1.85), min(gone * 2.0, 1.0) * 0.55 * (1.0 - 0.8 * clamp(i.mat.x, 0.0, 1.0)));
   }
   p_edge = edge;
+  if (i.dust.w < -0.5) { p_false = 0.32 * (1.0 - clamp(i.mat.x, 0.0, 1.0)); }
   return ModelOut(vec4(finish(c, i.w.w, fw, i.w.xyz), select(1.0 - i.tz.w, 1.0, g.heat_n.w > -1000.0)), covered(out_alpha, i.p));
 }
 

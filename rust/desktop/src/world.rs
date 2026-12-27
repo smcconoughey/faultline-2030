@@ -2730,13 +2730,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // inner rim catches the eye (no fill: rings draw over the models).
     // Hostile rings add four outward ticks, so they read by shape too.
     // What the thermal sights of the selected have found.
-    for (i, (id, far)) in m.world.sense.found.iter().take(6).enumerate() {
-        if let Some(mk) = marks.iter().find(|mk| mk.id == *id) {
+    let mut framed: Vec<Rect> = Vec::new();
+    for (i, (id, far)) in m.world.sense.found.iter().enumerate() {
+        let (size, k) = m.world.sense.lock(*id);
+        if k < 0.02 || framed.len() == 6 {
+            continue;
+        }
+        if let Some(mk) = marks.iter().find(|mk| mk.id == *id).filter(|mk| !framed.iter().any(|f| f.contains(mk.at))) {
             let what = g.entities.get(id).and_then(|e| e.catalog_id.as_deref()).and_then(|c| cat::cat().unit(c));
             let tag = what.filter(|_| i == 0).map(|d| format!("{}  {far:.0} m", cat::s(d, "name")));
-            let half = Vec2::new((mk.r * 0.92).max(9.0), (mk.r * 0.72).max(11.0));
-            let k = m.world.views.get(id).map_or(1.0, |v| v.heat) * (0.55 + 0.45 * m.world.sense.need);
-            crate::sense::frame(&painter, mk.at, half, tag.as_deref(), k);
+            let half = Vec2::new((mk.r * 0.78).max(8.0), (mk.r * 0.6).max(10.0)) * size;
+            framed.push(Rect::from_center_size(mk.at, half * 2.0));
+            crate::sense::frame(&painter, mk.at, half, tag.as_deref(), k * (0.55 + 0.45 * m.world.sense.need));
         }
     }
     // A big group gets lighter rings, and health bars only where one is hurt.

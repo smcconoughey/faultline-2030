@@ -33,6 +33,10 @@ pub struct Sense {
     cones: HashMap<EntityId, (Vec2, f32)>,
     /// Enemies in the cones of whoever is selected, the nearest first: how far.
     pub found: Vec<(EntityId, f32)>,
+    /// How long ago each of them was found, seconds.
+    since: HashMap<EntityId, f32>,
+    /// The one with the name tag.
+    lead: Option<EntityId>,
     /// How dark or thick it is, 0 to 1.
     pub need: f32,
 }
@@ -103,6 +107,21 @@ impl Sense {
             }
         }
         self.found.sort_by(|a, b| a.1.total_cmp(&b.1));
+        self.since.retain(|id, _| self.found.iter().any(|f| f.0 == *id));
+        for f in &self.found {
+            *self.since.entry(f.0).or_insert(0.0) += dt;
+        }
+        // The tag stays with its target until another is clearly nearer.
+        let held = self.lead.and_then(|id| self.found.iter().position(|f| f.0 == id));
+        let lead = match held {
+            Some(i) if self.found[i].1 < self.found[0].1 * 1.35 + 2.0 => i,
+            _ => 0,
+        };
+        if lead > 0 {
+            let f = self.found.remove(lead);
+            self.found.insert(0, f);
+        }
+        self.lead = self.found.first().map(|f| f.0);
         let mut b = 0;
         for id in m.sel {
             let Some(e) = ours(id).filter(|e| g.radiates(e)) else { continue };
@@ -159,6 +178,17 @@ pub fn heat(parts: &[Draw], k: f32, out: &mut Vec<Draw>) {
         inst.tint[3] = 0.0;
         Draw { part: d.part, inst }
     }));
+}
+
+impl Sense {
+    /// A frame closes on what was just found, then leaves it to its outline:
+    /// (size, strength).
+    pub fn lock(&self, id: EntityId) -> (f32, f32) {
+        let t = self.since.get(&id).copied().unwrap_or(0.0);
+        let shut = 1.0 - (t / 0.3).min(1.0);
+        let stays = if self.lead == Some(id) { 0.8 } else { 0.0 };
+        (1.0 + 0.7 * shut * shut, (1.0 - ((t - 1.8) / 0.7).clamp(0.0, 1.0)).max(stays) * (t / 0.12).min(1.0))
+    }
 }
 
 /// The frame round what a sight has found, one corner cut, and for the nearest
