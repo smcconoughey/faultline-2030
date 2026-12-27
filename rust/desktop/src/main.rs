@@ -542,7 +542,7 @@ impl Match {
                 let why = site.as_ref().and_then(|(id, x, z, rot)| {
                     let g = self.game();
                     let d = cat::cat().building(id)?;
-                    let at = |v: i32| ((f64::from(v) / 2000.0).round() * 2000.0) as i32;
+                    let at = |v: i32| if d["plot"] == 1 { v } else { ((f64::from(v) / 2000.0).round() * 2000.0) as i32 };
                     let block = g.placement_blocker(me, d, at(*x), at(*z), *rot);
                     block.map(|b| world::block_text(g, self.team(), b)).or_else(|| {
                         let up = d["needUp"].as_str()?;
@@ -1553,6 +1553,10 @@ impl App {
                     let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
+                            // FL_DUEL_UPS=<side 0 upgrades>;<side 1 upgrades>: they have these from the start.
+                            for (side, ids) in std::env::var("FL_DUEL_UPS").unwrap_or_default().split(';').take(2).enumerate() {
+                                g.players[side].upgrades.extend(ids.split(',').filter(|s| !s.is_empty()).map(String::from));
+                            }
                             for (side, ids) in list.split(';').take(2).enumerate() {
                                 // FL_DUEL_CASH=1: enough money for a long list.
                                 if std::env::var_os("FL_DUEL_CASH").is_some() {

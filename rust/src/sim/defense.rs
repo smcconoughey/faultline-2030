@@ -48,15 +48,11 @@ impl Game {
         if !abilities::fact(d, "pd or pdUp", |d| d["pd"].is_object() || d["pdUp"].is_object()) {
             return None;
         }
-        if d["pd"].is_object() {
-            return Some(&d["pd"]);
-        }
         let up = &d["pdUp"];
-        (up.is_object()
-            && up["up"]
-                .as_str()
-                .is_some_and(|u| self.players[e.owner].upgrades.contains(u)))
-        .then_some(up)
+        if up["up"].as_str().is_some_and(|u| self.players[e.owner].upgrades.contains(u)) {
+            return Some(up);
+        }
+        d["pd"].is_object().then(|| &d["pd"])
     }
 
     /// Point-defense sites that can fire this tick.
@@ -137,6 +133,10 @@ impl Game {
             let Some(s) = self.entities.get(&sid) else {
                 continue;
             };
+            // Thrown by a magnet, a rocket leaves no flame for it to find.
+            if def_of(s).is_some_and(|d| d["cold"] == 1) {
+                continue;
+            }
             // Shoot and scoot: gone before the radar has a fix.
             if s.cb_until > tick || s.tac.scoot_until > tick {
                 continue;

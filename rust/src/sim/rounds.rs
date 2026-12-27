@@ -112,6 +112,9 @@ pub(super) fn aim(
         w.and_then(|w| w["spread"].as_f64())
             .unwrap_or(if proj == "scud" { 0.0 } else { 1.6 })
     };
+    if shooter.perks.steer {
+        sp *= 0.3;
+    }
     // A target its side marked: the guns know exactly where it is.
     if marked {
         sp *= 0.5;

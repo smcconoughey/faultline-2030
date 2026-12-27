@@ -161,7 +161,7 @@ impl Game {
             .map(|e| (self.players[e.owner].team, at(e), e.spec.cost))
             .collect();
         let mut held: BTreeMap<usize, Vec<P>> = BTreeMap::new();
-        for e in self.entities.values().filter(|e| e.kind == EntityKind::Building && e.spec.cost >= 300 && !civ::is_civ(e)) {
+        for e in self.entities.values().filter(|e| e.kind == EntityKind::Building && e.spec.cost >= 300 && !civ::is_civ(e) && e.catalog_id.as_deref() != Some(materials::MINE)) {
             held.entry(e.owner).or_default().push(at(e));
         }
         for (&q, spots) in &held {
