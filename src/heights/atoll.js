@@ -9,7 +9,7 @@ const arc = (r, a, b, n) => Array.from({ length: n + 1 }, (_, i) => at(r, a + (b
 export const ATOLL = {
   id: 'atoll', name: 'Kessler Atoll', players: 4, N: 208, biome: 'tropical', sym: 4, seed: 47, sea: 182, beach: 12, rows: 9, joints: true,
   homes: { at: [[-75, -121, 2.2]], kinds: ['lighthouse', 'plane', 'ksar', 'watertower'] },
-  desc: 'An atoll lifted out of the sea. Every base stands on a terrace of old reef over the beach, a tracking dish beside it. In every low pass between two neighbours stands an oil derrick, and four bridges cross the lagoon to the only refinery, on an islet in the middle.',
+  flood: 'the ring road floods in the pass', desc: 'An atoll lifted out of the sea. Every base stands on a terrace of old reef over the beach, a tracking dish beside it. In every low pass between two neighbours stands an oil derrick, and four bridges cross the lagoon to the only refinery, on an islet in the middle.',
   sector: {
     starts: [at(136, 0)],
     massifs: [{ pts: [...arc(200, -30, 30, 6), ...arc(101, 27, -27, 5)], h: REEF }],
@@ -19,6 +19,8 @@ export const ATOLL = {
     ],
     lakes: [...[0, 30, 60].map(d => [...at(53, d), 20, 20]), [...at(202, 45), 36, 36]],
     mesas: [[...at(166, 36), 7, 6, 7], [...at(170, 57), 6, 7, 6], [...at(84, 24), 6, 5, 5]],
+    /* the ring road floods in the pass */
+    hollows: [[0, -118, 28, .5]],
     hills: [[...at(152, 20), 14, 12, 2.4], [...at(152, -20), 14, 12, 2.4]],
     roads: [
       /* wheel tracks between the piles, the wells and the strongpoints */

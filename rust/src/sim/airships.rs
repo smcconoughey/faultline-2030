@@ -47,25 +47,25 @@ impl Game {
             {
                 continue;
             }
-            let Some(spy) = unit_def(e).map(|d| &d["spy"]).filter(|s| s.is_object()) else {
+            let Some(spy) = unit_def(e).map(|d| d.look("spy")).filter(|s| s.is_object()) else {
                 continue;
             };
             let level = e.perks.spy;
             let stun = if level == 1 {
                 0
             } else {
-                (spy["stun"].as_f64().unwrap_or(8.0) * TPS as f64).round() as u32
+                (spy.look("stun").as_f64().unwrap_or(8.0) * TPS as f64).round() as u32
             };
             let steal = if level >= 1 {
-                spy["steal"].as_f64().unwrap_or(0.0).round() as i32
+                spy.look("steal").as_f64().unwrap_or(0.0).round() as i32
             } else {
                 0
             };
             let cd = spy[if level >= 2 { "cd2" } else { "cd" }]
                 .as_f64()
-                .or_else(|| spy["cd"].as_f64())
+                .or_else(|| spy.look("cd").as_f64())
                 .unwrap_or(12.0);
-            let r = i64::from((spy["r"].as_f64().unwrap_or(14.0) * 1000.0).round() as i32);
+            let r = i64::from((spy.look("r").as_f64().unwrap_or(14.0) * 1000.0).round() as i32);
             let team = self.players[e.owner].team;
             // Nearest finished enemy building in reach; one already shut
             // down only when the payload also steals.

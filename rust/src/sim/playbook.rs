@@ -3,6 +3,7 @@
 //! the first minutes and after them. Gen. Hegseth has no row, his robots buy
 //! as they always have.
 
+use crate::data::Look;
 use super::ai::{tagged, truthy, BotMemory, Seen};
 use super::Game;
 use serde_json::Value;
@@ -35,24 +36,24 @@ const fn row(general: &'static str, open: [u8; CLASSES], later: [u8; CLASSES], s
 
 // Planes, helicopters, drones, tanks, IFVs, artillery, air defence, infantry, other vehicles.
 const BOOKS: [Playbook; 18] = [
-    row("c_air", [0, 20, 0, 0, 30, 0, 5, 33, 12], [48, 16, 0, 0, 13, 0, 6, 14, 3], &["c_apache"]),
+    row("c_air", [0, 20, 0, 0, 30, 0, 5, 33, 12], [44, 16, 0, 0, 11, 8, 6, 12, 3], &["c_apache"]),
     row("c_armor", [0, 0, 0, 38, 27, 0, 5, 30, 0], [0, 6, 0, 48, 20, 8, 6, 12, 0], &["c_abrams"]),
-    row("c_ops", [0, 4, 0, 0, 0, 0, 2, 68, 26], [2, 14, 0, 0, 0, 22, 4, 50, 8], &["c_javelin"]),
-    row("m_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 0, 0, 52, 16, 10, 10, 12, 0], &["m_t90"]),
+    row("c_ops", [0, 4, 0, 0, 0, 0, 2, 68, 26], [2, 14, 0, 0, 10, 18, 4, 45, 7], &["c_javelin"]),
+    row("m_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 12, 0, 46, 14, 8, 8, 12, 0], &["m_t90"]),
     row("m_arty", [0, 0, 10, 20, 20, 15, 5, 30, 0], [0, 0, 8, 10, 10, 48, 6, 18, 0], &["m_msta"]),
-    row("m_air", [0, 35, 0, 0, 20, 0, 5, 35, 5], [8, 52, 0, 0, 12, 0, 6, 18, 4], &["m_hind"]),
+    row("m_air", [0, 35, 0, 0, 20, 0, 5, 35, 5], [8, 46, 0, 0, 10, 10, 6, 16, 4], &["m_hind"]),
     row("a_swarm", [0, 0, 30, 10, 0, 5, 5, 45, 5], [0, 0, 50, 10, 0, 4, 6, 26, 4], &["a_fpv"]),
-    row("a_demo", [0, 0, 0, 20, 0, 15, 5, 38, 22], [0, 0, 0, 10, 0, 46, 6, 16, 22], &["a_scud", "a_grad"]),
+    row("a_demo", [0, 0, 0, 20, 0, 15, 5, 38, 22], [0, 0, 8, 8, 0, 42, 6, 16, 20], &["a_scud", "a_grad"]),
     row("a_ghost", [0, 0, 0, 0, 0, 0, 5, 45, 50], [0, 0, 0, 0, 0, 14, 6, 30, 50], &["a_saboteur", "a_technical"]),
     row("b_armour", [0, 0, 0, 30, 35, 0, 5, 30, 0], [0, 6, 0, 36, 24, 14, 6, 14, 0], &["b_challenger"]),
-    row("b_air", [0, 20, 0, 0, 30, 0, 5, 45, 0], [40, 16, 10, 0, 12, 0, 6, 16, 0], &["b_typhoon", "b_wildcat"]),
-    row("b_sf", [0, 0, 0, 0, 0, 0, 5, 50, 45], [0, 26, 0, 0, 0, 22, 4, 22, 26], &["b_wildcat", "b_archer"]),
-    row("r_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 6, 0, 54, 12, 8, 6, 14, 0], &["r_t90m"]),
-    row("r_arty", [0, 0, 0, 12, 28, 15, 5, 40, 0], [0, 0, 4, 4, 14, 48, 6, 24, 0], &["r_msta", "r_kornet"]),
-    row("r_vdv", [0, 5, 10, 0, 25, 0, 5, 45, 10], [4, 16, 8, 0, 36, 0, 6, 26, 4], &["r_bmd4", "r_ka52"]),
-    row("k_arty", [0, 0, 5, 15, 20, 20, 5, 35, 0], [0, 0, 8, 10, 10, 46, 6, 20, 0], &["k_koksan"]),
+    row("b_air", [0, 20, 0, 0, 30, 0, 5, 45, 0], [36, 16, 8, 0, 12, 8, 6, 14, 0], &["b_typhoon", "b_wildcat"]),
+    row("b_sf", [0, 0, 0, 0, 0, 0, 5, 50, 45], [0, 26, 0, 0, 0, 22, 4, 22, 26], &["b_wildcat", "b_archer", "b_apache"]),
+    row("r_tank", [0, 0, 0, 45, 20, 0, 5, 30, 0], [0, 6, 6, 50, 12, 6, 6, 14, 0], &["r_t90m"]),
+    row("r_arty", [0, 0, 0, 18, 36, 15, 5, 26, 0], [0, 0, 2, 6, 24, 44, 6, 18, 0], &["r_msta", "r_kornet"]),
+    row("r_vdv", [0, 5, 10, 0, 25, 0, 5, 45, 10], [4, 16, 8, 8, 30, 0, 6, 24, 4], &["r_bmd4", "r_ka52"]),
+    row("k_arty", [0, 0, 5, 15, 20, 20, 5, 35, 0], [10, 0, 8, 8, 8, 42, 6, 18, 0], &["k_koksan"]),
     row("k_storm", [0, 10, 15, 10, 10, 0, 5, 50, 0], [6, 20, 10, 10, 6, 2, 6, 40, 0], &[]),
-    row("k_missile", [0, 0, 5, 30, 20, 0, 5, 30, 10], [6, 0, 4, 16, 8, 44, 6, 10, 6], &["k_chonma"]),
+    row("k_missile", [0, 0, 5, 30, 20, 0, 5, 30, 10], [6, 0, 8, 14, 8, 42, 6, 10, 6], &["k_chonma"]),
 ];
 
 pub(super) fn of(general: &str) -> Option<&'static Playbook> {
@@ -103,9 +104,9 @@ fn common(def: &Value) -> bool {
         && crate::data::GameCatalog::embedded().raw()["generals"].as_object().into_iter().flat_map(|g| g.values()).filter(|g| g["f"] == def["f"]).all(|g| !g["without"].as_array().is_some_and(|w| w.contains(id)))
 }
 
-pub(super) fn class_of(def: &Value) -> usize {
-    if truthy(&def["fly"]) {
-        return if truthy(&def["jet"]) {
+pub(super) fn class_of(def: &'static Value) -> usize {
+    if truthy(def.look("fly")) {
+        return if truthy(def.look("jet")) {
             PLANE
         } else if tagged(def, "heli") {
             HELI
@@ -115,7 +116,7 @@ pub(super) fn class_of(def: &Value) -> usize {
             PLANE
         };
     }
-    if def["hive"].is_object() {
+    if def.look("hive").is_object() {
         return DRONE;
     }
     [("arty", ARTY), ("tank", TANK), ("ifv", IFV), ("aa", AA), ("inf", INF), ("drone", DRONE)]
@@ -170,9 +171,9 @@ impl Plan {
     /// Whether there is enough of one kind, by what lives and by what was
     /// bought lately: a quarter of the army, or 8% for what every general of
     /// the nation has. What he is known for has no limit.
-    pub(super) fn crowded(&self, a: &BotMemory, book: &Playbook, def: &Value, n: usize) -> bool {
+    pub(super) fn crowded(&self, a: &BotMemory, book: &Playbook, def: &'static Value, n: usize) -> bool {
         let class = class_of(def);
-        if book.signature(def) {
+        if book.signature(def) || def["mat"].is_string() {
             return false;
         }
         let cost = def["cost"].as_f64().unwrap_or(0.0);
@@ -280,7 +281,7 @@ impl Game {
         order.sort_by(|&p, &q| (ideal[q] - have[q]).total_cmp(&(ideal[p] - have[p])).then(p.cmp(&q)));
         let lack = order.into_iter().filter(|&c| !offers.iter().any(|o| o.free && class_of(o.def) == c)).find_map(|c| {
             let (role, def) = f["trains"].as_object()?.iter().filter(|(role, _)| !matches!(role.as_str(), "hq" | "navalyard") && !a.no_room.contains_key(*role)).find_map(|(role, ids)| {
-                let armed = |d: &&Value| class_of(d) == c && (d["w"].is_object() || d["hive"].is_object()) && self.commands(owner, d);
+                let armed = |d: &&'static Value| class_of(d) == c && (d["w"].is_object() || d["hive"].is_object()) && self.commands(owner, d);
                 Some((role, ids.as_array()?.iter().filter_map(|id| catalog.unit(id.as_str()?)).find(armed)?))
             })?;
             let up = buildings.iter().any(|b| b.done && b.role == role);

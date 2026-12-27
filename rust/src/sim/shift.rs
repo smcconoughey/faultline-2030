@@ -16,7 +16,7 @@ impl Game {
         let edge = self.half_extent_milli - 4000;
         let mut todo: Vec<(EntityId, i64)> = Vec::new();
         for e in self.entities.values().filter(|e| e.kind == EntityKind::Unit && e.hp > 0 && e.fired_at.is_some() && !e.tac.lock && !edges::fires::planted(e)) {
-            if let Some(r) = unit_def(e).and_then(|d| d["shift"].as_f64()) {
+            if let Some(r) = unit_def(e).and_then(|d| d.look("shift").as_f64()) {
                 todo.push((e.id, (r * 1000.0) as i64));
             }
         }

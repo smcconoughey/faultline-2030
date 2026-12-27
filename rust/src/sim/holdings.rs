@@ -81,10 +81,12 @@ fn milli(p: P) -> (i32, i32) {
     ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32)
 }
 
-pub(super) fn worth(kind: ObjectiveKind) -> f64 {
-    match kind {
+pub(super) fn worth(o: &Objective) -> f64 {
+    // The great mine and the great plant.
+    let rich = if o.great() { 1.5 } else { 1.0 };
+    rich * match o.kind {
         ObjectiveKind::Bank => 3.0,
-        ObjectiveKind::Pad | ObjectiveKind::Armsworks | ObjectiveKind::Airhead => 2.4,
+        ObjectiveKind::Pad | ObjectiveKind::Armsworks | ObjectiveKind::Airhead | ObjectiveKind::Mine | ObjectiveKind::Fab => 2.4,
         ObjectiveKind::Refinery => 2.2,
         ObjectiveKind::HeavyGun => 2.0,
         ObjectiveKind::Port | ObjectiveKind::Battery | ObjectiveKind::Lockhouse => 1.6,
@@ -127,7 +129,7 @@ impl Game {
             .filter_map(|o| {
                 let far = starts.iter().map(|s| gap(*s, spot(o)));
                 let even = far.clone().fold(f64::MAX, f64::min) / far.fold(1.0, f64::max);
-                (even > 0.5).then_some((worth(o.kind) * even, o.id))
+                (even > 0.5).then_some((worth(o) * even, o.id))
             })
             .max_by(|p, q| p.0.total_cmp(&q.0).then(q.1.cmp(&p.1)))
             .map(|b| b.1)
@@ -151,7 +153,7 @@ impl Game {
             .filter(|o| Some(o.id) == prize || a.spare > 0.0 || a.claims.get(&o.id).is_some_and(|c| c.near_at > 0.0 && t - c.near_at < CALM))
             .map(|o| (o, spot(o), gap(spot(o), base)))
             .filter(|(_, p, far)| *far > 40.0 && foes.iter().any(|f| gap(*f, *p) < far * 2.0))
-            .map(|(o, p, _)| (worth(o.kind) + super::economy::site_points(o.kind) as f64 * 0.3 + if Some(o.id) == prize { 9.0 } else { 0.0 }, o.id, p))
+            .map(|(o, p, _)| (worth(o) + super::economy::site_points(o.kind) as f64 * 0.3 + if Some(o.id) == prize { 9.0 } else { 0.0 }, o.id, p))
             .collect();
         own.sort_by(|p, q| q.0.total_cmp(&p.0).then(p.1.cmp(&q.1)));
         let most = most + (a.spare / 8000.0).min(3.0) as usize;
@@ -170,6 +172,100 @@ impl Game {
         let drilled = self.players[owner].bot.is_some_and(|l| l >= 2);
         let homes: Vec<P> = self.players.iter().enumerate().filter(|(_, p)| drilled && p.team != team && p.bot.is_none() && !p.defeated).filter_map(|(q, _)| self.bot_home(q)).collect();
         move |e| homes.iter().all(|h| gap(*h, (e.x, e.z)) >= DOORSTEP)
+    }
+
+    /// Star metal: a dozer for the best free crash site, and somebody to look
+    /// after it. Gives the dozer that went.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn bot_mines(&mut self, owner: usize, level: u8, a: &mut BotMemory, army: &[&Seen], idle: &[&Seen], base: P, gather: P, t: f64) -> Option<EntityId> {
+        if self.material() != Some(materials::Material::Metal) {
+            return None;
+        }
+        let team = self.players[owner].team;
+        for (id, site) in std::mem::take(&mut a.digs) {
+            let o = &self.objectives[site as usize];
+            let (to, held) = (spot(o), o.owner == Some(owner));
+            let e = self.entities.get(&id);
+            let working = e.is_some_and(|e| matches!(e.order, Order::Build { target } if o.gun == Some(target)));
+            let waits = e.is_some_and(|e| e.order == Order::Capture { objective: site });
+            // Nobody with it and enemies there: back, and another time.
+            let scared = waits && self.site_danger(team, to) > 0.0 && !army.iter().any(|s| gap((s.x, s.z), to) < 26.0);
+            if working || waits && !scared {
+                a.digs.insert(id, site);
+                continue;
+            }
+            if scared {
+                let (x, z) = milli(base);
+                let _ = self.command(owner, Command::Move { ids: vec![id], x, z });
+            }
+            if !held {
+                let c = a.claims.entry(site).or_default();
+                c.failed += 1;
+                c.wait = t + if self.entities.contains_key(&id) { 20.0 } else { 50.0 };
+            }
+        }
+        let k = usize::from(level.min(3));
+        if t < [240.0, 150.0, 70.0, 50.0][k] || !a.digs.is_empty() {
+            return None;
+        }
+        let held = self.objectives.iter().filter(|o| o.kind == ObjectiveKind::Mine && o.owner == Some(owner)).count();
+        if held >= [1, 1, 2, 3][k] {
+            return None;
+        }
+        let taken = self.sites_spoken_for(owner);
+        let ours = |p: P| army.iter().any(|s| gap((s.x, s.z), p) < 30.0);
+        let best = self
+            .objectives
+            .iter()
+            .filter(|o| self.plot_free(o) && !taken.contains(&o.id) && a.on_foot.get(&o.id) != Some(&false) && !self.left_alone(owner, &format!("site {}", o.id)))
+            .filter(|o| a.claims.get(&o.id).is_none_or(|c| t >= c.wait))
+            .filter_map(|o| {
+                let danger = self.site_danger(team, spot(o));
+                let v = f64::from(o.yields()) / (1.0 + gap(base, spot(o)) / 80.0) * if ours(spot(o)) { 2.0 } else { 1.0 };
+                (danger < 500.0).then_some((v / (1.0 + danger / 300.0), o.id, spot(o)))
+            })
+            .max_by(|p, q| p.0.total_cmp(&q.0).then(q.1.cmp(&p.1)));
+        let (_, site, to) = best?;
+        let cost = crate::data::GameCatalog::embedded().building(materials::MINE).map_or(0, |d| self.cost_for(owner, d));
+        if self.players[owner].credits < cost {
+            a.save = cost;
+            return None;
+        }
+        let dozer = idle.iter().min_by(|p, q| gap((p.x, p.z), to).total_cmp(&gap((q.x, q.z), to)).then(p.id.cmp(&q.id)))?.id;
+        self.command(owner, Command::Capture { ids: vec![dozer], objective: site }).ok()?;
+        a.digs.insert(dozer, site);
+        if level >= 2 && !a.parties.iter().any(|p| p.site == site) {
+            let by_id: BTreeMap<EntityId, &Seen> = army.iter().map(|e| (e.id, *e)).collect();
+            let all: f64 = army.iter().map(|e| strength(e)).sum();
+            let mut p = Party { site, since: t, ..Party::default() };
+            if self.party_fill(owner, level, a, army, &mut p, base, all * 0.4, t) {
+                self.party_off(owner, a, &by_id, &mut p, gather, t);
+                a.parties.push(p);
+            }
+        }
+        Some(dozer)
+    }
+
+    /// A mine of `owner`'s that stands there without a gun, and none too near.
+    /// The great one gets two.
+    pub(super) fn bare_mine(&self, owner: usize, credits: i32) -> Option<P> {
+        let team = self.players[owner].team;
+        self.objectives
+            .iter()
+            .filter(|o| o.kind == ObjectiveKind::Mine && o.owner == Some(owner))
+            .find(|o| {
+                let near = |e: &&Entity| gap(at(e), spot(o)) < 28.0;
+                let guns = self.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Building && e.spec.damage > 0).filter(near).count();
+                let foes = self.entities.values().filter(|e| self.players[e.owner].team != team && e.kind == EntityKind::Unit && e.spec.damage > 0 && self.sees(team, e)).any(|e| gap(at(e), spot(o)) < 45.0);
+                guns < if o.great() && credits > 2_600 { 2 } else { 1 } && !foes
+            })
+            .map(spot)
+    }
+
+    /// The enemy mine on a plot, finished or not.
+    fn rival_mine(&self, team: u8, site: u32) -> Option<EntityId> {
+        let o = self.objectives.iter().find(|o| o.id == site && o.kind == ObjectiveKind::Mine)?;
+        o.gun.filter(|id| self.entities.get(id).is_some_and(|b| self.players[b.owner].team != team))
     }
 
     /// Sites somebody on our side is after already.
@@ -390,7 +486,7 @@ impl Game {
             .filter_map(|o| {
                 let top = Some(o.id) == prize && t > 120.0;
                 let c = a.claims.get(&o.id).filter(|c| level >= 2 && t >= c.wait && (top || c.lost_at > 0.0 && t - c.lost_at < SORE))?;
-                Some((worth(o.kind) - c.saw.iter().sum::<f64>() / 4000.0 + if top { 9.0 } else { 0.0 }, o.id))
+                Some((worth(o) - c.saw.iter().sum::<f64>() / 4000.0 + if top { 9.0 } else { 0.0 }, o.id))
             })
             .max_by(|p, q| p.0.total_cmp(&q.0).then(q.1.cmp(&p.1)))
             .map(|d| (d.1, false));
@@ -516,7 +612,7 @@ impl Game {
         let far = |o: &Objective| {
             gap(spot(o), base)
                 * match o.kind {
-                    ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 0.6,
+                    ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank | ObjectiveKind::Fab => 0.6,
                     ObjectiveKind::Battery => 0.7,
                     ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 0.85,
                     _ => 1.0,
@@ -526,7 +622,7 @@ impl Game {
             .objectives
             .iter()
             .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k) && !busy.contains(&o.id) && !self.left_alone(owner, &format!("site {}", o.id)))
-            .filter(|o| !o.held_by_squad() && !matches!(o.kind, ObjectiveKind::Refinery | ObjectiveKind::Pad | ObjectiveKind::HeavyGun))
+            .filter(|o| o.kind.flagged() && !o.held_by_squad() && !matches!(o.kind, ObjectiveKind::Refinery | ObjectiveKind::Pad | ObjectiveKind::HeavyGun))
             .filter(|o| o.owner.is_none_or(|q| self.players[q].team != team))
             .min_by(|p, q| far(p).total_cmp(&far(q)))
             .map(|o| (o.id, spot(o)));
@@ -572,6 +668,11 @@ impl Game {
             if t < c.wait || self.left_alone(owner, &format!("site {}", o.id)) || taken.contains(&o.id) || a.parties.iter().any(|p| p.site == o.id) || a.on_foot.get(&o.id) == Some(&false) {
                 continue;
             }
+            // A free plot is for the dozers (`bot_mines`), one with an enemy's mine
+            // on it for the army.
+            if o.kind == ObjectiveKind::Mine && self.plot_free(o) {
+                continue;
+            }
             let p = spot(o);
             let danger = self.site_danger(team, p);
             let ally = o.owner.is_some_and(|q| q != owner && self.players[q].team == team);
@@ -579,7 +680,7 @@ impl Game {
             if ally || theirs && (ours || o.owner.is_none()) || ours && danger <= 0.0 || level == 0 && o.owner.is_some() && t < 300.0 || self.on_doorstep(level, o, t) {
                 continue;
             }
-            let mut v = worth(o.kind) + if self.vp.on { super::economy::site_points(o.kind) as f64 * 0.2 } else { 0.0 };
+            let mut v = worth(o) + if self.vp.on { super::economy::site_points(o.kind) as f64 * 0.2 } else { 0.0 };
             if let Some(q) = o.owner {
                 v *= 1.5;
                 if level >= 2 && self.players[q].bot.is_none() {
@@ -597,6 +698,10 @@ impl Game {
             }
             if Some(o.id) == prize {
                 v *= 2.5;
+            }
+            // Without a source of its own a side goes for somebody else's.
+            if o.kind.material().is_some() && level >= 2 && t > 200.0 && self.sources(owner) == 0 {
+                v *= 1.7;
             }
             let way = gap(from, p) * if self.same_level(from, p) { 1.0 } else { 1.4 };
             let shelled = guns.iter().any(|g| g.0 != o.id && gap(g.1, p) < f64::from(battery::REACH) / 1000.0);
@@ -618,8 +723,9 @@ impl Game {
         let c = a.claims.get(&o.id).copied().unwrap_or_default();
         let foe = o.owner.is_some_and(|q| self.players[q].team != team);
         let danger = self.site_danger(team, to);
-        let least = if p.relief { 0 } else if o.held_by_squad() { SQUAD as usize } else if foe { 2 } else { 1 };
-        let want = least + usize::from(level >= 2 && !p.relief && (foe && c.failed > 0 || o.held_by_squad() || !foe && worth(o.kind) > 1.5 && t > 150.0));
+        let plot = o.kind == ObjectiveKind::Mine;
+        let least = if p.relief || plot { 0 } else if o.held_by_squad() { SQUAD as usize } else if foe { 2 } else { 1 };
+        let want = least + usize::from(level >= 2 && !p.relief && !plot && (foe && c.failed > 0 || o.held_by_squad() || !foe && worth(o) > 1.5 && t > 150.0));
         let clear = self.clear_of_people(owner);
         let free = |e: &&&Seen| clear(e) && !a.stance.contains_key(&e.id) && !p.men.contains(&e.id) && !p.escort.contains(&e.id) && !e.targeting() && !matches!(e.order, Order::Enter { .. }) && !e.def["leash"].is_number();
         let order = |l: &mut Vec<&&Seen>| l.sort_by(|x, y| gap((x.x, x.z), near).total_cmp(&gap((y.x, y.z), near)).then(x.id.cmp(&y.id)));
@@ -660,7 +766,7 @@ impl Game {
             escort.push(e.id);
         }
         // Not into an army, and not a lone relief.
-        if danger > 0.0 && worth < danger * 0.8 || p.relief && p.escort.len() + escort.len() < 2 {
+        if danger > 0.0 && worth < danger * 0.8 || p.relief && p.escort.len() + escort.len() < 2 || plot && p.escort.is_empty() && escort.is_empty() {
             return false;
         }
         p.men.extend(men);
@@ -687,7 +793,7 @@ impl Game {
 
     /// They take their places round a site and stay for a while.
     fn dig_in(&mut self, owner: usize, a: &mut BotMemory, squad: &[&Seen], site: u32, base: P, t: f64) {
-        let Some((to, radius, long)) = self.objectives.iter().find(|o| o.id == site).map(|o| (spot(o), f64::from(o.radius) / 1000.0, worth(o.kind) > 1.9)) else { return };
+        let Some((to, radius, long)) = self.objectives.iter().find(|o| o.id == site).map(|o| (spot(o), f64::from(o.radius) / 1000.0, worth(o) > 1.9)) else { return };
         for (k, e) in squad.iter().enumerate() {
             a.stance.insert(e.id, Stance::Ground);
             a.sentries.insert(e.id, t + if long { 90.0 } else { 60.0 });
@@ -716,7 +822,8 @@ impl Game {
     fn party_step(&mut self, owner: usize, level: u8, a: &mut BotMemory, by_id: &BTreeMap<EntityId, &Seen>, p: &mut Party, base: P, gather: P, t: f64) -> bool {
         let team = self.players[owner].team;
         let prize = level >= 2 && self.prize() == Some(p.site);
-        let Some((to, kind, holder, squad)) = self.objectives.iter().find(|o| o.id == p.site).map(|o| (spot(o), o.kind, o.owner, o.held_by_squad())) else { return false };
+        let Some((to, kind, good, holder, squad)) = self.objectives.iter().find(|o| o.id == p.site).map(|o| (spot(o), o.kind, worth(o) > 1.2, o.owner, o.held_by_squad())) else { return false };
+        let rival = self.rival_mine(team, p.site);
         let group: Vec<&Seen> = p.men.iter().chain(&p.escort).filter_map(|id| by_id.get(id).copied()).collect();
         let site = p.site;
         let give_up = |a: &mut BotMemory, rest: f64| {
@@ -776,7 +883,7 @@ impl Game {
                 return false;
             }
             // Taken, or quiet again: a few stay at a good one, the rest goes on.
-            if (post || worth(kind) > 1.2) && holder == Some(owner) {
+            if (post || good) && holder == Some(owner) {
                 let (men, cars) = if prize { (9, 9) } else if post { (p.men.len().saturating_sub(1).min(2), 3) } else { (usize::from(p.men.len() > 1), 1) };
                 let stay: Vec<EntityId> = p.men.iter().take(men).chain(p.escort.iter().take(cars)).copied().filter(|id| by_id.get(id).is_some_and(|e| gap((e.x, e.z), to) < 40.0)).collect();
                 if !stay.is_empty() {
@@ -809,7 +916,12 @@ impl Game {
             return false;
         }
         // Too few left to raise a flag: somebody follows, or that was it.
-        let least = if squad { SQUAD as usize } else { 1 };
+        let plot = kind == ObjectiveKind::Mine;
+        if plot && rival.is_none() && !a.digs.values().any(|s| *s == p.site) && t - p.since > 100.0 {
+            // Cleared, and no dozer to be had.
+            return false;
+        }
+        let least = if plot { 0 } else if squad { SQUAD as usize } else { 1 };
         if p.men.len() < least {
             let army: Vec<&Seen> = by_id.values().copied().collect();
             let had = p.men.len();
@@ -838,9 +950,18 @@ impl Game {
         // The escort clears the place, the men raise the flag once it is there
         // or nobody is about.
         let (x, z) = milli(to);
-        let ids: Vec<EntityId> = p.escort.iter().filter_map(|id| by_id.get(id)).filter(|e| !e.targeting() && !bound(e, to) && gap((e.x, e.z), to) > 12.0).map(|e| e.id).collect();
+        let near = if rival.is_some() { 24.0 } else { 12.0 };
+        let ids: Vec<EntityId> = p.escort.iter().filter_map(|id| by_id.get(id)).filter(|e| !e.targeting() && !bound(e, to) && gap((e.x, e.z), to) > near).map(|e| e.id).collect();
         if !ids.is_empty() {
             let _ = self.command(owner, Command::AttackMove { ids, x, z });
+        }
+        // An enemy's mine has to go before ours can stand there.
+        if let Some(target) = rival {
+            let ids: Vec<EntityId> = p.escort.iter().filter_map(|id| by_id.get(id)).filter(|e| !e.targeting() && gap((e.x, e.z), to) <= near).map(|e| e.id).collect();
+            if !ids.is_empty() {
+                let _ = self.command(owner, Command::Attack { ids, target });
+            }
+            return true;
         }
         let led = p.escort.is_empty() || p.escort.iter().filter_map(|id| by_id.get(id)).any(|e| gap((e.x, e.z), to) < 24.0);
         let clear = danger <= 0.0 && (holder.is_none() || self.sees_point(team, x, z));

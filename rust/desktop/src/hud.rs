@@ -78,6 +78,8 @@ pub struct Btn {
     pub label: String,
     pub sub: Option<String>,
     pub cost: Option<i32>,
+    /// What it takes of the map's material, and whether that much is there.
+    pub ore: Option<(faultline_core::sim::Material, i32, bool)>,
     pub key: Option<String>,
     pub off: bool,
     pub on: bool,
@@ -97,6 +99,7 @@ impl Btn {
             label: label.into(),
             sub: None,
             cost: Some(cost),
+            ore: None,
             key: None,
             off: false,
             on: false,
@@ -115,6 +118,7 @@ impl Btn {
             label: label.into(),
             sub: None,
             cost: None,
+            ore: None,
             key: None,
             off: false,
             on: false,
@@ -484,11 +488,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::ObjectiveCaptured { id, owner } => {
             if mine(owner) {
-                let site = m.src.game().objectives.get(id as usize).map_or("derrick", |o| o.kind.id());
-                let name = cat::cat().building(site).map_or("Site", |d| cat::s(d, "name")).to_owned();
-                let does = m.src.game().objectives.get(id as usize).map_or("", |o| sites::does(o.kind));
-                let does = if does.is_empty() { String::new() } else { format!(" {does}.") };
-                m.msg(&format!("{name} captured.{does}"), MsgKind::Good, None);
+                let site = m.src.game().objectives.get(id as usize);
+                let kind = site.map_or(faultline_core::ObjectiveKind::Derrick, |o| o.kind);
+                let does = site.map(sites::does_here).filter(|d| !d.is_empty()).map_or(String::new(), |d| format!(" {d}."));
+                let name = sites::name(kind);
+                let text = if kind.flagged() { format!("{name} captured.{does}") } else { format!("{name} at work. {} star metal a minute for your whole side.", site.map_or(0, |o| o.yields())) };
+                m.msg(&text, MsgKind::Good, None);
             }
             m.captures.push(owner);
         }
@@ -512,6 +517,14 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 let name = p.map_or("", |p| cat::s(p, "name")).to_owned();
                 m.msg(&format!("Enemy {name} inbound!"), MsgKind::Warn, None);
                 m.alert_ping(x, z, theme::GOLD);
+            }
+        }
+        GameEvent::Flooding { id, owner, at } => {
+            if mine(owner) {
+                let name = m.game().entities.get(&id).and_then(cat::def_of).map_or("base", |d| cat::s(d, "name")).to_owned();
+                if m.msg_every(20, &format!("Your {name} is flooding. It takes slow damage until the rain stops."), MsgKind::Warn, "flood") {
+                    m.alert_ping(at.0, at.1, theme::GOLD);
+                }
             }
         }
         GameEvent::LowPower { owner, active } => {
@@ -728,6 +741,13 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
 
 /* ---------- drawing ---------- */
 
+/// The map's material `def` takes, if it takes any.
+fn ore_of(m: &Match, def: &serde_json::Value) -> Option<(faultline_core::sim::Material, i32, bool)> {
+    let n = faultline_core::sim::materials::ore(def);
+    let k = m.game().material().filter(|_| n > 0)?;
+    Some((k, n, m.me_player().stock >= n))
+}
+
 pub fn price(c: i32) -> String {
     format!("${}", theme::thousands(i64::from(c)))
 }
@@ -761,7 +781,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
         // With nothing selected the tray sinks and leaves the ground free; it
         // comes up as far as it has rows of buttons.
         let rows = places(&buttons, Some(s.cols(screen))).1.iter().map(|c| c.0 + 1).max().unwrap_or(1);
-        let to = s.depth(rows, m.hud.folded || m.sel.is_empty());
+        let to = s.depth(rows, m.hud.folded || m.sel.is_empty() && buttons.is_empty());
         let left = to - m.hud.low;
         m.hud.low = if left.length() < 0.5 { to } else { m.hud.low + left * (1.0 - (-dt * 20.0).exp()) };
         s.lay(screen, m.hud.low, m.me_player().powers.len())
@@ -817,6 +837,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Sweep => ("Sweep for mines".into(), "click an area"),
             Mode::RopeDown => ("Rope down".into(), "click where, or press the button again for right here"),
             Mode::Edge => (cat::general(&m.me_player().general).and_then(cat::edge).map_or("", |e| e.0).to_owned(), "click an enemy"),
+            Mode::Craft => ("Flares".into(), "click where they should burn"),
             Mode::Mission(doc) => (format!("{} zone", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")), "click where"),
             Mode::AttackMove => ("Attack move".into(), "click the destination"),
             Mode::FireAt => ("Force attack".into(), "click ground, a bridge or a building"),
@@ -992,6 +1013,39 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         text,
         tip: Tip { title: "Cash".into(), cls: "What you can spend, and earned per minute".into(), desc: format!("Supply piles, captured sites and salvage bring it in.{upkeep}"), ..Default::default() },
     });
+    // Star metal or chips, on the maps that have them.
+    if let Some(k) = m.game().material() {
+        use faultline_core::sim::materials::{PRICE, STORE};
+        let (n, c, a) = (m.game().sources(m.me), ore_color(k), m.game().material_income(m.me));
+        let mut text = vec![txt(&pl.stock.to_string(), font(W::Bold, 15.0), c)];
+        if n > 0 {
+            text.push(txt(&format!("+{a}/min"), font(W::Semi, 11.0), theme::ok()));
+        }
+        let metal = k == faultline_core::sim::Material::Metal;
+        let site = if metal { "mines" } else { "chip plants" };
+        let how = if n > 0 { format!("Your side has {n}, they bring everyone on it {a} a minute.") } else if metal { "Build a mine beside a crash site with a dozer to get some.".into() } else { "Capture a chip plant to get some.".into() };
+        // What this nation makes of it.
+        let made: Vec<&str> = {
+            let g = m.game();
+            let of = |d: &&serde_json::Value| d["mat"] == k.key();
+            let units = cat::cat().raw()["units"].as_object().into_iter().flat_map(|o| o.values()).filter(of).filter(|d| d["f"] == pl.faction.key());
+            let ups = cat::cat().raw()["upgrades"][pl.faction.key()].as_array().into_iter().flatten().filter(of).filter(|u| g.upgrade_open(m.me, u));
+            units.chain(ups).filter_map(|d| d["name"].as_str()).collect()
+        };
+        all.push(Gauge {
+            id: "material",
+            keep: 9,
+            label: label(k.name()),
+            bar: None,
+            text,
+            tip: Tip {
+                title: k.name().into(),
+                cls: format!("{} in store, {STORE} at most", pl.stock),
+                desc: format!("{how} Your factory makes these of it: {}. Your headquarters and the {site} sell it for ${PRICE} each.", made.join(", ")),
+                ..Default::default()
+            },
+        });
+    }
     // Power.
     if m.src.game().force(m.me)["usesPower"].as_bool().unwrap_or(false) {
         let mx = (pl.power.max(pl.power_use).max(1) as f32) * 1.15;
@@ -1068,6 +1122,10 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let op = &m.src.game().force(m.me)["opening"];
         let tip = Tip { title: cat::s(op, "win").into(), cls: format!("Your opening · {} left", theme::clock(left as f64)), desc: cat::s(op, "plan").into(), ..Default::default() };
         all.push(Gauge { id: "opening", keep: 5, label: label("Opening"), bar: None, text: vec![txt(&theme::clock(left as f64), font(W::Semi, 11.0), acc)], tip });
+    }
+    if let Some((what, bad, means)) = Some(m.src.game()).filter(|g| g.theater.on).and_then(|g| crate::sense::sky(g, m.me)) {
+        let tip = Tip { title: "Hour and weather".into(), desc: means, ..Default::default() };
+        all.push(Gauge { id: "sky", keep: 7, label: None, bar: None, text: vec![txt(&what, font(W::Semi, 11.0), if bad { theme::gold() } else { theme::tx() })], tip });
     }
     let sc = m.hud.score;
     if sc != m.hud.score_shown {
@@ -1319,6 +1377,10 @@ fn messages(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, a
 /// nation's answer to it, held for the first seconds of the match.
 fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     const HOLD: f32 = 14.0;
+    // After the sign over the base, not under it.
+    if m.landed.is_some() {
+        return;
+    }
     let own = acc(m);
     let Some((f, start)) = &mut m.brief else { return };
     let now = Instant::now();
@@ -1707,13 +1769,14 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                     press(m, &b, false);
                 }
             }
-            Action::Edge | Action::Lock | Action::Patrol => {
-                let icon = match act {
-                    Action::Lock => "lock",
-                    Action::Patrol => "patrol",
-                    _ => "edge",
+            Action::Edge | Action::Craft | Action::Lock | Action::Patrol => {
+                let icon: &[&str] = match act {
+                    Action::Lock => &["lock"],
+                    Action::Patrol => &["patrol"],
+                    Action::Craft => &["flare", "call", "quiet", "net", "power", "ambush", "blackout"],
+                    _ => &["edge"],
                 };
-                if let Some(b) = buttons.iter().find(|b| b.icon == Some(icon)).cloned() {
+                if let Some(b) = buttons.iter().find(|b| b.icon.is_some_and(|i| icon.contains(&i))).cloned() {
                     crate::audio::play(crate::audio::Sfx::Click);
                     press(m, &b, false);
                 }
@@ -1917,6 +1980,40 @@ fn unit_upgrade_offers(m: &Match, b: &Entity, role: &str) -> Vec<Btn> {
     out
 }
 
+/// A mine or chip plant of our side, clicked.
+fn source_chosen(m: &Match) -> bool {
+    let g = m.game();
+    m.world.site.filter(|_| m.sel.is_empty() && !m.spectate).and_then(|id| g.objectives.get(id as usize)).is_some_and(|o| o.kind.material().is_some() && o.owner.is_some_and(|p| g.players[p].team == m.team()))
+}
+
+/// Star metal or chips for cash, ten or everything.
+fn sales(m: &Match) -> Vec<Btn> {
+    use faultline_core::sim::materials::{PRICE, STORE};
+    let Some(k) = m.game().material() else { return Vec::new() };
+    let have = m.me_player().stock;
+    [("sell10", have.min(10)), ("sellall", have)]
+        .into_iter()
+        .map(|(icon, n)| {
+            let title = if icon == "sell10" { format!("Sell {} {}", n.max(1), k.word()) } else { format!("Sell all {}", k.word()) };
+            let mut b = Btn::txt(
+                "sellmat",
+                &title,
+                Tip {
+                    title: title.clone(),
+                    cls: format!("${PRICE} each · {have} in store"),
+                    desc: format!("Turns it into cash at once. Above {STORE} it is sold by itself, so nothing you dig up is lost."),
+                    req: if have == 0 { format!("You have no {}.", k.word()) } else { String::new() },
+                    ..Default::default()
+                },
+                Act::Cmd(Command::SellMaterial { n }),
+            );
+            b.sub = Some(format!("+{}", price(n * PRICE)));
+            b.off = have == 0;
+            b
+        })
+        .collect()
+}
+
 /// The selection's command buttons (`fillPanel` in ui.js).
 fn fill_panel(m: &Match) -> Vec<Btn> {
     let g = m.game();
@@ -1928,6 +2025,9 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     let own: Vec<&Entity> = es.iter().copied().filter(|e| e.owner == me).collect();
     let mut out = Vec::new();
     if own.is_empty() {
+        if source_chosen(m) {
+            out.extend(sales(m));
+        }
         return out;
     }
     let one = if es.len() == 1 { Some(es[0]) } else { None };
@@ -1982,7 +2082,11 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.sub = (pair > 1).then(|| pair.to_string());
                 btn.queued = queued;
                 btn.progress = progress;
-                btn.own = d["gen"].is_string();
+                btn.own = d["gen"].is_string() || d["mat"].is_string();
+                btn.ore = ore_of(m, d);
+                if let Some((k, n, _)) = btn.ore {
+                    btn.tip.cls = format!("{} · {n} {}", btn.tip.cls, k.word());
+                }
                 let last = b.production.iter().rposition(|q| q.unit_id == *id);
                 btn.alt = last.map(|i| Act::Cmd(Command::CancelProduction { building: b.id, index: i }));
                 out.push(btn);
@@ -2091,10 +2195,17 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.sub = Some(price(cost));
                 btn.cost = Some(cost);
                 btn.on = here;
-                btn.off = !here && (blocker.is_some() || b.research.is_some() || g.researching(me, &id) || pl.credits < cost);
+                btn.ore = ore_of(m, u);
+                if let Some((k, n, _)) = btn.ore {
+                    btn.tip.cls = format!("{} · {n} {}", btn.tip.cls, k.word());
+                }
+                btn.off = !here && (blocker.is_some() || b.research.is_some() || g.researching(me, &id) || pl.credits < cost || btn.ore.is_some_and(|o| !o.2));
                 out.push(btn);
             }
             out.extend(unit_upgrade_offers(m, b, role));
+            if role == "hq" || role == "starmine" {
+                out.extend(sales(m));
+            }
             if role == "tech" && g.players[me].faction.has_trait("logi") {
                 let pl = &g.players[me];
                 let mut btn = Btn::txt(
@@ -2213,6 +2324,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 ));
             }
             out.extend(edge_button(m, g, me, &[b]));
+            out.extend(craft_button(m, g, me, &[b]));
         }
         return out;
     }
@@ -2229,8 +2341,12 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         // First when there is none, else last: the others keep their places.
         let at = if g.headquarters(me).next().is_none() { 0 } else { roles.len() };
         roles.insert(at, "hq".into());
+        // Every nation's, where something fell from the sky.
+        if g.material() == Some(faultline_core::sim::Material::Metal) {
+            roles.push("starmine".into());
+        }
         for r in &roles {
-            let Some(d) = cat::bld_for(g, me, r) else { continue };
+            let Some(d) = (if r == "starmine" { cat::cat().building(faultline_core::sim::materials::MINE) } else { cat::bld_for(g, me, r) }) else { continue };
             let cost = g.cost_for(me, d);
             let req = d.get("req");
             let excl = d["excl"].as_str();
@@ -2567,6 +2683,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         out.push(b);
     }
     out.extend(edge_button(m, g, me, &units));
+    out.extend(craft_button(m, g, me, &units));
     out
 }
 
@@ -2588,6 +2705,30 @@ fn edge_button(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity]
     b.sub = Some(e.state).filter(|s| !s.is_empty());
     b.off = !e.why.is_empty();
     b.on = e.on || m.mode == Some(Mode::Edge);
+    b.own = true;
+    Some(b)
+}
+
+/// What its nation makes of the night and the weather (`sim/craft.rs`).
+fn craft_button(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity]) -> Option<Btn> {
+    use faultline_core::sim::craft;
+    let ids: Vec<EntityId> = units.iter().map(|e| e.id).collect();
+    let c = g.craft_button(me, &ids)?;
+    let (name, desc) = craft::words(c.kind);
+    let tip = Tip {
+        title: name.into(),
+        cls: [c.state.clone(), keys::hint(Action::Craft)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
+        desc: desc.into(),
+        req: c.why.into(),
+        ..Default::default()
+    };
+    let aim = c.kind == craft::Kind::Flare;
+    let act = if aim { Act::Mode(Mode::Craft) } else { Act::Cmd(Command::Craft { ids: c.ids, at: None, on: !c.on }) };
+    let mut b = Btn::txt(c.kind.key(), name, tip, act);
+    b.key = keys::cap(Action::Craft);
+    b.sub = Some(c.state).filter(|s| !s.is_empty());
+    b.off = !c.why.is_empty();
+    b.on = c.on || m.mode == Some(Mode::Craft);
     b.own = true;
     Some(b)
 }
@@ -3031,6 +3172,24 @@ fn tray(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, sz: 
 }
 
 #[allow(clippy::too_many_arguments)]
+/// The second price: the material's mark and how much, its right end at `at`.
+pub fn ore_tag(p: &egui::Painter, at: Pos2, (k, n, enough): (faultline_core::sim::Material, i32, bool)) -> Rect {
+    let col = if enough { ore_color(k) } else { theme::bad() };
+    let t = txt(&n.to_string(), font(W::Bold, 10.0), col);
+    let w = t.size(p.ctx()).x + 20.0;
+    let r = Rect::from_min_size(pos2(at.x - w, at.y), Vec2::new(w, 15.0));
+    p.rect_filled(r, 4.0, hexa(0x000000c0));
+    sites::mark(p, ore_site(k), pos2(r.left() + 8.5, r.center().y), 3.6, col);
+    t.paint(p, pos2(r.right() - 4.0, r.center().y), Align2::RIGHT_CENTER);
+    r
+}
+pub fn ore_color(k: faultline_core::sim::Material) -> Color32 {
+    hex(if k == faultline_core::sim::Material::Metal { 0xa9d4ff } else { 0x86e6b0 })
+}
+pub fn ore_site(k: faultline_core::sim::Material) -> faultline_core::ObjectiveKind {
+    if k == faultline_core::sim::Material::Metal { faultline_core::ObjectiveKind::Mine } else { faultline_core::ObjectiveKind::Fab }
+}
+
 fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, b: &Btn, hov: bool, flash: bool, acc: Color32, credits: i32) {
     let r = if flash {
         Rect::from_center_size(r0.center() + Vec2::new(0.0, 1.0), r0.size() * 0.96)
@@ -3077,10 +3236,13 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
                 p.line_segment([cr.left_center(), cr.right_center()], Stroke::new(1.5, Color32::WHITE));
             }
         }
+        if let Some(o) = b.ore {
+            ore_tag(p, pos2(r.right() - 3.0, r.top() + 20.0), o);
+        }
         // Comes in twos.
         if let (Some(n), Act::Train(..)) = (&b.sub, &b.act) {
             let nt = txt(n, font(W::Heavy, 13.0), Color32::WHITE);
-            let nr = Rect::from_min_size(pos2(r.right() - 20.0, r.top() + 20.0), Vec2::new(17.0, 17.0));
+            let nr = Rect::from_min_size(pos2(r.right() - 20.0, r.top() + if b.ore.is_some() { 37.0 } else { 20.0 }), Vec2::new(17.0, 17.0));
             p.rect_filled(nr, 4.0, hexa(0x000000c0));
             nt.paint(p, nr.center(), Align2::CENTER_CENTER);
         }
@@ -3134,6 +3296,9 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
         y += ls.y + 2.0;
         if let Some(t) = st {
             t.paint(p, pos2(r.center().x, y), Align2::CENTER_TOP);
+        }
+        if let Some(o) = b.ore {
+            ore_tag(p, pos2(r.right() - 3.0, r.top() + if b.off { 18.0 } else { 3.0 }), o);
         }
     }
     // Gloss and edges (::before).
@@ -3619,6 +3784,12 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         if o.owner == m.me && d.is_some_and(|d| cat::n(d, "guard") > 0.0) {
             chips.push(("Protection".into(), if o.aps_ready <= g.tick { "Ready".into() } else { format!("{}s", (o.aps_ready - g.tick).div_ceil(faultline_core::TICKS_PER_SECOND as u64)) }));
         }
+        if o.perks.spare {
+            chips.push(("Epsom Armour".into(), if o.tac.spared { "Spent, repair in full" } else { "Ready" }.into()));
+        }
+        if o.perks.pack {
+            chips.push(("Pack".into(), if o.tac.pack > 0 { format!("+{}%", u32::from(o.tac.pack) * 8) } else { "Alone".into() }));
+        }
         if o.owner == m.me && d.is_some_and(|d| cat::n(d, "leash") > 0.0) {
             chips.push(("Link".into(), if !o.stall { "Steered" } else if o.jam_until > g.tick { "Jammed" } else { "No crewed tank near" }.into()));
         }
@@ -3806,9 +3977,12 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         theme::outline(p, r, 6.0, 1.0, Color32::BLACK);
     }
     p.rect_filled(r, f32::from(round), Color32::BLACK);
+    // It goes with the light of the hour; one that is drawn for the night stays.
+    let by_night = cat::map(&m.map_id).is_some_and(|d| d["night"].as_bool() == Some(true));
+    let hour = m.world.light.filter(|_| !by_night).map_or(Color32::WHITE, |l| crate::daylight::map_tint(&l));
     if let Some(tex) = art.mini(&ctx, &m.map_id) {
         p.add(egui::Shape::Rect(
-            egui::epaint::RectShape::filled(r, egui::CornerRadius::same(round), Color32::WHITE)
+            egui::epaint::RectShape::filled(r, egui::CornerRadius::same(round), hour)
                 .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))),
         ));
     }
@@ -3822,7 +3996,8 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         let stale = m.hud.mini_fog.as_ref().is_none_or(|(v, _)| *v != ver);
         if stale {
             let n = 96usize;
-            let night = cat::map(&m.map_id).is_some_and(|d| d["night"].as_bool() == Some(true));
+            let night = if by_night { 1.0 } else { m.world.light.map_or(0.0, |l| l.night) };
+            let (known, unknown) = ((105.0 - 35.0 * night) as u8, (175.0 - 45.0 * night) as u8);
             let mut img = egui::ColorImage::filled([n, n], Color32::TRANSPARENT);
             for cz in 0..n {
                 for cx in 0..n {
@@ -3832,11 +4007,9 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
                     let a = if g.sees_point(team, x, z) {
                         0
                     } else if g.explored(team, x, z) {
-                        if night { 70 } else { 105 }
-                    } else if night {
-                        130
+                        known
                     } else {
-                        175
+                        unknown
                     };
                     img[(cx, cz)] = Color32::from_rgba_unmultiplied(0, 0, 0, a);
                 }
@@ -3857,6 +4030,20 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         }
     }
     let k = side / (2.0 * half / 1000.0);
+    // Ground that rain has closed.
+    if let Some(t) = g.terrain.as_ref().filter(|t| !t.lay.cells.is_empty()) {
+        let shut = faultline_core::basins::SHUT;
+        for (z, row) in t.lay.cells.chunks_exact(t.n).enumerate().filter(|(_, r)| r.contains(&shut)) {
+            let mut x = 0;
+            for run in row.chunk_by(|a, b| (*a == shut) == (*b == shut)) {
+                if run[0] == shut {
+                    let at = |x: usize, z: usize| r.min + Vec2::new(x as f32, z as f32) * (side / t.n as f32);
+                    p.rect_filled(Rect::from_min_max(at(x, z), at(x + run.len(), z + 1)), 0.0, hexa(0x4a86a8ff));
+                }
+                x += run.len();
+            }
+        }
+    }
     for pile in &g.piles {
         if pile.amount > 0 && (!fog || g.sees_point(team, pile.x, pile.z)) {
             p.rect_filled(Rect::from_center_size(to(pile.x, pile.z), Vec2::splat(5.0)), 0.0, theme::gold());
@@ -3947,6 +4134,8 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             theme::paint_shadowed(p, &txt(if ping.color == theme::gold() { "+" } else { "!" }, font(W::Black, 16.0), Color32::WHITE), c, Align2::CENTER_CENTER);
         }
     }
+    crate::sense::blips(g, m.team(), &p.with_clip_rect(r), to);
+    crate::sense::wedges(g, g.players.get(m.me).map_or(u8::MAX, |p| p.team), &m.sel, &p.with_clip_rect(r), to);
     // View box: the four corners of the playfield.
     if let (Some(cam), Some(wr)) = (m.world.camera, m.world.rect) {
         let corners = [wr.left_top(), wr.right_top(), wr.right_bottom(), wr.left_bottom()];

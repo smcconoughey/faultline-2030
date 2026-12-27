@@ -724,6 +724,9 @@ impl Skin {
                 strike(r);
                 under.y = r.bottom() + 1.0;
             }
+            if let Some(o) = b.ore {
+                under.y = crate::hud::ore_tag(p, under, o).bottom() + 1.0;
+            }
             // How many come for that price.
             if let (Some(n), crate::hud::Act::Train(..)) = (&b.sub, &b.act) {
                 self.tag(p, under, true, &txt(n, font(W::Heavy, 13.0), Color32::WHITE));
@@ -772,7 +775,11 @@ impl Skin {
                 p.image(tex.id(), ir, uv, ic);
             }
             if let Some(s) = &b.sub {
-                strike(self.tag(p, pos2(inner.right(), inner.top()), true, &theme::fit_line(txt(s, font(W::Bold, 10.0), gold), inner.width() * 0.55, &ctx)));
+                let r = self.tag(p, pos2(inner.right(), inner.top()), true, &theme::fit_line(txt(s, font(W::Bold, 10.0), gold), inner.width() * 0.55, &ctx));
+                strike(r);
+                if let Some(o) = b.ore {
+                    crate::hud::ore_tag(p, pos2(inner.right(), r.bottom() + 1.0), o);
+                }
             }
             if let Some(key) = &b.key {
                 self.tag(p, inner.left_top(), false, &txt(key, font(W::Mono, 9.5), Color32::WHITE));
