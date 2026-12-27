@@ -2441,6 +2441,7 @@ impl App {
                 if !loading || !matches!(m.src, Source::Local(_) | Source::Replay(_)) {
                     m.step();
                 }
+                flyover::heed(m);
                 saves::tend(m, &self.career);
                 let t = Instant::now();
                 // The lobby covers the scene, which loads behind it.
