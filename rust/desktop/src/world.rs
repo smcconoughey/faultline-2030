@@ -2792,6 +2792,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 plan: m.world.plan.clone(),
                 digs: m.world.digs.clone(),
                 night: scene,
+                trod: m.world.herds.trod(),
                 look: light.unwrap_or_else(|| crate::looks::Look::biome("temperate")),
                 moves,
             },

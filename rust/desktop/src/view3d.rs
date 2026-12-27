@@ -228,6 +228,8 @@ pub struct Frame {
     pub digs: Arc<crate::digs::Digs>,
     /// What gives light on a night map.
     pub night: crate::near::Scene,
+    /// Animals in the grass: x, z, how far round them it is pressed down.
+    pub trod: Vec<[f32; 3]>,
     /// The light at this hour, and whether it moves on this map (daylight.rs).
     pub look: crate::looks::Look,
     pub moves: bool,
@@ -3138,7 +3140,7 @@ impl Frame {
         }
         let rim: Vec<u8> = map.skirt.sides.iter().map(|s| views.passes(&s.1, 0.0)).collect();
         if grass_on {
-            map.lawn.list(self.camera.target.x, self.camera.target.z, &map.live.splat_px, map.world.splat_size as usize, &views, &mut res.tufts);
+            map.lawn.list(self.camera.target.x, self.camera.target.z, &self.trod, &map.live.splat_px, map.world.splat_size as usize, &views, &mut res.tufts);
             queue.write_buffer(&res.tufts.buf, 0, bytemuck::cast_slice(&res.tufts.ids));
             grass_on = !res.tufts.ids.is_empty();
         }

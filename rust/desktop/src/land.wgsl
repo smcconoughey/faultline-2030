@@ -1351,10 +1351,13 @@ struct GrassV {
   @location(0) local_pos: vec3<f32>,
   @location(1) local_nrm: vec3<f32>,
   @location(2) tip_t: f32,
-  @location(3) iid: u32,
+  @location(3) tuft: u32,
 ) -> GrassV {
   var o: GrassV;
   let side_n = 116u;
+  // Its cell, and how far an animal presses it down (lawn.rs).
+  let iid = tuft & 0xffffu;
+  let flat = f32(tuft >> 16u) / 255.0;
   let ix = i32(iid % side_n) - i32(side_n / 2u);
   let iz = i32(iid / side_n) - i32(side_n / 2u);
   let gstep = g.grass_cfg.z;
@@ -1395,7 +1398,7 @@ struct GrassV {
     * (1.0 - 0.85 * rut_at(vec2(wx, wz), 0.0).deep)
     * smoothstep(0.12, 0.52, meadow + r3 * 0.34)
     * smoothstep(-0.4, -0.12, land.a);
-  let h_scale = allow * (0.68 + r3 * 0.58) * (0.80 + 0.42 * meadow);
+  let h_scale = allow * (0.68 + r3 * 0.58) * (0.80 + 0.42 * meadow) * (1.0 - 0.8 * flat);
   if (h_scale < 0.08) {
     o.p = vec4(2.0, 2.0, 2.0, 1.0);
     o.w = vec4(0.0);

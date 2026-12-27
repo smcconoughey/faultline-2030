@@ -108,6 +108,9 @@ pub struct Cover {
     pub lamps: Vec<[f32; 4]>,
 }
 
+/// What stands about on the map laid out last: x, z, how wide; for the herds.
+pub static TAKEN: std::sync::Mutex<(String, Vec<(f32, f32, f32)>)> = std::sync::Mutex::new((String::new(), Vec::new()));
+
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
 pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
     let roads = crate::land::joined(id, w);
@@ -1198,5 +1201,6 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         }
     }
 
+    *TAKEN.lock().unwrap_or_else(|e| e.into_inner()) = (id.to_owned(), placed);
     Cover { draws: out, lamps }
 }
