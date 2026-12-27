@@ -5,6 +5,7 @@ import { crew, held, mast as flagmast } from './units/flags.js';
 import { battery } from './buildings/battery.js';
 import { landpad } from './buildings/landpad.js';
 import { ALPINE, alpineFoot, STRONGHOLDS } from './models_alpine.js';
+import { MATERIALS } from './models_materials.js';
 import { lockhouse } from './models_canal.js';
 import { PANAMA, panamaFoot } from './models_panama.js';
 
@@ -604,5 +605,5 @@ function datacenter(b) {
   mast(G, -3.0, T, 2.9, 4.6, 2); flagmast(b, 2.6, T, 2.6, 6.8, 3.0); crew(b, T, [1.0, 1.75, .3], [-1.5, 2.4, 2.2]); b.meta.h = 5;
 }
 const SF_SITES = { port, landmark, depot: datacenter, heavygun: battery, landpad, lockhouse };
-export const siteOf = role => SF_SITES[role] || STRONGHOLDS[role];
+export const siteOf = role => SF_SITES[role] || STRONGHOLDS[role] || MATERIALS[role];
 export { kit, ring, cut, shade, sides, row, beam, spin, disc, archPane, pole, mast, grow, lobby, plant, box20 };
