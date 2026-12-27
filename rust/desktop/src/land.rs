@@ -937,6 +937,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
         let d = scars.iter().map(|s| s.torn(x, z)).fold(99.0, f32::min);
         if d < 5.0 {
+            // No line is painted along the break.
+            if c.kind > 0.0 {
+                c.kind *= sstep(1.6, 4.0, d);
+                c.gone = c.gone.max(0.55 * sstep(3.0, 0.0, d));
+            }
             (c.e, c.other, c.hard, c.rut[0], c.line, c.other_line) = (c.e.min(d), c.other.min(d), c.hard.min(d), c.rut[0].min(d), c.line.min(d), c.other_line.min(d));
         }
     }
@@ -1170,7 +1175,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let lived = if look.night > 0.0 { 1.0 } else { sstep(24.0, 18.0, lived) };
                 let yard = sstep(9.0, 2.5, wall + (n0 - 0.5) * 5.0) * town * (1.0 - kept);
                 let (slag, _) = cinder(x, z);
-                let pave = (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85 * lived));
+                let whole = sstep(0.5, 3.5, scars.iter().map(|s| s.torn(x, z)).fold(99.0, f32::min));
+                let pave = whole * (1.0 - slag) * sstep(0.66, 0.97, pad).max(town * kept.max(sstep(-4.4, -2.8, at_street(x, z)) * 0.85 * lived));
                 let open = (1.0 - sstep(0.3, 0.55, road)) * (1.0 - pave);
                 let (wx, wz) = (x + (no.at(x / 4.3, z / 4.3, 26) - 0.5) * 5.0, z + (no.at(x / 4.3, z / 4.3, 27) - 0.5) * 5.0);
                 let h = w.above(x, z);
@@ -1441,9 +1447,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let l = lum(c);
             let grey = |v: f32, by: f32| [0, 1, 2].map(|i| v * mix(1.0, lum(col(0)) / col(0)[i].max(0.01), by));
             let c = mix3(c, mul3(c, [1.12, 0.98, 0.84]), hit[1]);
-            let c = mix3(c, grey(l * 1.3, 0.75), hit[2] * 0.75);
+            let c = mix3(c, grey(l * 1.02, 0.6), hit[2] * 0.75);
             let glass = sstep(0.55, 0.72, m3) * sstep(0.6, 0.9, hit[0]);
-            let c = mix3(c, mix3(grey(l * 0.24, 0.72), grey(l * 0.13, 1.1), glass), hit[0] * 0.95);
+            let c = mix3(c, mix3(grey(l * 0.22, 0.7), grey(l * 0.12, 1.1), glass), hit[0] * 0.96);
             (c, turf * (1.0 - hit[0].max(hit[1]).max(hit[2])))
         } else {
             (c, turf)

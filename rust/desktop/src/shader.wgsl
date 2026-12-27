@@ -2025,6 +2025,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     em_k *= min(1.0 - struck(i.w.xz), lamps_left(i.w.xz));
   }
   em_k *= 1.0 - smoothstep(0.5, 0.85, hurt);
+  if (i.kind == STONE) {
+    // Heat deep in a crack: hardly seen by day.
+    em_k *= mix(0.05, 1.0, g.fine.y);
+  }
   if (skylight) {
     let at = (i.w.xz - v.xz / max(v.y, 0.3) * 1.6) / 2.1;
     let off = fract(at) - 0.5;

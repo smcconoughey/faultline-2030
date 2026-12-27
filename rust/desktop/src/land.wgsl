@@ -571,6 +571,9 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
   }
   col = col * land.rgb;
 
+  // Scorched black (scars.rs): the rock under it as well, and the asphalt half.
+  let soot = f32(is_sand) * smoothstep(0.5, 0.24, lumi(land.rgb));
+
   // Rock, wherever it is steep too.
   let steep0 = smoothstep(select(0.86, 0.82, is_snow), select(0.72, 0.66, is_snow), wn.y + (na.r - 0.5) * 0.12) * (1.0 - max(sp.b, sp.a));
   // Pond banks are earth, not rock.
@@ -579,7 +582,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
   var pert = vec3(pn.x, 0.0, pn.y);
   if (rocky > 0.01) {
     let rk = rock_at(wp, wn, gx, gy, v, na, near);
-    var rc = rk.a * (0.86 + 0.28 * na.a) * mix(vec3(1.0), land.rgb, 0.45);
+    var rc = rk.a * (0.86 + 0.28 * na.a) * mix(vec3(1.0), land.rgb, max(0.45, soot));
     // What settles on the flats and shelves: snow, sand, or a little green.
     let flat_k = wn.y + (nb.r - 0.5) * 0.3 + rk.shelf * 0.22;
     var cap = smoothstep(0.8, 0.93, flat_k) * smoothstep(0.34, 0.6, na.g * 0.6 + nb.g * 0.4) * 0.65;
@@ -902,7 +905,7 @@ fn turned(land: vec4<f32>, luv: vec2<f32>) -> vec4<f32> {
       c = mix(c, col, creep);
       r = mix(r, rg, creep);
     }
-    col = mix(col, c, top);
+    col = mix(col, c * (1.0 - 0.5 * soot), top);
     // Cambered: each side leans to its own ditch.
     let lean = ax * 0.05 * smoothstep(0.0, 1.2, lat);
     pert = mix(pert, vec3(q.n.x * 0.25 + lean.x, 0.0, q.n.y * 0.25 + lean.y), top);
