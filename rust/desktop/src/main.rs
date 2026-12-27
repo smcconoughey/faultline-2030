@@ -425,6 +425,8 @@ pub struct Match {
     /// and whether the flight until then has begun.
     pub opening: Option<Instant>,
     pub opened: bool,
+    /// We host, and want it now.
+    pub hurry: bool,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -716,6 +718,9 @@ impl Match {
                 // While a tick is being run the news waits for the next frame.
                 if let Some(mut guard) = run.free() {
                     let h = &mut guard.side;
+                    if std::mem::take(&mut self.hurry) {
+                        h.end_opening();
+                    }
                     self.opening = h.opening();
                     for (s, &c) in self.seats.iter_mut().zip(h.colors()) {
                         s.color = usize::from(c);
@@ -2276,6 +2281,7 @@ impl Match {
             intro: None,
             opening: None,
             opened: false,
+            hurry: false,
             landed: None,
         };
         m.auto_at = m.game().tick;

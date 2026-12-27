@@ -461,7 +461,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     });
     row(ui, "Map intros", |ui| {
         for (k, name) in [(1, "On"), (2, "Off")] {
-            if ui.selectable_label((p.intros == 2) == (k == 2), name).on_hover_text("Ten seconds over the map before a match. In a game you host, it goes for everybody.").clicked() {
+            if ui.selectable_label((p.intros == 2) == (k == 2), name).on_hover_text("Ten seconds over the map before a match. In a game you host, it goes for everybody, and any key of yours skips it for everybody.").clicked() {
                 p.intros = k;
             }
         }

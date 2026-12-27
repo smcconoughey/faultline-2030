@@ -2,7 +2,8 @@
 //! the hour, two places that decide the map (`intros.rs`, `facts.rs`), the line
 //! that parts the land, then down to the player's own base and a word about his
 //! own match. Nothing in it knows of any enemy. A match on this machine waits for
-//! it, a hosted one waits the same time for everybody; any key or click ends it.
+//! it, a hosted one waits the same time for everybody. Any key or click ends it:
+//! the host's for everybody, a guest's only for himself.
 //! FL_INTRO=1 shows it whatever else is set up, FL_INTRO=0 never, FL_INTRO=<seconds>
 //! (with a point: 7.5) stops it at that moment.
 //! FL_INTRO_SHOTS=<dir>[,<frames>];<map>[:<seats>]@<moment>;... saves pictures and
@@ -16,7 +17,7 @@ use crate::facts::{self, Badge, Note, Stop};
 use crate::front::{sstep, Front, Land, Side, P2};
 use crate::intros::Text;
 use crate::theme::{self, font, hex, hexa, txt, W};
-use crate::{audio, cat, sites, world, App, Cam, Match, Overlay};
+use crate::{audio, cat, sites, world, App, Cam, Match, MsgKind, Overlay, Source};
 use eframe::egui::{self, emath::TSTransform, pos2, Align2, Color32, Pos2, Rect, Shape, Stroke, Vec2};
 use faultline_core::terrain::Foot;
 use faultline_core::Game;
@@ -40,6 +41,8 @@ const DOWN: f32 = 1.35;
 const LONG: f32 = TITLE + 2.0 * STOP + LINE + DOWN;
 /// What a hosted match waits for it.
 pub const WAIT: Duration = Duration::from_millis((LONG * 1000.0) as u64 + 100);
+/// The click on Start, or the end of what was being typed, is no wish to skip.
+const DEAF: Duration = Duration::from_millis(600);
 /// How long the HUD takes to slide in, and the sign over the base stays.
 const RISE: f32 = 0.6;
 const SIGN: f32 = 3.0;
@@ -92,8 +95,11 @@ const EARTH: [Color32; 6] = [hex(0xd8b06a), hex(0x8ea9bb), hex(0xa3b67e), hex(0x
 
 pub struct Intro {
     t: f32,
+    born: Instant,
     /// When everybody's flight is over, in a hosted match.
     until: Option<Instant>,
+    /// Ours is the key that ends it for all.
+    host: bool,
     /// Looked at from the lobby.
     lobby: bool,
     /// Frames drawn: the first ones after a load are slow.
@@ -177,7 +183,7 @@ pub fn again(m: &mut Match) {
 fn together(m: &mut Match, until: Instant) {
     m.intro = if on() { Intro::new(m) } else { None };
     match &mut m.intro {
-        Some(i) => i.until = Some(until),
+        Some(i) => (i.until, i.host) = (Some(until), matches!(m.src, Source::Host(_))),
         None => m.landed = Some(Landed::new(m, None, false)),
     }
 }
@@ -220,7 +226,9 @@ impl Intro {
         let rest = map.starts.iter().map(|s| (s.x as f32, s.z as f32)).filter(|s| me.is_none_or(|m| crate::front::gap(m, *s) > 30.0)).collect();
         Some(Self {
             t: 0.0,
+            born: Instant::now(),
             until: None,
+            host: false,
             lobby: false,
             seen: 0,
             hold: None,
@@ -500,16 +508,24 @@ pub fn input(ctx: &egui::Context, m: &mut Match) {
     let waiting = m.waiting();
     let Some(i) = &mut m.intro else {
         if waiting {
-            // Looking round is all there is to do.
+            // Looking round is all there is to do, and for the host to start.
             let looks = |k: egui::Key| matches!(k, egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown);
+            let mut go = false;
             ctx.input_mut(|s| {
                 s.events.retain(|e| match e {
-                    egui::Event::Key { key, .. } => looks(*key),
-                    egui::Event::PointerButton { pressed, .. } => !pressed,
+                    egui::Event::Key { key, pressed, modifiers, .. } => {
+                        go |= *pressed && !looks(*key) && !modifiers.command && !modifiers.mac_cmd && !modifiers.alt;
+                        looks(*key)
+                    }
+                    egui::Event::PointerButton { pressed, .. } => {
+                        go |= *pressed;
+                        !pressed
+                    }
                     egui::Event::Text(_) => false,
                     _ => true,
                 });
             });
+            m.hurry |= go && m.landed.as_ref().is_none_or(|l| l.at.elapsed() > DEAF);
         }
         return;
     };
@@ -517,29 +533,37 @@ pub fn input(ctx: &egui::Context, m: &mut Match) {
         return;
     }
     // The match has begun, or the lobby went to another map.
-    let late = m.src.online() && begun && i.plan.as_ref().is_none_or(|p| p.end - i.t > 1.0);
+    let late = m.src.online() && begun && i.cut.is_none() && i.plan.as_ref().is_none_or(|p| p.end - i.t > 1.0);
+    if late && i.until.is_some_and(|at| at > Instant::now() + Duration::from_secs(1)) {
+        m.msg("The host skipped the intro.", MsgKind::Info, None);
+        land(m, true);
+        return;
+    }
     if late || cat::map(&m.map_id).is_none_or(|d| cat::s(d, "name") != i.name) {
         land(m, true);
         return;
     }
-    let mut go = false;
+    let (mut key, mut click) = (false, false);
     ctx.input_mut(|s| {
         s.events.retain(|e| match e {
-            egui::Event::Key { key, pressed, modifiers, .. } => {
-                let perf = *key == egui::Key::F10;
-                go |= *pressed && !perf && !modifiers.command && !modifiers.mac_cmd && !modifiers.alt;
+            egui::Event::Key { key: k, pressed, modifiers, .. } => {
+                let perf = *k == egui::Key::F10;
+                key |= *pressed && !perf && !modifiers.command && !modifiers.mac_cmd && !modifiers.alt;
                 perf
             }
             egui::Event::PointerButton { pressed, .. } => {
-                go |= *pressed;
+                click |= *pressed;
                 false
             }
             egui::Event::Text(_) => false,
             _ => true,
         });
     });
-    if go && i.cut.is_none() && i.seen > 2 {
+    // On one's own a key counts while the map still loads.
+    let go = if i.until.is_some() { (key || click) && i.born.elapsed() > DEAF } else { key || click && i.seen > 2 };
+    if go && i.cut.is_none() {
         i.cut = Some(0.0);
+        m.hurry |= i.host;
     }
 }
 
@@ -555,9 +579,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, dt: f32) {
             i.heard = heard;
         }
     }
-    let held = ui.input(|s| s.pointer.any_down());
+    let (held, real) = ui.input(|s| (s.pointer.any_down(), s.unstable_dt.min(0.2)));
     if let Some(c) = &mut i.cut {
-        *c += dt;
+        // By the clock: a slow machine is out as fast.
+        *c += real.max(dt);
         p.rect_filled(screen, 0.0, theme::alpha(hex(0x0a1016), sstep(0.0, 0.16, *c)));
     }
     let cut = i.cut.is_some_and(|c| c > 0.18 && (!held || c > 1.0));
@@ -598,7 +623,8 @@ pub fn wait(ui: &egui::Ui, m: &mut Match, art: &mut Art) {
         let u = unit(screen);
         let n = left.ceil() as u32;
         let c = pos2(screen.center().x, screen.top() + 74.0 * u);
-        let t = txt(&format!("The match starts in {n}"), font(W::Heavy, 21.0 * u), INK);
+        let how = if matches!(m.src, Source::Host(_)) { "Any key starts it now." } else { "The host can start it sooner." };
+        let t = txt(&format!("The match starts in {n}. {how}"), font(W::Heavy, 21.0 * u), INK);
         let r = Rect::from_center_size(c, t.size(p.ctx()) + Vec2::new(48.0, 22.0) * u);
         theme::shadow(&p, r, r.height() / 2.0, 4.0 * u, 16.0 * u, hexa(0x00000080));
         p.rect_filled(r, r.height() / 2.0, theme::GOLD);
@@ -817,7 +843,7 @@ impl Intro {
         let a = sstep(0.5, 1.0, t) * (1.0 - sstep(home, home + 0.4, t));
         let mut q = p.clone();
         q.multiply_opacity(a);
-        let hint = txt("Any key to skip", font(W::Semi, 13.0), Color32::WHITE);
+        let hint = txt(if self.host { "Any key to skip, for everybody" } else { "Any key to skip" }, font(W::Semi, 13.0), Color32::WHITE);
         let s = hint.size(p.ctx());
         let r = Rect::from_min_size(screen.max - s - Vec2::new(44.0, 32.0), s + Vec2::new(26.0, 13.0));
         q.rect_filled(r, r.height() / 2.0, hexa(0x0a1016a0));
