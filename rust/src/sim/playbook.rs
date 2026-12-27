@@ -1,6 +1,6 @@
 //! What each general's bot spends its army money on (Hard and Brutal), so an
 //! air general flies and a gunner shells: a share for every class of unit, in
-//! the first minutes and after them. Gen. Hegseth has no row, his robots buy
+//! the first minutes and after them. Gen. Thackeray has no row, his robots buy
 //! as they always have.
 
 use super::ai::{tagged, truthy, BotMemory, Seen};

@@ -28,7 +28,7 @@ close battle and endurance over long distances.
 | Logistics | Chinook lift raised 80 to 110; second depot comes earlier in every bot build order. At 95 the US bot still won 5 of 20 scan seats (8 of 20 at 110). |
 | Bot | Leans on Precision Strike doctrine (3 : 1.5 : 1). |
 
-### Gen. Hegseth, Autonomous Systems Command (`c_auto`)
+### Gen. Thackeray, Autonomous Systems Command (`c_auto`)
 
 A fourth American general, Rust only (`data/autonomous.json`, merged at load
 by `data::merge_autonomous`), and the only one with a roster of his own. The

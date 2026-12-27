@@ -1,6 +1,6 @@
 # Alpha placeholders: replace before release
 
-Portraits for Gen. Hegseth's force and for the units that had no photo in `art/`.
+Portraits for Gen. Thackeray's force and for the units that had no photo in `art/`.
 Most are press pictures, used as stand-ins for the alpha. **We hold no license for the ones marked
 "press".** Swap them for licensed photos (`tools/fetch_photos.py`,
 `tools/pick_photos.py`) before any public release.

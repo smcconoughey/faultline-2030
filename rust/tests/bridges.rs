@@ -61,7 +61,7 @@ fn every_general_has_a_second_way_to_rebuild_a_bridge() {
             g.set_general(0, &general).unwrap();
             let gone = cat.raw()["generals"][general.as_str()]["without"].clone();
             let mut second: Vec<&str> = g.force(0)["trains"].as_object().unwrap().values().flat_map(|t| t.as_array().unwrap()).filter_map(|u| u.as_str()).collect();
-            // Hegseth's humanoids come in several outfits.
+            // Thackeray's humanoids come in several outfits.
             let outfits: Vec<String> = second.iter().map(|u| format!("{u}_sap")).collect();
             second.extend(outfits.iter().map(String::as_str));
             second.retain(|u| hands(u) && !gone.as_array().is_some_and(|w| w.iter().any(|x| x == u)));

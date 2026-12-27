@@ -24,7 +24,7 @@ const EMBEDDED_AIRSHIPS: &str = include_str!("../data/airships.json");
 const EMBEDDED_TECH: &str = include_str!("../data/unit_upgrades.json");
 /// Civilians and covert assets (see [`merge_covert`]).
 const EMBEDDED_COVERT: &str = include_str!("../data/covert.json");
-/// Gen. Hegseth's robots, buildings and roster (see [`merge_autonomous`]).
+/// Gen. Thackeray's robots, buildings and roster (see [`merge_autonomous`]).
 const EMBEDDED_AUTONOMOUS: &str = include_str!("../data/autonomous.json");
 
 #[derive(Clone, Debug)]

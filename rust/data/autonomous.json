@@ -1,9 +1,9 @@
 {
-  "about": "Gen. Hegseth's robotic force, Rust-only, merged into the catalog at load (data::merge_autonomous). `general` joins the generals; `force` is laid over a copy of the faction's entry and becomes catalog.force(faction, general): every roster lookup (trains, builds, bos, names, opening, hauler) reads it. force.bld maps a role to the building this general puts up for it; force.noUp are faction upgrades that make no sense here. Units with `base` copy another unit first. `addDocs` gives existing aircraft extra standing orders, which only this general can use (autonomousOrders.<doc>.gen).",
+  "about": "Gen. Thackeray's robotic force, Rust-only, merged into the catalog at load (data::merge_autonomous). `general` joins the generals; `force` is laid over a copy of the faction's entry and becomes catalog.force(faction, general): every roster lookup (trains, builds, bos, names, opening, hauler) reads it. force.bld maps a role to the building this general puts up for it; force.noUp are faction upgrades that make no sense here. Units with `base` copy another unit first. `addDocs` gives existing aircraft extra standing orders, which only this general can use (autonomousOrders.<doc>.gen).",
   "general": {
     "c_auto": {
       "f": "coalition",
-      "name": "Gen. Hegseth",
+      "name": "Gen. Warren Thackeray",
       "title": "Autonomous Systems Command",
       "desc": "No infantry and no crews: a Robotics Factory builds everything that fights on the ground. New units join an automatic strike plan that attacks only where it has the edge, sends no more than the job needs and pulls out when it is losing. Every unit of a type built makes the next one 3% cheaper, down to 15%. Runs on power: reactors you upgrade in place, solar farms, and data centers that turn electricity into cash and bandwidth. Units never gain rank.",
       "mods": {},
